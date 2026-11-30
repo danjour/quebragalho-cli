@@ -4,6 +4,7 @@ package sandbox
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -706,4 +707,179 @@ func TestWindowsApplyKeepsDenyOnExistingProtectedMetadataDir(t *testing.T) {
 	if _, err := os.Stat(sentinel); err != nil {
 		t.Errorf("rollback disturbed the workspace: %v", err)
 	}
+}
+
+// NoPropagateExisting writes an inheritable (OI|CI) allow ACE onto the target
+// directory itself without walking pre-existing descendants. New files and
+// subdirectories still inherit the grant via NTFS so sandboxed commands can
+// create and use their own temp files, while pre-existing host files stay
+// untouched and outside the sandbox's write grant.
+func TestApplyWindowsACLPathGroupNoPropagateExistingSkipsPreExistingDescendants(t *testing.T) {
+	dir := t.TempDir()
+	preDir := filepath.Join(dir, "preexisting")
+	if err := os.MkdirAll(preDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	preFile := filepath.Join(preDir, "host-file.txt")
+	if err := os.WriteFile(preFile, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeDesc, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("read initial descriptor: %v", err)
+	}
+	beforeCtrl, _, err := beforeDesc.Control()
+	if err != nil {
+		t.Fatalf("read initial control bits: %v", err)
+	}
+
+	sid := randomWindowsCapabilitySID()
+	group := windowsACLPathGroup{
+		Path:                dir,
+		NoPropagateExisting: true,
+		Entries: []WindowsACLEntry{
+			{Action: WindowsACLAllowWrite, Path: dir, Capability: sid, NoPropagateExisting: true},
+			{Action: WindowsACLAllowRead, Path: dir, Capability: sid, NoPropagateExisting: true},
+		},
+	}
+	snapshot, applied, err := applyWindowsACLPathGroup(group)
+	if err != nil || !applied {
+		t.Fatalf("applyWindowsACLPathGroup: applied=%v err=%v", applied, err)
+	}
+	t.Cleanup(func() { _ = rollbackWindowsACLSnapshots([]windowsACLSnapshot{snapshot}) })
+
+	if !snapshot.NoPropagateExisting {
+		t.Fatal("snapshot.NoPropagateExisting = false, want true")
+	}
+
+	afterDesc, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("read updated descriptor: %v", err)
+	}
+	afterCtrl, _, err := afterDesc.Control()
+	if err != nil {
+		t.Fatalf("read updated control bits: %v", err)
+	}
+	const preserveMask = windows.SE_DACL_PROTECTED | windows.SE_DACL_AUTO_INHERITED
+	if beforeCtrl&preserveMask != afterCtrl&preserveMask {
+		t.Fatalf("DACL control bits changed: before=0x%04x after=0x%04x", beforeCtrl, afterCtrl)
+	}
+
+	if granted, err := windowsDACLGrantsWriteSID(dir, sid); err != nil || !granted {
+		t.Fatalf("dir grant = %v, err = %v; want true", granted, err)
+	}
+	if granted, err := windowsDACLGrantsWriteSID(preFile, sid); err != nil || granted {
+		t.Fatalf("pre-existing file grant = %v, err = %v; want false (must not propagate to existing descendants)", granted, err)
+	}
+
+	newFile := filepath.Join(dir, "created.txt")
+	if err := os.WriteFile(newFile, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if granted, err := windowsDACLGrantsWriteSID(newFile, sid); err != nil || !granted {
+		t.Fatalf("new file grant = %v, err = %v; want true (NTFS must inherit OI|CI)", granted, err)
+	}
+
+	nestedFile := filepath.Join(dir, "newsub", "nested.txt")
+	if err := os.MkdirAll(filepath.Dir(nestedFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nestedFile, []byte("nested"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if granted, err := windowsDACLGrantsWriteSID(nestedFile, sid); err != nil || !granted {
+		t.Fatalf("nested new file grant = %v, err = %v; want true", granted, err)
+	}
+
+	// Verify a real WRITE_RESTRICTED token carrying sid can create/write/delete
+	// new files in dir, while remaining blocked from modifying preFile.
+	token, err := createWindowsRestrictedTokenForCapabilitySIDs([]string{sid}, true)
+	if err != nil {
+		t.Fatalf("create restricted token: %v", err)
+	}
+	defer token.Close()
+	probeFile := filepath.Join(dir, "sandbox-created.txt")
+	childEnv := map[string]string{
+		"SystemRoot": os.Getenv("SystemRoot"),
+		"PATH":       os.Getenv("PATH"),
+		"TEMP":       dir,
+		"TMP":        dir,
+	}
+	code, err := runWindowsCommandAsUser(token, WindowsSandboxCommandConfig{
+		CommandCWD: dir,
+		Env:        childEnv,
+		Command:    []string{"cmd.exe", "/d", "/c", fmt.Sprintf(`echo ok > "%s" && type "%s" >nul && del "%s"`, probeFile, probeFile, probeFile)},
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("restricted token create/write/delete in NoPropagateExisting dir: code=%d err=%v, want 0", code, err)
+	}
+	denyCode, err := runWindowsCommandAsUser(token, WindowsSandboxCommandConfig{
+		CommandCWD: dir,
+		Env:        childEnv,
+		Command:    []string{"cmd.exe", "/d", "/c", fmt.Sprintf(`(echo clobber > "%s") 2>nul`, preFile)},
+	})
+	if err != nil {
+		t.Fatalf("restricted token pre-existing file write probe error: %v", err)
+	}
+	if denyCode == 0 {
+		t.Fatal("restricted token unexpectedly overwrote pre-existing file outside propagation scope")
+	}
+
+	// Rollback restores dir's original DACL cleanly.
+	if err := rollbackWindowsACLSnapshots([]windowsACLSnapshot{snapshot}); err != nil {
+		t.Fatalf("rollbackWindowsACLSnapshots: %v", err)
+	}
+	if granted, err := windowsDACLGrantsWriteSID(dir, sid); err != nil || granted {
+		t.Fatalf("dir grant after rollback = %v, err = %v; want false", granted, err)
+	}
+}
+
+// groupWindowsACLPlanByPath must only set NoPropagateExisting when every entry
+// targeting that path opts in; a mixed group falls back to full propagation.
+func TestGroupWindowsACLPlanByPathMixedNoPropagateFailsSafe(t *testing.T) {
+	plan := WindowsACLPlan{
+		Entries: []WindowsACLEntry{
+			{Action: WindowsACLAllowWrite, Path: `C:\shared`, Capability: "S-1-5-21-1-2-3-4", NoPropagateExisting: true},
+			{Action: WindowsACLDenyWrite, Path: `C:\shared`, Capability: "S-1-5-21-5-6-7-8", NoPropagateExisting: false},
+		},
+	}
+	groups := groupWindowsACLPlanByPath(plan)
+	if len(groups) != 1 {
+		t.Fatalf("groups = %d, want 1", len(groups))
+	}
+	if groups[0].NoPropagateExisting {
+		t.Fatal("mixed group set NoPropagateExisting=true, want false")
+	}
+}
+
+// Re-applying an identical DACL must be skipped (applied=false) so repeat plan
+// applies do not re-walk existing directories unnecessarily.
+func TestApplyWindowsACLPathGroupSkipsRewriteWhenDACLUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	group := windowsACLPathGroup{
+		Path: dir,
+		Entries: []WindowsACLEntry{{
+			Action:     WindowsACLAllowWrite,
+			Path:       dir,
+			Capability: "S-1-1-0",
+		}},
+	}
+	snapshot, applied, err := applyWindowsACLPathGroup(group)
+	if err != nil || !applied {
+		t.Fatalf("first apply: applied=%v err=%v, want applied=true", applied, err)
+	}
+	t.Cleanup(func() { _ = rollbackWindowsACLSnapshots([]windowsACLSnapshot{snapshot}) })
+
+	if _, applied, err := applyWindowsACLPathGroup(group); err != nil || applied {
+		t.Fatalf("second apply: applied=%v err=%v, want applied=false", applied, err)
+	}
+
+	changed := group
+	changed.Entries = []WindowsACLEntry{{Action: WindowsACLAllowWrite, Path: dir, Capability: "S-1-5-32-545"}}
+	snapshot2, applied, err := applyWindowsACLPathGroup(changed)
+	if err != nil || !applied {
+		t.Fatalf("changed apply: applied=%v err=%v, want applied=true", applied, err)
+	}
+	t.Cleanup(func() { _ = rollbackWindowsACLSnapshots([]windowsACLSnapshot{snapshot2}) })
 }

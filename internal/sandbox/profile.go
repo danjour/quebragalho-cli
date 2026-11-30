@@ -75,6 +75,12 @@ type WritableRoot struct {
 	Root                   string   `json:"root"`
 	ReadOnlySubpaths       []string `json:"readOnlySubpaths,omitempty"`
 	ProtectedMetadataNames []string `json:"protectedMetadataNames,omitempty"`
+	// NoPropagateExisting indicates a shared host root (such as the user's
+	// %TEMP% directory on Windows) whose inheritable write grant should be
+	// written to the directory's own DACL so newly created files inherit it,
+	// without retroactively walking and rewriting DACLs on pre-existing files
+	// owned by other host applications.
+	NoPropagateExisting bool `json:"noPropagateExisting,omitempty"`
 }
 
 type NetworkPolicy struct {
@@ -153,12 +159,30 @@ func permissionProfileFromPolicy(workspaceRoot string, policy Policy, scope *Sco
 		targetGOOS = runtime.GOOS
 	}
 	readRoots := permissionProfileReadRoots(workspaceRoot, policy, scope, roots, targetGOOS)
+	var windowsTempKeys map[string]struct{}
+	var windowsWorkspaceKey string
+	if targetGOOS == "windows" {
+		windowsTempKeys = windowsDefaultTempRootKeys()
+		wsRoot := workspaceRoot
+		if scope != nil && scope.WorkspaceRoot() != "" {
+			wsRoot = scope.WorkspaceRoot()
+		}
+		windowsWorkspaceKey = windowsCapabilityPathKey(normalizeProfilePath(wsRoot))
+	}
 	writeRoots := make([]WritableRoot, 0, len(roots))
 	for _, root := range roots {
+		noPropagate := false
+		if targetGOOS == "windows" && len(windowsTempKeys) > 0 {
+			rootKey := windowsCapabilityPathKey(normalizeProfilePath(root))
+			if rootKey != "" && rootKey != windowsWorkspaceKey && isWindowsDefaultTempRoot(root, windowsTempKeys) {
+				noPropagate = true
+			}
+		}
 		writeRoots = append(writeRoots, WritableRoot{
 			Root:                   root,
 			ReadOnlySubpaths:       gitMetadataWriteCarveouts(root),
 			ProtectedMetadataNames: append([]string{}, sandboxFullyProtectedMetadataNames...),
+			NoPropagateExisting:    noPropagate,
 		})
 	}
 	userDenyRead := normalizeProfilePaths(policy.DenyRead)

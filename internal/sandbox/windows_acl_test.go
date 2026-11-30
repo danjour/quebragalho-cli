@@ -574,3 +574,89 @@ func TestBuildWindowsACLPlanKeepsCredentialCarveoutsReadable(t *testing.T) {
 	assertWindowsACLEntry(t, plan, WindowsACLDenyRead, resolvedParent, sid, false)
 	assertWindowsACLEntry(t, plan, WindowsACLAllowRead, resolvedCarveout, sid, false)
 }
+
+func TestBuildWindowsACLPlanMarksNoPropagateExistingOnHostTempRoots(t *testing.T) {
+	home := t.TempDir()
+	workspace := filepath.Join(t.TempDir(), "ws")
+	hostTemp := filepath.Join(t.TempDir(), "host-temp")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(hostTemp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEMP", hostTemp)
+	t.Setenv("TMP", hostTemp)
+
+	// 1. PermissionProfileFromPolicyForGOOS marks host temp roots with
+	// NoPropagateExisting while keeping the workspace root propagating.
+	profile := PermissionProfileFromPolicyForGOOS(workspace, DefaultPolicy(), nil, "windows")
+	resolvedWorkspace := normalizeProfilePath(workspace)
+	resolvedTemp := normalizeProfilePath(hostTemp)
+	var sawWorkspace, sawTemp bool
+	for _, root := range profile.FileSystem.WriteRoots {
+		switch windowsCapabilityPathKey(normalizeProfilePath(root.Root)) {
+		case windowsCapabilityPathKey(resolvedWorkspace):
+			sawWorkspace = true
+			if root.NoPropagateExisting {
+				t.Fatalf("workspace write root %q has NoPropagateExisting=true, want false", root.Root)
+			}
+		case windowsCapabilityPathKey(resolvedTemp):
+			sawTemp = true
+			if !root.NoPropagateExisting {
+				t.Fatalf("host temp write root %q has NoPropagateExisting=false, want true", root.Root)
+			}
+		}
+	}
+	if !sawWorkspace || !sawTemp {
+		t.Fatalf("expected both workspace (%v) and host temp (%v) in WriteRoots: %#v", sawWorkspace, sawTemp, profile.FileSystem.WriteRoots)
+	}
+
+	// 2. BuildWindowsACLPlan propagates NoPropagateExisting to host temp allow
+	// entries even when a caller constructs WritableRoot without setting the flag.
+	plan, err := BuildWindowsACLPlan(WindowsSandboxCommandConfig{
+		SandboxHome:    home,
+		WorkspaceRoots: []string{workspace},
+		PermissionProfile: PermissionProfile{
+			FileSystem: FileSystemPolicy{
+				Kind: FileSystemRestricted,
+				WriteRoots: []WritableRoot{
+					{Root: workspace, ProtectedMetadataNames: []string{".qg"}},
+					{Root: hostTemp},
+				},
+			},
+			Network: NetworkPolicy{Mode: NetworkDeny},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildWindowsACLPlan: %v", err)
+	}
+	for _, entry := range plan.Entries {
+		key := windowsCapabilityPathKey(entry.Path)
+		if key == windowsCapabilityPathKey(hostTemp) && (entry.Action == WindowsACLAllowWrite || entry.Action == WindowsACLAllowRead) {
+			if !entry.NoPropagateExisting {
+				t.Fatalf("host temp ACL entry %#v has NoPropagateExisting=false, want true", entry)
+			}
+		}
+		if key == windowsCapabilityPathKey(workspace) && entry.NoPropagateExisting {
+			t.Fatalf("workspace ACL entry %#v has NoPropagateExisting=true, want false", entry)
+		}
+	}
+
+	// 3. If the workspace root itself IS TEMP, it must keep full propagation.
+	sameRootProfile := PermissionProfileFromPolicyForGOOS(hostTemp, DefaultPolicy(), nil, "windows")
+	for _, root := range sameRootProfile.FileSystem.WriteRoots {
+		if windowsCapabilityPathKey(normalizeProfilePath(root.Root)) == windowsCapabilityPathKey(resolvedTemp) && root.NoPropagateExisting {
+			t.Fatalf("workspace == TEMP root %q has NoPropagateExisting=true, want false", root.Root)
+		}
+	}
+
+	// 4. Duplicate entries fail safe: full propagation wins if either requires it.
+	deduped := dedupeWindowsACLEntries([]WindowsACLEntry{
+		{Action: WindowsACLAllowWrite, Path: hostTemp, Capability: "S-1-5-21-1-2-3-4", NoPropagateExisting: true},
+		{Action: WindowsACLAllowWrite, Path: hostTemp, Capability: "S-1-5-21-1-2-3-4", NoPropagateExisting: false},
+	})
+	if len(deduped) != 1 || deduped[0].NoPropagateExisting {
+		t.Fatalf("dedupeWindowsACLEntries = %#v, want 1 entry with NoPropagateExisting=false", deduped)
+	}
+}
