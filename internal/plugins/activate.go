@@ -437,6 +437,10 @@ func mapHookEvent(event HookEvent) (hooks.Event, bool) {
 		return hooks.EventSessionStart, true
 	case HookSessionEnd:
 		return hooks.EventSessionEnd, true
+	case HookPermissionRequest:
+		return hooks.EventPermissionRequest, true
+	case HookAskUser:
+		return hooks.EventAskUser, true
 	default:
 		return "", false
 	}

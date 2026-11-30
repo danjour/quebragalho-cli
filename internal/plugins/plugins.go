@@ -42,6 +42,9 @@ const (
 	HookAfterTool    HookEvent = "afterTool"
 	HookSessionStart HookEvent = "sessionStart"
 	HookSessionEnd   HookEvent = "sessionEnd"
+
+	HookPermissionRequest HookEvent = "permissionRequest"
+	HookAskUser           HookEvent = "askUser"
 )
 
 type Root struct {
@@ -923,10 +926,10 @@ func parseHookEvent(raw any, field string) (HookEvent, error) {
 	}
 	event := HookEvent(strings.TrimSpace(text))
 	switch event {
-	case HookBeforeTool, HookAfterTool, HookSessionStart, HookSessionEnd:
+	case HookBeforeTool, HookAfterTool, HookSessionStart, HookSessionEnd, HookPermissionRequest, HookAskUser:
 		return event, nil
 	default:
-		return "", ManifestError{FieldPath: field, Message: "Expected beforeTool, afterTool, sessionStart, or sessionEnd."}
+		return "", ManifestError{FieldPath: field, Message: "Expected beforeTool, afterTool, sessionStart, sessionEnd, permissionRequest, or askUser."}
 	}
 }
 

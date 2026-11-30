@@ -481,3 +481,34 @@ func TestFormatListPortuguese(t *testing.T) {
 		})
 	}
 }
+
+func TestUserInputHookEventsLoadAndSelect(t *testing.T) {
+	dir := t.TempDir()
+	projectConfigPath := filepath.Join(dir, "hooks.json")
+	writeHookJSON(t, projectConfigPath, map[string]any{
+		"hooks": []any{
+			map[string]any{"id": "qg.perm", "event": "permissionRequest", "command": "node"},
+			map[string]any{"id": "qg.ask", "event": "askUser", "command": "node"},
+		},
+	})
+
+	result, err := LoadConfig(LoadOptions{
+		UserConfigPath:    filepath.Join(dir, "missing-user-hooks.json"),
+		ProjectConfigPath: projectConfigPath,
+	})
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if got := hookIDs(Select(result.Config, SelectInput{Event: EventPermissionRequest})); !reflect.DeepEqual(got, []string{"qg.perm"}) {
+		t.Fatalf("permissionRequest selection = %#v", got)
+	}
+	if got := hookIDs(Select(result.Config, SelectInput{Event: EventAskUser})); !reflect.DeepEqual(got, []string{"qg.ask"}) {
+		t.Fatalf("askUser selection = %#v", got)
+	}
+	if blocksOn(EventPermissionRequest) || blocksOn(EventAskUser) {
+		t.Fatal("permissionRequest and askUser hooks are advisory and must never block")
+	}
+	if !IsValidEvent(EventPermissionRequest) || !IsValidEvent(EventAskUser) {
+		t.Fatal("new events must be recognized by IsValidEvent")
+	}
+}
