@@ -3,15 +3,23 @@
 package sandbox
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// procSetKernelObjectSecurity writes a security descriptor directly to an open
+// handle (via NtSetSecurityObject) without SetSecurityInfo's recursive
+// user-mode propagation across existing descendants.
+var procSetKernelObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("SetKernelObjectSecurity")
 
 const windowsFileDeleteChild windows.ACCESS_MASK = 0x00000040
 
@@ -26,15 +34,17 @@ type windowsACLPathGroup struct {
 	Path string
 	// Anchor is the write root Path was derived from, empty when the operator
 	// named the path. See verifyWindowsACLHandleUnderAnchor.
-	Anchor      string
-	Entries     []WindowsACLEntry
-	Materialize bool
+	Anchor              string
+	Entries             []WindowsACLEntry
+	Materialize         bool
+	NoPropagateExisting bool
 }
 
 type windowsACLSnapshot struct {
-	Path         string
-	Descriptor   *windows.SECURITY_DESCRIPTOR
-	Materialized bool
+	Path                string
+	Descriptor          *windows.SECURITY_DESCRIPTOR
+	Materialized        bool
+	NoPropagateExisting bool
 }
 
 func applyWindowsACLPlan(plan WindowsACLPlan) (func() error, error) {
@@ -67,11 +77,18 @@ func groupWindowsACLPlanByPath(plan WindowsACLPlan) []windowsACLPathGroup {
 		}
 		group := byPath[key]
 		if group == nil {
-			group = &windowsACLPathGroup{Path: entry.Path}
+			group = &windowsACLPathGroup{
+				Path:                entry.Path,
+				NoPropagateExisting: true,
+			}
 			byPath[key] = group
 		}
 		group.Entries = append(group.Entries, entry)
 		group.Materialize = group.Materialize || entry.Materialize
+		// Only skip retroactive propagation when EVERY entry in the group opts
+		// in. A single entry needing propagation (such as a workspace allow or
+		// a deny on the same directory) keeps full SetSecurityInfo propagation.
+		group.NoPropagateExisting = group.NoPropagateExisting && entry.NoPropagateExisting
 		// One path is derived from at most one root, so the first anchor seen is
 		// the anchor. Taking it rather than overwriting keeps a later
 		// operator-named duplicate of the same path from clearing it.
@@ -169,15 +186,93 @@ func applyWindowsACLPathGroup(group windowsACLPathGroup) (windowsACLSnapshot, bo
 	} else {
 		nextDACL = baseDACL
 	}
-	if err := windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, nextDACL, nil); err != nil {
-		return fail(fmt.Errorf("apply windows ACL for %s: %w", path, err))
+	// Skip writing an unchanged DACL so repeat applies on an already-granted
+	// directory do not trigger a redundant SetSecurityInfo subtree walk.
+	if !materialized && windowsACLsEqual(oldDACL, nextDACL) {
+		_ = windows.CloseHandle(handle)
+		return windowsACLSnapshot{}, false, nil
+	}
+	noPropagateExisting := group.NoPropagateExisting && isDir
+	if noPropagateExisting {
+		if err := setWindowsKernelObjectDACL(handle, descriptor, nextDACL); err != nil {
+			return fail(fmt.Errorf("apply windows ACL for %s: %w", path, err))
+		}
+	} else {
+		if err := windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, nextDACL, nil); err != nil {
+			return fail(fmt.Errorf("apply windows ACL for %s: %w", path, err))
+		}
 	}
 	// The apply is committed; the retained descriptor is the rollback baseline.
 	// The handle has served its purpose (read+write bound to one object) and is
 	// closed now — rollback re-opens no-follow rather than holding a handle for
 	// the whole sandbox lifetime, since one caller discards the rollback closure.
 	_ = windows.CloseHandle(handle)
-	return windowsACLSnapshot{Path: path, Descriptor: descriptor, Materialized: materialized}, true, nil
+	return windowsACLSnapshot{
+		Path:                path,
+		Descriptor:          descriptor,
+		Materialized:        materialized,
+		NoPropagateExisting: noPropagateExisting,
+	}, true, nil
+}
+
+// setWindowsKernelObjectDACL writes nextDACL onto handle's own security
+// descriptor via SetKernelObjectSecurity (NtSetSecurityObject), preserving
+// DACL inheritance control flags from oldDesc without retroactively walking
+// existing directory descendants. New children still inherit any OI|CI ACEs
+// automatically through NTFS.
+func setWindowsKernelObjectDACL(handle windows.Handle, oldDesc *windows.SECURITY_DESCRIPTOR, nextDACL *windows.ACL) error {
+	sd, err := windows.NewSecurityDescriptor()
+	if err != nil {
+		return fmt.Errorf("create security descriptor: %w", err)
+	}
+	if err := sd.SetDACL(nextDACL, true, false); err != nil {
+		return fmt.Errorf("set security descriptor DACL: %w", err)
+	}
+	if oldDesc != nil {
+		if ctrl, _, err := oldDesc.Control(); err == nil {
+			const mask = windows.SE_DACL_PROTECTED | windows.SE_DACL_AUTO_INHERITED | windows.SE_DACL_AUTO_INHERIT_REQ
+			bits := ctrl & mask
+			if bits&windows.SE_DACL_AUTO_INHERITED != 0 {
+				// NtSetSecurityObject only preserves SE_DACL_AUTO_INHERITED when
+				// SE_DACL_AUTO_INHERIT_REQ is also set on the input descriptor.
+				bits |= windows.SE_DACL_AUTO_INHERIT_REQ
+			}
+			if err := sd.SetControl(mask, bits); err != nil {
+				return fmt.Errorf("preserve security descriptor control bits: %w", err)
+			}
+		}
+	}
+	result, _, callErr := procSetKernelObjectSecurity.Call(
+		uintptr(handle),
+		uintptr(windows.DACL_SECURITY_INFORMATION),
+		uintptr(unsafe.Pointer(sd)),
+	)
+	runtime.KeepAlive(sd)
+	runtime.KeepAlive(nextDACL)
+	runtime.KeepAlive(oldDesc)
+	if result == 0 {
+		if callErr != syscall.Errno(0) {
+			return fmt.Errorf("SetKernelObjectSecurity: %w", callErr)
+		}
+		return errors.New("SetKernelObjectSecurity failed")
+	}
+	return nil
+}
+
+// windowsACLsEqual reports whether two DACLs are byte-identical.
+func windowsACLsEqual(a, b *windows.ACL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	sizeA := (*windowsACLHeader)(unsafe.Pointer(a)).AclSize
+	sizeB := (*windowsACLHeader)(unsafe.Pointer(b)).AclSize
+	if sizeA != sizeB || sizeA < uint16(unsafe.Sizeof(windowsACLHeader{})) {
+		return false
+	}
+	return bytes.Equal(
+		unsafe.Slice((*byte)(unsafe.Pointer(a)), int(sizeA)),
+		unsafe.Slice((*byte)(unsafe.Pointer(b)), int(sizeB)),
+	)
 }
 
 // openWindowsACLTarget opens path for reading and rewriting its DACL without
@@ -625,8 +720,14 @@ func rollbackWindowsACLSnapshots(snapshots []windowsACLSnapshot) error {
 			errs = append(errs, fmt.Errorf("re-open windows ACL target %s for rollback: %w", snapshot.Path, err))
 			continue
 		}
-		if err := windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-			errs = append(errs, fmt.Errorf("rollback windows ACL for %s: %w", snapshot.Path, err))
+		if snapshot.NoPropagateExisting {
+			if err := setWindowsKernelObjectDACL(handle, snapshot.Descriptor, dacl); err != nil {
+				errs = append(errs, fmt.Errorf("rollback windows ACL for %s: %w", snapshot.Path, err))
+			}
+		} else {
+			if err := windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+				errs = append(errs, fmt.Errorf("rollback windows ACL for %s: %w", snapshot.Path, err))
+			}
 		}
 		_ = windows.CloseHandle(handle)
 	}

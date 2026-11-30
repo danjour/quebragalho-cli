@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -39,6 +40,14 @@ type WindowsACLEntry struct {
 	// creates going forward), which is why direct-only denies must set this
 	// flag rather than rely on inheritance.
 	NoInherit bool `json:"noInherit,omitempty"`
+	// NoPropagateExisting keeps the ACE inheritable (OI|CI) on the target
+	// directory so NEW files and subdirectories inherit it automatically via
+	// NTFS, while writing only the directory's own security descriptor instead
+	// of letting SetSecurityInfo walk every pre-existing descendant. Used for
+	// shared host temp roots (%TEMP%/%TMP%), which can hold tens of thousands
+	// of unrelated files whose retroactive ACL propagation stalls commands
+	// past short deadlines (such as the 30s hook timeout).
+	NoPropagateExisting bool `json:"noPropagateExisting,omitempty"`
 	// Anchor is the write root Path was DERIVED from, for the paths this
 	// package constructs rather than the operator naming. The apply requires
 	// the object it finally opens to still live under it, so a reparse point
@@ -64,18 +73,20 @@ func BuildWindowsACLPlan(config WindowsSandboxCommandConfig) (WindowsACLPlan, er
 	for _, capability := range writeCapabilities {
 		entries = append(entries, []WindowsACLEntry{
 			{
-				Action:     WindowsACLAllowWrite,
-				Path:       capability.Root,
-				Capability: capability.SID,
+				Action:              WindowsACLAllowWrite,
+				Path:                capability.Root,
+				Capability:          capability.SID,
+				NoPropagateExisting: capability.NoPropagateExisting,
 			},
 			// The fully restricted token (DenyRead profiles) checks reads
 			// against the restricted list too, so the workspace needs an
 			// explicit read grant or nothing inside it opens. Inert under
 			// WRITE_RESTRICTED, where reads pass via the user identity.
 			{
-				Action:     WindowsACLAllowRead,
-				Path:       capability.Root,
-				Capability: capability.SID,
+				Action:              WindowsACLAllowRead,
+				Path:                capability.Root,
+				Capability:          capability.SID,
+				NoPropagateExisting: capability.NoPropagateExisting,
 			},
 		}...)
 		for _, path := range capability.MaterializedWriteDenyPaths {
@@ -197,6 +208,7 @@ func windowsSandboxOwnedMetadataName(name string) bool {
 type windowsWriteRootCapability struct {
 	Root                    string
 	SID                     string
+	NoPropagateExisting     bool
 	ProtectedWriteDenyPaths []string
 	// MaterializedWriteDenyPaths are denies derived from ProtectedMetadataNames
 	// (.qg, .agents). Unlike operator-named ReadOnlySubpaths (which keep
@@ -206,6 +218,7 @@ type windowsWriteRootCapability struct {
 }
 
 func windowsWriteRootCapabilities(config WindowsSandboxCommandConfig) ([]windowsWriteRootCapability, error) {
+	tempKeys := windowsDefaultTempRootKeys()
 	out := make([]windowsWriteRootCapability, 0, len(config.PermissionProfile.FileSystem.WriteRoots))
 	for _, root := range config.PermissionProfile.FileSystem.WriteRoots {
 		rootPath := strings.TrimSpace(root.Root)
@@ -232,14 +245,54 @@ func windowsWriteRootCapabilities(config WindowsSandboxCommandConfig) ([]windows
 				}
 			}
 		}
+		noPropagate := root.NoPropagateExisting ||
+			(!windowsRootMatchesWorkspace(rootPath, config.WorkspaceRoots) && isWindowsDefaultTempRoot(rootPath, tempKeys))
 		out = append(out, windowsWriteRootCapability{
 			Root:                       rootPath,
 			SID:                        sid,
+			NoPropagateExisting:        noPropagate,
 			ProtectedWriteDenyPaths:    protected,
 			MaterializedWriteDenyPaths: materialized,
 		})
 	}
 	return out, nil
+}
+
+// windowsDefaultTempRootKeys returns the canonicalized Windows path keys for
+// the host's TEMP/TMP directories. It reads only the Windows temp env vars so
+// cross-platform unit tests on Unix never treat /tmp as a Windows temp root.
+func windowsDefaultTempRootKeys() map[string]struct{} {
+	candidates := defaultTempWriteRootCandidatesForGOOS("windows", os.Getenv)
+	if len(candidates) == 0 {
+		return nil
+	}
+	keys := make(map[string]struct{}, len(candidates)*2)
+	for _, candidate := range candidates {
+		if key := windowsCapabilityPathKey(candidate); key != "" {
+			keys[key] = struct{}{}
+		}
+		if resolved := normalizeProfilePath(candidate); resolved != "" {
+			if key := windowsCapabilityPathKey(resolved); key != "" {
+				keys[key] = struct{}{}
+			}
+		}
+	}
+	return keys
+}
+
+func isWindowsDefaultTempRoot(path string, tempKeys map[string]struct{}) bool {
+	if len(tempKeys) == 0 || strings.TrimSpace(path) == "" {
+		return false
+	}
+	if _, ok := tempKeys[windowsCapabilityPathKey(path)]; ok {
+		return true
+	}
+	if resolved := normalizeProfilePath(path); resolved != "" {
+		if _, ok := tempKeys[windowsCapabilityPathKey(resolved)]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func windowsCapabilitySIDForWriteRoot(config WindowsSandboxCommandConfig, root string) (string, error) {
@@ -351,8 +404,10 @@ func dedupeWindowsACLEntries(entries []WindowsACLEntry) []WindowsACLEntry {
 		if index, ok := seen[key]; ok {
 			// The same deny can reach the plan twice (operator-named and
 			// metadata-derived). Keep the stronger shape: a duplicate must
-			// never disarm materialization the metadata deny relies on.
+			// never disarm materialization the metadata deny relies on, nor
+			// drop full propagation if either entry requires it.
 			out[index].Materialize = out[index].Materialize || entry.Materialize
+			out[index].NoPropagateExisting = out[index].NoPropagateExisting && entry.NoPropagateExisting
 			continue
 		}
 		seen[key] = len(out)
