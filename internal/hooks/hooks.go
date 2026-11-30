@@ -29,6 +29,11 @@ const (
 	EventSessionEnd      Event = "sessionEnd"
 	EventSpecialistStart Event = "specialistStart"
 	EventSpecialistStop  Event = "specialistStop"
+	// EventPermissionRequest and EventAskUser are advisory: they fire just before
+	// QG waits on the user (a tool approval or an ask_user question) so a host
+	// such as an IDE can tell that the agent is blocked on input.
+	EventPermissionRequest Event = "permissionRequest"
+	EventAskUser           Event = "askUser"
 )
 
 const (
@@ -891,7 +896,7 @@ func requiredID(obj map[string]any, field string) (string, error) {
 
 // KnownEvents returns the hook events QG recognizes, in dispatch order.
 func KnownEvents() []Event {
-	return []Event{EventBeforeTool, EventAfterTool, EventSessionStart, EventSessionEnd, EventSpecialistStart, EventSpecialistStop}
+	return []Event{EventBeforeTool, EventAfterTool, EventSessionStart, EventSessionEnd, EventSpecialistStart, EventSpecialistStop, EventPermissionRequest, EventAskUser}
 }
 
 // IsValidEvent reports whether event is one QG recognizes.
@@ -911,7 +916,7 @@ func parseEvent(raw any, field string) (Event, error) {
 	}
 	event := Event(strings.TrimSpace(text))
 	if !IsValidEvent(event) {
-		return "", manifestError{fieldPath: field, message: "Expected beforeTool, afterTool, sessionStart, sessionEnd, specialistStart, or specialistStop."}
+		return "", manifestError{fieldPath: field, message: "Expected beforeTool, afterTool, sessionStart, sessionEnd, specialistStart, specialistStop, permissionRequest, or askUser."}
 	}
 	return event, nil
 }

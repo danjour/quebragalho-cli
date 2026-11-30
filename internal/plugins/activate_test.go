@@ -611,6 +611,9 @@ func TestActivateHookEventMappingCoversAllEvents(t *testing.T) {
 		HookAfterTool:    hooks.EventAfterTool,
 		HookSessionStart: hooks.EventSessionStart,
 		HookSessionEnd:   hooks.EventSessionEnd,
+
+		HookPermissionRequest: hooks.EventPermissionRequest,
+		HookAskUser:           hooks.EventAskUser,
 	}
 	for pluginEvent, want := range cases {
 		got, ok := mapHookEvent(pluginEvent)

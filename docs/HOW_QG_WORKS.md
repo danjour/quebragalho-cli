@@ -90,7 +90,7 @@ most of them attach to the same spine:
 | Project/user guidelines, skills, specialists context | Prompt construction | What instructions and available capabilities the model sees. |
 | Tool registry, MCP, plugins, local-control helpers | Capability layer | Which actions the model may request. |
 | Permission policy, sandbox, command-prefix grants | Tool execution | Whether a requested action can run, needs approval, or is denied. |
-| Hooks | Tool lifecycle | Optional before/after observers or blockers around tool calls. |
+| Hooks | Tool lifecycle | Optional before/after observers or blockers around tool calls, plus advisory `sessionStart`/`sessionEnd` and `permissionRequest`/`askUser` events fired before QG waits for the user. |
 | Sessions, checkpoints, compaction metadata | Event persistence/context | What can be resumed, forked, rewound, or summarized for later turns. |
 | Stream-JSON | Surface layer | How the same runtime events are emitted for automation instead of rendered in the TUI. |
 
@@ -765,7 +765,7 @@ flowchart TD
   multi-root skill tool: primary QG skills dir, optional `~/.agents/skills`,
   then plugin skill roots (earlier wins). `internal/skills` owns that merge via
   `LoadFromRoots`; single-root `Load` remains for install/write.
-- **Hooks** can observe or block tool lifecycle events.
+- **Hooks** can observe or block tool lifecycle events, and are notified (advisory only) just before QG waits on a permission prompt (`permissionRequest`) or an `ask_user` question (`askUser`).
 
 ## End-to-End Data Flow
 

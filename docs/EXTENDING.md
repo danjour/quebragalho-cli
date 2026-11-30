@@ -204,10 +204,14 @@ Events the agent emits (in dispatch order):
 | --- | --- | --- |
 | `beforeTool` | A tool is about to run | yes (tool name) |
 | `afterTool` | A tool just returned | yes (tool name) |
-| `sessionStart` | A session begins | no |
+| `sessionStart` | A session begins; the payload carries the run's `prompt` | no |
 | `sessionEnd` | A session ends | no |
 | `specialistStart` | A sub-agent is spawned | yes (specialist name) |
 | `specialistStop` | A sub-agent ends | yes (specialist name) |
+| `permissionRequest` | Just before QG waits for the user to approve a tool call | no |
+| `askUser` | Just before QG waits for the user to answer an `ask_user` question | no |
+
+`permissionRequest` and `askUser` are advisory, like the lifecycle events: a non-zero exit never blocks or answers the prompt, and they are skipped in plan mode. They exist so an IDE or terminal host can tell that the agent is waiting on input. The `permissionRequest` payload carries `event`, `sessionId`, `cwd`, `toolCallId`, `tool`, `permission`, `permissionMode`, `risk`, `reason`, and `scope` (not the tool arguments; `beforeTool` already sends those). The `askUser` payload carries `event`, `sessionId`, `cwd`, `toolCallId`, `header`, and `questions` (the question text only). Plugin manifests may declare both events.
 
 A hook's exit code decides what happens next: `0` continues, non-zero blocks the tool call (`beforeTool`) or surfaces an error (`afterTool`). Hook execution is recorded in the audit log; the audit is reachable from the agent's view of past actions, not from a dedicated `qg doctor` check.
 

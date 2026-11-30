@@ -300,7 +300,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	// first provider call: a kill before any step still resumes exact, with
 	// the user's message already in the snapshot.
 	emitStep()
-	dispatchSessionStart(ctx, options)
+	dispatchSessionStart(ctx, options, prompt)
 	defer func() {
 		// Use a context detached from ctx's cancellation: on Esc/Ctrl+C the run
 		// context is already canceled by the time this defer runs, and a canceled
@@ -2032,7 +2032,7 @@ func dispatchAfterTool(ctx context.Context, options Options, call ToolCall, args
 // dispatchSessionStart runs configured sessionStart hooks once before the first
 // model turn. Lifecycle hooks are advisory: dispatcher failures are audited but
 // never block the run.
-func dispatchSessionStart(ctx context.Context, options Options) {
+func dispatchSessionStart(ctx context.Context, options Options, prompt string) {
 	if options.Hooks == nil || hooksSuppressed(options) {
 		return
 	}
@@ -2047,6 +2047,59 @@ func dispatchSessionStart(ctx context.Context, options Options) {
 			"depth":        options.Depth,
 			"tag":          options.Tag,
 			"sessionTitle": options.SessionTitle,
+			"prompt":       prompt,
+		},
+	})
+}
+
+// dispatchPermissionRequest runs configured permissionRequest hooks just before
+// the loop blocks on the user's approval. Like the lifecycle hooks it is
+// advisory: it never blocks or alters the prompt, and the payload carries the
+// request's classification but not its args, which beforeTool already sees.
+func dispatchPermissionRequest(ctx context.Context, options Options, request PermissionRequest) {
+	if options.Hooks == nil || hooksSuppressed(options) {
+		return
+	}
+	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
+		Event:      hooks.EventPermissionRequest,
+		ToolName:   request.ToolName,
+		ToolCallID: request.ToolCallID,
+		Payload: map[string]any{
+			"event":          string(hooks.EventPermissionRequest),
+			"sessionId":      options.SessionID,
+			"cwd":            options.Cwd,
+			"toolCallId":     request.ToolCallID,
+			"tool":           request.ToolName,
+			"permission":     request.Permission,
+			"permissionMode": string(request.PermissionMode),
+			"risk":           request.Risk,
+			"reason":         request.Reason,
+			"scope":          request.Scope,
+		},
+	})
+}
+
+// dispatchAskUser runs configured askUser hooks just before the loop blocks on
+// the user's answers to an ask_user call. Advisory like dispatchPermissionRequest;
+// only the question text is sent, never the option lists or recommendations.
+func dispatchAskUser(ctx context.Context, options Options, request AskUserRequest) {
+	if options.Hooks == nil || hooksSuppressed(options) {
+		return
+	}
+	questions := make([]string, 0, len(request.Questions))
+	for _, question := range request.Questions {
+		questions = append(questions, question.Question)
+	}
+	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
+		Event:      hooks.EventAskUser,
+		ToolCallID: request.ToolCallID,
+		Payload: map[string]any{
+			"event":      string(hooks.EventAskUser),
+			"sessionId":  options.SessionID,
+			"cwd":        options.Cwd,
+			"toolCallId": request.ToolCallID,
+			"header":     request.Header,
+			"questions":  questions,
 		},
 	})
 }
@@ -2185,6 +2238,7 @@ func executeAskUser(ctx context.Context, registry *tools.Registry, call ToolCall
 		Header:     strings.TrimSpace(header),
 		Questions:  toAgentAskUserQuestions(questions),
 	}
+	dispatchAskUser(ctx, options, request)
 	response, err := options.OnAskUser(ctx, request)
 	if err != nil {
 		// A canceled / timed-out prompt must ABORT the run (return the error), not
@@ -2333,6 +2387,7 @@ func requestPermission(ctx context.Context, request PermissionRequest, options O
 	if options.OnPermissionRequest == nil {
 		return PermissionDecision{Action: PermissionDecisionDeny, Reason: request.Reason}, nil
 	}
+	dispatchPermissionRequest(ctx, options, request)
 	permSpan := options.Trace.Span(trace.SpanPermissionWait)
 	decision, err := options.OnPermissionRequest(ctx, request)
 	permSpan.End()

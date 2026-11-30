@@ -296,7 +296,7 @@ func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 		return options, false, execUsageError{"qg hooks add exige --event"}
 	}
 	if !hooks.IsValidEvent(options.def.Event) {
-		return options, false, execUsageError{fmt.Sprintf("valor inválido para --event: %q; valores válidos: beforeTool, afterTool, sessionStart, sessionEnd, specialistStart, specialistStop", options.def.Event)}
+		return options, false, execUsageError{fmt.Sprintf("valor inválido para --event: %q; valores válidos: beforeTool, afterTool, sessionStart, sessionEnd, specialistStart, specialistStop, permissionRequest, askUser", options.def.Event)}
 	}
 	if strings.TrimSpace(options.def.Command) == "" {
 		return options, false, execUsageError{"qg hooks add exige --command"}
@@ -313,7 +313,7 @@ func writeHooksAddHelp(w io.Writer) error {
 
 Eventos:
   beforeTool, afterTool, sessionStart, sessionEnd,
-  specialistStart, specialistStop
+  specialistStart, specialistStop, permissionRequest, askUser
 
 Opções:
       --event <event>        Evento do hook (obrigatório)
