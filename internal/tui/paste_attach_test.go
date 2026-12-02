@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -71,7 +72,10 @@ func TestFileURLPasteVariants(t *testing.T) {
 	stubClipboardContent(t, clipboardStub{})
 
 	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
-	updated, _ := m.Update(testPaste("file://localhost" + img))
+	// Autoridade exige separador: "file://localhost" + caminho nativo vira
+	// file://localhostC:\... no Windows, que o conversor rejeita (correto).
+	// A forma canônica mantém o "/" e usa barras da URI.
+	updated, _ := m.Update(testPaste("file://localhost/" + strings.TrimPrefix(filepath.ToSlash(img), "/")))
 	if got := updated.(model); len(got.pendingImages) != 1 {
 		t.Fatalf("file://localhost não anexou: %d pendentes", len(got.pendingImages))
 	}
