@@ -120,7 +120,13 @@ func readClipboardImageWindows() ([]byte, error) {
 	// PowerShell stdout can't reliably emit raw binary — $ms.ToArray() prints
 	// a .NET byte array as space-separated text, not raw bytes. A temp file
 	// is the correct binary-safe path.
-	tmpFile, err := os.CreateTemp("", "qg-clipboard-*.png")
+	// O PNG vai para o ClipboardTempDir privado (0700), como o resto do
+	// pacote, nunca para o temp compartilhado.
+	dir, err := ClipboardTempDir()
+	if err != nil {
+		return nil, nil
+	}
+	tmpFile, err := os.CreateTemp(dir, "qg-clipboard-*.png")
 	if err != nil {
 		return nil, nil
 	}
@@ -140,12 +146,21 @@ func readClipboardImageWindows() ([]byte, error) {
 		}
 		return nil, nil
 	}
+	// O PowerShell reescreve o arquivo ao salvar, então a permissão 0600 é
+	// aplicada depois da escrita, não só na criação.
+	if err := clipboardChmod(tmpPath, 0o600); err != nil {
+		return nil, nil
+	}
 	data, err := os.ReadFile(tmpPath)
 	if err != nil || len(data) == 0 {
 		return nil, nil
 	}
 	return data, nil
 }
+
+// clipboardChmod aplica o 0600 pós-escrita do PNG do Windows. Var para o
+// teste conferir o modo pedido sem disputar a remoção do temporário.
+var clipboardChmod = os.Chmod
 
 // readClipboardImageDarwin lê a imagem pela mesma execução única do paste. Aqui
 // arquivos copiados não suprimem a imagem: quem chama pede imagem de propósito.
