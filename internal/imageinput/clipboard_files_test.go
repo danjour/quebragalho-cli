@@ -3,6 +3,7 @@ package imageinput
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -11,18 +12,31 @@ import (
 // gerenciador de arquivos chega como "file:///home/u/foto%20nova.png" e nunca
 // resolve para um anexo.
 func TestClipboardFileURLToPath(t *testing.T) {
-	cases := []struct {
+	type urlCase struct {
 		name   string
 		uri    string
 		want   string
 		wantOK bool
-	}{
-		{name: "uri simples", uri: "file:///home/u/foto.png", want: "/home/u/foto.png", wantOK: true},
-		{name: "espaco escapado", uri: "file:///home/u/foto%20nova.png", want: "/home/u/foto nova.png", wantOK: true},
-		{name: "localhost", uri: "file://localhost/home/u/foto.png", want: "/home/u/foto.png", wantOK: true},
-		{name: "http nao e arquivo", uri: "https://example.com/foto.png", wantOK: false},
-		{name: "texto puro nao e uri", uri: "/home/u/foto.png", wantOK: false},
-		{name: "vazio", uri: "", wantOK: false},
+	}
+	cases := []urlCase{
+		{name: "http nao e arquivo", uri: "https://example.com/foto.png"},
+		{name: "texto puro nao e uri", uri: "/home/u/foto.png"},
+		{name: "vazio", uri: ""},
+	}
+	if runtime.GOOS == "windows" {
+		// URIs de unidade: file:///C:/... decodifica com barra inicial sem
+		// volume, que o conversor tira antes da letra de unidade.
+		cases = append(cases,
+			urlCase{name: "unidade simples", uri: "file:///C:/Users/u/foto.png", want: "C:/Users/u/foto.png", wantOK: true},
+			urlCase{name: "espaco escapado", uri: "file:///C:/Users/u/foto%20nova.png", want: "C:/Users/u/foto nova.png", wantOK: true},
+			urlCase{name: "localhost", uri: "file://localhost/C:/Users/u/foto.png", want: "C:/Users/u/foto.png", wantOK: true},
+		)
+	} else {
+		cases = append(cases,
+			urlCase{name: "uri simples", uri: "file:///home/u/foto.png", want: "/home/u/foto.png", wantOK: true},
+			urlCase{name: "espaco escapado", uri: "file:///home/u/foto%20nova.png", want: "/home/u/foto nova.png", wantOK: true},
+			urlCase{name: "localhost", uri: "file://localhost/home/u/foto.png", want: "/home/u/foto.png", wantOK: true},
+		)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,8 +68,13 @@ func TestWriteClipboardTempPrivateDir(t *testing.T) {
 	if got := filepath.Dir(path); got != mustClipboardTempDir(t) {
 		t.Fatalf("temporário fora da pasta privada do qg: %q", got)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("temporário com permissão aberta: %v (err=%v)", info, err)
+	if runtime.GOOS != "windows" {
+		// Bits de modo Unix não existem no Windows (ACLs não aparecem no
+		// FileMode): lá valem a pasta privada e o conteúdo íntegro, já
+		// conferidos neste teste.
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("temporário com permissão aberta: %v (err=%v)", info, err)
+		}
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != string(png) {
 		t.Fatalf("conteúdo do temporário divergiu (err=%v)", err)

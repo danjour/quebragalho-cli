@@ -3,70 +3,93 @@ package media
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// fakeFFmpeg registra argv e responde conforme a chamada: saída JSON de
-// probe quando pedem show_entries; stderr de "ffmpeg -i" para fallback;
-// cria os quadros pedidos na extração (N arquivos mínimos no padrão dado).
-var fakeFFmpegScript = `#!/usr/bin/env sh
-printf '%s\n' "$@" >> "$FAKE_FFMPEG_LOG"
-# sleep sem herdar os pipes: senao o Output() do Go espera o EOF deles
-# ate o sleep terminar, mesmo com o shell ja morto pelo contexto.
-sleep "${FAKE_FFMPEG_SLEEP:-0}" </dev/null >/dev/null 2>&1
-for a in "$@"; do
-  if [ "$a" = "-show_entries" ]; then
-    echo '{"format": {"duration": "7.300000"}, "streams": [{"width": 1920, "height": 1080}]}'
-    exit 0
-  fi
-done
-if [ "$1" = "-i" ] && [ "$#" = "2" ]; then
-  echo "ffmpeg version n8.1" >&2
-  echo "  Duration: 00:00:03.50, start: 0.000000, bitrate: 1 kb/s" >&2
-  echo "  Stream #0:0: Video: h264, yuv420p, 640x480 [SAR 1:1 DAR 4:3], 30 fps" >&2
-  exit 0
-fi
-frames=0
-pattern=""
-prev=""
-for a in "$@"; do
-  if [ "$prev" = "-frames:v" ]; then frames="$a"; fi
-  prev="$a"
-  pattern="$a"
-done
-if [ "$frames" -gt 0 ] 2>/dev/null; then
-  i=1
-  while [ "$i" -le "$frames" ]; do
-    # Sem sed de propósito: o teste pode rodar com PATH só com o falso.
-    out=$(printf "$pattern" "$i")
-    printf '\377\330\377\331' > "$out"
-    i=$((i + 1))
-  done
-fi
-exit 0
-`
+// fakeFFmpegEnv marca o binário de teste reexecutado como falso ffmpeg/
+// ffprobe. Scripts sh não executam no Windows, então o falso é o próprio
+// binário de teste (padrão TestXxxHelperProcess), com o comportamento
+// chaveado pelo argv igual ao do script antigo: -show_entries responde o
+// JSON do probe, "-i arquivo" responde o stderr do fallback do ffmpeg, e o
+// resto materializa N quadros mínimos no padrão frame%03d.jpg.
+const fakeFFmpegEnv = "QG_MEDIA_FAKE_FFMPEG"
 
-func writeFakeFFmpeg(t *testing.T, dir, name string) string {
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeFFmpegEnv) == "1" {
+		os.Exit(runFakeFFmpeg(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+// fakeFFmpegPath devolve o binário de teste como falso ffmpeg e ffprobe. O
+// modo helper viaja no ambiente (herdado pelo filho), então o mesmo caminho
+// serve para os dois binários: o comportamento depende só do argv.
+func fakeFFmpegPath(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(fakeFFmpegScript), 0o755); err != nil {
+	t.Setenv(fakeFFmpegEnv, "1")
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return exe
+}
+
+func runFakeFFmpeg(argv []string) int {
+	if log := os.Getenv("FAKE_FFMPEG_LOG"); log != "" {
+		if f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			for _, a := range argv {
+				_, _ = f.WriteString(a + "\n")
+			}
+			_ = f.Close()
+		}
+	}
+	// Processo único (sem filhos): dormir com os pipes do pai é seguro —
+	// não há herdeiros para segurar o EOF após o kill do contexto.
+	if secs, _ := strconv.Atoi(os.Getenv("FAKE_FFMPEG_SLEEP")); secs > 0 {
+		time.Sleep(time.Duration(secs) * time.Second)
+	}
+	for _, a := range argv {
+		if a == "-show_entries" {
+			_, _ = os.Stdout.WriteString(`{"format": {"duration": "7.300000"}, "streams": [{"width": 1920, "height": 1080}]}` + "\n")
+			return 0
+		}
+	}
+	if len(argv) == 2 && argv[0] == "-i" {
+		_, _ = os.Stderr.WriteString("ffmpeg version n8.1\n" +
+			"  Duration: 00:00:03.50, start: 0.000000, bitrate: 1 kb/s\n" +
+			"  Stream #0:0: Video: h264, yuv420p, 640x480 [SAR 1:1 DAR 4:3], 30 fps\n")
+		return 0
+	}
+	frames := 0
+	pattern := ""
+	for i, a := range argv {
+		if a == "-frames:v" && i+1 < len(argv) {
+			frames, _ = strconv.Atoi(argv[i+1])
+		}
+		pattern = a
+	}
+	if frames > 0 {
+		for i := 1; i <= frames; i++ {
+			_ = os.WriteFile(fmt.Sprintf(pattern, i), []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644)
+		}
+	}
+	return 0
 }
 
 func TestProbeReadsDurationFromFFprobeJSON(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FAKE_FFMPEG_LOG", filepath.Join(dir, "argv.log"))
-	ffprobe := writeFakeFFmpeg(t, dir, "ffprobe")
+	ffprobe := fakeFFmpegPath(t)
 	touchClip(t, dir)
 
 	info, err := Probe(context.Background(), "ffmpeg-unused", ffprobe, filepath.Join(dir, "clip.mov"))
@@ -84,7 +107,7 @@ func TestProbeReadsDurationFromFFprobeJSON(t *testing.T) {
 func TestProbeFallsBackToFFmpegStderrWhenFFprobeMissing(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FAKE_FFMPEG_LOG", filepath.Join(dir, "argv.log"))
-	ffmpeg := writeFakeFFmpeg(t, dir, "ffmpeg")
+	ffmpeg := fakeFFmpegPath(t)
 
 	info, err := Probe(context.Background(), ffmpeg, "", filepath.Join(dir, "clip.mp4"))
 	if err != nil {
@@ -111,8 +134,8 @@ func TestExtractFramesSpacesFramesEvenly(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "argv.log")
 	t.Setenv("FAKE_FFMPEG_LOG", log)
-	ffmpeg := writeFakeFFmpeg(t, dir, "ffmpeg")
-	ffprobe := writeFakeFFmpeg(t, dir, "ffprobe")
+	ffmpeg := fakeFFmpegPath(t)
+	ffprobe := fakeFFmpegPath(t)
 	clip := touchClip(t, dir)
 
 	// Probe finge 7,3 s; 4 quadros em 1024 px: fps=0,5479, t=0 / 1,825 / 3,65 / 5,475.
@@ -148,8 +171,8 @@ func TestExtractFramesSpacesFramesEvenly(t *testing.T) {
 func TestExtractAttachmentFramesCoversVideoAndGIF(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FAKE_FFMPEG_LOG", filepath.Join(dir, "argv.log"))
-	ffmpeg := writeFakeFFmpeg(t, dir, "ffmpeg")
-	ffprobe := writeFakeFFmpeg(t, dir, "ffprobe")
+	ffmpeg := fakeFFmpegPath(t)
+	ffprobe := fakeFFmpegPath(t)
 	clip := touchClip(t, dir)
 
 	frames, duration, err := ExtractAttachmentFrames(context.Background(), ffmpeg, ffprobe, clip, dir, ExtractOptions{MaxFrames: 2})
@@ -204,8 +227,8 @@ func TestExtractFramesRespectsCancellation(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FAKE_FFMPEG_LOG", filepath.Join(dir, "argv.log"))
 	t.Setenv("FAKE_FFMPEG_SLEEP", "30")
-	ffmpeg := writeFakeFFmpeg(t, dir, "ffmpeg")
-	ffprobe := writeFakeFFmpeg(t, dir, "ffprobe")
+	ffmpeg := fakeFFmpegPath(t)
+	ffprobe := fakeFFmpegPath(t)
 	clip := touchClip(t, dir)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -301,8 +324,8 @@ func TestExtractFramesKeepsSpacedAccentPathIntact(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "argv.log")
 	t.Setenv("FAKE_FFMPEG_LOG", log)
-	ffmpeg := writeFakeFFmpeg(t, dir, "ffmpeg")
-	ffprobe := writeFakeFFmpeg(t, dir, "ffprobe")
+	ffmpeg := fakeFFmpegPath(t)
+	ffprobe := fakeFFmpegPath(t)
 	clip := filepath.Join(dir, "Gravação de Tela 01.mov")
 	if err := os.WriteFile(clip, []byte("fake-video-bytes"), 0o644); err != nil {
 		t.Fatal(err)

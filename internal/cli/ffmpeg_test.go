@@ -30,7 +30,14 @@ func TestFFmpegStatusWithoutBinary(t *testing.T) {
 
 func TestFFmpegStatusShowsSystemBinary(t *testing.T) {
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "ffmpeg")
+	// O LookPath do Windows só enxerga executáveis (PATHEXT): sem o sufixo
+	// o falso nunca é encontrado. O conteúdo continua shell — o status só
+	// precisa localizar; a versão vira "(versão desconhecida)".
+	fakeName := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		fakeName = "ffmpeg.exe"
+	}
+	fake := filepath.Join(dir, fakeName)
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho \"ffmpeg version n8.1-test\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

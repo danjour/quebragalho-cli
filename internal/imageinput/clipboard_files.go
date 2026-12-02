@@ -36,15 +36,35 @@ func ClipboardFileURLToPath(uri string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	rest = strings.TrimPrefix(rest, "localhost")
+	// "localhost" sem separador (file://localhostC:/x) não é autoridade
+	// válida: exige "/" após o host.
+	if strings.HasPrefix(rest, "localhost") {
+		rest = strings.TrimPrefix(rest, "localhost")
+		if rest != "" && !strings.HasPrefix(rest, "/") {
+			return "", false
+		}
+	}
 	decoded, err := url.PathUnescape(rest)
 	if err != nil {
 		return "", false
+	}
+	if runtime.GOOS == "windows" {
+		// file:///C:/Users/u/foto.png decodifica para "/C:/Users/u/foto.png",
+		// que o filepath.IsAbs rejeita (sem volume). Tira a barra antes da
+		// letra de unidade para URIs de unidade válidas resolverem.
+		if len(decoded) >= 3 && decoded[0] == '/' && decoded[2] == ':' && isDriveLetter(decoded[1]) {
+			decoded = decoded[1:]
+		}
 	}
 	if decoded == "" || !filepath.IsAbs(decoded) {
 		return "", false
 	}
 	return decoded, true
+}
+
+// isDriveLetter informa se c é letra de unidade ASCII (o C de C:\...).
+func isDriveLetter(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
 // ClipboardTempDir returns the private qg clipboard directory

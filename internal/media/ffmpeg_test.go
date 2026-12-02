@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -163,8 +164,16 @@ func TestEnsureFFmpegDownloadsAndVerifiesZipBundle(t *testing.T) {
 	}
 }
 
-func TestEnsureFFmpegDownloadsAndVerifiesTarXzBundle(t *testing.T) {
-	archive := fakeFFmpegTarXz(t, "linux")
+func TestEnsureFFmpegDownloadsAndVerifiesNativeBundle(t *testing.T) {
+	// O pacote exercitado é o do runner: zip no Windows, tar.xz no Unix.
+	// Bits +x não existem no Windows (a extração funciona, só o assert de
+	// modo falhava), então lá valem o sufixo .exe e a existência.
+	goos := "linux"
+	archive := fakeFFmpegTarXz(t, goos)
+	if runtime.GOOS == "windows" {
+		goos = "windows"
+		archive = fakeFFmpegZip(t, goos)
+	}
 	baseURL, client := serveBytes(t, archive)
 	root := t.TempDir()
 
@@ -172,12 +181,23 @@ func TestEnsureFFmpegDownloadsAndVerifiesTarXzBundle(t *testing.T) {
 		Root:           root,
 		HTTPClient:     client,
 		BaseURL:        baseURL,
-		GOOS:           "linux",
+		GOOS:           goos,
 		GOARCH:         "amd64",
 		ExpectedSHA256: sha256Hex(archive),
 	})
 	if err != nil {
 		t.Fatalf("EnsureFFmpeg falhou: %v", err)
+	}
+	if goos == "windows" {
+		if !strings.HasSuffix(ffmpegPath, "ffmpeg.exe") || !strings.HasSuffix(ffprobePath, "ffprobe.exe") {
+			t.Fatalf("caminhos inesperados: %q %q", ffmpegPath, ffprobePath)
+		}
+		for _, path := range []string{ffmpegPath, ffprobePath} {
+			if info, err := os.Stat(path); err != nil || info.IsDir() {
+				t.Fatalf("binário ausente: %s (%v)", path, err)
+			}
+		}
+		return
 	}
 	for _, path := range []string{ffmpegPath, ffprobePath} {
 		info, err := os.Stat(path)
