@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Mudanças
+
+- No Windows, o isolamento (sandbox) concede ao processo só a pasta `%TEMP%`, sem reescrever o que já existia nela: dá para criar arquivos e pastas novos, mas não gravar, apagar ou renomear o que já estava lá. Detalhes em `docs/EXTENDING.md` (“Windows: writes to the host `%TEMP%`”).
+
 ## 0.0.22 — 2026-11-18
 
 ### Novidades
