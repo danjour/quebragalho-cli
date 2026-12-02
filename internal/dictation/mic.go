@@ -20,9 +20,6 @@ type micStream interface {
 	Close() error
 }
 
-// errNoNativeMic: this build has no in-process capture (Linux, Termux).
-var errNoNativeMic = errors.New("no native microphone capture on this platform")
-
 // useNativeMic reports whether a recording with these options goes through
 // the in-process microphone instead of the external capture program. A user
 // who named a Windows FFmpeg device keeps the FFmpeg path, and
