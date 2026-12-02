@@ -220,6 +220,29 @@ A hook's exit code decides what happens next: `0` continues, non-zero blocks the
 > instead of `<cwd>/.qg/hooks.json`, `--json` for scripting). Editing the JSON
 > file directly remains equivalent.
 
+### Windows: writes to the host `%TEMP%`
+
+On Windows, sandboxed hooks and stdio MCP servers do not share your `%TEMP%`.
+QG gives them a private temp directory — one per workspace, owned by QG and
+recreated on every run — and points `TEMP`, `TMP`, and `TMPDIR` in the child
+environment there. Tools that read those variables work normally: caches,
+locks, and state stay inside the private directory.
+
+Since #110, the sandbox grant on the host `%TEMP%` itself covers only the
+directory, not what was already inside it: a sandboxed process may create new
+files and folders there, but it cannot write, delete, or rename anything that
+already existed. The grant is deliberately narrow — stamping it onto every
+pre-existing file used to walk directories with tens of thousands of entries
+and stall hooks for about 30 seconds.
+
+What breaks: tools that ignore the environment and write to a hardcoded path
+inside the host `%TEMP%` (or to absolute paths from MCP server config), such
+as a cache, lock, or state folder that predates the sandbox. Point the tool at
+the `TEMP` from its environment, or at a folder inside the workspace, instead.
+
+`qg sandbox setup` as admin does not change this: the elevated setup applies
+the same directory-only grant.
+
 ## 5. MCP — Model Context Protocol
 
 QG is both an **MCP client** (it can call external MCP servers) and an **MCP server** (other agents can call its tools).
