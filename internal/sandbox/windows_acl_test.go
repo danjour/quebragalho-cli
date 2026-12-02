@@ -587,6 +587,7 @@ func TestBuildWindowsACLPlanMarksNoPropagateExistingOnHostTempRoots(t *testing.T
 	}
 	t.Setenv("TEMP", hostTemp)
 	t.Setenv("TMP", hostTemp)
+	t.Setenv("TMPDIR", hostTemp)
 
 	// 1. PermissionProfileFromPolicyForGOOS marks host temp roots with
 	// NoPropagateExisting while keeping the workspace root propagating.
