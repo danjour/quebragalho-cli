@@ -64,8 +64,14 @@ func TestAcceptanceMCPApprovedProjectServerRunsWithExpandedVars(t *testing.T) {
 		t.Run(site.name, func(t *testing.T) {
 			acceptanceHermeticEnv(t)
 			t.Setenv("QG_ACCEPT_PROJECT_TOKEN", "trusted-project-value")
-			marker := filepath.Join(t.TempDir(), "spawned")
-			repo := acceptanceRepo(t, `{"proj":`+acceptanceStdioServerJSON(t, marker, `"ACCEPT_TOKEN":"${QG_ACCEPT_PROJECT_TOKEN}"`)+`}`, true)
+			repo := acceptanceRepo(t, `{}`, true)
+			// The interactive site spawns the server sandboxed. Since #110 the
+			// Windows sandbox stamps %TEMP% with NoPropagateExisting, so the
+			// child never inherits a write grant on pre-existing %TEMP%
+			// directories like t.TempDir(). Keep the marker inside the
+			// workspace, which carries its own fully-propagated grant.
+			marker := filepath.Join(repo, "mcp-accept-spawned")
+			writeAcceptanceJSON(t, filepath.Join(repo, ".qg", "config.json"), `{"mcp":{"servers":{"proj":`+acceptanceStdioServerJSON(t, marker, `"ACCEPT_TOKEN":"${QG_ACCEPT_PROJECT_TOKEN}"`)+`}}}`)
 			acceptanceApproveProjectServer(t, repo, "proj")
 
 			registry := site.run(t, repo)

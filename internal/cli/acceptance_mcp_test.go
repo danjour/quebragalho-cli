@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -131,7 +132,11 @@ func TestAcceptanceCLIStdioHelperProcess(t *testing.T) {
 		return
 	}
 	file, err := os.OpenFile(marker, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err == nil {
+	if err != nil {
+		// Never swallow this: the parent only sees initialize fail, so a
+		// silent denial here surfaces as a misleading EOF or a missing file.
+		_, _ = fmt.Fprintf(os.Stderr, "accept-cli helper: open marker: %v\n", err)
+	} else {
 		_, _ = file.WriteString("token=" + os.Getenv("ACCEPT_TOKEN") + "\n")
 		_ = file.Close()
 	}
