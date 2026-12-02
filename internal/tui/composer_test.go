@@ -156,10 +156,10 @@ func TestCtrlVProbesClipboardForImage(t *testing.T) {
 	// Stubbed BEFORE Update, so the command Update returns is the one that runs.
 	// Asserting only that some command came back, then running a freshly built
 	// probe, would pass even if the key never reached the image route at all.
-	original := readClipboardImage
-	t.Cleanup(func() { readClipboardImage = original })
-	readClipboardImage = func() ([]byte, string, error) {
-		return []byte("png-bytes"), "image/png", nil
+	original := readClipboardContent
+	t.Cleanup(func() { readClipboardContent = original })
+	readClipboardContent = func() (imageinput.ClipboardContent, error) {
+		return imageinput.ClipboardContent{Image: []byte("png-bytes"), MediaType: "image/png"}, nil
 	}
 
 	// Both modifiers: macOS reports Command as ModSuper, so a handler matching
@@ -191,9 +191,9 @@ func TestCtrlVProbesClipboardForImage(t *testing.T) {
 // rather than by calling the probe directly, so this covers the real key route
 // and not just the command in isolation.
 func TestClipboardImageProbeSilentWithoutImage(t *testing.T) {
-	original := readClipboardImage
-	t.Cleanup(func() { readClipboardImage = original })
-	readClipboardImage = func() ([]byte, string, error) { return nil, "", nil }
+	original := readClipboardContent
+	t.Cleanup(func() { readClipboardContent = original })
+	readClipboardContent = func() (imageinput.ClipboardContent, error) { return imageinput.ClipboardContent{}, nil }
 
 	m := newModel(context.Background(), Options{})
 	_, cmd := m.Update(testKeyCtrl('v'))
@@ -523,16 +523,16 @@ func TestComposerTerminalWordKeybindings(t *testing.T) {
 	}
 }
 
-// A clipboard that holds an image the host cannot extract must say so. This is
-// the macOS case: neither pngpaste nor PyObjC ships with the OS, so the reader
-// fails on a stock Mac, and reporting that as "no image" meant Ctrl+V did
-// nothing at all with no explanation. Silence is the wrong answer to a
-// condition the user can act on.
+// A clipboard that holds an image the host cannot extract must say so. On
+// macOS the reader can still fail (a pasteboard the JXA bridge refuses, for
+// instance), and reporting that as "no image" meant Ctrl+V did nothing at all
+// with no explanation. Silence is the wrong answer to a condition the user can
+// act on.
 func TestClipboardImageUnreadableSurfacesToUser(t *testing.T) {
-	original := readClipboardImage
-	t.Cleanup(func() { readClipboardImage = original })
-	readClipboardImage = func() ([]byte, string, error) {
-		return nil, "", imageinput.ErrClipboardImageUnreadable
+	original := readClipboardContent
+	t.Cleanup(func() { readClipboardContent = original })
+	readClipboardContent = func() (imageinput.ClipboardContent, error) {
+		return imageinput.ClipboardContent{}, imageinput.ErrClipboardImageUnreadable
 	}
 
 	m := newModel(context.Background(), Options{})
@@ -548,10 +548,10 @@ func TestClipboardImageUnreadableSurfacesToUser(t *testing.T) {
 	if image.err == nil {
 		t.Fatal("the unreadable-clipboard failure was swallowed; the user is told nothing")
 	}
-	// The message has to name the remedy, since the whole point is that the user
-	// can fix this by installing something.
-	if !strings.Contains(image.err.Error(), "pngpaste") {
-		t.Fatalf("error = %q, want it to name what to install", image.err.Error())
+	// The message is already a full Portuguese sentence, so it is shown as-is
+	// and never tells the user to install a helper that no longer helps.
+	if got := image.err.Error(); !strings.HasPrefix(got, "A área de transferência tem uma imagem") {
+		t.Fatalf("error = %q, want the Portuguese sentence", got)
 	}
 
 	// And it must reach the transcript as an error row rather than stopping at
@@ -561,14 +561,8 @@ func TestClipboardImageUnreadableSurfacesToUser(t *testing.T) {
 	if !ok {
 		t.Fatalf("Update returned %T, want model", updated)
 	}
-	found := false
-	for _, row := range next.transcript {
-		if row.kind == rowError && strings.Contains(row.text, "Falha ao ler a imagem da área de transferência") {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatal("the failure never reached the transcript; the user still sees nothing")
+	want := "A área de transferência tem uma imagem, mas o qg não conseguiu lê-la."
+	if got := lastTranscriptText(next); got != want {
+		t.Fatalf("aviso = %q, want %q (frase única, sem prefixo)", got, want)
 	}
 }

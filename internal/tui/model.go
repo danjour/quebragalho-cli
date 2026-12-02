@@ -318,6 +318,13 @@ type model struct {
 	lastKeyTime time.Time
 	// burstCount counts consecutive keypresses within 100ms (paste mode).
 	burstCount int
+	// typedPathBurst counts the characters of a run of fast keystrokes that may
+	// be a paste from a terminal without bracketed paste (Windows Terminal),
+	// typedPathLastAt stamps the run's last key, and typedPathSeq versions the
+	// deferred check that follows it. See typedPathCheck.
+	typedPathBurst  int
+	typedPathLastAt time.Time
+	typedPathSeq    int
 	// terminalFocused tracks whether the terminal window currently has focus, per
 	// tea.FocusMsg/tea.BlurMsg. Defaults to true since many terminals/multiplexers
 	// never send focus events at all, and defaulting to "unfocused" would wrongly
@@ -499,7 +506,11 @@ type model struct {
 	// with the sent turn (never mutated in place), so no deep copy is needed.
 	lastImages      []qgruntime.ImageBlock
 	lastImageLabels []string
-	lastDocuments   []pendingDocument
+	// lastImageOrigins mirrors pendingImageOrigins for the /retry and /edit
+	// snapshot, so a restored file image still opens its original.
+	lastImageOrigins []string
+	lastDocuments    []pendingDocument
+	lastVideos       []pendingVideoInfo
 	// historyIdx == len(inputHistory) means "not navigating"; historyDraft
 	// preserves whatever was typed before recall started.
 	inputHistory []string
@@ -696,10 +707,31 @@ type model struct {
 	// no attachments = today's text-only behavior exactly.
 	pendingImages      []qgruntime.ImageBlock
 	pendingImageLabels []string
-	// pendingImageThumbnails are decoded previews for a bounded gallery of staged
-	// images. They are only rendered by terminals with an inline-image protocol;
-	// every other terminal continues to use the compact text attachment row.
-	pendingImageThumbnails []*termimage.Animation
+	// pendingImageTemps tracks the private temp files backing clipboard-pasted
+	// images, parallel to pendingImages ("" where the image came from a real
+	// file). Clipboard screenshots live here (<config>/qg/clipboard) instead of
+	// the shared temp dir; each entry is deleted when its attachment is
+	// discarded, consumed, or the program quits. Invariant: same length as
+	// pendingImages whenever images are staged.
+	pendingImageTemps []string
+	// pendingImageOrigins, parallel to pendingImages, holds the absolute path of
+	// the file each image was attached from ("" for clipboard pastes and video
+	// frames). A click on the chip opens that original; the bytes still ride
+	// pendingImages. Same lockstep rules as pendingImageTemps.
+	pendingImageOrigins []string
+	// pendingVideoInfos holds staged video attachments (context lines + frame
+	// counts); their frames ride pendingImages like ordinary images. Both are
+	// cleared after a prompt is submitted (or /image clear).
+	pendingVideoInfos []pendingVideoInfo
+	// pendingVideoExtractions tracks in-flight background frame extractions by
+	// id (label + cancel). Frames are staged only when the extraction
+	// completes; until then submits wait and stale completions are dropped.
+	pendingVideoExtractions map[uint64]pendingVideoExtraction
+	videoExtractSeq         uint64
+	// attachmentThumbs caches the inline previews of staged images, keyed by the
+	// image bytes (see refreshPendingImageThumbnail). Only terminals with an
+	// inline-image protocol render them; every other terminal keeps the text row.
+	attachmentThumbs map[attachmentThumbKey]attachmentThumb
 
 	// pendingDocuments holds PDF text layers staged by /image for the next user
 	// turn; the text is prepended to the prompt as a preamble at submit time and
@@ -1665,6 +1697,9 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	// and wait (bounded) for the runner, so the exit below cannot slip
 	// ahead of the tree kill. Same helper as the post-Run cleanup.
 	m.killStatuslineSync()
+	// Pasted screenshots stage in private temp files: delete what is still
+	// staged so quitting never leaves clipboard bytes behind.
+	m.discardPendingImageTemps()
 	// The presence lease is released in writeFarewell (after the program
 	// exits and the final snapshot has been flushed), not here: the
 	// farewell write happens after tea.Quit returns, and a new qg process
@@ -1748,6 +1783,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.printInFlight = false
 		return m.drainFlushQueue()
 	}
+	previews := m.attachmentPreviewSignature()
 	var recapActivityCmd tea.Cmd
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
@@ -1776,7 +1812,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// A finished setup turn finalizes here (both normal and cancelled
 	// landings flow through Update): validate the staging, preview, wait.
 	nm, statuslineSetupCmd := nm.maybeFinalizeStatuslineSetup(msg)
-	return nm, batchCommands(cmd, mouseCmd, flushCmd, recapActivityCmd, composerCmd, noticeCmd, statuslineCmd, statuslineSetupCmd)
+	return nm, batchCommands(cmd, mouseCmd, flushCmd, recapActivityCmd, composerCmd, noticeCmd, statuslineCmd, statuslineSetupCmd, nm.attachmentImageFlushCmd(previews))
 }
 
 func batchCommands(cmds ...tea.Cmd) tea.Cmd {
@@ -1945,6 +1981,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m = m.dragToEdgeScroll(m.edgeScrollDelta, m.edgeScrollMouseX)
 		return m, dragEdgeScrollTickCmd(m.edgeScrollSeq)
+	case typedPathCheckMsg:
+		return m.typedPathCheck(msg)
 	case clipboardReadMsg:
 		// Result of a right-click paste. Insert on success; surface a brief
 		// status if the clipboard couldn't be read (e.g. no clipboard utility on
@@ -1964,12 +2002,52 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.routePaste(msg.content)
 	case clipboardImageMsg:
 		if msg.err != nil {
-			return m.appendImageNotice("Falha ao ler a imagem da área de transferência: " + msg.err.Error()), nil
+			m = m.appendImageNotice(clipboardNoticeText(msg.err))
 		}
-		if msg.data == nil {
-			return m, nil // no image — silent no-op
+		var cmds []tea.Cmd
+		if msg.data != nil {
+			var thumbCmd tea.Cmd
+			m, thumbCmd = m.attachClipboardImage(msg.data, msg.mediaType)
+			cmds = append(cmds, thumbCmd)
 		}
-		return m.attachClipboardImage(msg.data, msg.mediaType), nil
+		if len(msg.files) > 0 {
+			var attachCmd tea.Cmd
+			m, attachCmd = m.attachClipboardFiles(msg.files)
+			cmds = append(cmds, attachCmd)
+		}
+		return m, tea.Batch(cmds...)
+	case attachmentOpenFailedMsg:
+		return m.appendImageNotice("Não foi possível abrir o anexo: " + msg.err.Error()), nil
+	case fileLinkOpenFailedMsg:
+		return m.appendSystemNotice("Não foi possível abrir o arquivo: " + msg.err.Error()), nil
+	case attachmentThumbnailMsg:
+		next := m.storeAttachmentThumbnail(msg)
+		// A decode started before /btw opened belongs to the parent, which
+		// still holds the image. The side conversation settles its own copy
+		// above; the parent settles its marker here.
+		if next.btw.active && next.btw.parent != nil {
+			parent := *next.btw.parent
+			parent = parent.storeAttachmentThumbnail(msg)
+			next.btw.parent = &parent
+		}
+		return next, nil
+	case videoFramesMsg:
+		// Uma extração iniciada antes do /btw pertence ao pai: conclui nela
+		// para os quadros esperarem o próximo turno do pai em vez de caírem
+		// na conversa isolada (ou sumirem em silêncio). O Cmd devolvido vai
+		// inteiro: a decodificação das miniaturas e a fila que estava parada
+		// esperando os quadros. Se a fila inicia um turno, as mensagens dele
+		// voltam ao pai pelo runID (routeBTWParentMessage).
+		if m.btw.active && m.btw.parent != nil {
+			if _, ok := m.btw.parent.pendingVideoExtractions[msg.id]; ok {
+				parent := *m.btw.parent
+				parent, cmd := parent.completeVideoFrames(msg)
+				m.btw.parent = &parent
+				return m, cmd
+			}
+			return m, nil
+		}
+		return m.completeVideoFrames(msg)
 	case tea.PasteMsg:
 		// While attached to a live terminal, a paste forwards verbatim to the
 		// PTY stdin — never into the composer or transcript.
@@ -2429,7 +2507,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 			}
-		case keyCtrl(msg, 'v'), keySuper(msg, 'v'):
+		case keyCtrl(msg, 'v'), keySuper(msg, 'v'), keyAlt(msg) && keyIs(msg, 'v'):
 			// Ctrl+V probes the clipboard for an IMAGE only. Text pasting stays
 			// exclusively on the terminal's bracketed-paste path (Bubble's own
 			// Ctrl+V binding is disabled in newModel for exactly that reason), so
@@ -2447,6 +2525,12 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// application: one that handles Cmd+V itself pastes the clipboard TEXT
 			// and sends no key event, so an image-only clipboard still produces
 			// nothing for this to react to.
+			//
+			// Alt+V is the same probe, for Windows Terminal: it binds Ctrl+V to its
+			// own "paste" action by default, so the key never reaches qg and a
+			// clipboard holding only a screenshot (no text to paste) produced no
+			// event at all. Alt+V is free here and in the composer, and works on
+			// every system — on the others it is simply a second shortcut.
 			if m.noBlockingModal() {
 				return m, readClipboardImageCmd()
 			}
@@ -2508,8 +2592,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// ([Image #N] / [Doc #N]) so you can drop one you don't need without
 			// clearing them all. With text present it deletes a character as usual.
 			if m.composerValue() == "" {
-				if next, removed := m.removeLastAttachment(); removed {
-					return next, nil
+				if next, cmd, removed := m.removeLastAttachment(); removed {
+					return next, cmd
 				}
 			}
 		case keyIs(msg, tea.KeyTab):
@@ -2767,6 +2851,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if next, ok := m.applyComposerKey(msg); ok {
+			next, checkCmd, scheduled := next.afterComposerKey(msg)
+			if scheduled {
+				return next, checkCmd
+			}
 			return next, nil
 		}
 		if m.composerActive && strings.Contains(m.composer.text, "\n") {
@@ -2778,7 +2866,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input, cmd = m.input.Update(msg)
 		m.resetComposerFromInput()
 		m.recomputeSuggestions()
-		return m, cmd
+		next, checkCmd, scheduled := m.afterComposerKey(msg)
+		if scheduled {
+			return next, tea.Batch(cmd, checkCmd)
+		}
+		return next, cmd
 	case tea.FocusMsg:
 		m.terminalFocused = true
 		// Sync the caret with focus immediately: leaving it to the next
@@ -5141,7 +5233,7 @@ func (m model) composerBox(width int) string {
 			pad := strings.Repeat(" ", maxInt(0, innerWidth-lipgloss.Width(fitted)))
 			rendered = append(rendered, qgTheme.lineStrong.Render("│ ")+fitted+pad+qgTheme.lineStrong.Render(" │"))
 		}
-	} else if chips := renderAttachmentChips(m.pendingImageLabels, m.pendingDocuments); chips != "" {
+	} else if chips := renderAttachmentChips(m.pendingImageLabels, m.pendingDocuments, m.pendingVideoInfos); chips != "" {
 		fitted := fitStyledLine(qgTheme.muted.Render(chips), innerWidth)
 		pad := strings.Repeat(" ", maxInt(0, innerWidth-lipgloss.Width(fitted)))
 		rendered = append(rendered, qgTheme.lineStrong.Render("│ ")+fitted+pad+qgTheme.lineStrong.Render(" │"))
@@ -5384,6 +5476,9 @@ func (m model) promptGuard() (model, bool) {
 	if m.exiting {
 		return m, false
 	}
+	if blocked, stopped := m.blockWhileExtracting(); stopped {
+		return blocked, false
+	}
 	if m.compactInFlight {
 		return m.appendSystemNotice("Compact\nstatus: warning\nCompactação em andamento. Sua próxima mensagem vai usar o contexto compactado quando ela terminar."), false
 	}
@@ -5395,10 +5490,11 @@ func (m model) handleSubmit() (tea.Model, tea.Cmd) {
 	// A drag-dropped image/PDF path that reached the composer (e.g. inserted as
 	// text) attaches instead of being parsed as an unknown "/…" command.
 	if path, ok := droppedAttachmentPath(input, m.cwd); ok {
-		m = m.handleImageCommand(path)
+		var attachCmd tea.Cmd
+		m, attachCmd = m.handleImageCommand(path)
 		m.clearComposer()
 		m.clearSuggestions()
-		return m, nil
+		return m, attachCmd
 	}
 	command := parseCommand(input)
 	// A pending /clear or /quit leave-confirmation is armed for the immediately-next
@@ -5567,6 +5663,14 @@ func isCommonPrompt(text string, specialists []agent.SpecialistInfo, installed [
 // when nothing common is pending (callers fall back to Enter or a notice).
 func (m model) sendNow(draft string) (model, tea.Cmd, bool) {
 	draft = strings.TrimSpace(draft)
+	if !m.pending {
+		// Idle send would launch a text-only turn the frames would then
+		// silently follow; hold it with the draft intact instead. ok=true
+		// means handled (blocked), so callers don't add their own notice.
+		if blocked, stopped := m.blockWhileExtracting(); stopped {
+			return blocked, nil, true
+		}
+	}
 	if m.hasParkedSendNow() {
 		// The window: the parked batch launches first — only the draft
 		// joins it; the FIFO is untouched and drains behind it afterwards.
@@ -6051,8 +6155,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		// status card, "reset" clears, anything else starts a setup turn.
 		return m.handleStatuslineCommand(command.text)
 	case commandImage:
-		m = m.handleImageCommand(command.text)
-		return m, nil
+		next, cmd := m.handleImageCommand(command.text)
+		return next, cmd
 	case commandAddDir:
 		m = m.handleAddDirCommand(command.text)
 		return m, nil
@@ -6121,24 +6225,31 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		// silently dropping the image/PDF context and answering a different task.
 		m.pendingImages = m.lastImages
 		m.pendingImageLabels = m.lastImageLabels
+		m.pendingImageOrigins = m.lastImageOrigins
+		// Bytes live in memory; the private temp files were deleted at submit,
+		// so re-stage with no temps to keep the lockstep invariant.
+		m.pendingImageTemps = make([]string, len(m.pendingImages))
 		m.pendingDocuments = m.lastDocuments
-		m.refreshPendingImageThumbnail()
+		m.pendingVideoInfos = m.lastVideos
+		thumbCmd := m.refreshPendingImageThumbnail()
 		// The last-prompt slot may hold a pre-expanded wire (a non-typable
 		// skill's body from the picker), not a command line: resend it as-is.
 		if m.lastPromptLiteral {
-			return m.launchPinnedWire(m.lastPrompt)
+			next, cmd := m.launchPinnedWire(m.lastPrompt)
+			return next, tea.Batch(thumbCmd, cmd)
 		}
 		// Resend the last submitted message — running the full dispatch again
 		// so skill tokens re-expand from the raw text and user commands
 		// re-resolve, same as if the user had pressed Enter anew.
 		if len(m.lastPrompts) > 1 {
-			return m.launchPrompts(m.lastPrompts)
+			next, cmd := m.launchPrompts(m.lastPrompts)
+			return next, tea.Batch(thumbCmd, cmd)
 		}
 		next, cmd := m.dispatchCommand(parseCommand(m.lastPrompt))
 		if nm, ok := next.(model); ok {
-			return nm, cmd
+			return nm, tea.Batch(thumbCmd, cmd)
 		}
-		return m, cmd
+		return m, tea.Batch(thumbCmd, cmd)
 	case commandEdit:
 		if strings.TrimSpace(m.lastPrompt) == "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Edit\nno previous prompt to recall."})
@@ -6151,10 +6262,14 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		// answer a different task (the same gap /retry guards against).
 		m.pendingImages = m.lastImages
 		m.pendingImageLabels = m.lastImageLabels
+		m.pendingImageOrigins = m.lastImageOrigins
+		// Same as /retry above: bytes are in memory, temps were deleted.
+		m.pendingImageTemps = make([]string, len(m.pendingImages))
 		m.pendingDocuments = m.lastDocuments
-		m.refreshPendingImageThumbnail()
+		m.pendingVideoInfos = m.lastVideos
+		thumbCmd := m.refreshPendingImageThumbnail()
 		m.input.SetValue(m.lastPrompt)
-		return m, nil
+		return m, thumbCmd
 	case commandCopy:
 		text := m.lastAssistantAnswer()
 		if strings.TrimSpace(text) == "" {
@@ -6241,16 +6356,22 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		m.lastPromptLiteral = false
 		m.lastImages = m.pendingImages
 		m.lastImageLabels = m.pendingImageLabels
+		m.lastImageOrigins = m.pendingImageOrigins
 		m.lastDocuments = m.pendingDocuments
+		m.lastVideos = m.pendingVideoInfos
 		attachments = transcriptAttachmentSummary{
-			images:    len(m.pendingImages),
+			// Os quadros do vídeo viajam em pendingImages mas aparecem como um
+			// só chip por vídeo: as avulsas contam sem eles.
+			images:    maxInt(0, len(m.pendingImages)-pendingVideoFrameCount(m.pendingVideoInfos)),
 			documents: len(m.pendingDocuments),
+			videos:    pendingVideoSummaries(m.pendingVideoInfos),
 		}
 		// A switched model may no longer accept a staged image. The matching
 		// system notice below explains the drop; the sent user row must not claim
 		// the image was included.
-		if attachments.images > 0 && !m.modelSupportsVisionTUI() {
+		if !m.modelSupportsVisionTUI() {
 			attachments.images = 0
+			attachments.videos = nil
 		}
 	} else {
 		m.transcript = appendTranscriptRow(m.transcript, peerTranscriptRow(peerDisplayName(peer.From), peer.Body))
@@ -6321,6 +6442,9 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	// visible transcript above keeps the user's clean prompt; the agent (and the
 	// recorded session, for resume fidelity) sees the document text first.
 	if peer == nil {
+		if preamble := m.consumePendingVideoPreamble(); preamble != "" {
+			prompt = preamble + prompt
+		}
 		if preamble := m.consumePendingDocuments(); preamble != "" {
 			prompt = preamble + prompt
 		}
@@ -6386,10 +6510,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 				"content": content,
 			}
 			if index == 0 && peer == nil && !attachments.empty() {
-				messagePayload["attachments"] = map[string]int{
-					"images":    attachments.images,
-					"documents": attachments.documents,
-				}
+				messagePayload["attachments"] = attachmentSummaryPayload(attachments)
 			}
 			if peer != nil {
 				messagePayload["origin"] = "cross_session"
@@ -6425,14 +6546,16 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("Model %s does not support image input; ignoring %d image(s).", name, len(turnImages)),
+			text: fmt.Sprintf("O modelo %s não suporta imagens; %d imagem(ns) ignorada(s).", name, len(turnImages)),
 		})
 		turnImages = nil
 	}
 	if peer == nil {
 		m.pendingImages = nil
 		m.pendingImageLabels = nil
-		m.pendingImageThumbnails = nil
+		m.pendingImageOrigins = nil
+		m.discardPendingImageTemps()
+		m.pendingVideoInfos = nil
 	}
 	runCtx, cancel := context.WithCancel(m.ctx)
 	if peer != nil {
@@ -6615,8 +6738,34 @@ func (m model) launchParkedSendNowAfterCompaction() (model, tea.Cmd) {
 	return m.launchPendingSendNow(stored)
 }
 
+// completeVideoFrames conclui uma extração em andamento: descarta se o id
+// já saiu da fila (clear, nova sessão, /btw cancelado) e senão anexa os
+// quadros (ou avisa o erro), tentando drenar a fila que esperava por eles.
+func (m model) completeVideoFrames(msg videoFramesMsg) (model, tea.Cmd) {
+	ext, ok := m.pendingVideoExtractions[msg.id]
+	if !ok {
+		return m, nil
+	}
+	delete(m.pendingVideoExtractions, msg.id)
+	ext.cancel()
+	var thumbCmd tea.Cmd
+	if msg.err != nil {
+		m = m.appendImageNotice(msg.err.Error())
+	} else {
+		m, thumbCmd = m.stageVideoFrames(msg.label, msg.source, msg.frames, msg.duration, false)
+	}
+	// A fila ficou parada esperando os quadros: tenta drenar agora que
+	// eles chegaram (ou falharam com aviso), senão ela só andaria num
+	// próximo evento qualquer.
+	next, queueCmd := m.launchQueuedMessageIfReady()
+	return next, tea.Batch(thumbCmd, queueCmd)
+}
+
 func (m model) launchQueuedMessageIfReady() (model, tea.Cmd) {
 	if m.pending || m.exiting || m.pendingPermission != nil || m.pendingAskUser != nil || m.pendingSpecReview != nil {
+		return m, nil
+	}
+	if _, _, busy := m.newestPendingVideoExtraction(); busy {
 		return m, nil
 	}
 	// A turn that ended before the agent consumed the operator's interleaves

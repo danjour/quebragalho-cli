@@ -189,6 +189,13 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	// A plain click on a composer attachment chip or thumbnail opens that
+	// attachment. Ctrl/Alt clicks keep their file-link meaning.
+	if mouseLeftPress(msg) && !fileLinkClickModifier(mouseEvent(msg).Mod) {
+		if chip, ok := m.attachmentChipAtMouse(msg); ok {
+			return m.openAttachment(chip)
+		}
+	}
 	if next, cmd, ok := m.handleComposerSelectionMouse(msg); ok {
 		return next, cmd
 	}
@@ -196,6 +203,30 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if mouseLeftPress(msg) && m.subagentsCompactHit(msg) {
 		m.subagents.expanded = true
 		return m, nil
+	}
+	// A modifier+click on an existing file opens it instead of starting a
+	// selection: with the mouse captured the terminal surrenders clicks to the
+	// app, so waiting for the terminal to open OSC 8 links never works. Plain
+	// clicks (and clicks on non-link text) fall through to selection below.
+	// Cmd+click reaches the app as a plain click, so linkClickMod adds it back.
+	linkMod := linkClickMod(msg)
+	if mouseLeftPress(msg) && fileLinkClickModifier(linkMod) {
+		if line, ok := m.transcriptLineAtMouse(msg); ok {
+			col := mouseX(msg) - line.textStart
+			_, _, layout := m.transcriptHitTestLayout()
+			index := -1
+			for i, candidate := range layout.selectable {
+				if candidate.bodyY == line.bodyY {
+					index = i
+					break
+				}
+			}
+			if index >= 0 {
+				if abs, ok := fileLinkClickTarget(layout.selectable, index, col, m.cwd, linkMod); ok {
+					return m, fileLinkOpenCmd(abs)
+				}
+			}
+		}
 	}
 	if next, cmd, ok := m.handleTranscriptSelectionMouse(msg); ok {
 		return next, cmd

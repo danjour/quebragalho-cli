@@ -139,15 +139,21 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.lastPrompt = ""
 	side.lastImages = nil
 	side.lastImageLabels = nil
+	side.lastImageOrigins = nil
 	side.lastDocuments = nil
+	side.lastVideos = nil
 	side.inputHistory = nil
 	side.historyIdx = 0
 	side.historyDraft = ""
 	if question == "" {
 		side.pendingImages = nil
 		side.pendingImageLabels = nil
-		side.pendingImageThumbnails = nil
+		side.pendingImageOrigins = nil
+		side.pendingImageTemps = nil // sem delete: os temporários pertencem ao pai
+		side.attachmentThumbs = nil
 		side.pendingDocuments = nil
+		side.pendingVideoExtractions = nil
+		side.pendingVideoInfos = nil
 	}
 	side.loops = nil
 	side.activeLoopID = ""

@@ -234,7 +234,7 @@ func (m model) renderRowModeUncached(row transcriptRow, width int, rc rowContext
 	case rowUser:
 		return renderUserRow(row, width)
 	case rowAssistant:
-		return renderAssistantRow(row, width)
+		return linkifyTranscriptLines(renderAssistantRow(row, width), opts.cwd)
 	case rowReasoning:
 		return renderReasoningRow(row, width)
 	case rowSystem:
@@ -338,6 +338,15 @@ func fileURL(cwd string, path string) string {
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)
+	}
+	// Forward slashes on every platform: a raw backslash either truncates the
+	// sequence in some terminals or gets percent-encoded into an unusable
+	// authority-looking target (file://C:%5C...). filepath.ToSlash is a no-op
+	// on Unix, so replace explicitly. A Windows drive path gains its leading
+	// slash so the URL is canonical (file:///C:/...).
+	path = strings.ReplaceAll(path, `\`, "/")
+	if len(path) >= 2 && path[1] == ':' && (path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') {
+		path = "/" + path
 	}
 	link := url.URL{Scheme: "file", Path: path}
 	return link.String()
@@ -553,15 +562,27 @@ func renderUserRow(row transcriptRow, width int) string {
 
 func renderUserAttachmentSummary(summary transcriptAttachmentSummary) string {
 	visibleImages := min(summary.images, attachmentSummaryVisibleItems)
+	visibleVideos := min(len(summary.videos), attachmentSummaryVisibleItems)
 	visibleDocuments := min(summary.documents, attachmentSummaryVisibleItems)
-	parts := make([]string, 0, visibleImages+visibleDocuments+1)
+	parts := make([]string, 0, visibleImages+visibleVideos+visibleDocuments+1)
 	for index := 1; index <= visibleImages; index++ {
 		parts = append(parts, fmt.Sprintf("[Image #%d]", index))
+	}
+	videoNum, gifNum := 0, 0
+	for index := 0; index < visibleVideos; index++ {
+		video := summary.videos[index]
+		if video.gif {
+			gifNum++
+			parts = append(parts, fmt.Sprintf("[GIF #%d · %s]", gifNum, quadroLabel(video.frames)))
+		} else {
+			videoNum++
+			parts = append(parts, fmt.Sprintf("[Vídeo #%d · %s]", videoNum, quadroLabel(video.frames)))
+		}
 	}
 	for index := 1; index <= visibleDocuments; index++ {
 		parts = append(parts, fmt.Sprintf("[Document #%d]", index))
 	}
-	if hidden := summary.images + summary.documents - visibleImages - visibleDocuments; hidden > 0 {
+	if hidden := summary.images + len(summary.videos) + summary.documents - visibleImages - visibleVideos - visibleDocuments; hidden > 0 {
 		parts = append(parts, fmt.Sprintf("[+%d attachments]", hidden))
 	}
 	return strings.Join(parts, " ")
@@ -1048,23 +1069,46 @@ func isDoctorResultHeading(value string) bool {
 
 func renderErrorRow(row transcriptRow, width int) string {
 	note := noteBox(row.text, width, qgTheme.cardErr, qgTheme.red)
-	// A recognized failure carries a one-line next step. Render it just below the
-	// red box in the faint metadata style so it reads as guidance, not more error
-	// text (and to avoid nesting ANSI styles inside noteBox's per-line red wrap).
+	// A recognized failure carries a next step. Render it just below the red box
+	// in the faint metadata style so it reads as guidance, not more error text
+	// (and to avoid nesting ANSI styles inside noteBox's per-line red wrap). It
+	// wraps like the note: the guidance is the actionable part, so cutting it
+	// with an ellipsis would hide the very instruction it exists to give.
 	if hint := strings.TrimSpace(row.hint); hint != "" {
-		note += "\n" + fitStyledLine(qgTheme.faint.Render("→ "+hint), width)
+		for _, line := range wrapPlainText("→ "+hint, maxInt(1, width)) {
+			note += "\n" + qgTheme.faint.Render(line)
+		}
 	}
 	return note
 }
 
-// noteBox is the bordered one-note container behind system and error rows.
+// noteBox is the bordered one-note container behind system and error rows. The
+// text is word-wrapped to the box's inner width, so a long notice breaks over
+// several rows instead of being cut with an ellipsis and losing its tail:
+// explicit newlines are preserved and only a word wider than the box is split.
 func noteBox(text string, width int, borderStyle lipgloss.Style, textStyle lipgloss.Style) string {
+	inner := noteInnerWidth(width)
 	raw := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
 	lines := make([]string, 0, len(raw))
 	for _, line := range raw {
-		lines = append(lines, textStyle.Render(line))
+		for _, wrapped := range wrapPlainText(line, inner) {
+			lines = append(lines, textStyle.Render(wrapped))
+		}
 	}
 	return styledBlock(width, lines, borderStyle)
+}
+
+// noteInnerWidth is the content width styledBlock gives a note: the full width
+// when the tiny tier drops the side borders, otherwise the width minus the four
+// border and padding cells. Wrapping to it keeps every row inside the box.
+func noteInnerWidth(width int) int {
+	if width < 4 {
+		width = 4
+	}
+	if widthTier(width) == tierTiny {
+		return width
+	}
+	return width - 4
 }
 
 func renderAskUserRow(row transcriptRow, width int) string {
@@ -2116,7 +2160,7 @@ func genericCardBody(detail string, opts cardRenderOptions) cardBody {
 	raw := strings.Split(detail, "\n")
 	lines := make([]string, 0, len(raw))
 	for _, line := range raw {
-		lines = append(lines, qgTheme.muted.Render(line))
+		lines = append(lines, linkifyStyledLine(qgTheme.muted.Render(line), opts.cwd))
 	}
 	return cardBody{lines: capCardLines(lines, opts.bodyCap)}
 }
@@ -2916,7 +2960,8 @@ func renderCommandOutputLines(output []commandOutputLine, width int, opts cardRe
 		prefix := "  └ "
 		budget := maxInt(8, width-lipgloss.Width(prefix))
 		text := truncateDisplayWidth(output[0].text, budget)
-		return capCardLines([]string{qgTheme.faint.Render(prefix) + output[0].style.Render(text)}, opts.bodyCap)
+		line := qgTheme.faint.Render(prefix) + output[0].style.Render(text)
+		return capCardLines([]string{linkifyStyledLine(line, opts.cwd)}, opts.bodyCap)
 	}
 
 	lines := make([]string, 0, len(output))
@@ -2924,7 +2969,8 @@ func renderCommandOutputLines(output []commandOutputLine, width int, opts cardRe
 	budget := maxInt(8, width-lipgloss.Width(prefix))
 	for _, item := range output {
 		text := truncateDisplayWidth(item.text, budget)
-		lines = append(lines, qgTheme.faint.Render(prefix)+item.style.Render(text))
+		line := qgTheme.faint.Render(prefix) + item.style.Render(text)
+		lines = append(lines, linkifyStyledLine(line, opts.cwd))
 	}
 	return capCardLines(lines, opts.bodyCap)
 }
