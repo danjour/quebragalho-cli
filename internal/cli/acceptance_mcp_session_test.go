@@ -227,7 +227,11 @@ func TestAcceptanceSessionHelperProcess(t *testing.T) {
 	}
 	startsFile := filepath.Join(os.Getenv(sessionHelperStateEnv), "starts")
 	previous, _ := os.ReadFile(startsFile)
-	if file, err := os.OpenFile(startsFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+	if file, err := os.OpenFile(startsFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
+		// Never swallow this: the parent only sees initialize fail, so a
+		// silent denial here surfaces as a misleading EOF.
+		_, _ = fmt.Fprintf(os.Stderr, "accept-session helper: open starts: %v\n", err)
+	} else {
 		_, _ = file.WriteString(strconv.Itoa(os.Getpid()) + "\n")
 		_ = file.Close()
 	}

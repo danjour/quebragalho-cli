@@ -8,6 +8,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +46,18 @@ func acceptancePanelReconnect(t *testing.T, ctx context.Context, options tui.Opt
 // the running session.
 func TestAcceptanceMCPReconnectFromPanelRestoresSessionTools(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	writeAcceptanceJSON(t, mustUserConfigPath(t), `{"mcp":{"servers":{"exa":{"disabled":true},"flaky":`+
-		acceptanceSessionServerJSON(t, "fail-first", t.TempDir())+`}}}`)
 	repo := acceptanceRepo(t, `{}`, true)
+	// The interactive session spawns servers sandboxed. Since #110 the Windows
+	// sandbox stamps %TEMP% with NoPropagateExisting, so the child never
+	// inherits a write grant on pre-existing %TEMP% directories like
+	// t.TempDir(). Keep the starts state inside the workspace, which carries
+	// its own fully-propagated grant.
+	stateDir := filepath.Join(repo, "mcp-accept-state")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeAcceptanceJSON(t, mustUserConfigPath(t), `{"mcp":{"servers":{"exa":{"disabled":true},"flaky":`+
+		acceptanceSessionServerJSON(t, "fail-first", stateDir)+`}}}`)
 
 	acceptanceInteractive(t, repo, appDeps{}, func(ctx context.Context, options tui.Options) {
 		if _, ok := options.Registry.Get("mcp_flaky_lookup"); ok {
@@ -64,10 +75,21 @@ func TestAcceptanceMCPReconnectFromPanelRestoresSessionTools(t *testing.T) {
 
 func TestAcceptanceMCPSessionStatusReachesPanel(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	writeAcceptanceJSON(t, mustUserConfigPath(t), `{"mcp":{"servers":{"exa":{"disabled":true},`+
-		`"ok":`+acceptanceSessionServerJSON(t, "basic", t.TempDir())+`,`+
-		`"flaky":`+acceptanceSessionServerJSON(t, "fail-first", t.TempDir())+`}}}`)
 	repo := acceptanceRepo(t, `{}`, true)
+	// Same NoPropagate reasoning as above: the sandboxed children must record
+	// starts inside the workspace. Each server needs its own state directory:
+	// sharing one starts file would make fail-first see ok's write and stop
+	// failing at startup.
+	stateOK := filepath.Join(repo, "mcp-accept-state", "ok")
+	stateFlaky := filepath.Join(repo, "mcp-accept-state", "flaky")
+	for _, dir := range []string{stateOK, stateFlaky} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAcceptanceJSON(t, mustUserConfigPath(t), `{"mcp":{"servers":{"exa":{"disabled":true},`+
+		`"ok":`+acceptanceSessionServerJSON(t, "basic", stateOK)+`,`+
+		`"flaky":`+acceptanceSessionServerJSON(t, "fail-first", stateFlaky)+`}}}`)
 
 	acceptanceInteractive(t, repo, appDeps{}, func(ctx context.Context, options tui.Options) {
 		statuses := acceptancePanelStatus(t, options)
