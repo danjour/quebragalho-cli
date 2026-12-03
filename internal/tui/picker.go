@@ -271,6 +271,9 @@ func (m model) newModelPicker() *commandPicker {
 		// distinct, independently selectable row (same provider-aware de-dup this
 		// PR applies everywhere else), not a duplicate of the pinned "Recent" row.
 		for _, entry := range registry.List(modelregistry.ListOptions{}) {
+			if !entry.ConversationUsable() {
+				continue
+			}
 			if entry.ID == activeModel && (activeProvider == "" || strings.EqualFold(string(entry.Provider), activeProvider)) {
 				continue
 			}

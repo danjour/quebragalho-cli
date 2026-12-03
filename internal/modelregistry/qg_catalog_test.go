@@ -7,9 +7,11 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 )
 
-// DefaultRegistry must mirror the curated QG fallback exactly: the 18 models
-// served by https://api.quebragalho.dev/v1, all tagged ProviderQG, with no
-// legacy claude/gemini/gpt entries left over from the multi-provider catalog.
+// DefaultRegistry must mirror the curated QG fallback exactly on conversation
+// models: the chat models served by https://api.quebragalho.dev/v1, all tagged
+// ProviderQG, with no legacy claude/gemini/gpt entries left over from the
+// multi-provider catalog. Decision models (jev) resolve from the registry for
+// cost and history but stay out of the conversation fallback.
 func TestDefaultRegistryMirrorsCuratedQGCatalog(t *testing.T) {
 	registry, err := DefaultRegistry()
 	if err != nil {
@@ -20,13 +22,20 @@ func TestDefaultRegistryMirrorsCuratedQGCatalog(t *testing.T) {
 		t.Fatal("qg descriptor missing from catalog")
 	}
 	curated := providermodelcatalog.Models(descriptor)
-	if len(curated) != 18 {
-		t.Fatalf("curated QG fallback has %d models, want 18", len(curated))
+	if len(curated) != 16 {
+		t.Fatalf("curated QG fallback has %d models, want 16", len(curated))
 	}
 	got := registry.List(ListOptions{IncludeDeprecated: true})
-	if len(got) != len(curated) {
-		t.Fatalf("registry has %d entries, want %d (the curated QG catalog)", len(got), len(curated))
+	conversation := got[:0]
+	for _, entry := range got {
+		if entry.ConversationUsable() {
+			conversation = append(conversation, entry)
+		}
 	}
+	if len(conversation) != len(curated) {
+		t.Fatalf("registry has %d conversation entries, want %d (the curated QG catalog)", len(conversation), len(curated))
+	}
+	got = conversation
 	curatedIDs := map[string]bool{}
 	for _, model := range curated {
 		curatedIDs[model.ID] = true
@@ -46,6 +55,11 @@ func TestDefaultRegistryMirrorsCuratedQGCatalog(t *testing.T) {
 		}
 		if !entry.AllowsProvider(ProviderOpenAICompatible) {
 			t.Fatalf("registry entry %q must allow the openai-compatible transport", entry.ID)
+		}
+	}
+	for _, id := range []string{"jev-1.13", "jev-1.14"} {
+		if _, ok := registry.Get(id); !ok {
+			t.Fatalf("decision model %q must still resolve from the QG registry", id)
 		}
 	}
 	for _, banned := range []string{"claude-sonnet-4.5", "gpt-4.1", "gemini-2.5-pro", "gpt-4-turbo"} {

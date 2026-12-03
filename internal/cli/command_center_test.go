@@ -121,7 +121,7 @@ func TestRunModelsListsRegistryModels(t *testing.T) {
 		"muse-spark-1.3-contributor", "muse-wonder", "claude-haiku-5.5",
 		"deepseek-v4-pro", "deepseek-v4.1-flash", "gemini-4-argon",
 		"glm-5.2", "glm-5.3", "glm-5.3-flash", "gpt-6-luna",
-		"gpt-6.1-terra", "grok-4.7", "jev-1.13", "jev-1.14",
+		"gpt-6.1-terra", "grok-4.7",
 		"kimi-k3", "kimi-k3.1-pro", "mimo-v2.6-flash",
 		"qwen3.8-omni-flash",
 	}

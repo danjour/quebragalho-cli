@@ -140,7 +140,16 @@ func TestModelListTextShowsOnlyQGCatalogModels(t *testing.T) {
 		modelregistry.ProviderQG,
 		modelregistry.ProviderOpenAICompatible,
 	}
-	reg, err := modelregistry.NewRegistry([]modelregistry.ModelEntry{openaiEntry, qgEntry})
+	decisionEntry := testModelEntry("jev-synthetic", 32_000, []modelregistry.ModelCapability{
+		modelregistry.ModelCapabilityChat,
+	})
+	decisionEntry.Provider = modelregistry.ProviderQG
+	decisionEntry.APIProviders = []modelregistry.ProviderKind{
+		modelregistry.ProviderQG,
+		modelregistry.ProviderOpenAICompatible,
+	}
+	decisionEntry.Type = modelregistry.ModelTypeDecision
+	reg, err := modelregistry.NewRegistry([]modelregistry.ModelEntry{openaiEntry, qgEntry, decisionEntry})
 	if err != nil {
 		t.Fatalf("build mixed registry: %v", err)
 	}
@@ -152,5 +161,8 @@ func TestModelListTextShowsOnlyQGCatalogModels(t *testing.T) {
 	}
 	if strings.Contains(text, "openai-synthetic") {
 		t.Fatalf("model list must filter out non-qg entries, got %q", text)
+	}
+	if strings.Contains(text, "jev-synthetic") {
+		t.Fatalf("model list must filter out decision models, got %q", text)
 	}
 }

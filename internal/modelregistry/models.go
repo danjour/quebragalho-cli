@@ -53,6 +53,52 @@ const (
 
 type ModelCapabilities []ModelCapability
 
+// ModelType mirrors the gateway catalog "type" for the offline snapshot.
+// The zero value ("") is a chat model; anything else never holds a
+// conversation.
+type ModelType string
+
+const (
+	ModelTypeChat     ModelType = "chat"
+	ModelTypeImage    ModelType = "image"
+	ModelTypeVideo    ModelType = "video"
+	ModelTypeDecision ModelType = "decision"
+)
+
+// ConversationUsable reports whether the entry may appear in conversation
+// model lists and pickers: an empty or chat type. Non-chat entries still
+// resolve (cost, history) but are never offered for chat.
+func (model ModelEntry) ConversationUsable() bool {
+	return model.Type == "" || model.Type == ModelTypeChat
+}
+
+// DisplayName returns the pt-BR label for the model type, for user-facing
+// messages. Unknown values fall back to the raw type.
+func (modelType ModelType) DisplayName() string {
+	switch modelType {
+	case "", ModelTypeChat:
+		return "conversa"
+	case ModelTypeImage:
+		return "imagem"
+	case ModelTypeVideo:
+		return "vídeo"
+	case ModelTypeDecision:
+		return "decisão"
+	default:
+		return string(modelType)
+	}
+}
+
+// ValidModelType reports whether the offline snapshot type is known.
+func ValidModelType(modelType ModelType) bool {
+	switch modelType {
+	case "", ModelTypeChat, ModelTypeImage, ModelTypeVideo, ModelTypeDecision:
+		return true
+	default:
+		return false
+	}
+}
+
 type ModelStatus string
 
 const (
@@ -117,6 +163,10 @@ type ModelEntry struct {
 	// models). Resolved and availability-checked by Registry.UpgradeTarget.
 	UpgradeTargetID string
 	Description     string
+	// Type mirrors the gateway catalog "type": models typed image, video or
+	// decision never hold a conversation and stay out of the conversation
+	// model lists. Empty means chat, so every existing entry keeps working.
+	Type ModelType
 }
 
 // DeprecationRule describes how a deprecated model is phased out and what to use
@@ -199,6 +249,9 @@ func (model ModelEntry) Validate() error {
 	}
 	if !ValidModelStatus(model.Status) {
 		return fmt.Errorf("unknown model status %q", model.Status)
+	}
+	if !ValidModelType(model.Type) {
+		return fmt.Errorf("unknown model type %q", model.Type)
 	}
 	if len(model.Aliases) == 0 {
 		return fmt.Errorf("at least one model alias is required")

@@ -122,6 +122,11 @@ func TestModelSnapshotsFilterSortAndExposeCapabilities(t *testing.T) {
 	if len(models) == 0 {
 		t.Fatal("expected QG model snapshots")
 	}
+	for _, model := range models {
+		if model.ID == "jev-1.13" || model.ID == "jev-1.14" {
+			t.Fatalf("decision model %q must not appear in conversation snapshots", model.ID)
+		}
+	}
 	for index, model := range models {
 		if model.Provider != string(modelregistry.ProviderQG) {
 			t.Fatalf("unexpected provider in filtered model %d: %#v", index, model)

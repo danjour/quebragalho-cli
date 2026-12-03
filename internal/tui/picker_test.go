@@ -570,6 +570,65 @@ func TestRegistryModelPickerItemSetsOwnerProvider(t *testing.T) {
 	}
 }
 
+// The plain-registry fallback of newModelPicker (no saved providers resolved
+// any models, no live discovery) lists the registry directly: decision models
+// stay out while chat models remain, mirroring modelListText.
+func TestNewModelPickerFallbackSkipsDecisionModels(t *testing.T) {
+	picker := model{}.newModelPicker()
+	if picker == nil {
+		t.Fatal("expected a model picker from the registry fallback")
+	}
+	seen := map[string]bool{}
+	for _, item := range picker.items {
+		seen[item.Value] = true
+	}
+	for _, id := range []string{"jev-1.13", "jev-1.14"} {
+		if seen[id] {
+			t.Fatalf("registry fallback must not offer decision model %q", id)
+		}
+	}
+	if !seen["muse-spark-1.3-contributor"] {
+		t.Fatalf("registry fallback must offer chat models, got %#v", pickerValues(picker.items))
+	}
+	if len(picker.items) != 16 {
+		t.Fatalf("registry fallback has %d items, want the 16 chat models", len(picker.items))
+	}
+}
+
+// /model must refuse decision models with a pt-BR reason instead of switching:
+// jev resolves in the registry (cost, history) but never holds a conversation.
+func TestModelCommandRefusesDecisionModel(t *testing.T) {
+	m := model{modelName: "muse-spark-1.3-contributor"}
+	next, text, err := m.handleModelCommand("jev-1.14")
+	if err != nil {
+		t.Fatalf("handleModelCommand error = %v", err)
+	}
+	if next.modelName != "muse-spark-1.3-contributor" {
+		t.Fatalf("modelName = %q, want the switch refused", next.modelName)
+	}
+	want := "jev-1.14 não é um modelo de conversa (tipo decisão); escolha um modelo da lista do /model"
+	if !strings.Contains(text, want) {
+		t.Fatalf("text = %q, want %q", text, want)
+	}
+}
+
+// Restoring a snapshot recorded under a decision model keeps the current chat
+// model with a warning: resume states the outcome instead of hanging.
+func TestRestoreSnapshotModelRefusesDecisionModel(t *testing.T) {
+	m := model{modelName: "muse-spark-1.3-contributor"}
+	restored, warn, ok := m.restoreSnapshotModel("jev-1.14")
+	if ok {
+		t.Fatal("restoreSnapshotModel must refuse the decision model")
+	}
+	if restored.modelName != "muse-spark-1.3-contributor" {
+		t.Fatalf("modelName = %q, want the current model kept", restored.modelName)
+	}
+	want := "jev-1.14 não é um modelo de conversa (tipo decisão), mantido muse-spark-1.3-contributor"
+	if warn != want {
+		t.Fatalf("warn = %q, want %q", warn, want)
+	}
+}
+
 // End-to-end: the picker's "Recentes" section shows the active model plus prior
 // history, newest first, with the active entry deduped against a stale copy
 // already present in history.

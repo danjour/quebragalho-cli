@@ -432,6 +432,9 @@ func (m model) handleModelCommandScope(args string, persist bool) (model, string
 	if !ok {
 		return m, "Modelo\nmodelo QG desconhecido " + strconv.Quote(args), false, nil
 	}
+	if target.entry != nil && !target.entry.ConversationUsable() {
+		return m, "Modelo\n" + target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "); escolha um modelo da lista do /model", false, nil
+	}
 	if !config.HasProviderProfile(m.providerProfile) {
 		return m, "Modelo\nNenhum perfil de provedor disponível para trocar de modelo.", false, nil
 	}
