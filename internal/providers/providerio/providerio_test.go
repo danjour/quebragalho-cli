@@ -244,8 +244,10 @@ func TestScanSSEDataWithContextAbortsOnContentStall(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
-		// Heartbeat every 30ms — comfortably under the 100ms idle timeout, so idle
-		// never fires under CI/GC jitter — but never send a data line.
+		// Heartbeat every 2ms — ~50x under the 100ms idle timeout, so idle
+		// never fires even when one sleep overshoots on a loaded runner —
+		// but never send a data line, so the content watchdog still trips
+		// at 120ms.
 		for {
 			select {
 			case <-stop:
@@ -255,7 +257,7 @@ func TestScanSSEDataWithContextAbortsOnContentStall(t *testing.T) {
 			if _, err := io.WriteString(pw, ": keep-alive\n\n"); err != nil {
 				return
 			}
-			time.Sleep(30 * time.Millisecond)
+			time.Sleep(2 * time.Millisecond)
 		}
 	}()
 
@@ -290,14 +292,16 @@ func TestScanSSEDataWithContextContentResetsOnData(t *testing.T) {
 	pr, pw := io.Pipe()
 
 	go func() {
-		// One data line every 30ms for ~300ms (well past the 120ms content window,
-		// with comfortable slack under the 100ms idle timeout), so the content
-		// watchdog keeps resetting, then close cleanly.
-		for i := 0; i < 10; i++ {
+		// One data line every 2ms for ~200ms (past the 120ms content window,
+		// with ~50x slack under the 100ms idle timeout), so the content
+		// watchdog keeps resetting, then close cleanly. The wide gap margin
+		// matters: a 30ms cadence flakes on loaded runners when one sleep
+		// overshoots past the idle timeout; 2ms needs a 50x stall to trip it.
+		for i := 0; i < 100; i++ {
 			if _, err := io.WriteString(pw, "data: chunk\n\n"); err != nil {
 				return
 			}
-			time.Sleep(30 * time.Millisecond)
+			time.Sleep(2 * time.Millisecond)
 		}
 		_ = pw.Close()
 	}()
@@ -316,8 +320,8 @@ func TestScanSSEDataWithContextContentResetsOnData(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("ScanSSEDataWithContext hung on a producing stream")
 	}
-	if n != 10 {
-		t.Fatalf("handled %d data lines, want 10", n)
+	if n != 100 {
+		t.Fatalf("handled %d data lines, want 100", n)
 	}
 }
 
