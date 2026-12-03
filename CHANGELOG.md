@@ -3,11 +3,24 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.23 — 2026-12-03
+
+### Novidades
+
+- Colar com Ctrl+V (Cmd+V no macOS, Alt+V também vale) agora traz imagem e arquivos da área de transferência como anexo: a imagem copiada vira anexo com prévia, arquivos copiados no Finder, no Explorer ou no gerenciador do Linux anexam como arrastar (imagem e PDF), e colar um link `file://` também anexa a imagem. Se o modelo não enxerga imagens, o qg avisa em português em vez de enviar. No macOS a leitura é feita dentro do próprio qg, sem programa extra; no Linux, se faltar a ferramenta da área de transferência, aparece um aviso único dizendo o que instalar.
+- Vídeo no chat: colar ou arrastar um vídeo (ou GIF animado) anexa quadros extraídos como imagens, com aviso em português quando o modelo não entende imagem. A extração roda em segundo plano (dá para continuar digitando, e o envio espera terminar), mostra um só indicador por vídeo e entende o `/btw`. O comando novo `qg ffmpeg` mostra se o programa usado é o do sistema ou o gerenciado e baixa a versão fixada com conferência de integridade; a interface nunca baixa sozinha e explica como instalar no seu sistema quando ele falta.
+- Caminhos de arquivo na conversa viraram links clicáveis: Ctrl+clique abre o arquivo no programa padrão (Cmd+clique no macOS), inclusive quando o caminho quebrou de linha no meio. Anexos da caixa de mensagem também abrem no aplicativo do sistema. Por segurança, links para programas e lançadores (`.exe`, `.command`, `.desktop` e outros) são recusados em vez de abertos.
+- Hooks novos para quem integra o qg em outra ferramenta: eventos de pedido de permissão e de pergunta ao usuário disparam na hora em que o agente trava esperando você, e o início da sessão agora leva o pedido junto.
 
 ### Mudanças
 
 - No Windows, o isolamento (sandbox) concede ao processo só a pasta `%TEMP%`, sem reescrever o que já existia nela: dá para criar arquivos e pastas novos, mas não gravar, apagar ou renomear o que já estava lá. Detalhes em `docs/EXTENDING.md` (“Windows: writes to the host `%TEMP%`”).
+- No Windows, comandos com isolamento e hooks não estouram mais o limite de 30 segundos em máquina com a `%TEMP%` cheia: o qg não reescreve mais a permissão de tudo o que já estava lá, então a preparação termina rápido.
+
+### Correções
+
+- Avisos de erro na interface quebram linha em vez de cortar o texto com reticências.
+- Uma rajada de teclas com caminho anexável (colar ou digitar rápido) vira anexo em vez de texto solto.
 
 ## 0.0.22 — 2026-11-18
 
