@@ -124,6 +124,27 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 		}()
 	}
 
+	// drainPending appends chunks already queued in the channel so a snapshot
+	// reflects all audio received so far instead of going stale behind an
+	// engine loop that fell behind its producer. It never blocks: a closed
+	// channel ends the drain and the main loop still observes the close on
+	// its next pass, so the end-of-stream path is unchanged. When the drain
+	// consumes the close, the main loop may race a ready runCh in its select
+	// and discard an intermediate partial; the final transcript is unaffected.
+	drainPending := func() {
+		for {
+			select {
+			case chunk, ok := <-chunks:
+				if !ok {
+					return
+				}
+				buf = append(buf, chunk...)
+			default:
+				return
+			}
+		}
+	}
+
 	// finishRun folds a completed partial run into the schedule and reports
 	// its text when it is worth showing. A failed run is ignored.
 	finishRun := func(res rollingResult, now time.Time) {
@@ -165,6 +186,7 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 			}
 			now := r.now()
 			finishRun(res, now)
+			drainPending()
 			if now = r.now(); shouldStart(now) {
 				startRun(append([]byte(nil), buf...), now)
 			}
@@ -186,6 +208,7 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 				return text, nil
 			}
 			buf = append(buf, chunk...)
+			drainPending()
 			if now := r.now(); shouldStart(now) {
 				startRun(append([]byte(nil), buf...), now)
 			}

@@ -372,9 +372,29 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	tr := newTestRolling(fake, RollingOptions{SampleRate: 1000, MinAudio: 10 * time.Millisecond, Interval: 10 * time.Millisecond}, clock)
 	chunks := make(chan []byte, 8)
 	log := newPartialLog()
-	done := runStream(tr, context.Background(), chunks, log)
-
 	chunk := pcmBytes(1000, 100)
+	// onPartial runs synchronously inside the engine's finish, before it
+	// decides the next run. Enqueueing the last chunk and advancing the stub
+	// clock here (instead of from the test goroutine after observing the
+	// partial) removes the race between the test's advance and the engine's
+	// duty-cycle read: "first" travels on a buffered channel, so the test
+	// could advance and send only after the engine already decided,
+	// snapshotting 400-600 bytes instead of 800. Ordered here, the decision
+	// below always sees post-advance time with all four chunks queued, and
+	// drainPending folds them into the snapshot. Fits the buffer (4 sends
+	// total on cap 8), so it never blocks the engine.
+	done := make(chan streamOutcome, 1)
+	go func() {
+		text, err := tr.StreamTranscribe(context.Background(), chunks, func(text string, final bool) {
+			log.cb(text, final)
+			if text == "first" && !final {
+				chunks <- chunk
+				clock.advance(time.Second) // satisfy the duty cycle (the run took 1 s)
+			}
+		})
+		done <- streamOutcome{text: text, err: err}
+	}()
+
 	chunks <- chunk
 	select {
 	case n := <-fake.called:
@@ -396,8 +416,8 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial never reported")
 	}
-	clock.advance(time.Second) // satisfy the duty cycle (the run took 1 s)
-	chunks <- chunk
+	// No advance or send here: both already happened synchronously inside
+	// onPartial above, ordered before the engine's run-2 decision.
 	select {
 	case n := <-fake.called:
 		if n != 2 {
