@@ -189,6 +189,11 @@ func ModelSnapshots(registry modelregistry.Registry, options ModelSnapshotOption
 	models := registry.List(modelregistry.ListOptions{IncludeDeprecated: options.IncludeDeprecated})
 	snapshots := make([]ModelSnapshot, 0, len(models))
 	for _, model := range models {
+		// Decision, image and video models never hold a conversation: they
+		// resolve (cost, history) but stay out of the conversation list.
+		if !model.ConversationUsable() {
+			continue
+		}
 		if !modelMatchesProvider(model, providerFilter) {
 			continue
 		}

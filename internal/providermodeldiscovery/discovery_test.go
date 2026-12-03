@@ -337,3 +337,66 @@ func TestBatchFourCapabilitiesDoNotInventEffortLevels(t *testing.T) {
 		t.Fatalf("invented metadata: %+v", m)
 	}
 }
+
+func TestDiscoverCatalogDropsTypedMediaAndDecisionModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Gateway shapes: chat entries carry no type, media and decision
+		// entries do. whisper-1 exercises the legacy name heuristic.
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"muse-spark-1.3-contributor","capabilities":{"tools":true,"vision":true,"reasoning":true}},
+			{"id":"nano-banana-2","type":"image","capabilities":{},"image_pricing":[{"operation":"generate","resolution":"1K","currency":"USD","price":"0.09"}]},
+			{"id":"minimax-h3","type":"video","capabilities":{}},
+			{"id":"jev-1.14","type":"decision","capabilities":{}},
+			{"id":"whisper-1","capabilities":{}}
+		]}`))
+	}))
+	defer server.Close()
+
+	provider, ok := providercatalog.Get("qg")
+	if !ok {
+		t.Fatal("qg missing from catalog")
+	}
+	models, err := DiscoverCatalog(context.Background(), provider, config.ProviderProfile{
+		Name:         "qg",
+		CatalogID:    "qg",
+		ProviderKind: config.ProviderKindOpenAICompatible,
+		BaseURL:      server.URL + "/v1",
+		APIKey:       "sk-live",
+	}, Options{HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatalf("DiscoverCatalog returned error: %v", err)
+	}
+	if got := strings.Join(modelIDs(models), ","); got != "muse-spark-1.3-contributor" {
+		t.Fatalf("models = %q, want only the chat model", got)
+	}
+	if models[0].APIModel == nil || !models[0].APIModel.ConversationUsable() {
+		t.Fatalf("chat APIModel metadata lost: %+v", models[0].APIModel)
+	}
+}
+
+func TestDiscoverCatalogNameHeuristicStillFiltersWithoutType(t *testing.T) {
+	// Entries without gateway metadata (other OpenAI-compatible providers)
+	// keep the previous behavior: only the name heuristic filters.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-image-1"},{"id":"plain-chat"}]}`))
+	}))
+	defer server.Close()
+
+	provider, ok := providercatalog.Get("qg")
+	if !ok {
+		t.Fatal("qg missing from catalog")
+	}
+	models, err := DiscoverCatalog(context.Background(), provider, config.ProviderProfile{
+		Name:         "qg",
+		CatalogID:    "qg",
+		ProviderKind: config.ProviderKindOpenAICompatible,
+		BaseURL:      server.URL + "/v1",
+		APIKey:       "sk-live",
+	}, Options{HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatalf("DiscoverCatalog returned error: %v", err)
+	}
+	if got := strings.Join(modelIDs(models), ","); got != "plain-chat" {
+		t.Fatalf("models = %q, want only plain-chat", got)
+	}
+}

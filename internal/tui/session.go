@@ -562,6 +562,9 @@ func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) 
 	if !ok {
 		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.modelName, "atual"), false
 	}
+	if target.entry != nil && !target.entry.ConversationUsable() {
+		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.modelName, "atual"), false
+	}
 	if !config.HasProviderProfile(m.providerProfile) {
 		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.modelName, "atual"), false
 	}

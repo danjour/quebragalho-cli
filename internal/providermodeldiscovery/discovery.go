@@ -59,6 +59,13 @@ func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, p
 				if model.ID == "" || providermodelcatalog.IsKnownNonCodingModelID(model.ID) {
 					continue
 				}
+				// The gateway type is the primary signal: typed image, video
+				// and decision models never hold a conversation, so they
+				// stay out of the conversation picker. The name heuristic
+				// above remains as fallback for entries without metadata.
+				if model.APIModel != nil && !model.APIModel.ConversationUsable() {
+					continue
+				}
 				usable = append(usable, model)
 			}
 			if len(usable) > 0 {

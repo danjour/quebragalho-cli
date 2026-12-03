@@ -15,6 +15,9 @@ func (m model) modelListText() string {
 	models := registry.List(modelregistry.ListOptions{})
 	qgModels := make([]modelregistry.ModelEntry, 0, len(models))
 	for _, entry := range models {
+		if !entry.ConversationUsable() {
+			continue
+		}
 		if entry.Provider == modelregistry.ProviderQG {
 			qgModels = append(qgModels, entry)
 		}

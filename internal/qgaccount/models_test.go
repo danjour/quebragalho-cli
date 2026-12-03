@@ -123,3 +123,121 @@ func TestModelsReadsInputCachedWithoutLosingFreeRate(t *testing.T) {
 		t.Fatalf("API cache prices discarded: %+v / %+v", models[0].Pricing, models[0].PricingBRL)
 	}
 }
+
+func TestModelsParsesMediaTypesAndPricing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Shapes observed on GET /v1/models: chat entries carry no type,
+		// media entries carry type, endpoints, modalities and per-unit
+		// pricing, with the token pricing left null.
+		_, _ = w.Write([]byte(`{"object":"list","data":[
+			{"id":"muse-spark-1.3-contributor","object":"model","owned_by":"QG",
+			 "capabilities":{"tools":true,"vision":true,"reasoning":true},
+			 "accepts_bonus":true,
+			 "pricing":{"currency":"USD","input":"0.09","output":"0.18","cached_input":"0.0018"},
+			 "pricing_brl":{"currency":"BRL","input":"0.4635","output":"0.927","cached_input":"0.00927"}},
+			{"id":"nano-banana-2","object":"model","owned_by":"Google",
+			 "type":"image","supported_endpoints":["/v1/images/generations","/v1/images/edits"],
+			 "input_modalities":["text"],"output_modalities":["image"],
+			 "capabilities":{"tools":null,"vision":null,"reasoning":null},
+			 "context_length":null,"accepts_bonus":false,
+			 "pricing":null,
+			 "pricing_brl":null,
+			 "image_pricing":[{"operation":"generate","resolution":"1K","currency":"USD","price":"0.09"},
+			                  {"operation":"edit","resolution":"1K","currency":"USD","price":"0.09"}],
+			 "image_pricing_brl":[{"operation":"generate","resolution":"1K","currency":"BRL","price":"0.4635"}]},
+			{"id":"minimax-h3","object":"model","owned_by":"MiniMax",
+			 "type":"video","supported_endpoints":["/v1/videos"],
+			 "input_modalities":["text"],"output_modalities":["video"],
+			 "capabilities":{"tools":null,"vision":null,"reasoning":null},
+			 "accepts_bonus":false,
+			 "pricing":null,
+			 "pricing_brl":null,
+			 "video_pricing":[{"resolution":"768p","currency":"USD","price_per_second":"0.062"}],
+			 "video_pricing_brl":[{"resolution":"768p","currency":"BRL","price_per_second":"0.3193"}]},
+			{"id":"jev-1.14","object":"model","owned_by":"QG","type":"decision",
+			 "capabilities":{"tools":false,"vision":false,"reasoning":false},
+			 "accepts_bonus":true,
+			 "pricing":{"currency":"USD","input":"0.042","output":"0","cached_input":"0"},
+			 "pricing_brl":{"currency":"BRL","input":"0.2163","output":"0","cached_input":"0"}}
+		]}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(testKey)
+	client.BaseURL = server.URL
+	models, err := client.Models(context.Background())
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if len(models) != 4 {
+		t.Fatalf("len(models) = %d, want 4", len(models))
+	}
+	byID := map[string]ModelInfo{}
+	for _, model := range models {
+		byID[model.ID] = model
+	}
+
+	chat := byID["muse-spark-1.3-contributor"]
+	if chat.Type != nil {
+		t.Fatalf("chat type = %+v, want nil (absent)", chat.Type)
+	}
+	if !chat.ConversationUsable() || chat.IsImageModel() {
+		t.Fatalf("chat usability mismatch: %+v", chat)
+	}
+	if chat.ImagePricing != nil || chat.VideoPricing != nil {
+		t.Fatalf("chat must not carry media pricing: %+v / %+v", chat.ImagePricing, chat.VideoPricing)
+	}
+
+	image := byID["nano-banana-2"]
+	if image.Type == nil || *image.Type != ModelTypeImage {
+		t.Fatalf("image type = %+v, want image", image.Type)
+	}
+	if image.ConversationUsable() || !image.IsImageModel() {
+		t.Fatalf("image usability mismatch: %+v", image)
+	}
+	if len(image.SupportedEndpoints) != 2 || image.SupportedEndpoints[1] != "/v1/images/edits" {
+		t.Fatalf("supported_endpoints = %+v", image.SupportedEndpoints)
+	}
+	if len(image.OutputModalities) != 1 || image.OutputModalities[0] != "image" {
+		t.Fatalf("output_modalities = %+v", image.OutputModalities)
+	}
+	if len(image.ImagePricing) != 2 || image.ImagePricing[0].Price != "0.09" || image.ImagePricing[0].Operation != "generate" {
+		t.Fatalf("image_pricing = %+v", image.ImagePricing)
+	}
+	if len(image.ImagePricingBRL) != 1 || image.ImagePricingBRL[0].Price != "0.4635" {
+		t.Fatalf("image_pricing_brl = %+v", image.ImagePricingBRL)
+	}
+	if image.VideoPricing != nil || image.VideoPricingBRL != nil {
+		t.Fatalf("image model must not carry video pricing: %+v", image.VideoPricing)
+	}
+
+	video := byID["minimax-h3"]
+	if video.Type == nil || *video.Type != ModelTypeVideo {
+		t.Fatalf("video type = %+v, want video", video.Type)
+	}
+	if video.ConversationUsable() || video.IsImageModel() {
+		t.Fatalf("video usability mismatch: %+v", video)
+	}
+	if len(video.VideoPricing) != 1 || video.VideoPricing[0].PricePerSecond != "0.062" || video.VideoPricing[0].Resolution != "768p" {
+		t.Fatalf("video_pricing = %+v", video.VideoPricing)
+	}
+	if len(video.VideoPricingBRL) != 1 || video.VideoPricingBRL[0].PricePerSecond != "0.3193" {
+		t.Fatalf("video_pricing_brl = %+v", video.VideoPricingBRL)
+	}
+
+	decision := byID["jev-1.14"]
+	if decision.Type == nil || *decision.Type != ModelTypeDecision {
+		t.Fatalf("decision type = %+v, want decision", decision.Type)
+	}
+	if decision.ConversationUsable() || decision.IsImageModel() {
+		t.Fatalf("decision usability mismatch: %+v", decision)
+	}
+
+	images := ImageModels(models)
+	if len(images) != 1 || images[0].ID != "nano-banana-2" {
+		t.Fatalf("ImageModels = %+v, want only nano-banana-2", images)
+	}
+	if got := ImageModels(nil); len(got) != 0 {
+		t.Fatalf("ImageModels(nil) = %+v, want empty", got)
+	}
+}

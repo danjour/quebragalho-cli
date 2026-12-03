@@ -53,6 +53,8 @@ func DefaultModelEntries() []ModelEntry {
 	// capabilities flags, and MaxOutputTokens stays 0 because the API
 	// publishes no output cap. Live context_length was null, so chat models
 	// keep the previously observed 1M window and jev keeps its reported 32k.
+	// jev is typed decision (the gateway confirms it since): it resolves for
+	// cost and history but never lists as a conversation model.
 	entries := []ModelEntry{
 		qgModel("muse-spark-1.3-contributor", "Muse Spark", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.09, OutputPerMillion: 0.18, CachedInputPerMillion: 0.0018}, []string{"muse-spark"}),
 		qgModel("muse-wonder", "Muse Wonder", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 2.40, OutputPerMillion: 12.00, CachedInputPerMillion: 0.12}, nil),
@@ -66,8 +68,8 @@ func DefaultModelEntries() []ModelEntry {
 		qgModel("gpt-6-luna", "GPT 6 Luna", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.03, OutputPerMillion: 0.15, CachedInputPerMillion: 0.003}, nil),
 		qgModel("gpt-6.1-terra", "GPT 6.1 Terra", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.40, OutputPerMillion: 2.00, CachedInputPerMillion: 0.02}, nil),
 		qgModel("grok-4.7", "Grok 4.7", 500_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.80, OutputPerMillion: 2.40, CachedInputPerMillion: 0.08}, nil),
-		qgModel("jev-1.13", "Jev 1.13", 32_000, nil, ModelCost{InputPerMillion: 0.0378, OutputPerMillion: 0, CachedInputPerMillion: 0}, nil),
-		qgModel("jev-1.14", "Jev 1.14", 32_000, nil, ModelCost{InputPerMillion: 0.042, OutputPerMillion: 0, CachedInputPerMillion: 0}, nil),
+		qgDecisionModel("jev-1.13", "Jev 1.13", 32_000, ModelCost{InputPerMillion: 0.0378, OutputPerMillion: 0, CachedInputPerMillion: 0}),
+		qgDecisionModel("jev-1.14", "Jev 1.14", 32_000, ModelCost{InputPerMillion: 0.042, OutputPerMillion: 0, CachedInputPerMillion: 0}),
 		qgModel("kimi-k3", "Kimi K3", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 1.19, OutputPerMillion: 6.20, CachedInputPerMillion: 0.15}, nil),
 		qgModel("kimi-k3.1-pro", "Kimi K3.1 Pro", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.80, OutputPerMillion: 4.00, CachedInputPerMillion: 0.08}, nil),
 		qgModel("mimo-v2.6-flash", "Mimo V2.6 Flash", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.07, OutputPerMillion: 0.14, CachedInputPerMillion: 0.0014}, nil),
@@ -269,6 +271,15 @@ func qgModel(id string, displayName string, window int, extraCapabilities []Mode
 		Aliases:       aliases,
 		Description:   "QG model served by " + qgPricingSource + ".",
 	}
+}
+
+// qgDecisionModel builds a gateway decision-model entry: it resolves for cost
+// and history like any other model, but Type keeps it out of the
+// conversation model lists and pickers.
+func qgDecisionModel(id string, displayName string, window int, cost ModelCost) ModelEntry {
+	entry := qgModel(id, displayName, window, nil, cost, nil)
+	entry.Type = ModelTypeDecision
+	return entry
 }
 
 func withBaseCapabilities(extra ...ModelCapability) []ModelCapability {

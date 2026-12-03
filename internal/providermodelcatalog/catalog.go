@@ -23,9 +23,10 @@ type Model struct {
 }
 
 // qgCuratedModels is the fixed offline/pre-key fallback for the single QG
-// provider: the model ids served by https://api.quebragalho.dev/v1 (observed
-// via GET /v1/models). The live discovery probe replaces this whenever a key
-// is present; these are the picker's default order when offline.
+// provider: the conversation model ids served by https://api.quebragalho.dev/v1
+// (observed via GET /v1/models). The live discovery probe replaces this whenever
+// a key is present; these are the picker's default order when offline. Decision,
+// image and video models never hold a conversation, so they stay out.
 var qgCuratedModels = []Model{
 	{ID: "muse-spark-1.3-contributor", Description: "catalog default (QG default coding model)"},
 	{ID: "muse-wonder", Description: "QG model"},
@@ -39,8 +40,6 @@ var qgCuratedModels = []Model{
 	{ID: "gpt-6-luna", Description: "QG model"},
 	{ID: "gpt-6.1-terra", Description: "QG model"},
 	{ID: "grok-4.7", Description: "QG model"},
-	{ID: "jev-1.13", Description: "QG model"},
-	{ID: "jev-1.14", Description: "QG model"},
 	{ID: "kimi-k3", Description: "QG model"},
 	{ID: "kimi-k3.1-pro", Description: "QG model"},
 	{ID: "mimo-v2.6-flash", Description: "QG model"},
