@@ -18,7 +18,7 @@ import (
 
 // TestSidebarActivityLines: the ACTIVITY feed is a bounded, newest-first list of
 // recent completed work (stripped of the "tool result:" prefix), with a live
-// "generating…" pulse when the run is active and quiet.
+// "gerando…" pulse when the run is active and quiet.
 func TestSidebarActivityLines(t *testing.T) {
 	m := model{now: time.Now}
 	m.transcript = []transcriptRow{
@@ -44,13 +44,13 @@ func TestSidebarActivityLines(t *testing.T) {
 		t.Errorf("qg budget: want nil, got %v", got)
 	}
 
-	// Active + quiet run -> a live "generating…" pulse.
+	// Active + quiet run -> a live "gerando…" pulse.
 	base := time.Date(2026, 6, 25, 12, 0, 0, 0, time.UTC)
 	live := model{now: func() time.Time { return base.Add(30 * time.Second) }}
 	live.activeRunID = 7
 	live.turnStartedAt = base
 	live.lastStreamActivity = base.Add(2 * time.Second) // 28s quiet
-	if got := plainRender(t, strings.Join(live.sidebarActivityLines(40, 10), "\n")); !strings.Contains(got, "generating") {
+	if got := plainRender(t, strings.Join(live.sidebarActivityLines(40, 10), "\n")); !strings.Contains(got, "gerando") {
 		t.Errorf("active+quiet run should show a generating pulse:\n%s", got)
 	}
 }
