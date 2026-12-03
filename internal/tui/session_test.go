@@ -412,7 +412,7 @@ func TestPermissionWaitDoesNotCountTowardTurnElapsed(t *testing.T) {
 			continue
 		case permissionRequestMsg:
 			clockNanos.Store(base.Add(92 * time.Second).UnixNano())
-			if status := plainRender(t, next.workingStatusLine()); !strings.HasSuffix(status, "·  2s") || strings.Contains(status, "still generating") {
+			if status := plainRender(t, next.workingStatusLine()); !strings.HasSuffix(status, "·  2s") || strings.Contains(status, "ainda gerando") {
 				t.Fatalf("live elapsed advanced during permission wait: %q", status)
 			}
 			updated, _ = next.Update(testKeyText("d"))

@@ -38,7 +38,7 @@ func TestStreamChar_EmptyToolIDStillFeedsDecoder(t *testing.T) {
 			m.streamCallDecoder.lineCount, m.streamCallDecoder.cur, "line2")
 	}
 	// The live estimate counts the fragment and the activity clock advances:
-	// this is what keeps the "still generating…" watchdog quiet during a
+	// this is what keeps the "ainda gerando…" watchdog quiet during a
 	// long id-less write.
 	if m.streamEstimateChars != len([]rune(fragment)) {
 		t.Fatalf("estimate chars = %d, want %d", m.streamEstimateChars, len([]rune(fragment)))
