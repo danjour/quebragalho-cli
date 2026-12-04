@@ -171,24 +171,49 @@ func (c *Client) GenerateImage(ctx context.Context, model, prompt, resolution st
 	return ImageFile{}, chargedError(fmt.Errorf("o gateway não devolveu a imagem"))
 }
 
+// mediaNouns renders the shared gateway messages for one media kind.
+type mediaNouns struct {
+	singular string // "imagem", "vídeo"
+	plural   string // "imagens", "vídeos"
+	generate string // "gerar a imagem", "gerar o vídeo"
+}
+
+// imageNouns keeps the generations mapping byte-identical.
+var imageNouns = mediaNouns{singular: "imagem", plural: "imagens", generate: "gerar a imagem"}
+
 // gatewayError maps a non-2xx generations answer to Portuguese with the next
 // action. The body may echo the prompt, so it is parsed for the error code
 // and never pasted raw beyond a short cap.
 func (c *Client) gatewayError(response *http.Response) error {
+	return gatewayMediaError(response, imageNouns)
+}
+
+// gatewayMediaError maps a non-2xx media answer to Portuguese, reusing one
+// mapping for image and video nouns.
+func gatewayMediaError(response *http.Response, nouns mediaNouns) error {
 	payload, err := io.ReadAll(io.LimitReader(response.Body, errorBodyLimit))
 	if err != nil {
-		return fmt.Errorf("geração de imagem: o gateway respondeu HTTP %d", response.StatusCode)
+		return fmt.Errorf("geração de %s: o gateway respondeu HTTP %d", nouns.singular, response.StatusCode)
 	}
 	code, message := gatewayErrorCode(payload)
 	switch {
 	case response.StatusCode == 402 || code == "insufficient_paid_balance" || code == "insufficient_paid":
-		return fmt.Errorf("saldo recarregado insuficiente para gerar a imagem; bônus não vale para imagem e vídeo. Recarregue o saldo e tente de novo")
+		return fmt.Errorf("saldo recarregado insuficiente para %s; bônus não vale para imagem e vídeo. Recarregue o saldo e tente de novo", nouns.generate)
 	case response.StatusCode == 404 || code == "model_not_found":
-		return fmt.Errorf("modelo de imagem não encontrado. Confira o id do modelo e tente de novo")
+		return fmt.Errorf("modelo de %s não encontrado. Confira o id do modelo e tente de novo", nouns.singular)
 	case response.StatusCode == 403 || code == "model_not_allowed":
-		return fmt.Errorf("a sua chave não tem acesso a esse modelo de imagem. Confira o catálogo no painel e tente de novo")
+		return fmt.Errorf("a sua chave não tem acesso a esse modelo de %s. Confira o catálogo no painel e tente de novo", nouns.singular)
 	case response.StatusCode == 400 && code == "model_not_supported_on_endpoint":
-		return fmt.Errorf("esse modelo não gera imagens. Escolha um modelo de imagem do catálogo")
+		return fmt.Errorf("esse modelo não gera %s. Escolha um modelo de %s do catálogo", nouns.plural, nouns.singular)
+	case response.StatusCode == 410:
+		return fmt.Errorf("o conteúdo expirou no gateway")
+	case response.StatusCode == 429:
+		return fmt.Errorf("limite de pedidos do gateway atingido (HTTP 429); aguarde e tente de novo")
+	case response.StatusCode >= 500:
+		if strings.TrimSpace(message) != "" {
+			return fmt.Errorf("instabilidade no gateway (HTTP %d): %s; tente de novo em instantes", response.StatusCode, truncateInline(message, 200))
+		}
+		return fmt.Errorf("instabilidade no gateway (HTTP %d); tente de novo em instantes", response.StatusCode)
 	case strings.TrimSpace(message) != "":
 		return fmt.Errorf("o gateway recusou a geração (HTTP %d): %s", response.StatusCode, truncateInline(message, 200))
 	default:

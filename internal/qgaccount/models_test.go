@@ -82,6 +82,28 @@ func TestModelsParsesNullableFieldsAndPricing(t *testing.T) {
 	}
 }
 
+func TestVideoModelsFiltersCatalog(t *testing.T) {
+	chat := ModelInfo{ID: "chat-1"}
+	image := ModelInfo{ID: "img-1", Type: strptr(ModelTypeImage)}
+	video := ModelInfo{ID: "vid-1", Type: strptr(ModelTypeVideo)}
+	decision := ModelInfo{ID: "jev-1", Type: strptr(ModelTypeDecision)}
+	if video.ConversationUsable() || !video.IsVideoModel() {
+		t.Fatalf("video usability mismatch: %+v", video)
+	}
+	if chat.IsVideoModel() || image.IsVideoModel() || decision.IsVideoModel() {
+		t.Fatal("only type video is a video model")
+	}
+	videos := VideoModels([]ModelInfo{chat, image, video, decision})
+	if len(videos) != 1 || videos[0].ID != "vid-1" {
+		t.Fatalf("VideoModels = %+v, want only vid-1", videos)
+	}
+	if got := VideoModels(nil); len(got) != 0 {
+		t.Fatalf("VideoModels(nil) = %+v, want empty", got)
+	}
+}
+
+func strptr(value string) *string { return &value }
+
 func TestModelsOfferNullVersusZeroStayDistinct(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[

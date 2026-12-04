@@ -131,6 +131,24 @@ func ImageModels(models []ModelInfo) []ModelInfo {
 	return images
 }
 
+// IsVideoModel reports whether the catalog types this entry as a video
+// generation model.
+func (m ModelInfo) IsVideoModel() bool {
+	return m.Type != nil && *m.Type == ModelTypeVideo
+}
+
+// VideoModels returns the video generation models of a catalog, preserving
+// order. It feeds the video selector and the video tool to come.
+func VideoModels(models []ModelInfo) []ModelInfo {
+	videos := make([]ModelInfo, 0, len(models))
+	for _, model := range models {
+		if model.IsVideoModel() {
+			videos = append(videos, model)
+		}
+	}
+	return videos
+}
+
 // Models fetches the live model catalog from GET /v1/models.
 func (c *Client) Models(ctx context.Context) ([]ModelInfo, error) {
 	var payload struct {

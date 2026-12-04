@@ -13,9 +13,12 @@ import (
 // price at a resolution in both currencies plus the paid balance left after
 // the generation. Amounts stay decimal strings; floats never touch money.
 type Estimate struct {
-	ModelID      string
-	DisplayName  string
-	Resolution   string
+	ModelID     string
+	DisplayName string
+	Resolution  string
+	// Seconds is set for video quotes (price per second times duration);
+	// zero means an image quote (fixed price per image).
+	Seconds      int
 	PriceUSD     string
 	PriceBRL     string
 	PaidAfterBRL string
@@ -72,8 +75,31 @@ func (e Estimate) ApprovalText() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("aprovação: preço em dólar inválido (%v)", err)
 	}
+	if e.Seconds > 0 {
+		return fmt.Sprintf("Gerar vídeo\nmodelo: %s (%s)\nduração: %ds\nresolução: %s\npreço: %s (%s)\nsaldo pago depois: %s",
+			e.DisplayName, e.ModelID, e.Seconds, e.Resolution, priceBRL, priceUSD, afterBRL), nil
+	}
 	return fmt.Sprintf("Gerar imagem\nmodelo: %s (%s)\nresolução: %s\npreço: %s (%s)\nsaldo pago depois: %s",
 		e.DisplayName, e.ModelID, e.Resolution, priceBRL, priceUSD, afterBRL), nil
+}
+
+// multiplyPrice returns a per-second price times whole seconds as a plain
+// decimal string, exact like subtractDecimals: the rate carries the decimals,
+// the seconds carry none.
+func multiplyPrice(price string, seconds int) (string, bool) {
+	rate, ok := parsePrice(price)
+	if !ok || seconds <= 0 {
+		return "", false
+	}
+	total := new(big.Rat).Mul(rate, big.NewRat(int64(seconds), 1))
+	text := total.FloatString(maxDecimalPlaces(price))
+	if strings.Contains(text, ".") {
+		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	}
+	if text == "" || text == "-0" {
+		text = "0"
+	}
+	return text, true
 }
 
 // subtractDecimals returns minuend minus subtrahend as a plain decimal string
