@@ -162,6 +162,41 @@ func (m model) persistVideoMilestone(text string) model {
 	return next
 }
 
+// videoCancelReportText renders a CancelReport honestly: how many were
+// cancelled with the reservation returned, which are already downloading
+// (charged, landing in instants, uncancellable), and each failure. Never a
+// bare count the user cannot audit.
+func videoCancelReportText(report mediajobs.CancelReport) string {
+	var parts []string
+	if len(report.Cancelled) > 0 {
+		parts = append(parts, fmt.Sprintf("%d vídeo(s) cancelado(s); a reserva foi devolvida.", len(report.Cancelled)))
+	}
+	if len(report.Downloading) > 0 {
+		parts = append(parts, fmt.Sprintf("%d já pronto(s) e baixando (cobrado(s), chegam em instantes, não dá para cancelar): %s.", len(report.Downloading), strings.Join(report.Downloading, ", ")))
+	}
+	for _, failure := range report.Failed {
+		parts = append(parts, fmt.Sprintf("Falha ao cancelar %s: %s.", failure.JobID, strings.TrimSpace(failure.Err.Error())))
+	}
+	if len(parts) == 0 {
+		return "Nenhum vídeo a cancelar."
+	}
+	return strings.Join(parts, " ")
+}
+
+// videoQuitWarning builds the farewell note for jobs a quit-time CancelAll
+// left behind: downloading or unconfirmed jobs may have been charged
+// without a local MP4, so the note names the job ids.
+func videoQuitWarning(report mediajobs.CancelReport) string {
+	var parts []string
+	if len(report.Downloading) > 0 {
+		parts = append(parts, fmt.Sprintf("Vídeo(s) já cobrado(s) sem download concluído (saída durante o salvamento): %s. Confira qg-media/ ou gere de novo.", strings.Join(report.Downloading, ", ")))
+	}
+	for _, failure := range report.Failed {
+		parts = append(parts, fmt.Sprintf("Falha ao cancelar %s na saída: %s.", failure.JobID, strings.TrimSpace(failure.Err.Error())))
+	}
+	return strings.Join(parts, " ")
+}
+
 // videoCompletionCaption renders the transcript caption for a finished video,
 // mirroring the image caption ("Imagem salva em …"): saved path, model and
 // cost in one Portuguese line. The path stays plain text so the transcript

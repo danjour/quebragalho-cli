@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -18,13 +19,21 @@ type videoFakeGateway struct {
 	cancelled    []string
 	waitDownload chan struct{}
 	status       string
+	statusByID   map[string]string
+	errByID      map[string]error
 }
 
 func newVideoFakeGateway() *videoFakeGateway {
 	return &videoFakeGateway{}
 }
 
-func (g *videoFakeGateway) VideoStatus(context.Context, string) (string, int, error) {
+func (g *videoFakeGateway) VideoStatus(_ context.Context, id string) (string, int, error) {
+	if err, ok := g.errByID[id]; ok {
+		return "", 0, err
+	}
+	if status, ok := g.statusByID[id]; ok {
+		return status, 10, nil
+	}
 	status := g.status
 	if status == "" {
 		status = "running"
@@ -306,5 +315,82 @@ func TestVideoCancelUnknownID(t *testing.T) {
 	}
 	if len(tracker.Active()) != 1 {
 		t.Fatal("unknown id must not cancel the running job")
+	}
+}
+
+func TestVideoCancelTudoMixedReport(t *testing.T) {
+	// B1: o texto reflete o que aconteceu com cada job — cancelado,
+	// baixando (cobrado) e falha — nunca um total mudo.
+	gateway := newVideoFakeGateway()
+	gateway.waitDownload = make(chan struct{})
+	gateway.statusByID = map[string]string{"b": "completed"}
+	gateway.errByID = map[string]error{"c": errors.New("gateway 500")}
+	tracker := mediajobs.New(gateway, t.TempDir())
+	tracker.SetNotify(func(mediajobs.Event) {})
+	defer tracker.Close()
+	defer func() {
+		select {
+		case <-gateway.waitDownload:
+		default:
+			close(gateway.waitDownload)
+		}
+	}()
+	for _, id := range []string{"a", "b", "c"} {
+		if err := tracker.TrackVideo(id, "veo-3", "Veo 3", "x", 5, "768p", "1.60"); err != nil {
+			t.Fatalf("TrackVideo %s: %v", id, err)
+		}
+	}
+	waitForVideo(t, "b downloading", tracker.Downloading)
+	m := videoTestModel(t, tracker)
+	updated, _ := m.dispatchCommand(parseCommand("/video cancelar tudo"))
+	got := lastVideoSystemText(updated.(model))
+	for _, want := range []string{
+		"1 vídeo(s) cancelado(s); a reserva foi devolvida",
+		"1 já pronto(s) e baixando",
+		"cobrado(s)",
+		"b",
+		"Falha ao cancelar c",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("cancel tudo = %q, missing %q", got, want)
+		}
+	}
+	if got := gateway.cancelledIDs(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("gateway cancels = %#v, want DELETE only for a", got)
+	}
+}
+
+func TestVideoCancelDownloadingSingleSaysAlreadyReady(t *testing.T) {
+	gateway := newVideoFakeGateway()
+	gateway.waitDownload = make(chan struct{})
+	gateway.statusByID = map[string]string{"job-dl": "completed"}
+	tracker := mediajobs.New(gateway, t.TempDir())
+	tracker.SetNotify(func(mediajobs.Event) {})
+	defer tracker.Close()
+	defer func() {
+		select {
+		case <-gateway.waitDownload:
+		default:
+			close(gateway.waitDownload)
+		}
+	}()
+	if err := tracker.TrackVideo("job-dl", "veo-3", "Veo 3", "ondas", 5, "768p", "1.60"); err != nil {
+		t.Fatalf("TrackVideo: %v", err)
+	}
+	waitForVideo(t, "download to start", tracker.Downloading)
+	m := videoTestModel(t, tracker)
+	updated, _ := m.dispatchCommand(parseCommand("/video cancelar job-dl"))
+	if got := lastVideoSystemText(updated.(model)); !strings.Contains(got, "já está pronto e está sendo baixado") {
+		t.Fatalf("cancel downloading = %q", got)
+	}
+}
+
+func TestVideoQuitFarewellNamesChargedJobs(t *testing.T) {
+	m := videoJobsTestModel(t, nil)
+	m.videoQuitNotice = "Vídeo(s) já cobrado(s) sem download concluído (saída durante o salvamento): job-9. Confira qg-media/ ou gere de novo."
+	var out strings.Builder
+	writeFarewell(&out, m)
+	if got := out.String(); !strings.Contains(got, "job-9") || !strings.Contains(got, "já cobrado") {
+		t.Fatalf("farewell = %q", got)
 	}
 }

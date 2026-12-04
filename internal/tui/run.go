@@ -202,6 +202,12 @@ func writeFarewell(w io.Writer, final tea.Model) {
 	if m.farewell != "" {
 		fmt.Fprintln(w, m.farewell)
 	}
+	// Videos the quit could not cancel (already downloading, or state
+	// unconfirmed within the timeout) may have been charged without a local
+	// MP4: say so with the job ids, where the transcript cannot follow.
+	if strings.TrimSpace(m.videoQuitNotice) != "" {
+		fmt.Fprintln(w, m.videoQuitNotice)
+	}
 	if strings.TrimSpace(m.activeSession.SessionID) != "" && len(m.sessionEvents) > 0 {
 		fmt.Fprintln(w, "Para continuar: qg --continue "+strings.TrimSpace(m.activeSession.SessionID))
 	}

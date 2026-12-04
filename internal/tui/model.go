@@ -109,7 +109,11 @@ type model struct {
 	videoNotes *videoNoteBox
 	// videoExitArmed confirms quitting with active video jobs, mirroring
 	// loopLeavePrompt: the first /exit warns, the second quits and cancels.
-	videoExitArmed     bool
+	videoExitArmed bool
+	// videoQuitNotice carries the quit-time video warning to writeFarewell:
+	// jobs left downloading or unconfirmed may have been charged without a
+	// local MP4. Set in quit(), printed after the program exits.
+	videoQuitNotice    string
 	awaitToolReadiness func(context.Context)
 	// lspManager is created once per session and reused across prompts so gopls (and
 	// other language servers) stay warm — a fresh manager per run would cold-start
@@ -1743,11 +1747,17 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	m.discardPendingImageTemps()
 	// Background video generations die on quit: cancel each active job so the
 	// gateway returns the reservation. Bounded (5 s) so a slow gateway can't
-	// hang the exit; best effort either way.
+	// hang the exit; best effort either way. Jobs already downloading or
+	// left unconfirmed may have been charged without a local MP4: the
+	// farewell names them, since the transcript cannot follow.
 	if m.videoJobs != nil {
 		cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		m.videoJobs.CancelAll(cancelCtx)
+		report := m.videoJobs.CancelAll(cancelCtx)
+		m.videoQuitNotice = videoQuitWarning(report)
+		// Close after CancelAll: drops polling goroutines and removes temp
+		// and partial files of downloads that did not finish.
+		m.videoJobs.Close()
 	}
 	// The presence lease is released in writeFarewell (after the program
 	// exits and the final snapshot has been flushed), not here: the

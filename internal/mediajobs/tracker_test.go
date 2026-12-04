@@ -335,8 +335,8 @@ func TestTrackVideoCancelAll(t *testing.T) {
 			t.Fatalf("TrackVideo %s: %v", id, err)
 		}
 	}
-	if n := tracker.CancelAll(context.Background()); n != 3 {
-		t.Fatalf("CancelAll = %d, want 3", n)
+	if report := tracker.CancelAll(context.Background()); len(report.Cancelled) != 3 || len(report.Downloading) != 0 || len(report.Failed) != 0 {
+		t.Fatalf("CancelAll = %#v, want 3 cancelled", report)
 	}
 	for i := 0; i < 3; i++ {
 		collector.waitKind(t, EventCancelled)
@@ -440,6 +440,222 @@ func (g *blockingGateway) DownloadVideo(ctx context.Context, id string, w io.Wri
 	return g.fakeGateway.DownloadVideo(ctx, id, w)
 }
 
+func TestTrackVideoCancelAfterCompletionDownloads(t *testing.T) {
+	// B2: entre o último poll e o Cancel o gateway concluiu. O Cancel não
+	// pode DELETar às cegas: confirma, baixa e reporta "já pronto".
+	gateway := newFakeGateway()
+	gateway.statuses["job-c"] = []statusAnswer{
+		{status: "running", progress: 10},
+		{status: "completed", progress: 100},
+	}
+	gateway.download["job-c"] = []byte("mp4-data")
+	tracker := New(gateway, t.TempDir())
+	collector := newEventCollector()
+	tracker.SetNotify(collector.sink)
+	t.Cleanup(tracker.Close)
+	if err := tracker.TrackVideo("job-c", "m", "M", "p", 5, "720p", "1.00"); err != nil {
+		t.Fatalf("TrackVideo: %v", err)
+	}
+	waitForStatusCalls(t, gateway, "job-c", 1)
+	err := tracker.Cancel(context.Background(), "job-c")
+	if !errors.Is(err, ErrJobAlreadyReady) {
+		t.Fatalf("Cancel = %v, want ErrJobAlreadyReady", err)
+	}
+	gateway.mu.Lock()
+	deleted := len(gateway.cancelled) != 0
+	gateway.mu.Unlock()
+	if deleted {
+		t.Fatal("no DELETE for a completed job")
+	}
+	completed := collector.waitKind(t, EventCompleted)
+	if completed.JobID != "job-c" || !strings.HasSuffix(completed.Path, ".mp4") {
+		t.Fatalf("completed = %#v, want download after ready-check", completed)
+	}
+}
+
+func TestTrackVideoCancelUnconfirmedOnStatusError(t *testing.T) {
+	gateway := newFakeGateway()
+	boom := errors.New("gateway 500")
+	gateway.statuses["job-u"] = []statusAnswer{
+		{status: "running", progress: 10},
+		{status: "", progress: 0, err: boom},
+	}
+	tracker := New(gateway, t.TempDir())
+	collector := newEventCollector()
+	tracker.SetNotify(collector.sink)
+	t.Cleanup(tracker.Close)
+	if err := tracker.TrackVideo("job-u", "m", "M", "p", 5, "720p", "1.00"); err != nil {
+		t.Fatalf("TrackVideo: %v", err)
+	}
+	waitForStatusCalls(t, gateway, "job-u", 1)
+	err := tracker.Cancel(context.Background(), "job-u")
+	if err == nil || !strings.Contains(err.Error(), "não foi possível confirmar") {
+		t.Fatalf("Cancel = %v, want unconfirmed-state error", err)
+	}
+	gateway.mu.Lock()
+	deleted := len(gateway.cancelled) != 0
+	gateway.mu.Unlock()
+	if deleted {
+		t.Fatal("no DELETE without a confirmed state")
+	}
+	if len(tracker.Active()) != 1 {
+		t.Fatal("unconfirmed job keeps being tracked")
+	}
+}
+
+func TestTrackVideoCancelTerminalStatusFinishes(t *testing.T) {
+	gateway := newFakeGateway()
+	gateway.statuses["job-t"] = []statusAnswer{
+		{status: "running", progress: 10},
+		{status: "failed", progress: 30},
+	}
+	tracker := New(gateway, t.TempDir())
+	collector := newEventCollector()
+	tracker.SetNotify(collector.sink)
+	t.Cleanup(tracker.Close)
+	if err := tracker.TrackVideo("job-t", "m", "M", "p", 5, "720p", "1.00"); err != nil {
+		t.Fatalf("TrackVideo: %v", err)
+	}
+	waitForStatusCalls(t, gateway, "job-t", 1)
+	err := tracker.Cancel(context.Background(), "job-t")
+	if err == nil || !strings.Contains(err.Error(), "falhado") {
+		t.Fatalf("Cancel = %v, want already-failed note", err)
+	}
+	failed := collector.waitKind(t, EventFailed)
+	if !strings.Contains(failed.Message, "Nada foi cobrado") {
+		t.Fatalf("failed = %#v", failed)
+	}
+	gateway.mu.Lock()
+	deleted := len(gateway.cancelled) != 0
+	gateway.mu.Unlock()
+	if deleted {
+		t.Fatal("no DELETE for a terminal job")
+	}
+}
+
+func TestTrackVideoCancelAllMixed(t *testing.T) {
+	gateway := newFakeGateway()
+	boom := errors.New("gateway 500")
+	gateway.statuses["a"] = []statusAnswer{{status: "running", progress: 10}, {status: "running", progress: 20}}
+	gateway.statuses["b"] = []statusAnswer{{status: "running", progress: 10}, {status: "completed", progress: 100}}
+	gateway.statuses["c"] = []statusAnswer{{status: "running", progress: 10}, {status: "", progress: 0, err: boom}}
+	gateway.download["b"] = []byte("mp4-data")
+	tracker := New(gateway, t.TempDir())
+	collector := newEventCollector()
+	tracker.SetNotify(collector.sink)
+	t.Cleanup(tracker.Close)
+	for _, id := range []string{"a", "b", "c"} {
+		if err := tracker.TrackVideo(id, "m", "M", "p", 5, "720p", "1.00"); err != nil {
+			t.Fatalf("TrackVideo %s: %v", id, err)
+		}
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		waitForStatusCalls(t, gateway, id, 1)
+	}
+	report := tracker.CancelAll(context.Background())
+	if len(report.Cancelled) != 1 || report.Cancelled[0] != "a" {
+		t.Fatalf("report.Cancelled = %#v, want [a]", report)
+	}
+	if len(report.Downloading) != 1 || report.Downloading[0] != "b" {
+		t.Fatalf("report.Downloading = %#v, want [b]", report)
+	}
+	if len(report.Failed) != 1 || report.Failed[0].JobID != "c" {
+		t.Fatalf("report.Failed = %#v, want [c]", report)
+	}
+	gateway.mu.Lock()
+	cancelled := append([]string(nil), gateway.cancelled...)
+	gateway.mu.Unlock()
+	if len(cancelled) != 1 || cancelled[0] != "a" {
+		t.Fatalf("gateway cancels = %#v, want DELETE only for a", cancelled)
+	}
+	completed := collector.waitKind(t, EventCompleted)
+	if completed.JobID != "b" {
+		t.Fatalf("completed = %#v, want b downloaded", completed)
+	}
+}
+
+func waitForStatusCalls(t *testing.T, gateway *fakeGateway, id string, n int) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		gateway.mu.Lock()
+		calls := gateway.calls[id]
+		gateway.mu.Unlock()
+		if calls >= n {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("timeout waiting for %d status calls on %s", n, id)
+			return
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestTrackVideoCloseRemovesTempAndPartial(t *testing.T) {
+	// A1: Close no meio do download não deixa temp nem parcial em qg-media.
+	inner := newFakeGateway()
+	inner.statuses["job-close"] = []statusAnswer{{status: "completed", progress: 100}}
+	gateway := &blockingGateway{fakeGateway: inner, started: make(chan string, 1), release: make(chan struct{})}
+	t.Cleanup(func() {
+		select {
+		case <-gateway.release:
+		default:
+			close(gateway.release)
+		}
+	})
+	tracker := New(gateway, t.TempDir())
+	tracker.SetNotify(newEventCollector().sink)
+	if err := tracker.TrackVideo("job-close", "m", "M", "ondas", 5, "720p", "1.00"); err != nil {
+		t.Fatalf("TrackVideo: %v", err)
+	}
+	select {
+	case <-gateway.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("download never started")
+	}
+	if !tracker.Downloading() {
+		t.Fatal("setup: job must be downloading")
+	}
+	tracker.mu.Lock()
+	tempPath := ""
+	for _, entry := range tracker.jobs {
+		tempPath = entry.tempPath
+	}
+	tracker.mu.Unlock()
+	if tempPath == "" {
+		t.Fatal("setup: staged temp must be recorded")
+	}
+	if _, err := os.Stat(tempPath); err != nil {
+		t.Fatalf("setup: staged temp missing: %v", err)
+	}
+	// Parcial em qg-media com nome conhecido, como se o save estivesse a
+	// meio caminho; o Close remove pelo jail.
+	partial := filepath.Join("qg-media", "20261204-ondas.mp4")
+	if err := os.MkdirAll(filepath.Join(tracker.root, "qg-media"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tracker.root, partial), []byte("half-bytes"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	tracker.setPartialPath("job-close", partial)
+	tracker.Close()
+	if _, err := os.Stat(tempPath); !os.IsNotExist(err) {
+		t.Fatalf("staged temp survived Close: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(tracker.root, partial)); !os.IsNotExist(err) {
+		t.Fatalf("partial survived Close: %v", err)
+	}
+	// O download abortado não pode virar completed depois do Close.
+	select {
+	case <-gateway.release:
+	default:
+		close(gateway.release)
+	}
+	time.Sleep(50 * time.Millisecond)
+}
+
 func TestTrackVideoCancelDuringDownloadIsRefused(t *testing.T) {
 	inner := newFakeGateway()
 	inner.statuses["job-dl"] = []statusAnswer{{status: "completed", progress: 100}}
@@ -460,8 +676,8 @@ func TestTrackVideoCancelDuringDownloadIsRefused(t *testing.T) {
 	if err := tracker.Cancel(context.Background(), "job-dl"); err == nil || !strings.Contains(err.Error(), "sendo baixado") {
 		t.Fatalf("Cancel during download = %v, want refusal", err)
 	}
-	if n := tracker.CancelAll(context.Background()); n != 0 {
-		t.Fatalf("CancelAll = %d, want 0 (downloading jobs are skipped)", n)
+	if report := tracker.CancelAll(context.Background()); len(report.Cancelled) != 0 || len(report.Downloading) != 1 || report.Downloading[0] != "job-dl" {
+		t.Fatalf("CancelAll = %#v, want job-dl listed as downloading", report)
 	}
 	if len(tracker.Active()) != 1 {
 		t.Fatal("downloading job stays active through refused cancels")

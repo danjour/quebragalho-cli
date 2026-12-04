@@ -75,6 +75,29 @@ func (e *PermanentError) Unwrap() error {
 	return e.Err
 }
 
+// ErrJobAlreadyReady reports a Cancel that arrived after the gateway
+// finished the job: there is nothing to DELETE (that would erase charged
+// content with no refund). The tracker is already downloading it; the caller
+// should report "já pronto" instead of "cancelado".
+var ErrJobAlreadyReady = errors.New("mediajobs: vídeo já pronto e sendo baixado")
+
+// CancelFailure records one job Cancel/CancelAll did not take out.
+type CancelFailure struct {
+	JobID string
+	Err   error
+}
+
+// CancelReport tells exactly what a CancelAll (or quit) did: cancelled jobs
+// got their reservation back; downloading jobs are already charged and land
+// in instants; failed entries explain themselves. The TUI and the quit
+// farewell render the same report, so nothing is ever summarized as a bare
+// count the user cannot audit.
+type CancelReport struct {
+	Cancelled   []string
+	Downloading []string
+	Failed      []CancelFailure
+}
+
 // EventKind tells what happened to a job.
 type EventKind string
 
@@ -131,6 +154,10 @@ type job struct {
 	downloading bool
 	done        bool
 	cancel      context.CancelFunc
+	// tempPath is the staged download and partialPath the qg-media target
+	// being written; Close removes both in best effort.
+	tempPath    string
+	partialPath string
 }
 
 // Tracker polls gateway video jobs and saves finished MP4s inside the
@@ -301,11 +328,12 @@ func (t *Tracker) Active() []Snapshot {
 	return out
 }
 
-// Cancel stops one job: DELETEs the gateway reservation, drops it from the
-// actives, and reports EventCancelled. Unknown ids are an error; terminal
-// jobs are already gone (nil). A job already downloading is REFUSED: the
-// MP4 is charged and seconds from landing — cancelling would DELETE paid
-// content for nothing.
+// Cancel stops one job. It first confirms the gateway state: only
+// queued/running jobs are DELETEd, because a DELETE between the gateway
+// finishing and the next poll would erase charged content with no refund.
+// A completed job is claimed for download instead (ErrJobAlreadyReady);
+// an unconfirmable one keeps being tracked and Cancel reports it. Unknown
+// ids are an error; terminal jobs are already gone (nil).
 func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	t.mu.Lock()
 	entry, ok := t.jobs[id]
@@ -318,14 +346,59 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	}
 	if entry.downloading {
 		t.mu.Unlock()
-		return fmt.Errorf("mediajobs: o vídeo (job %s) já está pronto e sendo baixado; aguarde concluir", id)
+		return fmt.Errorf("%w (job %s)", ErrJobAlreadyReady, id)
+	}
+	t.mu.Unlock()
+
+	status, _, err := t.gateway.VideoStatus(ctx, id)
+	if err != nil {
+		var permanent *PermanentError
+		if errors.As(err, &permanent) {
+			t.finishWith(id, EventFailed, fmt.Sprintf("O gateway recusou o vídeo (job %s): %v. Nada foi cobrado; a reserva voltou ao saldo.", id, err))
+			return nil
+		}
+		return fmt.Errorf("mediajobs: não foi possível confirmar o estado do vídeo (job %s): %v; o vídeo segue sendo acompanhado", id, err)
+	}
+	normalized := strings.ToLower(strings.TrimSpace(status))
+	if normalized == "completed" {
+		if t.beginDownload(id) {
+			go t.runDownload(id)
+		}
+		return fmt.Errorf("%w (job %s)", ErrJobAlreadyReady, id)
+	}
+	// Terminal gateway state: finish through the normal path instead of
+	// DELETing blindly — the reservation already settled itself.
+	switch normalized {
+	case "failed":
+		t.finishWith(id, EventFailed, fmt.Sprintf("O gateway não conseguiu gerar o vídeo (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
+		return fmt.Errorf("mediajobs: o vídeo (job %s) já havia falhado", id)
+	case "expired":
+		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo expirou no gateway antes do download (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
+		return fmt.Errorf("mediajobs: o vídeo (job %s) já havia expirado", id)
+	case "cancelled":
+		t.finishWith(id, EventCancelled, fmt.Sprintf("Geração do vídeo cancelada (job %s); a reserva foi devolvida.", id))
+		return fmt.Errorf("mediajobs: o vídeo (job %s) já estava cancelado", id)
+	}
+	if normalized != "queued" && normalized != "running" {
+		return fmt.Errorf("mediajobs: não foi possível confirmar um estado cancelável para o vídeo (job %s, estado %q); o vídeo segue sendo acompanhado", id, normalized)
+	}
+
+	t.mu.Lock()
+	entry, ok = t.jobs[id]
+	if !ok || entry.done {
+		t.mu.Unlock()
+		return nil
+	}
+	if entry.downloading {
+		t.mu.Unlock()
+		return fmt.Errorf("%w (job %s)", ErrJobAlreadyReady, id)
 	}
 	entry.done = true
 	cancel := entry.cancel
 	t.mu.Unlock()
 
 	cancel()
-	err := t.gateway.CancelVideo(ctx, id)
+	err = t.gateway.CancelVideo(ctx, id)
 	t.mu.Lock()
 	delete(t.jobs, id)
 	t.mu.Unlock()
@@ -337,38 +410,85 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	return nil
 }
 
-// CancelAll cancels every active job and reports how many it took out.
-// Jobs already downloading are skipped (charged bytes landing) and not
-// counted. A short caller timeout (the TUI uses 5 s on quit) bounds the
-// DELETEs.
-func (t *Tracker) CancelAll(ctx context.Context) int {
+// CancelAll cancels every active job and reports exactly what happened to
+// each one: DELETE only goes out with a confirmed queued/running status,
+// completed jobs download instead, and unconfirmable ones keep being
+// tracked. A short caller timeout (the TUI uses 5 s on quit) bounds the
+// status checks and DELETEs.
+func (t *Tracker) CancelAll(ctx context.Context) CancelReport {
 	t.mu.Lock()
 	ids := make([]string, 0, len(t.jobs))
 	for id, entry := range t.jobs {
-		if !entry.done && !entry.downloading {
-			ids = append(ids, id)
+		if entry.done {
+			continue
 		}
+		if entry.downloading {
+			ids = append(ids, id)
+			continue
+		}
+		ids = append(ids, id)
 	}
 	t.mu.Unlock()
-	cancelled := 0
+	var report CancelReport
 	for _, id := range ids {
-		if err := t.Cancel(ctx, id); err == nil {
-			cancelled++
+		t.mu.Lock()
+		entry, ok := t.jobs[id]
+		downloading := ok && !entry.done && entry.downloading
+		t.mu.Unlock()
+		if !ok {
+			continue
+		}
+		if downloading {
+			report.Downloading = append(report.Downloading, id)
+			continue
+		}
+		err := t.Cancel(ctx, id)
+		switch {
+		case err == nil:
+			report.Cancelled = append(report.Cancelled, id)
+		case errors.Is(err, ErrJobAlreadyReady):
+			report.Downloading = append(report.Downloading, id)
+		default:
+			report.Failed = append(report.Failed, CancelFailure{JobID: id, Err: err})
 		}
 	}
-	return cancelled
+	return report
 }
 
 // Close stops every polling goroutine without touching the gateway.
-// In-flight downloads abort on the closed root context.
+// In-flight downloads abort on the closed root context, and their staged
+// temp files and qg-media partials are removed in best effort: quitting
+// mid-download leaves no garbage behind.
 func (t *Tracker) Close() {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return
 	}
 	t.closed = true
+	type leftovers struct {
+		temp    string
+		partial string
+	}
+	var pending []leftovers
+	for _, entry := range t.jobs {
+		if entry.tempPath != "" || entry.partialPath != "" {
+			pending = append(pending, leftovers{temp: entry.tempPath, partial: entry.partialPath})
+		}
+	}
 	t.cancel()
+	t.mu.Unlock()
+	for _, item := range pending {
+		if item.temp != "" {
+			_ = os.Remove(item.temp)
+		}
+		if item.partial != "" {
+			if root, err := os.OpenRoot(t.root); err == nil {
+				_ = root.Remove(item.partial)
+				_ = root.Close()
+			}
+		}
+	}
 }
 
 func (t *Tracker) intervalOf() time.Duration {
@@ -530,22 +650,35 @@ func (t *Tracker) finishWith(id string, kind EventKind, message string) {
 	t.emit(t.eventFor(entry, kind, message))
 }
 
-// finishCompleted downloads a ready job and saves the MP4. The job is
-// marked downloading first: Cancel refuses and CancelAll skips it, so a
-// paid video seconds from landing is never DELETEd. A partial file is
-// always removed on failure, and the name never overwrites.
-func (t *Tracker) finishCompleted(id string) {
+// beginDownload claims a job for download exactly once: whoever sets
+// downloading first owns the MP4. The poll loop and Cancel race here, so
+// the check-and-set is one critical section.
+func (t *Tracker) beginDownload(id string) bool {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	entry, ok := t.jobs[id]
-	if !ok || entry.done {
-		t.mu.Unlock()
-		return
+	if !ok || entry.done || entry.downloading {
+		return false
 	}
 	entry.downloading = true
 	entry.status = "downloading"
 	entry.progress = 100
-	t.mu.Unlock()
+	return true
+}
 
+// finishCompleted downloads a ready job and saves the MP4 (poll path,
+// synchronous). A partial file is always removed on failure, and the name
+// never overwrites.
+func (t *Tracker) finishCompleted(id string) {
+	if !t.beginDownload(id) {
+		return
+	}
+	t.runDownload(id)
+}
+
+// runDownload performs a claimed download: temp staging, save into
+// qg-media/, terminal event. Only call after beginDownload.
+func (t *Tracker) runDownload(id string) {
 	file, err := t.downloadIntoTemp(id)
 	if err != nil {
 		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo foi gerado e cobrado, mas o download falhou (job %s): %v. Tente de novo mais tarde.", id, err))
@@ -558,10 +691,17 @@ func (t *Tracker) finishCompleted(id string) {
 		return
 	}
 	t.mu.Lock()
-	if current, ok := t.jobs[id]; ok && !current.done {
-		current.done = true
-		current.progress = 100
-		entry = current
+	entry, ok := t.jobs[id]
+	if ok && !entry.done {
+		entry.done = true
+		entry.progress = 100
+	}
+	// Give-up mid-download is the only path that removes a claimed job:
+	// drop our just-saved file with it so no orphan survives.
+	if !ok {
+		t.mu.Unlock()
+		_ = os.Remove(abs)
+		return
 	}
 	delete(t.jobs, id)
 	t.mu.Unlock()
@@ -572,7 +712,8 @@ func (t *Tracker) finishCompleted(id string) {
 	t.emit(completed)
 }
 
-// downloadIntoTemp streams the MP4 to a private temp file; callers remove it.
+// downloadIntoTemp streams the MP4 to a private temp file; callers remove
+// it. The staged path is recorded on the job so Close can remove it.
 func (t *Tracker) downloadIntoTemp(id string) (string, error) {
 	if strings.TrimSpace(t.root) == "" {
 		return "", errors.New("pasta de trabalho indisponível")
@@ -582,14 +723,17 @@ func (t *Tracker) downloadIntoTemp(id string) (string, error) {
 		return "", fmt.Errorf("não foi possível preparar o download: %v", err)
 	}
 	path := staging.Name()
+	t.setTempPath(id, path)
 	_, downloadErr := t.gateway.DownloadVideo(t.ctx, id, staging)
 	closeErr := staging.Close()
 	if downloadErr != nil {
 		_ = os.Remove(path)
+		t.setTempPath(id, "")
 		return "", downloadErr
 	}
 	if closeErr != nil {
 		_ = os.Remove(path)
+		t.setTempPath(id, "")
 		return "", fmt.Errorf("não foi possível fechar o download: %v", closeErr)
 	}
 	return path, nil
@@ -631,19 +775,57 @@ func (t *Tracker) saveMP4(id, staged string) (string, string, error) {
 			return "", "", fmt.Errorf("não foi possível reservar o arquivo: %v", err)
 		}
 		// A limpeza roda dentro do jail (root.Remove), nunca por caminho
-		// absoluto remontado: o arquivo parcial some sem sair da raiz.
-		if _, err := io.Copy(file, src); err != nil {
+		// absoluto remontado: o arquivo parcial some sem sair da raiz. O
+		// parcial é registrado no job para o Close remover em melhor esforço.
+		t.setPartialPath(id, cleaned)
+		if _, err := io.Copy(file, &ctxReader{ctx: t.ctx, r: src}); err != nil {
 			_ = file.Close()
 			_ = root.Remove(cleaned)
+			t.setPartialPath(id, "")
 			return "", "", fmt.Errorf("falha ao salvar o arquivo: %v", err)
 		}
 		if err := file.Close(); err != nil {
 			_ = root.Remove(cleaned)
+			t.setPartialPath(id, "")
 			return "", "", fmt.Errorf("falha ao salvar o arquivo: %v", err)
 		}
+		t.setPartialPath(id, "")
 		return cleaned, filepath.Join(t.root, cleaned), nil
 	}
 	return "", "", errors.New("não há nome livre em qg-media para salvar")
+}
+
+// ctxReader aborts a copy when the context ends (quit during save).
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	select {
+	case <-c.ctx.Done():
+		return 0, c.ctx.Err()
+	default:
+	}
+	return c.r.Read(p)
+}
+
+// setTempPath records (or clears) the staged download of a job.
+func (t *Tracker) setTempPath(id, path string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if entry, ok := t.jobs[id]; ok && !entry.done {
+		entry.tempPath = path
+	}
+}
+
+// setPartialPath records (or clears) the qg-media target being written.
+func (t *Tracker) setPartialPath(id, cleaned string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if entry, ok := t.jobs[id]; ok && !entry.done {
+		entry.partialPath = cleaned
+	}
 }
 
 func (t *Tracker) promptOf(id string) string {

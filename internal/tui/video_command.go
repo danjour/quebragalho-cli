@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -112,29 +113,30 @@ func (m model) handleVideoCancel(arg string) (model, tea.Cmd) {
 		})
 		return m, nil
 	}
-	if len(active) > 1 && !strings.EqualFold(strings.TrimSpace(arg), "tudo") {
+	trimmed := strings.TrimSpace(arg)
+	if trimmed != "" && !strings.EqualFold(trimmed, "tudo") {
+		if id := matchVideoJobID(active, trimmed); id != "" {
+			return m.cancelOneVideo(id)
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendSystem,
+			text: fmt.Sprintf("Job %q desconhecido. Em andamento: %s. Use /video cancelar ou /video cancelar tudo.", trimmed, videoJobIDs(active)),
+		})
+		return m, nil
+	}
+	if len(active) > 1 && !strings.EqualFold(trimmed, "tudo") {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
 			text: fmt.Sprintf("Há %d vídeos em andamento. Para cancelar todos, rode /video cancelar tudo.", len(active)),
 		})
 		return m, nil
 	}
-	if len(active) == 1 && strings.TrimSpace(arg) != "" && !strings.EqualFold(strings.TrimSpace(arg), "tudo") {
-		if id := matchVideoJobID(active, strings.TrimSpace(arg)); id != "" {
-			return m.cancelOneVideo(id)
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendSystem,
-			text: fmt.Sprintf("Job %q desconhecido. Em andamento: %s. Use /video cancelar ou /video cancelar tudo.", strings.TrimSpace(arg), videoJobIDs(active)),
-		})
-		return m, nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cancelled := m.videoJobs.CancelAll(ctx)
+	report := m.videoJobs.CancelAll(ctx)
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendSystem,
-		text: fmt.Sprintf("%d vídeo(s) cancelado(s); a reserva foi devolvida.", cancelled),
+		text: videoCancelReportText(report),
 	})
 	return m, nil
 }
@@ -144,9 +146,13 @@ func (m model) cancelOneVideo(id string) (model, tea.Cmd) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := m.videoJobs.Cancel(ctx, id); err != nil {
+		text := fmt.Sprintf("Não foi possível cancelar o vídeo (job %s): %v.", id, err)
+		if errors.Is(err, mediajobs.ErrJobAlreadyReady) {
+			text = fmt.Sprintf("O vídeo (job %s) já está pronto e está sendo baixado; aguarde concluir.", id)
+		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
-			text: fmt.Sprintf("Não foi possível cancelar o vídeo (job %s): %v.", id, err),
+			text: text,
 		})
 		return m, nil
 	}
