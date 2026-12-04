@@ -836,6 +836,23 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			}
 			suffixFused = false
 		}
+		// System interleave: tracker completions and other non-operator
+		// notes ride the same wire slot as interleaves, but NEVER enter
+		// HumanPrompt — their text (e.g. a saved-file slug derived from the
+		// user's prompt) may contain a model name and must not unlock the
+		// explicit-model gate by construction.
+		if options.SystemInterleave != nil {
+			for _, message := range options.SystemInterleave() {
+				if message.Role != qgruntime.MessageRoleUser {
+					continue
+				}
+				if strings.TrimSpace(message.Content) == "" {
+					continue
+				}
+				messages = append(messages, message)
+			}
+			suffixFused = false
+		}
 
 		// Run post-edit self-correction once over the union of files this turn
 		// changed, then append any feedback after every tool_result is recorded so

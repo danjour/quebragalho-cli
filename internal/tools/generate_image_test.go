@@ -201,7 +201,7 @@ func TestMediaFileSlugKeepsRuneBoundary(t *testing.T) {
 	// é cai exatamente na fronteira do corte: fatiar por bytes o partiria
 	// no meio e geraria um nome UTF-8 inválido.
 	prompt := strings.Repeat("a", 48) + " é resto"
-	got := mediaFileSlug(prompt)
+	got := MediaFileSlug(prompt)
 	if !utf8.ValidString(got) {
 		t.Fatalf("slug = %q, UTF-8 inválido", got)
 	}

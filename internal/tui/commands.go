@@ -43,6 +43,7 @@ const (
 	commandBash
 	commandImage
 	commandImagem
+	commandVideo
 	commandAddDir
 	commandSelfCorrect
 	commandRetry
@@ -185,6 +186,13 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupSession,
 		description: "Gera imagens.",
 		kind:        commandImagem,
+	},
+	{
+		name:        "/video",
+		usage:       "/video [modelo] <descrição>",
+		group:       commandGroupSession,
+		description: "Gera vídeos.",
+		kind:        commandVideo,
 	},
 	{
 		name:        "/add-dir",

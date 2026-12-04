@@ -25,6 +25,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	internalmcp "github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
@@ -99,7 +100,17 @@ type model struct {
 	discoverProviderModels func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	registry               *tools.Registry
 	mediaCatalog           *agent.MediaCatalog
-	awaitToolReadiness     func(context.Context)
+	videoJobs              *mediajobs.Tracker
+	// videoNotes carries background video-completion notes to the agent.
+	// Unlike the interleave/FIFO queues (operator text, which enters
+	// HumanPrompt and can unlock the media gate), these notes ride
+	// ExtraUserMessages (between turns) and SystemInterleave (mid-turn):
+	// model-visible, never human text, by construction.
+	videoNotes *videoNoteBox
+	// videoExitArmed confirms quitting with active video jobs, mirroring
+	// loopLeavePrompt: the first /exit warns, the second quits and cancels.
+	videoExitArmed     bool
+	awaitToolReadiness func(context.Context)
 	// lspManager is created once per session and reused across prompts so gopls (and
 	// other language servers) stay warm — a fresh manager per run would cold-start
 	// the server on the first edit of every turn. Nil when cwd is unknown; runs then
@@ -1431,6 +1442,8 @@ func newModel(ctx context.Context, options Options) model {
 		discoverProviderModels:      options.DiscoverProviderModels,
 		registry:                    registry,
 		mediaCatalog:                options.MediaCatalog,
+		videoJobs:                   options.VideoJobs,
+		videoNotes:                  newVideoNoteBox(),
 		awaitToolReadiness:          options.AwaitToolReadiness,
 		sessionStore:                sessionStore,
 		peerService:                 options.PeerService,
@@ -1538,6 +1551,17 @@ func newModel(ctx context.Context, options Options) model {
 	// first Check), reused across prompts so gopls stays warm between turns.
 	if cwd != "" {
 		m.lspManager = lsp.NewManager(cwd)
+	}
+	// The video tracker outlives turns: forward its events to program.Send.
+	// The sink is set once here (never per run) so late completions land even
+	// with no turn active; milestones and agent notes are handled in Update.
+	if m.videoJobs != nil {
+		sink := m.runtimeMessageSink
+		m.videoJobs.SetNotify(func(event mediajobs.Event) {
+			if sink != nil {
+				sink(videoJobEventMsg{event: event})
+			}
+		})
 	}
 	m.refreshMCPViewState()
 	for _, warning := range keyBindingWarnings {
@@ -1717,6 +1741,14 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	// Pasted screenshots stage in private temp files: delete what is still
 	// staged so quitting never leaves clipboard bytes behind.
 	m.discardPendingImageTemps()
+	// Background video generations die on quit: cancel each active job so the
+	// gateway returns the reservation. Bounded (5 s) so a slow gateway can't
+	// hang the exit; best effort either way.
+	if m.videoJobs != nil {
+		cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		m.videoJobs.CancelAll(cancelCtx)
+	}
 	// The presence lease is released in writeFarewell (after the program
 	// exits and the final snapshot has been flushed), not here: the
 	// farewell write happens after tea.Quit returns, and a new qg process
@@ -3743,6 +3775,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.prRefreshCmd()
 		}
 		return m, nil
+	case videoJobEventMsg:
+		// Tracker milestones arrive with no run gate: jobs outlive turns.
+		return m.handleVideoJobEvent(msg.event)
 	case swarmSessionsMsg:
 		// Merge completed swarm members' session ids so their AGENTS sidebar rows
 		// become drill-in clickable. Session ids are durable facts, so this is not
@@ -4095,6 +4130,12 @@ func (m model) footerView(width int) string {
 		footer.WriteString("\n")
 	} else if compact := m.subagentsCompactLine(width); compact != "" {
 		footer.WriteString(compact)
+		footer.WriteString("\n")
+	}
+	// The video line mirrors the subagents one: persistent progress for
+	// background generations, only while jobs are active.
+	if video := m.videoJobsLine(width); video != "" {
+		footer.WriteString(video)
 		footer.WriteString("\n")
 	}
 	footer.WriteString(m.statusLine(width))
@@ -5528,6 +5569,11 @@ func (m model) handleSubmit() (tea.Model, tea.Cmd) {
 	if m.loopLeavePrompt != commandEmpty && command.kind != m.loopLeavePrompt {
 		m.loopLeavePrompt = commandEmpty
 	}
+	// Same one-shot rule for the /exit-with-videos confirmation: only an
+	// immediate repeat of /exit proceeds to quit and cancel.
+	if m.videoExitArmed && command.kind != commandExit {
+		m.videoExitArmed = false
+	}
 	// exiting first (a run must not start — the deferred quit waits on the
 	// checkpoint flush), then a pending prompt queues for the next turn,
 	// then the compaction guard refuses. The /agora no-turn path applies
@@ -5945,6 +5991,24 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.loopLeavePrompt = commandEmpty
+		// Active video generations die on quit (DELETE returns the
+		// reservation): same two-step confirm as loops, in Portuguese. A
+		// download already in flight is worse — the MP4 is charged — so
+		// the warning names the loss.
+		if m.videoJobsActive() && !m.videoExitArmed {
+			m.videoExitArmed = true
+			count := len(m.videoJobs.Active())
+			warning := fmt.Sprintf("%d vídeo(s) em andamento — sair cancela a geração e devolve a reserva. Rode /exit de novo para confirmar.", count)
+			if m.videoJobs.Downloading() {
+				warning = "Download de vídeo em curso — sair agora perde um vídeo já cobrado. Rode /exit de novo para confirmar."
+			}
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{
+				kind: actionAppendSystem,
+				text: warning,
+			})
+			return m, nil
+		}
+		m.videoExitArmed = false
 		// /exit gets the same protection as Ctrl+C: cancel any in-flight run and
 		// defer the quit until its checkpoint session events flush — quitting
 		// immediately would orphan the blobs and break /rewind.
@@ -6183,6 +6247,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return next, cmd
 	case commandImagem:
 		return m.handleImagemCommand(command.text)
+	case commandVideo:
+		return m.handleVideoCommand(command.text)
 	case commandAddDir:
 		m = m.handleAddDirCommand(command.text)
 		return m, nil
@@ -6309,6 +6375,9 @@ func (m model) executeSlash(input string) (tea.Model, tea.Cmd) {
 	}
 	if m.loopLeavePrompt != commandEmpty && command.kind != m.loopLeavePrompt {
 		m.loopLeavePrompt = commandEmpty
+	}
+	if m.videoExitArmed && command.kind != commandExit {
+		m.videoExitArmed = false
 	}
 	m.rememberInput(input)
 	m.clearSuggestions()
@@ -7212,6 +7281,12 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 		options.LoadedDeferredTools = runOptions.loadedTools
 		options.ExtraUserMessages = runOptions.extraUserMessages
 		options.HumanPrompt = runOptions.humanPrompt
+		// Background video completions reach the model through the
+		// non-human channels only (item 3 do PR 3): drained notes prepend
+		// ExtraUserMessages at turn start, SystemInterleave serves them
+		// mid-turn. Neither enters HumanPrompt, so a saved-file slug that
+		// contains a model name can never unlock the explicit-model gate.
+		wireVideoNotesIntoOptions(&m, &options)
 		// The run's Signal wakes its backgroundable waits on send-now. nil
 		// when the model carries something other than the concrete Signal (a
 		// test fake) — the tools then wait exactly as without one.

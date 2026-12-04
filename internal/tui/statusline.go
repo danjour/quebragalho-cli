@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -166,7 +167,15 @@ func (m model) customConfirmHintLine(width int) (string, bool) {
 	}
 	switch {
 	case m.exitConfirmActive:
-		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(ctrlCExitConfirmText), width), true
+		text := ctrlCExitConfirmText
+		if m.videoJobs != nil {
+			if m.videoJobs.Downloading() {
+				text = "Download de vídeo em curso — Ctrl+C de novo sai e perde um vídeo já cobrado"
+			} else if n := len(m.videoJobs.Active()); n > 0 {
+				text = fmt.Sprintf("%d vídeo(s) gerando — Ctrl+C de novo sai e cancela (devolve a reserva)", n)
+			}
+		}
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(text), width), true
 	case m.cancelConfirmActive:
 		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width), true
 	default:
