@@ -51,9 +51,28 @@ func fetchMediaModels(ctx context.Context, account *qgaccount.Client) ([]agent.M
 		if entry.DisplayName != nil && strings.TrimSpace(*entry.DisplayName) != "" {
 			names = []string{strings.TrimSpace(*entry.DisplayName)}
 		}
-		catalog = append(catalog, agent.MediaModel{ID: entry.ID, DisplayNames: names})
+		catalog = append(catalog, agent.MediaModel{ID: entry.ID, DisplayNames: names, Price1KBRL: imageGeneratePrice1KBRL(entry)})
 	}
 	return catalog, nil
+}
+
+// imageGeneratePrice1KBRL returns the catalog's raw decimal price for
+// operation "generate" at resolution "1K" in reais, or "" when unpublished.
+// Case and surrounding spaces never matter; unparseable rows never match.
+func imageGeneratePrice1KBRL(entry qgaccount.ModelInfo) string {
+	for _, row := range entry.ImagePricingBRL {
+		if !strings.EqualFold(strings.TrimSpace(row.Operation), "generate") {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(row.Resolution), "1K") {
+			continue
+		}
+		if strings.TrimSpace(row.Price) == "" {
+			continue
+		}
+		return strings.TrimSpace(row.Price)
+	}
+	return ""
 }
 
 // setupMediaGeneration is the synchronous core: tool plus catalog, or

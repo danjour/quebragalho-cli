@@ -6181,6 +6181,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	case commandImage:
 		next, cmd := m.handleImageCommand(command.text)
 		return next, cmd
+	case commandImagem:
+		return m.handleImagemCommand(command.text)
 	case commandAddDir:
 		m = m.handleAddDirCommand(command.text)
 		return m, nil
