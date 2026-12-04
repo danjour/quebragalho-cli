@@ -247,7 +247,7 @@ func (t *GenerateImageTool) saveGeneration(data []byte, extension, prompt string
 		return "", "", fmt.Errorf("geração de imagem: não foi possível abrir a pasta de trabalho: %v", err)
 	}
 	defer func() { _ = root.Close() }()
-	stem := time.Now().Format("2006-01-02") + "-" + mediaFileSlug(prompt)
+	stem := time.Now().Format("2006-01-02") + "-" + MediaFileSlug(prompt)
 	for attempt := 0; attempt < 100; attempt++ {
 		name := stem + extension
 		if attempt > 0 {
@@ -278,10 +278,11 @@ func (t *GenerateImageTool) saveGeneration(data []byte, extension, prompt string
 	return "", "", fmt.Errorf("geração de imagem: não há nome livre em qg-media para salvar")
 }
 
-// mediaFileSlug shortens the prompt to a filename stem: lowercase words of
+// MediaFileSlug shortens the prompt to a filename stem: lowercase words of
 // letters and digits joined by hyphens, capped at six words. Anything else
-// becomes a separator; an empty result falls back to "imagem".
-func mediaFileSlug(prompt string) string {
+// becomes a separator; an empty result falls back to "imagem". Shared with
+// the video tracker (mediajobs), so image and video files stem alike.
+func MediaFileSlug(prompt string) string {
 	words := make([]string, 0, 6)
 	for _, field := range strings.Fields(strings.ToLower(prompt)) {
 		var b strings.Builder

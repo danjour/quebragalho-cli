@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,26 +36,81 @@ func mediaAccountFor(profile config.ProviderProfile) *qgaccount.Client {
 	return account
 }
 
-// fetchMediaModels lists the image models of the catalog for the
-// explicit-model gate (id plus display names).
+// fetchMediaModels lists the image and video models of the catalog for the
+// explicit-model gate (id plus display names) and the /imagem and /video
+// commands (plus the 1K image price and the floor per-second video price).
 func fetchMediaModels(ctx context.Context, account *qgaccount.Client) ([]agent.MediaModel, error) {
 	models, err := account.Models(ctx)
 	if err != nil {
 		return nil, err
 	}
-	images := qgaccount.ImageModels(models)
-	if len(images) == 0 {
-		return nil, nil
-	}
-	catalog := make([]agent.MediaModel, 0, len(images))
-	for _, entry := range images {
+	catalog := make([]agent.MediaModel, 0, len(models))
+	for _, entry := range qgaccount.ImageModels(models) {
 		var names []string
 		if entry.DisplayName != nil && strings.TrimSpace(*entry.DisplayName) != "" {
 			names = []string{strings.TrimSpace(*entry.DisplayName)}
 		}
-		catalog = append(catalog, agent.MediaModel{ID: entry.ID, DisplayNames: names, Price1KBRL: imageGeneratePrice1KBRL(entry)})
+		catalog = append(catalog, agent.MediaModel{ID: entry.ID, DisplayNames: names, Kind: agent.MediaKindImage, Price1KBRL: imageGeneratePrice1KBRL(entry)})
+	}
+	for _, entry := range qgaccount.VideoModels(models) {
+		var names []string
+		if entry.DisplayName != nil && strings.TrimSpace(*entry.DisplayName) != "" {
+			names = []string{strings.TrimSpace(*entry.DisplayName)}
+		}
+		catalog = append(catalog, agent.MediaModel{ID: entry.ID, DisplayNames: names, Kind: agent.MediaKindVideo, PricePerSecondBRL: videoFloorPricePerSecondBRL(entry)})
+	}
+	if len(catalog) == 0 {
+		return nil, nil
 	}
 	return catalog, nil
+}
+
+// videoFloorPricePerSecondBRL returns the catalog's raw decimal per-second
+// price in reais at the smallest published resolution, or "" when
+// unpublished. Resolutions read as a leading pixel count ("768p" → 768);
+// rows without one lose to any numbered row. Ties break on the decimal
+// value (big.Rat: "9.5" beats "10.0", which a string compare gets wrong);
+// unparseable prices never match.
+func videoFloorPricePerSecondBRL(entry qgaccount.ModelInfo) string {
+	best := ""
+	bestRat := new(big.Rat)
+	bestRes := 0
+	bestNumbered := false
+	for _, row := range entry.VideoPricingBRL {
+		price := strings.TrimSpace(row.PricePerSecond)
+		amount, ok := new(big.Rat).SetString(price)
+		if !ok {
+			continue
+		}
+		res, numbered := videoResolutionPixels(row.Resolution)
+		switch {
+		case best == "":
+			best, bestRat, bestRes, bestNumbered = price, amount, res, numbered
+		case numbered && (!bestNumbered || res < bestRes || (res == bestRes && amount.Cmp(bestRat) < 0)):
+			best, bestRat, bestRes, bestNumbered = price, amount, res, numbered
+		case !numbered && !bestNumbered && amount.Cmp(bestRat) < 0:
+			best, bestRat, bestRes, bestNumbered = price, amount, res, numbered
+		}
+	}
+	return best
+}
+
+// videoResolutionPixels reads the leading pixel count of a resolution
+// ("768p" → 768, "1K" → 0, false: not a pixel count).
+func videoResolutionPixels(resolution string) (int, bool) {
+	digits := strings.TrimSpace(resolution)
+	end := 0
+	for end < len(digits) && digits[end] >= '0' && digits[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	number, err := strconv.Atoi(digits[:end])
+	if err != nil {
+		return 0, false
+	}
+	return number, true
 }
 
 // imageGeneratePrice1KBRL returns the catalog's raw decimal price for
@@ -93,7 +150,23 @@ func setupMediaGeneration(ctx context.Context, profile config.ProviderProfile, w
 	if len(models) == 0 {
 		return nil, nil, nil
 	}
+	// The image tool only exists when the catalog carries an image model;
+	// a video-only catalog still publishes (for /video and the video tool)
+	// without advertising image generation.
+	if !hasImageModel(models) {
+		return nil, models, nil
+	}
 	return tools.NewGenerateImageTool(account, workspaceRoot), models, nil
+}
+
+// hasImageModel reports whether the catalog carries at least one image entry.
+func hasImageModel(models []agent.MediaModel) bool {
+	for _, entry := range models {
+		if entry.Kind == agent.MediaKindImage {
+			return true
+		}
+	}
+	return false
 }
 
 // startMediaSetup fetches the image catalog in the background and publishes
@@ -115,7 +188,12 @@ func startMediaSetup(ctx context.Context, profile config.ProviderProfile, worksp
 		if err != nil || len(models) == 0 {
 			return
 		}
-		registry.Register(tool)
+		// Same rule as setupMediaGeneration: the image tool joins only
+		// with an image model; the catalog always publishes for /video,
+		// the video tool, and the gate.
+		if hasImageModel(models) {
+			registry.Register(tool)
+		}
 		catalog.Publish(models)
 	}()
 }

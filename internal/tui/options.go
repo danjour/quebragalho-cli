@@ -9,6 +9,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
@@ -87,6 +88,11 @@ type Options struct {
 	// gateway answers; until then the gate fails closed. Read per run, never
 	// snapshotted, so a fetch that lands mid-session applies at once.
 	MediaCatalog *agent.MediaCatalog
+	// VideoJobs tracks asynchronous video generations (mediajobs.Tracker).
+	// The TUI forwards its events to program.Send, shows progress in the
+	// footer, and persists milestones to the session. Nil when video is
+	// unavailable (no tracker wired); every video surface checks for nil.
+	VideoJobs *mediajobs.Tracker
 	// AwaitToolReadiness gives prompt-critical integration startup a bounded
 	// chance to publish its tools before this turn snapshots the registry. The
 	// wait runs inside the asynchronous agent command, so the TUI stays usable.

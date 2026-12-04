@@ -68,15 +68,22 @@ func (m model) handleImagemCommand(arg string) (model, tea.Cmd) {
 	return m.launchPrompt(imagemTurnText(entry, strings.TrimSpace(description)))
 }
 
-// imagemCatalogModels returns the loaded image catalog, or nil while the
-// background fetch has not published (or found no image models). The gate
-// fails closed on the same emptiness, so the command and the gate always
-// agree on what exists.
+// imagemCatalogModels returns the loaded image catalog (kind == image),
+// or nil while the background fetch has not published (or found no image
+// models). Entries without a kind predate the video catalog and count as
+// image, preserving the pre-video behavior. The gate fails closed on the
+// same emptiness, so the command and the gate always agree on what exists.
 func (m model) imagemCatalogModels() []agent.MediaModel {
 	if m.mediaCatalog == nil {
 		return nil
 	}
-	return m.mediaCatalog.Models()
+	var out []agent.MediaModel
+	for _, entry := range m.mediaCatalog.Models() {
+		if entry.Kind == "" || entry.Kind == agent.MediaKindImage {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // matchImagemModel matches the longest catalog id or display name prefixing

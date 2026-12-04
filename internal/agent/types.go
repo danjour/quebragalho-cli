@@ -164,6 +164,16 @@ type ToolResult struct {
 	RequestedModel string
 }
 
+// MediaKind identifies which catalog a MediaModel entry belongs to: image
+// generation or video generation. Commands filter on it (/imagem only lists
+// image entries, /video only video ones); the explicit-model gate ignores
+// it — a misspelled-kind call still fails closed at the tool, which only
+// prices its own catalog.
+const (
+	MediaKindImage = "image"
+	MediaKindVideo = "video"
+)
+
 // MediaModel is one media catalog entry the human may name to unlock a
 // media-spending tool: the model id plus its display names. The loop matches
 // the tool's model argument against the id or one display name, and requires
@@ -171,11 +181,16 @@ type ToolResult struct {
 type MediaModel struct {
 	ID           string
 	DisplayNames []string
-	// Price1KBRL is the catalog's raw decimal price for operation "generate"
-	// at resolution "1K", in reais. Empty means unpublished: the entry still
-	// unlocks the explicit-model gate (naming is free), but generation refuses
-	// before spending and /imagem shows "preço não publicado".
+	// Kind is MediaKindImage or MediaKindVideo.
+	Kind string
+	// Price1KBRL is the catalog's raw decimal price for image operation
+	// "generate" at resolution "1K", in reais. Only set on image entries;
+	// empty means unpublished.
 	Price1KBRL string
+	// PricePerSecondBRL is the catalog's raw decimal price per second of video
+	// in reais, at the smallest published resolution. Only set on video
+	// entries; empty means unpublished, and /video refuses before spending.
+	PricePerSecondBRL string
 }
 
 // ModelOutput returns the bounded provider-facing result while preserving
@@ -406,6 +421,14 @@ type Options struct {
 	// so they reach the model on the very next request without the turn
 	// being interrupted. nil disables interleaving.
 	InterleaveMessages func() []Message
+	// SystemInterleave, when non-nil, is drained by the loop after every
+	// tool batch like InterleaveMessages, but its messages are never human
+	// text: the loop delivers them to the model WITHOUT appending to
+	// HumanPrompt, so background completions (video jobs, whose saved-file
+	// slug may itself contain a model name) can never unlock the
+	// explicit-model gate. The producer (TUI tracker events) owns transcript
+	// and session persistence; the loop only wires. nil disables it.
+	SystemInterleave func() []Message
 	// BetweenTurns, when non-nil, is called by the loop at the top of every
 	// turn iteration, before the per-turn tool partition is computed. It is
 	// the integration point for turn-boundary maintenance the loop itself
