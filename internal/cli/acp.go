@@ -91,9 +91,15 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	}
 	registry := newCoreRegistryScoped(workspaceRoot, scope)
 
+	// Same background media setup as the TUI: workspace creation never waits
+	// for the gateway. See startMediaSetup and agent.MediaCatalog.
+	mediaCatalog := agent.NewMediaCatalog()
+	startMediaSetup(ctx, resolved.Provider, workspaceRoot, registry, mediaCatalog)
+
 	workspace := &acp.Workspace{
 		Registry: registry, Sandbox: engine,
 		DeferThreshold: resolved.Tools.DeferThreshold,
+		MediaCatalog:   mediaCatalog,
 	}
 	if mode != agent.PermissionModePlan {
 		// MCP stdio servers are subprocesses. Passing the engine to their runner

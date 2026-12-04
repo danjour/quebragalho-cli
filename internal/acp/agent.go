@@ -60,8 +60,13 @@ type Workspace struct {
 	Registry       *tools.Registry
 	Sandbox        *sandbox.Engine
 	DeferThreshold int
-	Notices        []string
-	Cleanup        func() error
+	// MediaCatalog carries the asynchronously-filled image-model catalog
+	// for agent.Options: the explicit-model gate matches the tool's model
+	// argument against it. Nil or unpublished while the background fetch
+	// has not landed (gate fails closed).
+	MediaCatalog *agent.MediaCatalog
+	Notices      []string
+	Cleanup      func() error
 	// RefreshMCP applies pending MCP catalog changes between turns of the run
 	// using this workspace. Nil when the workspace has no MCP runtime.
 	RefreshMCP func(ctx context.Context)
@@ -521,6 +526,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		Sandbox:        sandboxEngine,
 		PermissionMode: mode,
 		DeferThreshold: workspace.DeferThreshold,
+		MediaModels:    workspace.MediaCatalog.Models(),
 		MaxTurns:       resolved.MaxTurns,
 		Images:         images,
 		OnText:         note.text,

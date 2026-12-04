@@ -896,6 +896,13 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	if allowEscalation {
 		registry.Register(tools.NewEscalateModelTool())
 	}
+	// Media generation is QG-account only, and the catalog arrives in the
+	// background: startMediaSetup returns immediately, so a slow or
+	// unreachable gateway never stalls startup. The tool joins the registry
+	// and the catalog publishes when (and if) the fetch lands; until then
+	// the gate fails closed. See agent.MediaCatalog.
+	mediaCatalog := agent.NewMediaCatalog()
+	startMediaSetup(context.Background(), resolved.Provider, workspaceRoot, registry, mediaCatalog)
 	executionRunner := execution.NewRunner(nil)
 	sandboxStore, err := deps.newSandboxStore()
 	if err != nil {
@@ -1125,6 +1132,7 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			return scratchFileWarning(workspaceRoot, scratchBaseline)
 		},
 		Registry:           registry,
+		MediaCatalog:       mediaCatalog,
 		AwaitToolReadiness: awaitToolReadiness,
 		SessionStore:       sessionStore,
 		PeerService:        peerService,

@@ -59,6 +59,29 @@ const (
 	SandboxDenialKindNetwork = "network"
 )
 
+// GenerateImageToolName is the canonical registry name of the media-generation
+// tool. The TUI only renders a media caption for results carrying this name;
+// any other tool with media Meta keys stays caption-free.
+const GenerateImageToolName = "generate_image"
+
+// Media result metadata keys: the minimal contract between the generate_image
+// tool and the TUI. The tool records the saved file, the model that generated
+// it, and the final cost in Result.Meta (no new Result field); the TUI
+// renders a one-line Portuguese caption from these keys on the result card.
+// Result.Images carries the image bytes for the model (same precedent as
+// view_image); ChangedFiles carries the saved path so the sidebar FILES panel
+// lists it.
+const (
+	// MediaPathMetaKey is the workspace-relative path of the saved media file.
+	MediaPathMetaKey = "media_path"
+	// MediaModelMetaKey is the id or display name of the model that generated it.
+	MediaModelMetaKey = "media_model"
+	// MediaCostBRLMetaKey is a decimal string with the final cost of this
+	// generation in reais. The user pays in reais, so no other currency is
+	// part of the contract.
+	MediaCostBRLMetaKey = "media_cost_brl"
+)
+
 type Safety struct {
 	SideEffect SideEffect
 	Permission Permission

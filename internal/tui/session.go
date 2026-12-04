@@ -1168,14 +1168,15 @@ func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
 			if detail == "" {
 				detail = output
 			}
+			meta := payloadStringMap(payload, "meta")
 			rows = append(rows, transcriptRow{
 				kind:            rowToolResult,
 				id:              effectiveToolRowID(id, callSeq[id]),
 				text:            fmt.Sprintf("tool result: %s %s %s", name, status, truncateTUIOutput(output, tuiToolOutputLimit)),
 				tool:            name,
 				status:          status,
-				detail:          detail,
-				meta:            payloadStringMap(payload, "meta"),
+				detail:          withMediaCaption(name, detail, meta),
+				meta:            meta,
 				changedFiles:    payloadStringSlice(payload, "changedFiles"),
 				changeSummaries: payloadExecutionChanges(payload, "changeSummaries"),
 			})
