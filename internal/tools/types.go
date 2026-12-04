@@ -64,6 +64,11 @@ const (
 // any other tool with media Meta keys stays caption-free.
 const GenerateImageToolName = "generate_image"
 
+// GenerateVideoToolName is the canonical registry name of the media video
+// generation tool. Like its image sibling it spends paid balance, always
+// asks for human approval, and only runs when the human named the model.
+const GenerateVideoToolName = "generate_video"
+
 // Media result metadata keys: the minimal contract between the generate_image
 // tool and the TUI. The tool records the saved file, the model that generated
 // it, and the final cost in Result.Meta (no new Result field); the TUI

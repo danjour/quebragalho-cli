@@ -9,6 +9,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -130,6 +131,25 @@ func imageGeneratePrice1KBRL(entry qgaccount.ModelInfo) string {
 		return strings.TrimSpace(row.Price)
 	}
 	return ""
+}
+
+// setupVideoTool builds the generate_video tool for a workspace when a QG
+// account exists, or nil when there is nothing to bill. The tracker follows
+// each created job; pass nil (ACP, exec, or a TUI without account) and
+// every video call refuses before spending instead of running unwatched.
+// The tracker arrives as a concrete pointer so a nil tracker stays a nil
+// interface inside the tool: a typed-nil crossing here would silently
+// defeat the tool's fail-closed and spend headless.
+func setupVideoTool(profile config.ProviderProfile, workspaceRoot string, tracker *mediajobs.Tracker) tools.Tool {
+	account := mediaAccountFor(profile)
+	if account == nil {
+		return nil
+	}
+	var vt tools.VideoJobTracker
+	if tracker != nil {
+		vt = tracker
+	}
+	return tools.NewGenerateVideoTool(account, workspaceRoot, vt)
 }
 
 // setupMediaGeneration is the synchronous core: tool plus catalog, or

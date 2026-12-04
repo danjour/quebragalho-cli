@@ -166,9 +166,9 @@ type ToolResult struct {
 
 // MediaKind identifies which catalog a MediaModel entry belongs to: image
 // generation or video generation. Commands filter on it (/imagem only lists
-// image entries, /video only video ones); the explicit-model gate ignores
-// it — a misspelled-kind call still fails closed at the tool, which only
-// prices its own catalog.
+// image entries, /video only video ones), and so does the explicit-model
+// gate for tools that declare tools.MediaKindTool: a video model named for
+// the image tool (or vice versa) fails closed before any cost.
 const (
 	MediaKindImage = "image"
 	MediaKindVideo = "video"

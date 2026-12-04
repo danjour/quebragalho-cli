@@ -1291,13 +1291,14 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 		// digitado pelo humano neste turno (Options.HumanPrompt). Puramente
 		// local: nenhuma chamada de rede acontece aqui, passe ou falhe.
 		if modelArg := mediaModelArgOf(tool); modelArg != "" {
-			modelID, ok := checkExplicitModelGate(args, modelArg, options.MediaModels, options.HumanPrompt)
+			kind := mediaModelKindOf(tool)
+			modelID, ok := checkExplicitModelGate(args, modelArg, kind, options.MediaModels, options.HumanPrompt)
 			if !ok {
 				return ToolResult{
 					ToolCallID: call.ID,
 					Name:       call.Name,
 					Status:     tools.StatusError,
-					Output:     "Error: " + explicitModelRefusal(call.Name, options.MediaModels),
+					Output:     "Error: " + explicitModelRefusal(call.Name, kind, options.MediaModels),
 				}, nil
 			}
 			// Canonicalize to the matched catalog id before anything else

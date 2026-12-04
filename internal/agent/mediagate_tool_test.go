@@ -69,7 +69,7 @@ var toolTestPNG = []byte{
 const toolTestBalance = `{"currency":"BRL","available":"10.00","default":"5.00","bonus":"0"}`
 
 func toolTestCatalog() []MediaModel {
-	return []MediaModel{{ID: "gpt-image-2.6", DisplayNames: []string{"GPT Image 2.6"}}}
+	return []MediaModel{{ID: "gpt-image-2.6", DisplayNames: []string{"GPT Image 2.6"}, Kind: MediaKindImage}}
 }
 
 func toolTestServer(t *testing.T, gateway *fakeToolGateway) (*tools.GenerateImageTool, *int32, *int32, string) {

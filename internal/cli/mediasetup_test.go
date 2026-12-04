@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,5 +144,44 @@ func TestSetupMediaGenerationRegistersToolAndCatalog(t *testing.T) {
 	}
 	if len(models[0].DisplayNames) != 1 || models[0].DisplayNames[0] != "GPT Image 2.6" {
 		t.Fatalf("nomes = %#v, want o nome de exibição", models[0].DisplayNames)
+	}
+}
+
+func TestSetupVideoTool(t *testing.T) {
+	profile := config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k"}
+	if tool := setupVideoTool(profile, t.TempDir(), nil); tool == nil {
+		t.Fatal("video tool não construída com conta QG")
+	}
+	if tool := setupVideoTool(config.ProviderProfile{Name: "other"}, t.TempDir(), nil); tool != nil {
+		t.Fatalf("video tool = %#v, want nil sem conta QG", tool)
+	}
+}
+
+func TestSetupVideoToolNilTrackerRefuses(t *testing.T) {
+	// Um *mediajobs.Tracker nil (ACP, exec, TUI sem conta) cruza como
+	// interface nil, nunca como typed-nil: a ferramenta recusa antes de
+	// qualquer rede, em português e sem gerar nada.
+	profile := config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k"}
+	tool := setupVideoTool(profile, t.TempDir(), nil)
+	if tool == nil {
+		t.Fatal("video tool não construída com conta QG")
+	}
+	spender, ok := tool.(tools.BalanceSpendingTool)
+	if !ok {
+		t.Fatalf("tool %T não é BalanceSpendingTool", tool)
+	}
+	_, err := spender.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6),
+	})
+	if err == nil || !strings.Contains(err.Error(), "acompanhar o progresso") {
+		t.Fatalf("err = %v, want recusa sem tracker", err)
+	}
+}
+
+func TestExecRegistryHasNoVideoTool(t *testing.T) {
+	// qg exec nunca aprova gasto: a ferramenta de vídeo não entra no
+	// registro do exec, então a chamada falha fechada como desconhecida.
+	if _, ok := newCoreRegistry(t.TempDir()).Get(tools.GenerateVideoToolName); ok {
+		t.Fatal("generate_video não pode estar no registro do exec")
 	}
 }

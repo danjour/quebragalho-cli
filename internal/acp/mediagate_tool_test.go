@@ -102,7 +102,7 @@ func acpMediaHarness(t *testing.T, root string, gateway *acpMediaGateway) (tools
 	account.BaseURL = server.URL
 	tool := tools.NewGenerateImageTool(account, root)
 	catalog := agent.NewMediaCatalog()
-	catalog.Publish([]agent.MediaModel{{ID: "gpt-image-2.6", DisplayNames: []string{"GPT Image 2.6"}}})
+	catalog.Publish([]agent.MediaModel{{ID: "gpt-image-2.6", DisplayNames: []string{"GPT Image 2.6"}, Kind: agent.MediaKindImage}})
 	return tool, catalog, &generations
 }
 

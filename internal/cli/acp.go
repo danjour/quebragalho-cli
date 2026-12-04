@@ -95,6 +95,9 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	// for the gateway. See startMediaSetup and agent.MediaCatalog.
 	mediaCatalog := agent.NewMediaCatalog()
 	startMediaSetup(ctx, resolved.Provider, workspaceRoot, registry, mediaCatalog)
+	if videoTool := setupVideoTool(resolved.Provider, workspaceRoot, nil); videoTool != nil {
+		registry.Register(videoTool)
+	}
 
 	workspace := &acp.Workspace{
 		Registry: registry, Sandbox: engine,

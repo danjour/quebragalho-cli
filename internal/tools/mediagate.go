@@ -14,6 +14,25 @@ type ExplicitModelTool interface {
 	ExplicitModelArg() string
 }
 
+// Media kinds a media-spending tool accepts from the shared catalog. Values
+// mirror agent.MediaKindImage/agent.MediaKindVideo (tools cannot import the
+// agent loop); keep the literals in sync.
+const (
+	MediaKindImage = "image"
+	MediaKindVideo = "video"
+)
+
+// MediaKindTool is optionally implemented by ExplicitModelTools that only
+// accept catalog entries of one media kind (generate_image takes image
+// models, generate_video takes video ones). The explicit-model gate matches
+// only same-kind entries and the refusal cites only same-kind options; a
+// tool without a kind keeps the legacy unfiltered behavior.
+type MediaKindTool interface {
+	Tool
+	// MediaKind is MediaKindImage or MediaKindVideo.
+	MediaKind() string
+}
+
 // BalanceSpendingTool marks a tool whose run spends paid balance. The agent
 // loop always asks for human approval before running it, ignoring the unsafe
 // mode (--auto high) and PermissionAllow, and refuses outright when nobody
