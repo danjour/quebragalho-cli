@@ -3,10 +3,12 @@ package pathjail
 import (
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -326,6 +328,272 @@ func TestCreateTempRetriesWithoutClobberingAnExistingName(t *testing.T) {
 	}
 	if call < 2 {
 		t.Errorf("the random source was drawn %d time(s); the collision path never ran", call)
+	}
+}
+
+// CreateFileExclusive saves a streaming write inside the workspace: it
+// creates missing parents via the handle and opens the file O_EXCL, so the
+// caller (an image tool writing qg-media/<date>-<model>.png, say) never
+// truncates an existing file and never leaves the root.
+func TestCreateFileExclusiveHappyPathNested(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handle, relative, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	file, name, err := CreateFileExclusive(handle, filepath.Join(relative, "qg-media", "2026", "12", "img.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "PNG bytes"
+	if _, err := file.WriteString(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if name != filepath.Join(relative, "qg-media", "2026", "12", "img.png") {
+		t.Errorf("returned path %q is not the cleaned relative name asked for", name)
+	}
+	got, err := os.ReadFile(filepath.Join(workspace, "qg-media", "2026", "12", "img.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("streamed content = %q, want %q", got, want)
+	}
+	if runtime.GOOS != "windows" {
+		// Deliverable, not temp: 0644 file under 0755 dirs, like the other
+		// files qg creates in the workspace. Mode bits do not exist on
+		// Windows (ACLs do not surface through FileMode).
+		if info, err := os.Stat(filepath.Join(workspace, "qg-media", "2026", "12", "img.png")); err != nil || info.Mode().Perm() != 0o644 {
+			t.Errorf("file mode = %v (err=%v), want 0644", info, err)
+		}
+		if info, err := os.Stat(filepath.Join(workspace, "qg-media")); err != nil || info.Mode().Perm() != 0o755 {
+			t.Errorf("created dir mode = %v (err=%v), want 0755", info, err)
+		}
+	}
+}
+
+// An existing name is never truncated: without O_EXCL the same open would
+// silently replace the file, so prove the clobber first on a scratch copy,
+// then demand the refusal on the real name with its contents intact.
+func TestCreateFileExclusiveRefusesExisting(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handle, relative, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	scratch := filepath.Join(base, "scratch.png")
+	if err := os.WriteFile(scratch, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The unguarded open this replaces: a plain create truncates.
+	if f, err := os.Create(scratch); err == nil {
+		_, _ = f.WriteString("clobbered")
+		_ = f.Close()
+	}
+	if kept, _ := os.ReadFile(scratch); string(kept) != "clobbered" {
+		t.Fatalf("scratch setup did not clobber (got %q): the refusal below would prove nothing", kept)
+	}
+	if err := os.WriteFile(scratch, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	existing := filepath.Join(relative, "taken.png")
+	if err := os.WriteFile(filepath.Join(workspace, "taken.png"), []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := CreateFileExclusive(handle, existing); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("CreateFileExclusive(existing) = %v, want an error matching fs.ErrExist so the caller can pick another name", err)
+	}
+	if kept, err := os.ReadFile(filepath.Join(workspace, "taken.png")); err != nil || string(kept) != "keep me" {
+		t.Errorf("the pre-existing file was touched: %q (err=%v)", kept, err)
+	}
+}
+
+// An absolute name is outside every root by definition. Used directly — the
+// way an unguarded caller would pass an agent-supplied path through — the
+// write lands at the absolute path itself, so prove that danger first, then
+// demand the refusal with nothing created there.
+func TestCreateFileExclusiveRefusesAbsolute(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handle, _, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	// Separator-rooted is absolute on unix; on Windows it is rooted without a
+	// volume, where filepath.IsAbs misses it (hence the explicit separator
+	// test in the guard). Used directly — the way an unguarded caller would
+	// pass an agent-supplied path through — it lands outside the workspace.
+	abs := filepath.Join(base, "abs-outside.png")
+	if !filepath.IsAbs(abs) {
+		t.Fatalf("test setup is not absolute (%q): the refusal below would prove nothing", abs)
+	}
+	if err := os.WriteFile(abs, []byte("escaped"), 0o600); err != nil {
+		t.Fatalf("naive direct write failed (%v): the refusal below would prove nothing", err)
+	}
+	if err := os.Remove(abs); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := CreateFileExclusive(handle, abs); !errors.Is(err, ErrEscapes) {
+		t.Errorf("CreateFileExclusive(absolute) = %v, want ErrEscapes", err)
+	}
+	if _, err := os.Stat(abs); !os.IsNotExist(err) {
+		t.Errorf("the refused absolute path exists outside the workspace: %v", err)
+	}
+	// A volume (drive letter, UNC, drive-relative) escapes on Windows and is
+	// meaningless elsewhere; only expressible (and only dangerous) there, so
+	// only the refusal is asserted, with no direct write.
+	if runtime.GOOS == "windows" {
+		if _, _, err := CreateFileExclusive(handle, `C:qg-abs-test.png`); !errors.Is(err, ErrEscapes) {
+			t.Errorf("CreateFileExclusive(drive-relative) = %v, want ErrEscapes", err)
+		}
+	}
+}
+
+// ".." that climbs out must be refused lexically, before the handle is
+// involved: show the naive resolution escapes, then demand the refusal with
+// nothing created outside.
+func TestCreateFileExclusiveRefusesDotDot(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handle, _, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	escape := filepath.Join("..", "escape.png")
+	// The naive resolution really leaves the workspace.
+	resolved := filepath.Join(workspace, escape)
+	if rel, _ := filepath.Rel(workspace, resolved); rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// danger confirmed: keep going and demand the refusal.
+	} else {
+		t.Fatalf("naive join %q stayed inside the workspace: the refusal below would prove nothing", resolved)
+	}
+	if _, _, err := CreateFileExclusive(handle, escape); !errors.Is(err, ErrEscapes) {
+		t.Errorf("CreateFileExclusive(..) = %v, want ErrEscapes", err)
+	}
+	// Backslash is a separator only on Windows: there "..\\escape" climbs
+	// out too, while on unix it is one confined (if odd) filename.
+	if runtime.GOOS == "windows" {
+		if _, _, err := CreateFileExclusive(handle, `..\escape.png`); !errors.Is(err, ErrEscapes) {
+			t.Errorf("CreateFileExclusive(..\\..) = %v, want ErrEscapes", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "escape.png")); !os.IsNotExist(err) {
+		t.Errorf("something was created outside the workspace: %v", err)
+	}
+}
+
+// A link at an intermediate directory redirects everything below it. The
+// naive write lands outside (prove it), then the guarded create must refuse
+// with ErrReparse and leave the outside file exactly as the naive write left
+// it — i.e. the guard itself wrote nothing.
+func TestCreateFileExclusiveRefusesLinkedIntermediateDir(t *testing.T) {
+	base := t.TempDir()
+	outside := filepath.Join(base, "outside")
+	workspace := filepath.Join(base, "workspace")
+	for _, dir := range []string{outside, workspace} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkDir(t, outside, filepath.Join(workspace, "linked"))
+
+	// Without the guard, the write follows the link out of the workspace.
+	if err := os.WriteFile(filepath.Join(workspace, "linked", "naive.png"), []byte("escaped"), 0o600); err != nil {
+		t.Fatalf("naive write through the link failed (%v): the refusal below would prove nothing", err)
+	}
+	if err := os.Remove(filepath.Join(outside, "naive.png")); err != nil {
+		t.Fatal(err)
+	}
+
+	handle, relative, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	target := filepath.Join(relative, "linked", "guarded.png")
+	if _, _, err := CreateFileExclusive(handle, target); !errors.Is(err, ErrReparse) {
+		t.Fatalf("CreateFileExclusive through a linked dir = %v, want ErrReparse", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "guarded.png")); !os.IsNotExist(err) {
+		t.Errorf("the guarded create leaked outside the workspace: %v", err)
+	}
+}
+
+// A link AT the target name must be refused as a link, not merely as
+// "exists": without the terminal check, a plain create would follow it and
+// write outside. Prove the follow with a read (no write needed), then demand
+// ErrReparse with the victim untouched.
+func TestCreateFileExclusiveRefusesTerminalLink(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(base, "victim.png")
+	if err := os.WriteFile(victim, []byte("victim bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(workspace, "linked.png")
+	if runtime.GOOS == "windows" {
+		// A file symlink needs SeCreateSymbolicLinkPrivilege, which CI
+		// runners do not hold: skip rather than prove nothing.
+		if out, err := exec.Command("cmd", "/c", "mklink", linked, victim).CombinedOutput(); err != nil {
+			t.Skipf("cannot create a file symlink: %v %s", err, out)
+		}
+	} else if err := os.Symlink(victim, linked); err != nil {
+		t.Skipf("cannot create a symlink: %v", err)
+	}
+
+	// Ordinary opens follow the link: the danger is real on every platform
+	// where the link above could be planted.
+	if got, err := os.ReadFile(linked); err != nil || string(got) != "victim bytes" {
+		t.Fatalf("naive read through the link did not reach the victim (%q, %v): the refusal below would prove nothing", got, err)
+	}
+
+	handle, relative, err := Open(workspace, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+
+	name := filepath.Join(relative, "linked.png")
+	if _, _, err := CreateFileExclusive(handle, name); !errors.Is(err, ErrReparse) {
+		t.Fatalf("CreateFileExclusive(link) = %v, want ErrReparse", err)
+	}
+	// Same link named with a trailing separator: Clean strips it to the
+	// same component, so it must refuse identically.
+	if _, _, err := CreateFileExclusive(handle, name+string(filepath.Separator)); !errors.Is(err, ErrReparse) {
+		t.Fatalf("CreateFileExclusive(link + separator) = %v, want ErrReparse", err)
+	}
+	if kept, err := os.ReadFile(victim); err != nil || string(kept) != "victim bytes" {
+		t.Errorf("the victim outside the workspace was touched: %q (err=%v)", kept, err)
 	}
 }
 
