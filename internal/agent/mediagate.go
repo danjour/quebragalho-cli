@@ -3,7 +3,10 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -98,23 +101,172 @@ func stripMediaAccent(r rune) rune {
 	return r
 }
 
-// mediaTokensInText reports whether the candidate token sequence appears
-// contiguously and in order in the text token sequence. An empty candidate
-// never matches, and a scattered mention ("Nano Banana Pro" plus a lone
-// "2" elsewhere) never unlocks "nano-banana-2".
-func mediaTokensInText(candidate, text []string) bool {
-	if len(candidate) == 0 || len(text) < len(candidate) {
-		return false
+// mediaNegations are normalized tokens that negate a model mention standing
+// after them in the same clause ("do not" arrives as ["do" "not"], so "not"
+// covers it; "don't" keeps its inner apostrophe through the tokenizer).
+// "no" is deliberately absent: in pt-BR "gere no seedance" / "faz no gpt
+// image" is the everyday affirmative phrasing (preposition "em" + article),
+// and blocking it would break normal use. An English "no minimax" is rare,
+// and the price approval that follows the gate still guards the spend.
+// Exclusions that affirm instead of refusing also live here: "exceto",
+// "except" (including the "anything but" / "everything but" collocation,
+// rewritten to "except" below), "menos" and "salvo".
+var mediaNegations = map[string]bool{
+	"nao": true, "nem": true, "nunca": true, "evite": true, "sem": true,
+	"exceto": true, "except": true, "menos": true, "salvo": true,
+	"don't": true, "not": true, "without": true, "never": true, "avoid": true,
+}
+
+// mediaAnythingBut rewrites the English "anything but X" / "everything but
+// X" collocation to "anything except X" before clause splitting, so the
+// "but" is read as the exclusion it is instead of a clause barrier.
+var mediaAnythingBut = regexp.MustCompile(`(?i)\b(anything|everything)\s+but\b`)
+
+// splitMediaSentences splits human text on sentence-ending punctuation
+// (. ! ? ;) only when the mark is followed by whitespace or the end of the
+// text, so versions and decimals ("2.6", "v2.5") never split a sentence
+// while "não. use o X" still ends one.
+func splitMediaSentences(s string) []string {
+	var sentences []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '.' && c != '!' && c != '?' && c != ';' {
+			continue
+		}
+		if i+1 < len(s) && s[i+1] != ' ' && s[i+1] != '\t' && s[i+1] != '\n' && s[i+1] != '\r' {
+			continue
+		}
+		sentences = append(sentences, s[start:i+1])
+		start = i + 1
 	}
-	for i := 0; i+len(candidate) <= len(text); i++ {
-		match := true
-		for j := range candidate {
-			if text[i+j] != candidate[j] {
-				match = false
+	sentences = append(sentences, s[start:])
+	return sentences
+}
+
+// isMediaWordRune reports whether r can sit inside a word for clause
+// splitting: letters and digits bind, everything else bounds.
+func isMediaWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// normalizeMediaWord folds a raw word the way the matcher normalizes
+// tokens: lowercase with accents stripped.
+func normalizeMediaWord(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range strings.ToLower(s) {
+		b.WriteRune(stripMediaAccent(r))
+	}
+	return b.String()
+}
+
+// splitOnMediaWord cuts s on standalone occurrences of a normalized word:
+// letter/digit runs bound the match, so "mascar" never splits on "mas".
+// The delimiter itself is dropped; the matcher re-tokenizes the pieces.
+func splitOnMediaWord(s, word string) []string {
+	var parts []string
+	start, i := 0, 0
+	for i < len(s) {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !isMediaWordRune(r) {
+			i += size
+			continue
+		}
+		j := i
+		for j < len(s) {
+			r2, sz := utf8.DecodeRuneInString(s[j:])
+			if !isMediaWordRune(r2) {
 				break
 			}
+			j += sz
 		}
-		if match {
+		if normalizeMediaWord(s[i:j]) == word {
+			parts = append(parts, s[start:i])
+			start = j
+		}
+		i = j
+	}
+	parts = append(parts, s[start:])
+	return parts
+}
+
+// splitMediaClauses splits human text into negation scopes: sentences,
+// then commas, then "mas"/"but" as standalone words. A negation only
+// reaches a mention standing after it in the same clause — "nunca use
+// minimax, use seedance-2.5" refuses minimax but frees seedance, while
+// "não quero usar o gpt image 2" refuses with no clause left to affirm.
+func splitMediaClauses(s string) []string {
+	s = mediaAnythingBut.ReplaceAllString(s, "$1 except")
+	var clauses []string
+	for _, sentence := range splitMediaSentences(s) {
+		for _, comma := range strings.Split(sentence, ",") {
+			for _, mas := range splitOnMediaWord(comma, "mas") {
+				clauses = append(clauses, splitOnMediaWord(mas, "but")...)
+			}
+		}
+	}
+	return clauses
+}
+
+// mediaClauseTokens tokenizes each clause of the human text with the same
+// normalization as the matcher, preserving clause boundaries for the
+// negation scan.
+func mediaClauseTokens(humanText string) [][]string {
+	raw := splitMediaClauses(humanText)
+	clauses := make([][]string, 0, len(raw))
+	for _, clause := range raw {
+		if tokens := mediaModelTokens(clause); len(tokens) > 0 {
+			clauses = append(clauses, tokens)
+		}
+	}
+	return clauses
+}
+
+// mediaVariantAffirmed reports whether the candidate token sequence appears
+// contiguously and in order in some clause with at least one affirmative
+// (non-negated) occurrence. An empty candidate never matches, a scattered
+// mention ("Nano Banana Pro" plus a lone "2" elsewhere) never unlocks
+// "nano-banana-2", and a mention whose every occurrence is negated
+// ("não use o gpt image 2") fails closed.
+func mediaVariantAffirmed(candidate []string, clauses [][]string) bool {
+	if len(candidate) == 0 {
+		return false
+	}
+	for _, text := range clauses {
+		if len(text) < len(candidate) {
+			continue
+		}
+		for i := 0; i+len(candidate) <= len(text); i++ {
+			match := true
+			for j := range candidate {
+				if text[i+j] != candidate[j] {
+					match = false
+					break
+				}
+			}
+			if match && !mediaNegatedBefore(text, i) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mediaNegatedBefore reports whether a negation word stands anywhere before
+// position i in the same clause. "sem" followed by "dúvida" or "falta"
+// ("sem dúvida", "sem falta") affirms instead of refusing, so that pair is
+// skipped — but the scan continues, and an earlier real negation still
+// counts. Negation after the mention ("gpt image 2 não") is out of scope:
+// only what precedes the mention in its clause counts, and the price
+// approval that follows the gate remains the spending guard.
+func mediaNegatedBefore(text []string, i int) bool {
+	for k := i - 1; k >= 0; k-- {
+		tok := text[k]
+		if tok == "sem" && k+1 < len(text) && (text[k+1] == "duvida" || text[k+1] == "falta") {
+			continue
+		}
+		if mediaNegations[tok] {
 			return true
 		}
 	}
@@ -138,11 +290,18 @@ func mediaTokenSlicesEqual(a, b []string) bool {
 // checkExplicitModelGate verifies the tool's model argument against the human
 // text of this turn. It returns the catalog id when the argument token-matches
 // the id or one display name of a catalog model whose token sequence appears
-// contiguously and in order in the human text. When kind is non-empty (the
-// tool declares tools.MediaKindTool), only entries of that media kind match:
-// a video model named for the image tool (or vice versa) fails closed here.
-// Pure and local: no filesystem, process, DNS, or network access, so it is
-// safe to run before any cost and before the permission flow.
+// contiguously and in order in the human text with at least one affirmative
+// (non-negated) occurrence: a mention preceded in the same clause by a
+// negation ("não use o gpt image 2") does not count, while an affirmation
+// elsewhere ("use o gpt image 2, não o 2.5") still unlocks. A negation
+// never crosses a clause boundary — comma included by decision ("não, gpt
+// image 2" is the everyday affirmative answer in pt-BR, e.g. to ask_user;
+// the price approval after the gate guards the spend). When kind is
+// non-empty (the tool declares tools.MediaKindTool), only entries of that
+// media kind match: a video model named for the image tool (or vice versa)
+// fails closed here. Pure and local: no filesystem, process, DNS, or
+// network access, so it is safe to run before any cost and before the
+// permission flow.
 func checkExplicitModelGate(args map[string]any, modelArg, kind string, catalog []MediaModel, humanText string) (string, bool) {
 	if strings.TrimSpace(modelArg) == "" {
 		return "", false
@@ -155,7 +314,7 @@ func checkExplicitModelGate(args map[string]any, modelArg, kind string, catalog 
 	if len(argTokens) == 0 {
 		return "", false
 	}
-	textTokens := mediaModelTokens(humanText)
+	textClauses := mediaClauseTokens(humanText)
 	for _, entry := range catalog {
 		// A tool that declares its media kind only matches same-kind
 		// entries. Entries without a kind never match a kinded tool:
@@ -173,7 +332,7 @@ func checkExplicitModelGate(args map[string]any, modelArg, kind string, catalog 
 			if len(variant) == 0 {
 				continue
 			}
-			if mediaTokenSlicesEqual(argTokens, variant) && mediaTokensInText(variant, textTokens) {
+			if mediaTokenSlicesEqual(argTokens, variant) && mediaVariantAffirmed(variant, textClauses) {
 				return entry.ID, true
 			}
 		}
