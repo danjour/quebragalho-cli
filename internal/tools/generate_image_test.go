@@ -247,6 +247,9 @@ func TestGenerateImageGatewayErrorTellsModelNotToRetry(t *testing.T) {
 	if !strings.Contains(result.Output, "Do not retry") || !strings.Contains(result.Output, "asking the user") {
 		t.Fatalf("Output = %q, want instrução em inglês para não repetir sem perguntar", result.Output)
 	}
+	if strings.Contains(result.Output, "usuário Do not retry") {
+		t.Fatalf("Output = %q, want frases separadas por pontuação", result.Output)
+	}
 	if n := atomic.LoadInt32(&calls); n != 1 {
 		t.Fatalf("geração chamada %d vezes, want 1", n)
 	}

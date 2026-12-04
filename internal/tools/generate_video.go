@@ -192,7 +192,7 @@ func (t *GenerateVideoTool) Run(ctx context.Context, args map[string]any) Result
 	// is for the model: never retry a spent-or-uncertain generation on its
 	// own — ask the user first (the next attempt asks for approval again).
 	failGateway := func(err error) Result {
-		return Result{Status: StatusError, Output: "Error: " + err.Error() + " Do not retry this generation without asking the user first."}
+		return Result{Status: StatusError, Output: "Error: " + joinNoRetry(err.Error())}
 	}
 	if t.tracker == nil {
 		return fail(fmt.Errorf("geração de vídeo só funciona no terminal do qg (precisa acompanhar o progresso). Use o qg no terminal ou /video"))

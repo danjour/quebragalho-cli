@@ -231,6 +231,9 @@ func TestVideoRunGatewayErrorDoesNotRetry(t *testing.T) {
 	if !strings.Contains(result.Output, "Do not retry") {
 		t.Fatalf("Output = %q, want instrução de não repetir", result.Output)
 	}
+	if strings.Contains(result.Output, "usuário Do not retry") {
+		t.Fatalf("Output = %q, want frases separadas por pontuação", result.Output)
+	}
 	if n := atomic.LoadInt32(generations); n != 1 {
 		t.Fatalf("geração chamada %d vezes, want exatamente 1 (sem retry)", n)
 	}
@@ -472,5 +475,30 @@ func TestVideoQuoteIsSingleUse(t *testing.T) {
 	}
 	if n := atomic.LoadInt32(generations); n != 1 {
 		t.Fatalf("geração chamada %d vezes, want 1 POST total", n)
+	}
+}
+
+// TestJoinNoRetrySeparator pins the sentence boundary between a gateway
+// error and the no-retry instruction: ". " after a bare message, a single
+// space when the message already ends with punctuation — never glued.
+func TestJoinNoRetrySeparator(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  string
+		want string
+	}{
+		{"ponto final pede só espaço", "falhou.", "falhou. Do not retry this generation without asking the user first."},
+		{"exclamação pede só espaço", "falhou!", "falhou! Do not retry this generation without asking the user first."},
+		{"interrogação pede só espaço", "falhou?", "falhou? Do not retry this generation without asking the user first."},
+		{"reticências pedem só espaço", "falhou…", "falhou… Do not retry this generation without asking the user first."},
+		{"sem pontuação ganha ponto", "falhou", "falhou. Do not retry this generation without asking the user first."},
+		{"espaço final é aparado", "falhou.  ", "falhou. Do not retry this generation without asking the user first."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := joinNoRetry(tc.msg); got != tc.want {
+				t.Fatalf("joinNoRetry(%q) = %q, want %q", tc.msg, got, tc.want)
+			}
+		})
 	}
 }

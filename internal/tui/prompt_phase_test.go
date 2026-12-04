@@ -133,7 +133,7 @@ func TestPromptDecideAnswerExactlyOnce(t *testing.T) {
 	answers := 0
 	m2 := newModel(context.Background(), Options{})
 	areq := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "q"}}}
-	if err := m2.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func([]string) { answers++ }}); err != nil {
+	if err := m2.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func(_ []string, _ bool) { answers++ }}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m2.promptTransition(PromptEvResolveAskUser, promptArgs{answers: []string{"a"}}); err != nil {

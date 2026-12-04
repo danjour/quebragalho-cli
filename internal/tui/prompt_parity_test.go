@@ -77,11 +77,11 @@ func TestPromptReplaceResolvesSupersededPrompt(t *testing.T) {
 	oldAnswers := 0
 	m2 := permissionModel(t)
 	areq := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "q1"}}}
-	updated, _ = m2.Update(askUserRequestMsg{runID: 7, request: areq, answer: func([]string) { oldAnswers++ }})
+	updated, _ = m2.Update(askUserRequestMsg{runID: 7, request: areq, answer: func(_ []string, _ bool) { oldAnswers++ }})
 	m2 = updated.(model)
 
 	breq := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "q2"}}}
-	updated, _ = m2.Update(askUserRequestMsg{runID: 7, request: breq, answer: func([]string) {}})
+	updated, _ = m2.Update(askUserRequestMsg{runID: 7, request: breq, answer: func(_ []string, _ bool) {}})
 	m2 = updated.(model)
 	if oldAnswers != 1 {
 		t.Fatalf("superseded ask_user answer calls = %d, want 1", oldAnswers)
@@ -97,7 +97,7 @@ func TestPromptCancelRunVsSettleEndAnswerParity(t *testing.T) {
 	answers := -1
 	m := newModel(context.Background(), Options{})
 	areq := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "q"}}}
-	if err := m.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func(a []string) { answers = len(a) }}); err != nil {
+	if err := m.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func(a []string, _ bool) { answers = len(a) }}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.promptTransition(PromptEvCancelRun, promptArgs{}); err != nil {
@@ -113,7 +113,7 @@ func TestPromptCancelRunVsSettleEndAnswerParity(t *testing.T) {
 	// settleEnd path (agentResponseMsg): answers nil once.
 	answers2 := -2
 	m2 := newModel(context.Background(), Options{})
-	if err := m2.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func(a []string) { answers2 = len(a) }}); err != nil {
+	if err := m2.promptTransition(PromptEvOpenAskUser, promptArgs{askReq: &areq, askAnswer: func(a []string, _ bool) { answers2 = len(a) }}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m2.promptTransition(PromptEvSettleEnd, promptArgs{}); err != nil {
@@ -129,7 +129,7 @@ func TestPromptCancelRunVsSettleEndAnswerParity(t *testing.T) {
 	m3.pending = true
 	m3.activeRunID = 9
 	m3.runCancel = func() {}
-	m3.pendingAskUser = &pendingAskUserPrompt{request: areq, answer: func(a []string) { answers3 = len(a) }}
+	m3.pendingAskUser = &pendingAskUserPrompt{request: areq, answer: func(a []string, _ bool) { answers3 = len(a) }}
 	m3.cancelRun()
 	if answers3 != -1 {
 		t.Fatalf("model cancelRun must not answer ask, got %d", answers3)

@@ -273,7 +273,7 @@ func TestOverlayKeyPrioritySingles(t *testing.T) {
 		wantZInput string // composer value expected after "z"
 	}
 	noopDecide := func(agent.PermissionDecision) {}
-	noopAnswer := func([]string) {}
+	noopAnswer := func(_ []string, _ bool) {}
 	cases := []singleCase{
 		{
 			name:       "setup_synthetic",

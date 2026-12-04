@@ -425,3 +425,194 @@ func TestImageToolRefusesVideoModelEndToEnd(t *testing.T) {
 		t.Fatalf("outputs = %q, want cita a opção de imagem", outputs)
 	}
 }
+
+// videoTestCatalogBoth carries two video models: the human picks one of
+// them through ask_user in the tests below.
+func videoTestCatalogBoth() []MediaModel {
+	return []MediaModel{
+		{ID: "minimax-h3", DisplayNames: []string{"Minimax H3"}, Kind: MediaKindVideo},
+		{ID: "seedance-2.5", DisplayNames: []string{"Seedance 2.5"}, Kind: MediaKindVideo},
+	}
+}
+
+// askThenVideoProvider emits an ask_user call first and a generate_video
+// call after, reproducing the reported flow: the human picks the model in
+// the TUI instead of typing it in the turn's message.
+func askThenVideoProvider(askArgs, videoArgs string) *mockProvider {
+	return &mockProvider{
+		turns: [][]qgruntime.StreamEvent{
+			{
+				{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "call-ask", ToolName: "ask_user"},
+				{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "call-ask", ArgumentsFragment: askArgs},
+				{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "call-ask"},
+				{Type: qgruntime.StreamEventDone},
+			},
+			{
+				{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "call-1", ToolName: tools.GenerateVideoToolName},
+				{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "call-1", ArgumentsFragment: videoArgs},
+				{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "call-1"},
+				{Type: qgruntime.StreamEventDone},
+			},
+			{
+				{Type: qgruntime.StreamEventText, Content: "ok"},
+				{Type: qgruntime.StreamEventDone},
+			},
+		},
+	}
+}
+
+const askVideoModelArgs = `{"questions":[{"question":"Qual modelo devo usar?","options":["seedance-2.5","minimax-h3"]}]}`
+
+// TestVideoAskUserHumanAnswerUnlocksGate reproduces the paid-Mac report:
+// the turn never names a model, the human picks seedance-2.5 in ask_user,
+// and the following generate_video passes the gate — then approval and
+// tracking run as usual.
+func TestVideoAskUserHumanAnswerUnlocksGate(t *testing.T) {
+	root := t.TempDir()
+	tracker := &fakeVideoTracker{}
+	tool, _, generations, _ := videoTestServer(t, &fakeVideoGateway{balance: videoTestBalance}, root, tracker)
+	registry := tools.NewRegistry()
+	registry.Register(tool)
+	provider := askThenVideoProvider(askVideoModelArgs, `{"model":"seedance-2.5","prompt":"um gato pulando","seconds":5}`)
+	var approved *PermissionRequest
+	var results []ToolResult
+	_, err := Run(context.Background(), "gere um video curto de um gato pulando", provider, Options{
+		Cwd:         root,
+		Registry:    registry,
+		HumanPrompt: "gere um video curto de um gato pulando",
+		MediaModels: videoTestCatalogBoth(),
+		OnAskUser: func(_ context.Context, _ AskUserRequest) (AskUserResponse, error) {
+			return AskUserResponse{Answers: []string{"seedance-2.5"}, Human: true}, nil
+		},
+		OnPermissionRequest: func(_ context.Context, request PermissionRequest) (PermissionDecision, error) {
+			approved = &request
+			return PermissionDecision{Action: PermissionDecisionAllow}, nil
+		},
+		OnToolResult: func(r ToolResult) { results = append(results, r) },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if approved == nil {
+		t.Fatal("aprovação não foi pedida")
+	}
+	if n := atomic.LoadInt32(generations); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
+	}
+	if tracker.calls != 1 {
+		t.Fatalf("TrackVideo chamado %d vezes, want 1", tracker.calls)
+	}
+	found := false
+	for _, r := range results {
+		if r.Name == tools.GenerateVideoToolName && r.Status == tools.StatusOK {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("toolResults = %#v, want generate_video ok", results)
+	}
+}
+
+// TestVideoAskUserAutoAnswerDoesNotUnlock: a non-human answer (automatic,
+// default, headless) carrying a model name must NOT unlock the gate — the
+// refusal comes with zero network, before any approval.
+func TestVideoAskUserAutoAnswerDoesNotUnlock(t *testing.T) {
+	root := t.TempDir()
+	tool, modelsHits, generationsHits, _ := videoTestServer(t, &fakeVideoGateway{balance: videoTestBalance}, root, nil)
+	registry := tools.NewRegistry()
+	registry.Register(tool)
+	provider := askThenVideoProvider(askVideoModelArgs, `{"model":"seedance-2.5","prompt":"um gato pulando","seconds":5}`)
+	var results []ToolResult
+	_, err := Run(context.Background(), "gere um video curto de um gato pulando", provider, Options{
+		Cwd:         root,
+		Registry:    registry,
+		HumanPrompt: "gere um video curto de um gato pulando",
+		MediaModels: videoTestCatalogBoth(),
+		OnAskUser: func(_ context.Context, _ AskUserRequest) (AskUserResponse, error) {
+			return AskUserResponse{Answers: []string{"seedance-2.5"}}, nil
+		},
+		OnPermissionRequest: func(context.Context, PermissionRequest) (PermissionDecision, error) {
+			t.Fatal("aprovação não deveria ser pedida sem pedido humano")
+			return PermissionDecision{Action: PermissionDecisionDeny}, nil
+		},
+		OnToolResult: func(r ToolResult) { results = append(results, r) },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	foundRefusal := false
+	for _, r := range results {
+		if r.Name == tools.GenerateVideoToolName && r.Status == tools.StatusError {
+			foundRefusal = true
+		}
+	}
+	if !foundRefusal {
+		t.Fatalf("toolResults = %#v, want generate_video recusado", results)
+	}
+	if n := atomic.LoadInt32(generationsHits); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
+	}
+	if n := atomic.LoadInt32(modelsHits); n != 0 {
+		t.Fatalf("catálogo consultado %d vezes, want 0 (trava é local)", n)
+	}
+}
+
+// TestVideoAskUserQuestionNeverUnlocks: the question text is written by the
+// agent and may name models — only the human's answer counts. Here the
+// question names seedance-2.5 but the human answer does not, so the gate
+// refuses even though the model name crossed the transcript.
+func TestVideoAskUserQuestionNeverUnlocks(t *testing.T) {
+	root := t.TempDir()
+	tool, modelsHits, generationsHits, _ := videoTestServer(t, &fakeVideoGateway{balance: videoTestBalance}, root, nil)
+	registry := tools.NewRegistry()
+	registry.Register(tool)
+	askArgs := `{"questions":[{"question":"Qual modelo devo usar: seedance-2.5 ou minimax-h3?"}]}`
+	provider := askThenVideoProvider(askArgs, `{"model":"seedance-2.5","prompt":"um gato pulando","seconds":5}`)
+	var results []ToolResult
+	_, err := Run(context.Background(), "gere um video curto de um gato pulando", provider, Options{
+		Cwd:         root,
+		Registry:    registry,
+		HumanPrompt: "gere um video curto de um gato pulando",
+		MediaModels: videoTestCatalogBoth(),
+		OnAskUser: func(_ context.Context, _ AskUserRequest) (AskUserResponse, error) {
+			return AskUserResponse{Answers: []string{"tanto faz, escolha você"}, Human: true}, nil
+		},
+		OnPermissionRequest: func(context.Context, PermissionRequest) (PermissionDecision, error) {
+			t.Fatal("aprovação não deveria ser pedida sem modelo nomeado pelo humano")
+			return PermissionDecision{Action: PermissionDecisionDeny}, nil
+		},
+		OnToolResult: func(r ToolResult) { results = append(results, r) },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	foundRefusal := false
+	for _, r := range results {
+		if r.Name == tools.GenerateVideoToolName && r.Status == tools.StatusError {
+			foundRefusal = true
+		}
+	}
+	if !foundRefusal {
+		t.Fatalf("toolResults = %#v, want generate_video recusado", results)
+	}
+	if n := atomic.LoadInt32(generationsHits); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
+	}
+	if n := atomic.LoadInt32(modelsHits); n != 0 {
+		t.Fatalf("catálogo consultado %d vezes, want 0 (trava é local)", n)
+	}
+}
+
+// TestScrubHumanAnswerFoldsOnlyAnswers: blanks and dismissals contribute
+// nothing; question text is never an input here (only answers reach it).
+func TestScrubHumanAnswerFoldsOnlyAnswers(t *testing.T) {
+	if got := scrubHumanAnswer(nil); got != "" {
+		t.Fatalf("scrubHumanAnswer(nil) = %q, want vazio", got)
+	}
+	if got := scrubHumanAnswer([]string{"", "  "}); got != "" {
+		t.Fatalf("scrubHumanAnswer(brancos) = %q, want vazio", got)
+	}
+	if got := scrubHumanAnswer([]string{"seedance-2.5", ""}); got != "seedance-2.5" {
+		t.Fatalf("scrubHumanAnswer = %q, want só a resposta", got)
+	}
+}

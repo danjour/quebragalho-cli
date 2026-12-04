@@ -723,6 +723,14 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			if options.OnToolResult != nil {
 				options.OnToolResult(toolResult)
 			}
+			// Text a person typed or picked for ask_user counts as human
+			// text of this turn: fold it into the explicit-model gate
+			// input so a model the user named unlocks generation. Only
+			// attested-human answers arrive here (ToolResult.HumanAnswer);
+			// the agent-written question text never does.
+			if strings.TrimSpace(toolResult.HumanAnswer) != "" {
+				options.HumanPrompt = appendHumanPrompt(options.HumanPrompt, toolResult.HumanAnswer)
+			}
 			// Union the deferred tools this result asked to load into the per-run
 			// set BEFORE any abort/stop/guard branch, so a load that coincides with
 			// a turn-ending result is still recorded for the next turn's partition.
@@ -2376,13 +2384,42 @@ func executeAskUser(ctx context.Context, registry *tools.Registry, call ToolCall
 	// registry applies to tool output, so a secret in a user's answer never lands
 	// in the transcript unredacted.
 	output, redacted := scrubInterceptedOutput(tools.FormatAskUserAnswers(questions, response.Answers))
+	// Human answers also feed the turn's gate input: a model the user typed
+	// or picked unlocks the explicit-model gate for later calls this turn.
+	// Only responses the front-end attests as human (AskUserResponse.Human)
+	// count — automatic, dismissed, or fallback answers never do, and the
+	// question text (written by the agent) is never folded, only answers.
+	humanAnswer := ""
+	if response.Human {
+		humanAnswer = scrubHumanAnswer(response.Answers)
+	}
 	return ToolResult{
-		ToolCallID: call.ID,
-		Name:       call.Name,
-		Status:     tools.StatusOK,
-		Output:     output,
-		Redacted:   redacted,
+		ToolCallID:  call.ID,
+		Name:        call.Name,
+		Status:      tools.StatusOK,
+		Output:      output,
+		Redacted:    redacted,
+		HumanAnswer: humanAnswer,
 	}, nil
+}
+
+// scrubHumanAnswer joins the non-empty answers into gate input, scrubbed
+// through the same redaction boundary as tool output. Blanks and
+// dismissals contribute nothing; redacted text fails the gate closed
+// (a "[REDACTED]" token never matches a model name) instead of leaking.
+func scrubHumanAnswer(answers []string) string {
+	kept := make([]string, 0, len(answers))
+	for _, answer := range answers {
+		if strings.TrimSpace(answer) == "" {
+			continue
+		}
+		kept = append(kept, strings.TrimSpace(answer))
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	scrubbed := redaction.RedactString(strings.Join(kept, "\n"), redaction.Options{})
+	return scrubbed
 }
 
 // askUserFallbackResult runs the registered ask_user tool (or returns the shared

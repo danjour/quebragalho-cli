@@ -1,6 +1,10 @@
 package tools
 
-import "context"
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+)
 
 // ExplicitModelTool is implemented by tools that may only run when the human
 // explicitly named the model in this turn's own typed text (for example a
@@ -21,6 +25,19 @@ const (
 	MediaKindImage = "image"
 	MediaKindVideo = "video"
 )
+
+// joinNoRetry appends the no-retry instruction to a gateway-error message.
+// The separator is ". " unless the message already ends with punctuation,
+// in which case a single space joins them — either way the two sentences
+// never glue together.
+func joinNoRetry(message string) string {
+	const instruction = "Do not retry this generation without asking the user first."
+	trimmed := strings.TrimRight(message, " \t\r\n")
+	if r, _ := utf8.DecodeLastRuneInString(trimmed); r != utf8.RuneError && strings.ContainsRune(".!?:;…", r) {
+		return trimmed + " " + instruction
+	}
+	return trimmed + ". " + instruction
+}
 
 // MediaKindTool is optionally implemented by ExplicitModelTools that only
 // accept catalog entries of one media kind (generate_image takes image

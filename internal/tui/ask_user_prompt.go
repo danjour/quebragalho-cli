@@ -236,7 +236,10 @@ func (m model) submitAskUser() (tea.Model, tea.Cmd) {
 	for index, state := range pending.states {
 		answers[index] = state.answer
 	}
-	_ = m.promptTransition(PromptEvResolveAskUser, promptArgs{answers: answers})
+	// A submit only happens on a human keypress (Enter to commit, Esc to
+	// dismiss): the answers witnessed a person, even when some fields
+	// stayed blank. Blank fields fold to nothing downstream.
+	_ = m.promptTransition(PromptEvResolveAskUser, promptArgs{answers: answers, askHuman: true})
 	return m, nil
 }
 

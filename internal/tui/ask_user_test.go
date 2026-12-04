@@ -30,7 +30,7 @@ func newAskUserModel(t *testing.T, request agent.AskUserRequest, answers *[][]st
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: request,
-		answer:  func(values []string) { *answers = append(*answers, values) },
+		answer:  func(values []string, _ bool) { *answers = append(*answers, values) },
 	})
 	return updated.(model)
 }
@@ -362,7 +362,7 @@ func TestAskUserRequestClearsComposerDraft(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: agent.AskUserRequest{ToolCallID: "c", Questions: []agent.AskUserQuestion{{Question: "Proceed?"}}},
-		answer:  func(values []string) { answers = append(answers, values) },
+		answer:  func(values []string, _ bool) { answers = append(answers, values) },
 	})
 	next := updated.(model)
 	if next.composerActive || next.composerValue() != "" {
@@ -391,7 +391,7 @@ func TestAskUserRequestClearsStaleSuggestions(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: agent.AskUserRequest{ToolCallID: "c", Questions: []agent.AskUserQuestion{{Question: "Proceed?"}}},
-		answer:  func(values []string) { answers = append(answers, values) },
+		answer:  func(values []string, _ bool) { answers = append(answers, values) },
 	})
 	next := updated.(model)
 	if len(next.suggestions) != 0 || next.suggestionsAreFiles {
@@ -407,7 +407,7 @@ func TestAskUserEmptyRequestResolvesImmediately(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: agent.AskUserRequest{ToolCallID: "c"},
-		answer:  func(values []string) { answers = append(answers, values) },
+		answer:  func(values []string, _ bool) { answers = append(answers, values) },
 	})
 	next := updated.(model)
 	if next.pendingAskUser != nil {
@@ -428,7 +428,7 @@ func TestAskUserStaleRequestResolvesEmpty(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   5,
 		request: agent.AskUserRequest{ToolCallID: "c", Questions: []agent.AskUserQuestion{{Question: "Proceed?"}}},
-		answer:  func(values []string) { answers = append(answers, values) },
+		answer:  func(values []string, _ bool) { answers = append(answers, values) },
 	})
 	next := updated.(model)
 	if next.pendingAskUser != nil {
@@ -449,7 +449,7 @@ func TestAskUserCompleteClearsAndResolves(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: agent.AskUserRequest{ToolCallID: "c", Questions: []agent.AskUserQuestion{{Question: "Proceed?"}}},
-		answer:  func(values []string) { answers = append(answers, values) },
+		answer:  func(values []string, _ bool) { answers = append(answers, values) },
 	})
 	next := updated.(model)
 	if next.pendingAskUser == nil {

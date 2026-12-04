@@ -177,7 +177,7 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 	// model: never retry a spent-or-uncertain generation on its own — ask
 	// the user first (the next attempt asks for approval again anyway).
 	failGateway := func(err error) Result {
-		return Result{Status: StatusError, Output: "Error: " + err.Error() + " Do not retry this generation without asking the user first."}
+		return Result{Status: StatusError, Output: "Error: " + joinNoRetry(err.Error())}
 	}
 	if t.account == nil || t.media == nil {
 		return fail(fmt.Errorf("geração de imagem indisponível: sem conta do QG"))

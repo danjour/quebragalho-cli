@@ -280,7 +280,7 @@ func TestSuggestionsSuppressedDuringModals(t *testing.T) {
 	request := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "name?"}}}
 	m.pendingAskUser = &pendingAskUserPrompt{
 		request: request,
-		answer:  func([]string) {},
+		answer:  func(_ []string, _ bool) {},
 		states:  newAskUserStates(request.Questions),
 	}
 	// Typing while a questionnaire is active feeds the answer field; no overlay.

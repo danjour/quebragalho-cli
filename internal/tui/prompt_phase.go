@@ -204,15 +204,19 @@ type promptArgs struct {
 	permReq    *agent.PermissionRequest
 	permDecide func(agent.PermissionDecision)
 	askReq     *agent.AskUserRequest
-	askAnswer  func([]string)
+	askAnswer  func(answers []string, human bool)
 	askStates  []askUserAnswerState
-	spec       *pendingSpecReviewPrompt
-	peer       *peermsg.InboundMessage
-	decision   permissionDecision
-	reason     string
-	answers    []string
-	expireID   string
-	released   *peermsg.InboundMessage
+	// askHuman marks a submit the person performed (Enter/Esc on the
+	// prompt) as opposed to an automatic resolution; it travels with
+	// answers to the answer callback so only human text can unlock gates.
+	askHuman bool
+	spec     *pendingSpecReviewPrompt
+	peer     *peermsg.InboundMessage
+	decision permissionDecision
+	reason   string
+	answers  []string
+	expireID string
+	released *peermsg.InboundMessage
 }
 
 // promptTransition is the single point that writes the prompt fields. It
@@ -335,7 +339,7 @@ func (m *model) promptTransition(ev PromptEvent, a promptArgs) error {
 			return fmt.Errorf("resolveAskUser without prompt")
 		}
 		if pending.answer != nil {
-			pending.answer(a.answers)
+			pending.answer(a.answers, a.askHuman)
 		}
 		m.pendingAskUser = nil
 		m.clearComposer()
@@ -369,7 +373,7 @@ func (m *model) promptTransition(ev PromptEvent, a promptArgs) error {
 		}
 		if m.pendingAskUser != nil {
 			if m.pendingAskUser.answer != nil {
-				m.pendingAskUser.answer(nil)
+				m.pendingAskUser.answer(nil, false)
 			}
 			m.pendingAskUser = nil
 		}
@@ -425,7 +429,7 @@ func (m *model) retireSupersededPrompts() {
 	if prevAsk := m.pendingAskUser; prevAsk != nil {
 		m.pendingAskUser = nil
 		if prevAsk.answer != nil {
-			prevAsk.answer(nil)
+			prevAsk.answer(nil, false)
 		}
 	}
 }
