@@ -517,7 +517,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	queue(messageEvent("user", userText))
 
 	opts := agent.Options{
-		Cwd:            sess.cwd,
+		Cwd: sess.cwd,
+		// HumanPrompt carries exactly the user's typed text blocks from
+		// session/prompt. Attached images travel separately in Images and
+		// resource blocks never reach the model, so neither can unlock the
+		// explicit-model media gate through here.
+		HumanPrompt:    userText,
 		SessionID:      sess.id,
 		BetweenTurns:   workspace.RefreshMCP,
 		ProviderName:   resolved.Provider.Name,
