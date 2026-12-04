@@ -421,7 +421,7 @@ func (m model) applyComposerText(state composerState, text string, paste bool) m
 	} else {
 		text = sanitizeComposerInput(text)
 	}
-	if shouldInsertCommandArgumentSpace(state, text) {
+	if shouldInsertCommandArgumentSpace(state, text) && !m.slashNameContinues(state.text+text) {
 		text = " " + text
 		if previewLabel != "" {
 			previewLabel = " " + previewLabel
@@ -691,6 +691,19 @@ func composerPastePreviewsAfterDelete(previews []composerPastePreview, deleteInd
 	}
 	sortComposerPastePreviews(next)
 	return next
+}
+
+// slashNameContinues reports whether token could still become a longer slash
+// command: the palette offers a command starting with it, so the keystroke
+// continues the name instead of starting the arguments. Without this, typing
+// a command that extends another one ("/imagem" after "/image") gets a
+// spurious space and can never be typed.
+func (m model) slashNameContinues(token string) bool {
+	match := trailingSlashToken(token)
+	if match == "" {
+		return false
+	}
+	return len(m.matchCommandSuggestions(match)) > 0
 }
 
 func shouldInsertCommandArgumentSpace(state composerState, text string) bool {
