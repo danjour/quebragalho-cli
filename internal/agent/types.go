@@ -171,6 +171,11 @@ type ToolResult struct {
 type MediaModel struct {
 	ID           string
 	DisplayNames []string
+	// Price1KBRL is the catalog's raw decimal price for operation "generate"
+	// at resolution "1K", in reais. Empty means unpublished: the entry still
+	// unlocks the explicit-model gate (naming is free), but generation refuses
+	// before spending and /imagem shows "preço não publicado".
+	Price1KBRL string
 }
 
 // ModelOutput returns the bounded provider-facing result while preserving

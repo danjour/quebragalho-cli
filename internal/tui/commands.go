@@ -42,6 +42,7 @@ const (
 	commandTranscript
 	commandBash
 	commandImage
+	commandImagem
 	commandAddDir
 	commandSelfCorrect
 	commandRetry
@@ -177,6 +178,13 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupSession,
 		description: "Anexa imagem local ou PDF à próxima mensagem. /image clear remove os anexos pendentes.",
 		kind:        commandImage,
+	},
+	{
+		name:        "/imagem",
+		usage:       "/imagem [modelo] <descrição>",
+		group:       commandGroupSession,
+		description: "Gera imagens.",
+		kind:        commandImagem,
 	},
 	{
 		name:        "/add-dir",
