@@ -367,7 +367,7 @@ func TestUserCommandQueuedWhileRunPending(t *testing.T) {
 	m := newModel(context.Background(), Options{Cwd: root})
 	m.pending = true
 
-	next, _, handled := m.handleUserCommand("/greet world")
+	next, _, handled := m.handleUserCommand("/greet world", "/greet world")
 	if !handled {
 		t.Fatal("user command must be handled while pending")
 	}
@@ -390,7 +390,7 @@ func TestUserCommandQueuedArgsNeverExpandSkillsOnDrain(t *testing.T) {
 	})
 	m.pending = true
 
-	next, _, handled := m.handleUserCommand("/greet /reviewer")
+	next, _, handled := m.handleUserCommand("/greet /reviewer", "/greet /reviewer")
 	if !handled {
 		t.Fatal("user command must be handled while pending")
 	}

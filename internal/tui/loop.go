@@ -372,12 +372,15 @@ func (l *loopState) firePrompt() string {
 // fireLoopPrompt runs a loop's prompt as a turn — a custom /command if it resolves
 // to one, otherwise a plain prompt.
 func (m model) fireLoopPrompt(prompt string) (model, tea.Cmd) {
+	// Scheduled re-fires are automation, not this turn's typed text — even a
+	// /command line re-resolves with an empty human line so stale repo content
+	// can never unlock media spend.
 	if strings.HasPrefix(strings.TrimSpace(prompt), "/") {
-		if next, teaCmd, ok := m.handleUserCommand(prompt); ok {
+		if next, teaCmd, ok := m.handleUserCommand(prompt, ""); ok {
 			return next, teaCmd
 		}
 	}
-	return m.launchPrompt(prompt)
+	return m.launchSystemPrompt(prompt)
 }
 
 // advanceLoop updates a loop after one of its iterations completes: it folds the

@@ -830,6 +830,9 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 					continue
 				}
 				messages = append(messages, message)
+				// Interleaves do operador são texto humano deste turno: entram
+				// na trava de pedido explícito junto com o prompt do Run.
+				options.HumanPrompt = appendHumanPrompt(options.HumanPrompt, message.Content)
 			}
 			suffixFused = false
 		}
@@ -1251,6 +1254,41 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 				return toolResultFromPrePermissionReject(call, result), nil
 			}
 		}
+		// Um spender pela metade (precifica gasto mas não declara o argumento
+		// de modelo) nunca roda: sem arg não há trava possível. O embedding
+		// na interface já barra em tempo de compilação o uso direto; este
+		// ramo fecha o caminho via Registry, que só enxerga tools.Tool.
+		if _, ok := tool.(tools.BalanceSpendingTool); !ok {
+			if _, partial := tool.(spendingReasoner); partial {
+				return ToolResult{
+					ToolCallID: call.ID,
+					Name:       call.Name,
+					Status:     tools.StatusError,
+					Output:     "Error: tool \"" + call.Name + "\" prices balance spending but does not declare an explicit model argument (ExplicitModelArg); refusing to run ungated.",
+				}, nil
+			}
+		}
+		// Trava de pedido explícito (mídia): antes de qualquer custo e antes
+		// da permissão. O argumento model precisa casar, por token, com o id
+		// ou o nome de exibição de um modelo do catálogo citado no texto
+		// digitado pelo humano neste turno (Options.HumanPrompt). Puramente
+		// local: nenhuma chamada de rede acontece aqui, passe ou falhe.
+		if modelArg := mediaModelArgOf(tool); modelArg != "" {
+			modelID, ok := checkExplicitModelGate(args, modelArg, options.MediaModels, options.HumanPrompt)
+			if !ok {
+				return ToolResult{
+					ToolCallID: call.ID,
+					Name:       call.Name,
+					Status:     tools.StatusError,
+					Output:     "Error: " + explicitModelRefusal(call.Name, options.MediaModels),
+				}, nil
+			}
+			// Canonicalize to the matched catalog id before anything else
+			// sees the argument: the validated, priced/approved (Reason),
+			// and executed model are one value, and the tool never
+			// resolves a display name on its own.
+			args[modelArg] = modelID
+		}
 	}
 
 	// A shell command that sets sandbox_permissions: with_additional_permissions
@@ -1285,6 +1323,13 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 	permissionGranted := permissionMode == PermissionModeUnsafe
 	if toolFound && effectivePermission(tool, args) == tools.PermissionAllow {
 		permissionGranted = true
+	}
+	// Gasto de saldo nunca herda aprovação: nem o modo unsafe (--auto high)
+	// nem PermissionAllow dispensam o pedido humano. Prefix grants de comando
+	// e grants de sandbox não alcançam aqui: matchCommandPrefix e o bloco
+	// CoversRequestPermissions abaixo só se aplicam a shell tools.
+	if toolFound && tools.IsBalanceSpendingTool(tool) {
+		permissionGranted = false
 	}
 
 	decisionReason := ""
@@ -1329,10 +1374,48 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 		preflightDecision = &decision
 	}
 
+	// Gasto de saldo sem quem aprove (qg exec, modos sem TUI): recusa em
+	// português, específica, sem cair na negação genérica — e sem chamada de
+	// rede (nem o preço/saldo é lido, já que ninguém poderia consentir).
+	if toolFound && tools.IsBalanceSpendingTool(tool) && !permissionGranted && options.OnPermissionRequest == nil &&
+		shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
+		model, _ := args[mediaModelArgOf(tool)].(string)
+		return ToolResult{
+			ToolCallID: call.ID,
+			Name:       call.Name,
+			Status:     tools.StatusError,
+			Output:     "Error: " + balanceApprovalRefusal(call.Name, model),
+		}, nil
+	}
 	if toolFound && options.OnPermissionRequest != nil && shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
 		requestEvent, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, preflightDecision)
 		if !ok {
 			requestEvent = fallbackPermissionEvent(call, tool, args, permissionMode, options)
+		}
+		// Gasto de saldo: modelo, preço e saldo vão formatados no Reason do
+		// pedido (sem estender o contrato). Só roda depois que a trava de
+		// pedido explícito passou; se o preço não puder ser mostrado, a
+		// chamada é recusada em vez de pedir aprovação no escuro.
+		if spender, ok := tool.(tools.BalanceSpendingTool); ok {
+			reason, err := spender.SpendingApprovalReason(ctx, args)
+			if err != nil || strings.TrimSpace(reason) == "" {
+				if err == nil {
+					err = spendingApprovalReasonMissingError(call.Name)
+				}
+				return ToolResult{
+					ToolCallID: call.ID,
+					Name:       call.Name,
+					Status:     tools.StatusError,
+					Output:     "Error: " + err.Error(),
+				}, nil
+			}
+			requestEvent.Reason = reason
+			// A Safety Allow alcança este ponto com Action Allow (ou vazia
+			// via fallback), e a TUI nega sozinha tudo que não seja
+			// Prompt (autoResolvedPermissionDecision). O pedido do
+			// spender sai sempre como Prompt: é ele que o usuário vê e
+			// decide, nunca um auto-deny silencioso.
+			requestEvent.Action = PermissionActionPrompt
 		}
 		request := permissionRequestFromEvent(requestEvent, args, options)
 		decision, err := requestPermission(ctx, request, options)
@@ -1340,6 +1423,19 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 			decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
 		}
 		decision.Action = normalizePermissionDecisionAction(decision.Action)
+		// Gasto de saldo só aceita a decisão do turno: permitir, permitir
+		// estrito, negar ou cancelar. Qualquer outra (sessão, prefixo,
+		// always allow), vinda de um handler fora do contrato, vira negação
+		// aqui — antes de qualquer grant ser gravado.
+		if toolFound && tools.IsBalanceSpendingTool(tool) {
+			switch decision.Action {
+			case PermissionDecisionAllow, PermissionDecisionAllowStrict, PermissionDecisionDeny, PermissionDecisionCancel:
+			default:
+				reason := "gasto de mídia exige aprovação a cada geração; permissão de sessão ou permanente não vale"
+				emitDeniedPermission(options, call, requestEvent, reason)
+				return deniedPermissionResult(call, reason, requestEvent), nil
+			}
+		}
 		decisionReason = strings.TrimSpace(decision.Reason)
 		decisionAction = decision.Action
 		switch decision.Action {
@@ -2355,6 +2451,12 @@ func effectivePermission(tool tools.Tool, args map[string]any) tools.Permission 
 }
 
 func shouldRequestPermission(tool tools.Tool, args map[string]any, permissionGranted bool, decision *sandbox.Decision) bool {
+	// Gasto de saldo sempre pede aprovação humana, qualquer que seja o
+	// Safety().Permission estático da ferramenta: o executeToolCall já zerou
+	// permissionGranted para spenders, então isto devolve sempre true para eles.
+	if tools.IsBalanceSpendingTool(tool) {
+		return !permissionGranted
+	}
 	if decision != nil && decision.Action == sandbox.ActionPrompt {
 		return true
 	}
@@ -3023,6 +3125,12 @@ func availablePermissionDecisions(event PermissionEvent, args map[string]any, op
 	if event.Action != PermissionActionPrompt {
 		return nil
 	}
+	// Balance spending always re-asks: offering session/prefix/always options
+	// would promise what the loop will not honor, so the card shows only
+	// allow and deny.
+	if isBalanceSpendingDecisionTarget(options, event.ToolName) {
+		return []PermissionDecisionAction{PermissionDecisionAllow, PermissionDecisionDeny}
+	}
 	decisions := []PermissionDecisionAction{PermissionDecisionAllow}
 	inlineAdditionalPermissions := shellCommandAdditionalPermissionsRequested(args)
 	if options.Sandbox != nil {
@@ -3033,7 +3141,7 @@ func availablePermissionDecisions(event PermissionEvent, args map[string]any, op
 				decisions = append(decisions, PermissionDecisionAlwaysAllowPrefix)
 			}
 		}
-		if options.Sandbox.CanPersistGrants() && permissionSupportsPersistentDecision(event.ToolName) && !filesystemSandboxPrompt(event) && !inlineAdditionalPermissions {
+		if options.Sandbox.CanPersistGrants() && permissionSupportsPersistentDecision(event.ToolName) && !filesystemSandboxPrompt(event) && !inlineAdditionalPermissions && !isBalanceSpendingDecisionTarget(options, event.ToolName) {
 			decisions = append(decisions, PermissionDecisionAlwaysAllow)
 		}
 	}

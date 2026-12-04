@@ -498,6 +498,11 @@ type model struct {
 	// pre-expanded wire (a non-typable skill's body from the picker), not a
 	// command line: /retry resends it as-is instead of re-dispatching.
 	lastPromptLiteral bool
+	// lastHumanPrompt is the verbatim operator text the last turn carried to
+	// the agent loop's explicit-model media gate. Recorded next to lastPrompt
+	// (human turns only — peer turns must not clobber it) so /retry replays
+	// the original turn's origin instead of promoting stored text to human.
+	lastHumanPrompt string
 	// lastImages/lastImageLabels/lastDocuments remember the attachments consumed
 	// by the most recent submitted prompt. launchPrompt clears the pending queues
 	// once a turn is sent, so /retry re-stages these to reproduce the exact same
@@ -738,6 +743,10 @@ type model struct {
 	// the slice is cleared (or by /image clear). nil = no documents staged.
 	pendingDocuments []pendingDocument
 
+	// captureRunOptions, when set, receives the exact agent.Options a run is
+	// launched with (after all per-run overrides). Nil in production; used by
+	// tests to assert what the loop actually got, past every intermediate struct.
+	captureRunOptions func(agent.Options)
 	// captureRunImages, when set, is invoked with the images a run is launched
 	// with. Nil in production; used by tests to assert image threading without a
 	// real provider round-trip.
@@ -1201,6 +1210,12 @@ type tuiAgentRunOptions struct {
 	// (end-of-turn leftovers, send-now interrupt); the loop seeds them as
 	// separate consecutive user messages after the first prompt.
 	extraUserMessages []qgruntime.Message
+	// humanPrompt is the turn's verbatim operator text, captured before any
+	// skill, mention, or document-preamble expansion: the Run prompt plus any
+	// queued extras. The loop reads only this (plus mid-turn interleaves) for
+	// the explicit-model media gate. Empty for peer/cross-session runs, whose
+	// text is not the local human's.
+	humanPrompt string
 }
 
 // turnContinuation is the real history one run hands to the next: the
@@ -6171,7 +6186,7 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		// A "/name" not in the builtin registry may be a user-defined command
 		// from .qg/commands/<name>.md — expand its template and run it as a
 		// normal prompt before reporting "unknown".
-		if next, cmd, handled := m.handleUserCommand(command.text); handled {
+		if next, cmd, handled := m.handleUserCommand(command.text, command.text); handled {
 			return next, cmd
 		}
 		// Then an installed skill: "/<skill-name> [args]" runs the skill directly
@@ -6239,24 +6254,7 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		m.pendingDocuments = m.lastDocuments
 		m.pendingVideoInfos = m.lastVideos
 		thumbCmd := m.refreshPendingImageThumbnail()
-		// The last-prompt slot may hold a pre-expanded wire (a non-typable
-		// skill's body from the picker), not a command line: resend it as-is.
-		if m.lastPromptLiteral {
-			next, cmd := m.launchPinnedWire(m.lastPrompt)
-			return next, tea.Batch(thumbCmd, cmd)
-		}
-		// Resend the last submitted message — running the full dispatch again
-		// so skill tokens re-expand from the raw text and user commands
-		// re-resolve, same as if the user had pressed Enter anew.
-		if len(m.lastPrompts) > 1 {
-			next, cmd := m.launchPrompts(m.lastPrompts)
-			return next, tea.Batch(thumbCmd, cmd)
-		}
-		next, cmd := m.dispatchCommand(parseCommand(m.lastPrompt))
-		if nm, ok := next.(model); ok {
-			return nm, tea.Batch(thumbCmd, cmd)
-		}
-		return m, tea.Batch(thumbCmd, cmd)
+		return m.retryLastPrompt(thumbCmd)
 	case commandEdit:
 		if strings.TrimSpace(m.lastPrompt) == "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Edit\nno previous prompt to recall."})
@@ -6317,8 +6315,19 @@ func (m model) executeSlash(input string) (tea.Model, tea.Cmd) {
 // launchPrompt starts a normal agent turn from text already accepted by the
 // composer. Queued prompts use this path too, so session and image behavior
 // stays identical to immediate submissions.
+// launchPrompt starts a normal agent turn from text the human just typed
+// (composer, queued lines, /btw and /goal arguments). humanPrompt carries
+// that same text to the explicit-model media gate. System-built prompts use
+// launchSystemPrompt so repo or system content can never unlock media spend.
 func (m model) launchPrompt(prompt string) (model, tea.Cmd) {
 	return m.launchPrompts([]string{prompt})
+}
+
+// launchSystemPrompt starts an agent turn from a system-built prompt: /init
+// scaffolding, statusline setup, scheduled loop fires. No human typed it
+// this turn, so the media gate sees no human text.
+func (m model) launchSystemPrompt(prompt string) (model, tea.Cmd) {
+	return m.launchPromptsInternal([]string{prompt}, nil, nil, false, "")
 }
 
 // launchPrompts starts one agent turn from texts already accepted by the
@@ -6327,7 +6336,9 @@ func (m model) launchPrompt(prompt string) (model, tea.Cmd) {
 // in order. End-of-turn leftovers and the send-now interrupt path launch here
 // so the model sees exactly what the user queued — never one merged text.
 func (m model) launchPrompts(prompts []string) (model, tea.Cmd) {
-	return m.launchPromptsInternal(prompts, nil, nil, false)
+	// Every caller passes operator-typed lines here (composer, FIFO, /retry
+	// verbatim, stranded interleaves, send-now batch): the join is human text.
+	return m.launchPromptsInternal(prompts, nil, nil, false, strings.Join(prompts, "\n"))
 }
 
 // launchPromptsTagged is launchPrompts with per-message row ids: a delivered
@@ -6335,21 +6346,62 @@ func (m model) launchPrompts(prompts []string) (model, tea.Cmd) {
 // carried, so a late flush of the cancelled run dedupes against it. Entries
 // with an empty id behave exactly like launchPrompts.
 func (m model) launchPromptsTagged(prompts []string, rowIDs []string) (model, tea.Cmd) {
-	return m.launchPromptsInternal(prompts, nil, rowIDs, false)
+	return m.launchPromptsInternal(prompts, nil, rowIDs, false, strings.Join(prompts, "\n"))
 }
 
 func (m model) launchPromptInternal(prompt string, peer *peermsg.InboundMessage) (model, tea.Cmd) {
-	return m.launchPromptsInternal([]string{prompt}, peer, nil, false)
+	return m.launchPromptsInternal([]string{prompt}, peer, nil, false, "")
 }
 
 // launchPromptSilent launches a user-command prompt without skill expansion.
 // Skill tokens inside a user command's args are its own — the command owns
-// them — and must remain literal (spec bullet 5).
-func (m model) launchPromptSilent(prompt string) (model, tea.Cmd) {
-	return m.launchPromptsInternal([]string{prompt}, nil, nil, true)
+// them — and must remain literal (spec bullet 5). rawHuman is the slash line
+// the human typed ("" when there is none: a pinned skill body from the
+// picker has no typed spelling and must not unlock media spend).
+func (m model) launchPromptSilent(prompt, rawHuman string) (model, tea.Cmd) {
+	return m.launchPromptsInternal([]string{prompt}, nil, nil, true, rawHuman)
 }
 
-func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMessage, rowIDs []string, skipSkillExpansion bool) (model, tea.Cmd) {
+// retryLastPrompt replays the previous turn preserving its origin: a turn
+// launched without human text (system prompt, scheduled loop, peer replay)
+// relaunches without human text, so /retry never promotes system or repo
+// content to human. lastHumanPrompt records the original turn's origin, so
+// the retry replays it with the same (empty) human text — a stored /command
+// line still re-resolves, but with no human text.
+func (m model) retryLastPrompt(thumbCmd tea.Cmd) (model, tea.Cmd) {
+	// The last-prompt slot may hold a pre-expanded wire (a non-typable
+	// skill's body from the picker), not a command line: resend it as-is.
+	if m.lastPromptLiteral {
+		next, cmd := m.launchPinnedWire(m.lastPrompt)
+		return next, tea.Batch(thumbCmd, cmd)
+	}
+	if strings.TrimSpace(m.lastHumanPrompt) == "" {
+		if name, _ := splitUserCommand(m.lastPrompt); name != "" {
+			if _, ok := m.lookupUserCommand(name); ok {
+				next, cmd, handled := m.handleUserCommand(m.lastPrompt, "")
+				if handled {
+					return next, tea.Batch(thumbCmd, cmd)
+				}
+			}
+		}
+		next, cmd := m.launchSystemPrompt(m.lastPrompt)
+		return next, tea.Batch(thumbCmd, cmd)
+	}
+	// Resend the last submitted message — running the full dispatch again
+	// so skill tokens re-expand from the raw text and user commands
+	// re-resolve, same as if the user had pressed Enter anew.
+	if len(m.lastPrompts) > 1 {
+		next, cmd := m.launchPromptsInternal(m.lastPrompts, nil, nil, false, m.lastHumanPrompt)
+		return next, tea.Batch(thumbCmd, cmd)
+	}
+	next, cmd := m.dispatchCommand(parseCommand(m.lastPrompt))
+	if nm, ok := next.(model); ok {
+		return nm, tea.Batch(thumbCmd, cmd)
+	}
+	return m, tea.Batch(thumbCmd, cmd)
+}
+
+func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMessage, rowIDs []string, skipSkillExpansion bool, humanPrompt string) (model, tea.Cmd) {
 	prompt := prompts[0]
 	// Remember the verbatim prompt (before ANY expansion) so /retry and /edit can
 	// act on exactly what the user typed, not the expanded bodies. Snapshot the
@@ -6358,6 +6410,10 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	// rather than a degraded text-only one.
 	var attachments transcriptAttachmentSummary
 	if peer == nil {
+		// The human text rides with the verbatim prompt: a peer turn must
+		// not clobber it, or /retry would relaunch the human's own prompt
+		// as a system turn.
+		m.lastHumanPrompt = humanPrompt
 		m.lastPrompt = strings.Join(prompts, "\n")
 		m.lastPrompts = append([]string(nil), prompts...)
 		m.lastPromptLiteral = false
@@ -6583,6 +6639,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 			continuation:      runContinuation,
 			loadedTools:       runLoadedTools,
 			extraUserMessages: extraUserMessages,
+			humanPrompt:       humanPrompt,
 		})
 	}
 	return m, tea.Batch(agentCmd, m.spinner.Tick)
@@ -7142,6 +7199,7 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 		options.Continuation = runOptions.continuation
 		options.LoadedDeferredTools = runOptions.loadedTools
 		options.ExtraUserMessages = runOptions.extraUserMessages
+		options.HumanPrompt = runOptions.humanPrompt
 		// The run's Signal wakes its backgroundable waits on send-now. nil
 		// when the model carries something other than the concrete Signal (a
 		// test fake) — the tools then wait exactly as without one.
@@ -7695,6 +7753,9 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 			}
 		}
 
+		if m.captureRunOptions != nil {
+			m.captureRunOptions(options)
+		}
 		result, err := agent.Run(runCtx, prompt, m.provider, options)
 		if err != nil {
 			flushReasoning(m.now())

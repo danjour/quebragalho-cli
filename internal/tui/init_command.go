@@ -15,5 +15,5 @@ func (m model) handleInitCommand() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	prompt := agentinit.BuildPrompt(m.ctx, m.cwd, m.now())
-	return m.launchPrompt(prompt)
+	return m.launchSystemPrompt(prompt)
 }
