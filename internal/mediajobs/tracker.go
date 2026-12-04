@@ -171,6 +171,9 @@ type Tracker struct {
 	// without a good answer before the tracker declares the job lost.
 	interval    time.Duration
 	giveUpAfter time.Duration
+	// wg tracks every poll and download goroutine. Adds happen under mu
+	// while !closed, so Close's Wait can never race an Add.
+	wg sync.WaitGroup
 
 	mu     sync.Mutex
 	jobs   map[string]*job
@@ -188,6 +191,10 @@ const (
 	// poll it forever, but a flapping gateway must not kill a generation on
 	// the first hiccup either.
 	defaultGiveUpAfter = 5 * time.Minute
+	// closeWaitCap bounds Close's wait for in-flight downloads: the owner
+	// (download/copy goroutine) closes and removes its own files, and Close
+	// only sweeps what is left. Keeps quit time-bounded.
+	closeWaitCap = 2 * time.Second
 	// saveAttempts caps the qg-media name search, mirroring generate_image.
 	saveAttempts = 100
 )
@@ -300,10 +307,14 @@ func (t *Tracker) TrackVideo(jobID, model, display, prompt string, seconds int, 
 		cancel:     cancel,
 	}
 	t.jobs[jobID] = entry
+	t.wg.Add(1)
 	t.mu.Unlock()
 
 	t.emit(t.eventFor(entry, EventCreated, ""))
-	go t.poll(ctx, jobID)
+	go func() {
+		defer t.wg.Done()
+		t.poll(ctx, jobID)
+	}()
 	return nil
 }
 
@@ -456,9 +467,12 @@ func (t *Tracker) CancelAll(ctx context.Context) CancelReport {
 }
 
 // Close stops every polling goroutine without touching the gateway.
-// In-flight downloads abort on the closed root context, and their staged
-// temp files and qg-media partials are removed in best effort: quitting
-// mid-download leaves no garbage behind.
+// The owner of each in-flight download (its own goroutine) closes and
+// removes its temp and partial on cancellation; Close waits for that
+// (capped so quit never hangs on a stuck gateway) and then sweeps whatever
+// is still recorded, in best effort. Windows cannot delete open files,
+// which is why the sweep never races the owner: removal of an open file
+// happens only on the owning goroutine, after close.
 func (t *Tracker) Close() {
 	t.mu.Lock()
 	if t.closed {
@@ -466,6 +480,18 @@ func (t *Tracker) Close() {
 		return
 	}
 	t.closed = true
+	t.cancel()
+	t.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		t.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(closeWaitCap):
+	}
+	t.mu.Lock()
 	type leftovers struct {
 		temp    string
 		partial string
@@ -476,7 +502,6 @@ func (t *Tracker) Close() {
 			pending = append(pending, leftovers{temp: entry.tempPath, partial: entry.partialPath})
 		}
 	}
-	t.cancel()
 	t.mu.Unlock()
 	for _, item := range pending {
 		if item.temp != "" {
@@ -657,12 +682,13 @@ func (t *Tracker) beginDownload(id string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	entry, ok := t.jobs[id]
-	if !ok || entry.done || entry.downloading {
+	if !ok || entry.done || entry.downloading || t.closed {
 		return false
 	}
 	entry.downloading = true
 	entry.status = "downloading"
 	entry.progress = 100
+	t.wg.Add(1)
 	return true
 }
 
@@ -677,8 +703,10 @@ func (t *Tracker) finishCompleted(id string) {
 }
 
 // runDownload performs a claimed download: temp staging, save into
-// qg-media/, terminal event. Only call after beginDownload.
+// qg-media/, terminal event. Only call after beginDownload, which owns the
+// WaitGroup slot this function releases.
 func (t *Tracker) runDownload(id string) {
+	defer t.wg.Done()
 	file, err := t.downloadIntoTemp(id)
 	if err != nil {
 		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo foi gerado e cobrado, mas o download falhou (job %s): %v. Tente de novo mais tarde.", id, err))

@@ -594,22 +594,22 @@ func waitForStatusCalls(t *testing.T, gateway *fakeGateway, id string, n int) {
 }
 
 func TestTrackVideoCloseRemovesTempAndPartial(t *testing.T) {
-	// A1: Close no meio do download não deixa temp nem parcial em qg-media.
+	// A1: quem abriu o arquivo é quem limpa. O Close cancela o ctx e
+	// espera a goroutine (com teto); a goroutine dona fecha e remove o
+	// próprio temp, e o Close só varre o que sobrou — nunca apaga um
+	// arquivo ainda aberto (Windows). O teste espera o fim da goroutine
+	// em vez de depender de remover arquivo aberto.
 	inner := newFakeGateway()
 	inner.statuses["job-close"] = []statusAnswer{{status: "completed", progress: 100}}
 	gateway := &blockingGateway{fakeGateway: inner, started: make(chan string, 1), release: make(chan struct{})}
-	t.Cleanup(func() {
-		select {
-		case <-gateway.release:
-		default:
-			close(gateway.release)
-		}
-	})
 	tracker := New(gateway, t.TempDir())
-	tracker.SetNotify(newEventCollector().sink)
+	collector := newEventCollector()
+	tracker.SetNotify(collector.sink)
 	if err := tracker.TrackVideo("job-close", "m", "M", "ondas", 5, "720p", "1.00"); err != nil {
 		t.Fatalf("TrackVideo: %v", err)
 	}
+	// O started só dispara dentro do DownloadVideo, depois de o temp ser
+	// criado e registrado: a partir daqui o tempPath existe.
 	select {
 	case <-gateway.started:
 	case <-time.After(5 * time.Second):
@@ -630,30 +630,51 @@ func TestTrackVideoCloseRemovesTempAndPartial(t *testing.T) {
 	if _, err := os.Stat(tempPath); err != nil {
 		t.Fatalf("setup: staged temp missing: %v", err)
 	}
-	// Parcial em qg-media com nome conhecido, como se o save estivesse a
-	// meio caminho; o Close remove pelo jail.
-	partial := filepath.Join("qg-media", "20261204-ondas.mp4")
+	// O Close cancela o ctx: o fake respeita (como o cliente real) e o
+	// dono fecha e remove o próprio temp antes de terminar.
+	tracker.Close()
+	if _, err := os.Stat(tempPath); !os.IsNotExist(err) {
+		t.Fatalf("staged temp survived Close: %v", err)
+	}
+	// A goroutine terminou dentro do Close: o download abortado virou
+	// falha, nunca completed.
+	failed := collector.waitKind(t, EventFailed)
+	if failed.JobID != "job-close" {
+		t.Fatalf("failed = %#v, want job-close", failed)
+	}
+}
+
+func TestTrackVideoCloseSweepsStalePaths(t *testing.T) {
+	// A varredura do Close remove o que ficou registrado sem dono em voo
+	// (goroutine travada que ignorou o cancelamento, teto estourado):
+	// arquivos já fechados, removíveis em qualquer plataforma.
+	tracker := New(newFakeGateway(), t.TempDir())
+	tracker.SetNotify(newEventCollector().sink)
+	staged, err := os.CreateTemp("", "qg-video-*.mp4")
+	if err != nil {
+		t.Fatalf("CreateTemp: %v", err)
+	}
+	stagedPath := staged.Name()
+	if err := staged.Close(); err != nil {
+		t.Fatalf("Close temp: %v", err)
+	}
+	partial := filepath.Join("qg-media", "20261204-stale.mp4")
 	if err := os.MkdirAll(filepath.Join(tracker.root, "qg-media"), 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(tracker.root, partial), []byte("half-bytes"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	tracker.setPartialPath("job-close", partial)
+	tracker.mu.Lock()
+	tracker.jobs["stale"] = &job{id: "stale", tempPath: stagedPath, partialPath: partial}
+	tracker.mu.Unlock()
 	tracker.Close()
-	if _, err := os.Stat(tempPath); !os.IsNotExist(err) {
-		t.Fatalf("staged temp survived Close: %v", err)
+	if _, err := os.Stat(stagedPath); !os.IsNotExist(err) {
+		t.Fatalf("stale temp survived Close: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(tracker.root, partial)); !os.IsNotExist(err) {
-		t.Fatalf("partial survived Close: %v", err)
+		t.Fatalf("stale partial survived Close: %v", err)
 	}
-	// O download abortado não pode virar completed depois do Close.
-	select {
-	case <-gateway.release:
-	default:
-		close(gateway.release)
-	}
-	time.Sleep(50 * time.Millisecond)
 }
 
 func TestTrackVideoCancelDuringDownloadIsRefused(t *testing.T) {
