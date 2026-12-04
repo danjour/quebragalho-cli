@@ -574,6 +574,7 @@ func (m model) handleRewindCommand(args string) (model, string) {
 	m = m.rewriteSnapshotFromEvents()
 	rows := initialTranscript()
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
+	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
 	// The rebuilt (post-rewind) transcript flushes fresh below a divider; the
 	// pre-rewind scrollback above it stays, as scrollback cannot be un-printed.
@@ -802,6 +803,7 @@ func (m model) compactActiveSession() (model, CompactResult, qgruntime.Usage, er
 	m.sessionEvents = append([]sessions.Event{}, events...)
 	rows := initialTranscript()
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
+	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
 	m.resetFlushFrontier("· compactado ·")
 

@@ -226,7 +226,7 @@ func (o *imageOutput) clearImage() error {
 		if len(o.renderers) == 0 {
 			return nil
 		}
-		ids := attachmentPreviewImageIDs()
+		ids := append(attachmentPreviewImageIDs(), mediaPreviewImageIDs()...)
 		return o.renderers[0].DeleteImages(writer, ids...)
 	})
 }

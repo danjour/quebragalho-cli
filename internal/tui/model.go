@@ -203,21 +203,27 @@ type model struct {
 	reasoningEffort          modelregistry.ReasoningEffort
 	responseStyle            string
 	attachmentRenderers      []*termimage.ImageRenderer
-	keyBindings              keyBindings
-	themeMode                themeMode // palette preference: system (default) or named palette
-	hasDarkBg                bool      // last terminal background-detection result, if one is delivered
-	updateNotice             *updatenotice.Config
-	updateNoticeState        string // state file the footer check reads and merges
-	updateAvailable          string // version shown in the footer notice, "" hides it
-	userAgent                string
-	compactRequests          int
-	compactInFlight          bool
-	compactFrame             int
-	lastCompactResult        *CompactResult
-	lastCompactError         string
-	unpricedRequests         int
-	unpricedTokens           int
-	streamUsage              qgruntime.Usage
+	// mediaRenderers draw generate_image thumbnails inline in the transcript
+	// (one slot per simultaneously visible thumbnail; positions recomputed
+	// every frame from the transcript layout, like attachments track the
+	// composer). Never nil in production (run.go); nil in tests means no
+	// image support, so only captions render.
+	mediaRenderers    []*termimage.ImageRenderer
+	keyBindings       keyBindings
+	themeMode         themeMode // palette preference: system (default) or named palette
+	hasDarkBg         bool      // last terminal background-detection result, if one is delivered
+	updateNotice      *updatenotice.Config
+	updateNoticeState string // state file the footer check reads and merges
+	updateAvailable   string // version shown in the footer notice, "" hides it
+	userAgent         string
+	compactRequests   int
+	compactInFlight   bool
+	compactFrame      int
+	lastCompactResult *CompactResult
+	lastCompactError  string
+	unpricedRequests  int
+	unpricedTokens    int
+	streamUsage       qgruntime.Usage
 	// streamEstimateChars counts streamed output runes (text, reasoning and
 	// tool-call arguments) since streamEstimateStart, the live speed estimate
 	// behind the composer border. liveEstimateRate divides by the elapsed
@@ -4326,6 +4332,9 @@ func (m model) scrollableTranscriptItemsView(header string, items []transcriptBo
 	metrics := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
 	window := transcriptViewportForLayout(metrics, frame, m.chatScrollOffset).window()
 	body := layoutVisibleTranscriptBodyItems(items, metrics, window)
+	// Transcript thumbnails ride the same frame the text does: positions come
+	// from this layout, so scrolling, resizing and wrapping move them along.
+	m.placeMediaDraws(width, frame, items, metrics, window, overlay)
 
 	return m.renderScrollableTranscriptWindow(frame, body.lines, window, width, overlay)
 }
@@ -7723,6 +7732,14 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 			if !toolResultCardSuppressedInTranscript(result.Name, result.Status) {
 				rows = append(rows, row)
 				m.sendAgentRow(runID, row)
+				// The saved image follows its caption inline: same draw path as
+				// attachments, positioned from the transcript layout every
+				// frame. Live bytes win (no disk read); oversized generations
+				// the model never saw fall back to the saved file.
+				if mediaRow, ok := mediaImageRow(row.id+"/img", runID, result.Name, result.Status, result.Meta, result.Images, m.cwd); ok {
+					rows = append(rows, mediaRow)
+					m.sendAgentRow(runID, mediaRow)
+				}
 			}
 			// Keep the latest plan state in sync for run details and step drill-in.
 			if result.Name == "update_plan" && m.registry != nil {
