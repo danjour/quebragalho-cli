@@ -76,7 +76,7 @@ func (m model) launchPinnedOrDefer(name, wire string) (model, tea.Cmd, bool) {
 // set on the model: immediate picker launches, FIFO drains and /retry all
 // resend the wire verbatim, never re-expanding skill citations inside it.
 func (m model) launchPinnedWire(wire string) (model, tea.Cmd) {
-	next, teaCmd := m.launchPromptSilent(wire)
+	next, teaCmd := m.launchPromptSilent(wire, "")
 	next.lastPromptLiteral = true
 	return next, teaCmd
 }

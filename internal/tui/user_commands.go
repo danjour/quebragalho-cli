@@ -17,7 +17,9 @@ import (
 // raw is the full slash input as parseCommand captured it for commandUnknown
 // (e.g. "/release v1.2"), so we re-split it here rather than thread the parsed
 // name/args through the builtin parser (which doesn't know about file commands).
-func (m model) handleUserCommand(raw string) (model, tea.Cmd, bool) {
+// humanLine is the human-typed line for the media gate ("" when re-firing a
+// stored loop prompt unattended: stale automation text must not unlock spend).
+func (m model) handleUserCommand(raw string, humanLine string) (model, tea.Cmd, bool) {
 	name, args := splitUserCommand(raw)
 	if name == "" {
 		return m, nil, false
@@ -49,7 +51,7 @@ func (m model) handleUserCommand(raw string) (model, tea.Cmd, bool) {
 		})
 		return m, nil, true
 	}
-	next, teaCmd := m.launchPromptSilent(prompt)
+	next, teaCmd := m.launchPromptSilent(prompt, humanLine)
 	// /retry and /edit act on what the user typed, not the expanded template
 	// (raw is what the FIFO keeps for the pending path too). Re-dispatch
 	// re-resolves the command at /retry time.

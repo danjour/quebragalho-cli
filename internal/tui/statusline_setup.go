@@ -231,7 +231,7 @@ func (m model) handleStatuslineCommand(arg string) (model, tea.Cmd) {
 		}
 		m.statuslineSetup = &statuslineSetupState{startedAt: m.now(), stagingDir: staging, stagingInfo: stagingInfo}
 		prompt := m.statuslineSetupPrompt(staging) + arg
-		next, cmd := m.launchPrompt(prompt)
+		next, cmd := m.launchSystemPrompt(prompt)
 		next.statuslineSetup = &statuslineSetupState{runID: next.activeRunID, startedAt: m.statuslineSetup.startedAt, stagingDir: staging, stagingInfo: stagingInfo}
 		return next, cmd
 	}

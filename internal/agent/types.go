@@ -164,6 +164,15 @@ type ToolResult struct {
 	RequestedModel string
 }
 
+// MediaModel is one media catalog entry the human may name to unlock a
+// media-spending tool: the model id plus its display names. The loop matches
+// the tool's model argument against the id or one display name, and requires
+// that spelling to appear in this turn's human text (see Options.HumanPrompt).
+type MediaModel struct {
+	ID           string
+	DisplayNames []string
+}
+
 // ModelOutput returns the bounded provider-facing result while preserving
 // compatibility with synthetic and restored results created before outcomes
 // were finalized.
@@ -367,6 +376,23 @@ type Options struct {
 	// text. Entries that are not user-role or whose content trims to empty are
 	// dropped. nil preserves the current behavior byte-for-byte.
 	ExtraUserMessages []Message
+	// HumanPrompt is the verbatim human text of this turn, before any skill
+	// expansion, mention expansion, or document preamble the surface applies:
+	// the Run prompt plus any operator-queued extra messages. The loop
+	// appends operator mid-turn interleaves to it as they drain. It is the
+	// ONLY user-side text the explicit-model media gate reads, so
+	// loop-injected notes, tool results, files the model read, expanded
+	// skills, continuations, and previous turns can never unlock media
+	// spending. Empty disables the gate's text side (no model can match).
+	HumanPrompt string
+	// MediaModels is the media catalog the explicit-model gate matches
+	// against: model id plus display names per entry. The tool's model
+	// argument must token-match the id or one display name of an entry whose
+	// token sequence appears contiguously and in order in HumanPrompt.
+	// Empty unlocks nothing — and it stays empty in production until PR E
+	// wires the real catalog (with an integration test), so until then the
+	// gate fails closed by design: no media tool runs.
+	MediaModels []MediaModel
 	// InterleaveMessages, when non-nil, is called by the loop after every
 	// tool batch completes (all tool results recorded, before the next
 	// provider request is built). Each call drains the operator's pending
