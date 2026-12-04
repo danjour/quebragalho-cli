@@ -140,16 +140,16 @@ func (c *Client) GenerateImage(ctx context.Context, model, prompt, resolution st
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxSuccessBodyBytes+1))
 	if err != nil {
-		return ImageFile{}, fmt.Errorf("geração de imagem: resposta inválida do gateway (%v)", err)
+		return ImageFile{}, chargedError(fmt.Errorf("resposta inválida do gateway (%v)", err))
 	}
 	if len(raw) > maxSuccessBodyBytes {
-		return ImageFile{}, fmt.Errorf("geração de imagem: a imagem passou de 50 MB, cancelada")
+		return ImageFile{}, chargedError(fmt.Errorf("a imagem passou de 50 MB, cancelada"))
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return ImageFile{}, fmt.Errorf("geração de imagem: resposta inválida do gateway (%v)", err)
+		return ImageFile{}, chargedError(fmt.Errorf("resposta inválida do gateway (%v)", err))
 	}
 	if len(payload.Data) == 0 {
-		return ImageFile{}, fmt.Errorf("geração de imagem: o gateway não devolveu a imagem")
+		return ImageFile{}, chargedError(fmt.Errorf("o gateway não devolveu a imagem"))
 	}
 	first := payload.Data[0]
 	if strings.TrimSpace(first.URL) != "" {
@@ -168,7 +168,7 @@ func (c *Client) GenerateImage(ctx context.Context, model, prompt, resolution st
 		}
 		return file, nil
 	}
-	return ImageFile{}, fmt.Errorf("geração de imagem: o gateway não devolveu a imagem")
+	return ImageFile{}, chargedError(fmt.Errorf("o gateway não devolveu a imagem"))
 }
 
 // gatewayError maps a non-2xx generations answer to Portuguese with the next

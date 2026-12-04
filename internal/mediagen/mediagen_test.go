@@ -124,6 +124,32 @@ func TestGenerateImageSendsJSONRequest(t *testing.T) {
 	}
 }
 
+func TestPost200FailuresAreCharged(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{name: "JSON inválido", body: `{"data": [corrompido`},
+		{name: "data vazia", body: `{"created":1764627504,"data":[]}`},
+		{name: "item sem url nem b64", body: `{"created":1764627504,"data":[{}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			account := qgaccount.NewClient(testKey)
+			account.BaseURL = server.URL
+			_, err := NewClient(account).GenerateImage(context.Background(), "gpt-image-2.6", "um cavalo", "1K")
+			if err == nil || !strings.Contains(err.Error(), "cobrada") {
+				t.Fatalf("err = %v, want aviso de cobrança", err)
+			}
+		})
+	}
+}
+
 func TestGenerateImageRejectsBlankInput(t *testing.T) {
 	client := NewClient(qgaccount.NewClient(testKey))
 	if _, err := client.GenerateImage(context.Background(), "", "prompt", "1K"); err == nil {

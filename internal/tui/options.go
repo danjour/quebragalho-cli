@@ -82,6 +82,11 @@ type Options struct {
 	PrepareRunCompletionWarning func()
 	RunCompletionWarning        func() string
 	Registry                    *tools.Registry
+	// MediaCatalog is the asynchronously-filled image-model catalog for the
+	// explicit-model gate. The CLI publishes into it after startup when the
+	// gateway answers; until then the gate fails closed. Read per run, never
+	// snapshotted, so a fetch that lands mid-session applies at once.
+	MediaCatalog *agent.MediaCatalog
 	// AwaitToolReadiness gives prompt-critical integration startup a bounded
 	// chance to publish its tools before this turn snapshots the registry. The
 	// wait runs inside the asynchronous agent command, so the TUI stays usable.

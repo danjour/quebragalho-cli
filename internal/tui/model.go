@@ -98,6 +98,7 @@ type model struct {
 	probeProviderHealth    func(context.Context, providerhealth.Options) providerhealth.Result
 	discoverProviderModels func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	registry               *tools.Registry
+	mediaCatalog           *agent.MediaCatalog
 	awaitToolReadiness     func(context.Context)
 	// lspManager is created once per session and reused across prompts so gopls (and
 	// other language servers) stay warm — a fresh manager per run would cold-start
@@ -1429,6 +1430,7 @@ func newModel(ctx context.Context, options Options) model {
 		probeProviderHealth:         options.ProbeProviderHealth,
 		discoverProviderModels:      options.DiscoverProviderModels,
 		registry:                    registry,
+		mediaCatalog:                options.MediaCatalog,
 		awaitToolReadiness:          options.AwaitToolReadiness,
 		sessionStore:                sessionStore,
 		peerService:                 options.PeerService,
@@ -7070,6 +7072,14 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 		}
 		options := m.agentOptions
 		options.Registry = cloneToolRegistry(m.registry)
+		// The media catalog fills in after startup, possibly mid-session:
+		// read it per run so a fetch that lands later applies at once.
+		// Until then MediaModels stays empty and the gate fails closed.
+		if m.mediaCatalog != nil {
+			if models := m.mediaCatalog.Models(); models != nil {
+				options.MediaModels = models
+			}
+		}
 		goalAwareRun := !runOptions.specDraft && m.activeLoopID == "" &&
 			sessions.IsResumableKind(m.activeSession.SessionKind)
 		if goalAwareRun {
@@ -7610,7 +7620,7 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 				text:            toolResultRowText(result),
 				tool:            result.Name,
 				status:          result.Status,
-				detail:          toolResultDetail(result),
+				detail:          withMediaCaption(result.Name, toolResultDetail(result), result.Meta),
 				meta:            result.Meta,
 				runID:           runID,
 				changedFiles:    result.ChangedFiles,
