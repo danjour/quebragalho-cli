@@ -97,7 +97,7 @@ func TestMediaModelTokenMatching(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			gotID, ok := checkExplicitModelGate(map[string]any{"model": tc.modelArg}, "model", catalog, tc.humanText)
+			gotID, ok := checkExplicitModelGate(map[string]any{"model": tc.modelArg}, "model", "", catalog, tc.humanText)
 			if ok != tc.wantOK || gotID != tc.wantID {
 				t.Fatalf("checkExplicitModelGate(%q, %q) = (%q, %v), want (%q, %v)",
 					tc.modelArg, tc.humanText, gotID, ok, tc.wantID, tc.wantOK)

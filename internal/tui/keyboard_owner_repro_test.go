@@ -95,7 +95,7 @@ func TestLeaderChordCancelledByAsyncAskUser(t *testing.T) {
 	updated, _ := m.Update(askUserRequestMsg{
 		runID:   7,
 		request: req,
-		answer:  func([]string) { answered = true },
+		answer:  func(_ []string, _ bool) { answered = true },
 	})
 	m = updated.(model)
 	if m.pendingAskUser == nil {

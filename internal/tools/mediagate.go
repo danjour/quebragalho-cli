@@ -1,6 +1,10 @@
 package tools
 
-import "context"
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+)
 
 // ExplicitModelTool is implemented by tools that may only run when the human
 // explicitly named the model in this turn's own typed text (for example a
@@ -12,6 +16,38 @@ type ExplicitModelTool interface {
 	// ExplicitModelArg is the args key holding the model id or display name
 	// the human must have typed (for example "model").
 	ExplicitModelArg() string
+}
+
+// Media kinds a media-spending tool accepts from the shared catalog. Values
+// mirror agent.MediaKindImage/agent.MediaKindVideo (tools cannot import the
+// agent loop); keep the literals in sync.
+const (
+	MediaKindImage = "image"
+	MediaKindVideo = "video"
+)
+
+// joinNoRetry appends the no-retry instruction to a gateway-error message.
+// The separator is ". " unless the message already ends with punctuation,
+// in which case a single space joins them — either way the two sentences
+// never glue together.
+func joinNoRetry(message string) string {
+	const instruction = "Do not retry this generation without asking the user first."
+	trimmed := strings.TrimRight(message, " \t\r\n")
+	if r, _ := utf8.DecodeLastRuneInString(trimmed); r != utf8.RuneError && strings.ContainsRune(".!?:;…", r) {
+		return trimmed + " " + instruction
+	}
+	return trimmed + ". " + instruction
+}
+
+// MediaKindTool is optionally implemented by ExplicitModelTools that only
+// accept catalog entries of one media kind (generate_image takes image
+// models, generate_video takes video ones). The explicit-model gate matches
+// only same-kind entries and the refusal cites only same-kind options; a
+// tool without a kind keeps the legacy unfiltered behavior.
+type MediaKindTool interface {
+	Tool
+	// MediaKind is MediaKindImage or MediaKindVideo.
+	MediaKind() string
 }
 
 // BalanceSpendingTool marks a tool whose run spends paid balance. The agent

@@ -162,13 +162,20 @@ type ToolResult struct {
 	// for every normal tool result; the Run loop performs the switch when it is
 	// set and Options.ModelSwitcher is wired.
 	RequestedModel string
+	// HumanAnswer carries verbatim human text produced by this tool call for
+	// the turn's gate input: today, the answers a person typed or picked in
+	// ask_user (AskUserResponse.Human). The loop folds it into
+	// Options.HumanPrompt, so a model the user named unlocks the
+	// explicit-model gate; automatic, dismissed, or fallback answers leave
+	// it empty and change nothing. Never rendered; gate input only.
+	HumanAnswer string
 }
 
 // MediaKind identifies which catalog a MediaModel entry belongs to: image
 // generation or video generation. Commands filter on it (/imagem only lists
-// image entries, /video only video ones); the explicit-model gate ignores
-// it — a misspelled-kind call still fails closed at the tool, which only
-// prices its own catalog.
+// image entries, /video only video ones), and so does the explicit-model
+// gate for tools that declare tools.MediaKindTool: a video model named for
+// the image tool (or vice versa) fails closed before any cost.
 const (
 	MediaKindImage = "image"
 	MediaKindVideo = "video"
@@ -308,6 +315,13 @@ type AskUserRequest struct {
 // AskUserResponse carries the user's answers back to the loop, one per question.
 type AskUserResponse struct {
 	Answers []string `json:"answers"`
+	// Human attests that a person typed or picked the answers in an
+	// interactive prompt. It is true ONLY for a human action: automatic
+	// answers, timeout defaults, headless fallbacks, dismissals, and any
+	// response that did not come from a person's own hand leave it false,
+	// and the loop folds nothing into the turn's human text on doubt.
+	// Only the interactive front-end that witnessed the person sets it.
+	Human bool `json:"human,omitempty"`
 }
 
 // SpecialistInfo is a one-line summary of a delegatable sub-agent (its name and
@@ -498,10 +512,15 @@ type Options struct {
 	OnToolCallDelta     func(id, fragment string)
 	OnPermissionRequest func(context.Context, PermissionRequest) (PermissionDecision, error)
 	OnPermission        func(PermissionEvent)
-	OnAskUser           func(context.Context, AskUserRequest) (AskUserResponse, error)
-	OnToolResult        func(ToolResult)
-	OnUsage             func(Usage)
-	OnUsageProgress     func(Usage)
+	// OnAskUser routes an ask_user call to the interactive front-end. The
+	// handler sets AskUserResponse.Human only when a person typed or picked
+	// the answers; the loop folds human answers into the turn's human text
+	// (explicit-model gate input), so a model name the user chose unlocks
+	// media generation while automatic or fallback answers never do.
+	OnAskUser       func(context.Context, AskUserRequest) (AskUserResponse, error)
+	OnToolResult    func(ToolResult)
+	OnUsage         func(Usage)
+	OnUsageProgress func(Usage)
 	// OnStepMessages, when set, receives a copy of the full message wire
 	// after each completed step (after the model's reply plus that step's
 	// tool results and image messages, before the next request) and on the

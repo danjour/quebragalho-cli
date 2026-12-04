@@ -24,6 +24,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/observability"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
@@ -903,6 +904,18 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	// the gate fails closed. See agent.MediaCatalog.
 	mediaCatalog := agent.NewMediaCatalog()
 	startMediaSetup(context.Background(), resolved.Provider, workspaceRoot, registry, mediaCatalog)
+	// One video tracker for the whole TUI session: the generate_video tool
+	// registers jobs on it and the TUI surfaces progress from it (VideoJobs
+	// below). The TUI owns shutdown (CancelAll + Close on quit, nil-safe).
+	// Without an account there is no tracker, and setupVideoTool keeps the
+	// tool fail-closed; ACP and exec pass nil for the same refusal.
+	var videoJobs *mediajobs.Tracker
+	if videoAccount := mediaAccountFor(resolved.Provider); videoAccount != nil {
+		videoJobs = mediajobs.New(newMediagenVideoGateway(videoAccount), workspaceRoot)
+	}
+	if videoTool := setupVideoTool(resolved.Provider, workspaceRoot, videoJobs); videoTool != nil {
+		registry.Register(videoTool)
+	}
 	executionRunner := execution.NewRunner(nil)
 	sandboxStore, err := deps.newSandboxStore()
 	if err != nil {
@@ -1133,6 +1146,7 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 		},
 		Registry:           registry,
 		MediaCatalog:       mediaCatalog,
+		VideoJobs:          videoJobs,
 		AwaitToolReadiness: awaitToolReadiness,
 		SessionStore:       sessionStore,
 		PeerService:        peerService,

@@ -67,6 +67,30 @@ func (j VideoJob) Done() bool {
 	}
 }
 
+// GatewayStatusError carries the HTTP status of a definitive gateway
+// refusal (unknown or expired video job, other 4xx) so callers can branch
+// on the status — via errors.As — without matching Portuguese text. The
+// message stays the same Portuguese the tools and tracker already surface;
+// only the status rides along for classification.
+type GatewayStatusError struct {
+	StatusCode int
+	err        error
+}
+
+func (e *GatewayStatusError) Error() string {
+	if e == nil || e.err == nil {
+		return "resposta definitiva do gateway"
+	}
+	return e.err.Error()
+}
+
+func (e *GatewayStatusError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
+}
+
 // CreateVideo opens one video job (POST /v1/videos) and never retries it: a
 // repeated POST could reserve the balance twice. A network or 5xx failure
 // therefore says the job may already exist and must not be repeated without
@@ -206,10 +230,13 @@ func (c *Client) fetchVideoStatus(ctx context.Context, id string) (VideoJob, tim
 	case response.StatusCode >= 500:
 		return VideoJob{}, videoStatusRetryPause, true, fmt.Errorf("consulta de vídeo: instabilidade no gateway (HTTP %d)", response.StatusCode)
 	case response.StatusCode == http.StatusNotFound:
-		return VideoJob{}, 0, false, fmt.Errorf("o job de vídeo não existe mais no gateway")
+		return VideoJob{}, 0, false, &GatewayStatusError{StatusCode: response.StatusCode, err: fmt.Errorf("o job de vídeo não existe mais no gateway")}
 	case response.StatusCode == http.StatusGone:
-		return VideoJob{}, 0, false, fmt.Errorf("o vídeo expirou no gateway")
+		return VideoJob{}, 0, false, &GatewayStatusError{StatusCode: response.StatusCode, err: fmt.Errorf("o vídeo expirou no gateway")}
 	default:
+		if response.StatusCode >= 400 && response.StatusCode < 500 {
+			return VideoJob{}, 0, false, &GatewayStatusError{StatusCode: response.StatusCode, err: c.gatewayVideoError(response)}
+		}
 		return VideoJob{}, 0, false, c.gatewayVideoError(response)
 	}
 }

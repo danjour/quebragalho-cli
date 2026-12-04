@@ -29,6 +29,9 @@ type GenerateImageTool struct {
 	account       *qgaccount.Client
 	media         *mediagen.Client
 	workspaceRoot string
+	// quotes holds approved prices keyed by canonical arguments; Run
+	// consumes them once so the executed price matches the approved one.
+	quotes mediaQuotes
 }
 
 // NewGenerateImageTool builds the media tool for one workspace. A nil account
@@ -81,6 +84,10 @@ func (t *GenerateImageTool) Safety() Safety {
 // argument against the catalog id or display name named by the human.
 func (t *GenerateImageTool) ExplicitModelArg() string { return "model" }
 
+// MediaKind implements tools.MediaKindTool: the gate only accepts image
+// catalog entries for this tool and only cites image options on refusal.
+func (t *GenerateImageTool) MediaKind() string { return MediaKindImage }
+
 // SpendingApprovalReason implements tools.BalanceSpendingTool: it quotes the
 // generation against the live catalog and the paid wallet and returns the
 // Portuguese approval text. The argument already carries the canonical catalog
@@ -99,6 +106,7 @@ func (t *GenerateImageTool) SpendingApprovalReason(ctx context.Context, args map
 	if err != nil {
 		return "", err
 	}
+	t.quotes.store(imageQuoteKey(entry.ID, resolution), estimate.PriceBRL)
 	return estimate.ApprovalText()
 }
 
@@ -136,6 +144,12 @@ func (t *GenerateImageTool) quotedEstimateInput(ctx context.Context, args map[st
 	return qgaccount.ModelInfo{}, "", fmt.Errorf("o modelo %q não é um modelo de imagem publicado (%s). Sem modelo publicado, o qg não gera", modelID, imageModelOptions(models))
 }
 
+// imageQuoteKey binds a quote to its canonical arguments: resolved model
+// id and resolution (already defaulted).
+func imageQuoteKey(modelID, resolution string) string {
+	return mediaQuoteKey(modelID, resolution)
+}
+
 // imageModelOptions renders the catalog's image display names (ids when a
 // model has none) for errors, so the agent can cite real options.
 func imageModelOptions(models []qgaccount.ModelInfo) string {
@@ -163,7 +177,7 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 	// model: never retry a spent-or-uncertain generation on its own — ask
 	// the user first (the next attempt asks for approval again anyway).
 	failGateway := func(err error) Result {
-		return Result{Status: StatusError, Output: "Error: " + err.Error() + " Do not retry this generation without asking the user first."}
+		return Result{Status: StatusError, Output: "Error: " + joinNoRetry(err.Error())}
 	}
 	if t.account == nil || t.media == nil {
 		return fail(fmt.Errorf("geração de imagem indisponível: sem conta do QG"))
@@ -187,6 +201,14 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 	estimate, err := mediagen.EstimateGenerate(entry, resolution, balance)
 	if err != nil {
 		return fail(err)
+	}
+	// The spend the human approved is the spend that runs: consume the
+	// quote stored by SpendingApprovalReason and refuse when it is
+	// missing or the recalculated price grew past it. Nothing is generated
+	// on this path, so the refusal is a plain error, not a gateway one.
+	approved, ok := t.quotes.consume(imageQuoteKey(modelID, resolution))
+	if !ok || quotePriceHigher(estimate.PriceBRL, approved) {
+		return fail(fmt.Errorf("o preço mudou desde a aprovação; peça de novo"))
 	}
 	file, err := t.media.GenerateImage(ctx, modelID, prompt, resolution)
 	if err != nil {

@@ -138,10 +138,12 @@ func mediaTokenSlicesEqual(a, b []string) bool {
 // checkExplicitModelGate verifies the tool's model argument against the human
 // text of this turn. It returns the catalog id when the argument token-matches
 // the id or one display name of a catalog model whose token sequence appears
-// contiguously and in order in the human text. Pure and local: no filesystem,
-// process, DNS, or network access, so it is safe to run before any cost and
-// before the permission flow.
-func checkExplicitModelGate(args map[string]any, modelArg string, catalog []MediaModel, humanText string) (string, bool) {
+// contiguously and in order in the human text. When kind is non-empty (the
+// tool declares tools.MediaKindTool), only entries of that media kind match:
+// a video model named for the image tool (or vice versa) fails closed here.
+// Pure and local: no filesystem, process, DNS, or network access, so it is
+// safe to run before any cost and before the permission flow.
+func checkExplicitModelGate(args map[string]any, modelArg, kind string, catalog []MediaModel, humanText string) (string, bool) {
 	if strings.TrimSpace(modelArg) == "" {
 		return "", false
 	}
@@ -155,6 +157,13 @@ func checkExplicitModelGate(args map[string]any, modelArg string, catalog []Medi
 	}
 	textTokens := mediaModelTokens(humanText)
 	for _, entry := range catalog {
+		// A tool that declares its media kind only matches same-kind
+		// entries. Entries without a kind never match a kinded tool:
+		// the real catalog always carries one, so an unkinded entry
+		// cannot vouch for the price the tool is about to show.
+		if kind != "" && entry.Kind != kind {
+			continue
+		}
 		variants := make([][]string, 0, len(entry.DisplayNames)+1)
 		variants = append(variants, mediaModelTokens(entry.ID))
 		for _, name := range entry.DisplayNames {
@@ -174,9 +183,13 @@ func checkExplicitModelGate(args map[string]any, modelArg string, catalog []Medi
 
 // mediaCatalogOptions renders the catalog's display names (ids when a model
 // has none) for the refusal message, so the agent can cite real options.
-func mediaCatalogOptions(catalog []MediaModel) string {
+// When kind is non-empty only entries of that media kind are cited.
+func mediaCatalogOptions(catalog []MediaModel, kind string) string {
 	names := make([]string, 0, len(catalog))
 	for _, entry := range catalog {
+		if kind != "" && entry.Kind != kind {
+			continue
+		}
 		if len(entry.DisplayNames) > 0 {
 			names = append(names, entry.DisplayNames[0])
 		} else if strings.TrimSpace(entry.ID) != "" {
@@ -190,13 +203,41 @@ func mediaCatalogOptions(catalog []MediaModel) string {
 // the model or no media tool runs, spend nothing, and describe the SVG/code
 // fallback with the real options. Model-visible, returned as a plain tool
 // error without any network call.
-func explicitModelRefusal(toolName string, catalog []MediaModel) string {
-	options := mediaCatalogOptions(catalog)
+// firstMediaOption returns the first cited option of the kind, or "" when
+// the refusal cites nothing: the example in the refusal always names a
+// model the refusal itself cites, never one of the other kind.
+func firstMediaOption(catalog []MediaModel, kind string) string {
+	for _, entry := range catalog {
+		if kind != "" && entry.Kind != kind {
+			continue
+		}
+		if len(entry.DisplayNames) > 0 {
+			return entry.DisplayNames[0]
+		} else if strings.TrimSpace(entry.ID) != "" {
+			return entry.ID
+		}
+	}
+	return ""
+}
+
+func explicitModelRefusal(toolName, kind string, catalog []MediaModel) string {
+	options := mediaCatalogOptions(catalog, kind)
+	example := "use o GPT Image 2.6 e gere ..."
+	if first := firstMediaOption(catalog, kind); first != "" {
+		example = "use o " + first + " e gere ..."
+	}
 	closing := ""
 	if options != "" {
-		closing = " Cite as opções de modelos de imagem e vídeo: " + options + ". Ou peça direto com /imagem."
+		switch kind {
+		case MediaKindVideo:
+			closing = " Cite as opções de modelos de vídeo: " + options + ". Ou peça direto com /video."
+		case MediaKindImage:
+			closing = " Cite as opções de modelos de imagem: " + options + ". Ou peça direto com /imagem."
+		default:
+			closing = " Cite as opções de modelos de imagem e vídeo: " + options + ". Ou peça direto com /imagem."
+		}
 	}
-	return fmt.Sprintf("A ferramenta %q gera mídia pelo gateway e só roda com pedido explícito: o modelo precisa estar nomeado na mensagem do humano neste turno (por exemplo, \"use o GPT Image 2.6 e gere ...\"). Sem o modelo nomeado, nenhum modelo de mídia é chamado e nada é gasto: descreva a imagem em SVG ou código.%s", toolName, closing)
+	return fmt.Sprintf("A ferramenta %q gera mídia pelo gateway e só roda com pedido explícito: o modelo precisa estar nomeado na mensagem do humano neste turno (por exemplo, %q). Sem o modelo nomeado, nenhum modelo de mídia é chamado e nada é gasto: descreva a imagem em SVG ou código.%s", toolName, example, closing)
 }
 
 // spendingApprovalReasonMissingError covers a tool that cannot render its
@@ -256,6 +297,16 @@ type spendingReasoner interface {
 func mediaModelArgOf(tool tools.Tool) string {
 	if t, ok := tool.(tools.ExplicitModelTool); ok {
 		return t.ExplicitModelArg()
+	}
+	return ""
+}
+
+// mediaModelKindOf returns the media kind the tool declares, or "" when the
+// tool accepts any (or no) catalog kind. Tools that price one catalog only
+// (generate_image, generate_video) declare it via tools.MediaKindTool.
+func mediaModelKindOf(tool tools.Tool) string {
+	if t, ok := tool.(tools.MediaKindTool); ok {
+		return t.MediaKind()
 	}
 	return ""
 }

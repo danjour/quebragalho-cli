@@ -1547,7 +1547,7 @@ func TestEscCancelConfirmationDisarmsWhenStolenByAskUser(t *testing.T) {
 	request := agent.AskUserRequest{Questions: []agent.AskUserQuestion{{Question: "name?"}}}
 	next.pendingAskUser = &pendingAskUserPrompt{
 		request: request,
-		answer:  func([]string) {},
+		answer:  func(_ []string, _ bool) {},
 		states:  newAskUserStates(request.Questions),
 	}
 
@@ -2192,7 +2192,7 @@ func TestShiftTabDoesNotCycleWhileModalsActive(t *testing.T) {
 		m := newModel(context.Background(), Options{PermissionMode: agent.PermissionModeAuto})
 		m.pending = true
 		m.activeRunID = 7
-		updated, _ := m.Update(askUserRequestMsg{runID: 7, request: testAskUserRequest(), answer: func([]string) {}})
+		updated, _ := m.Update(askUserRequestMsg{runID: 7, request: testAskUserRequest(), answer: func(_ []string, _ bool) {}})
 		next := updated.(model)
 		updated, _ = next.Update(testKeyShift(tea.KeyTab))
 		next = updated.(model)

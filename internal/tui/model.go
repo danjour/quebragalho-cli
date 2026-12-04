@@ -1179,11 +1179,14 @@ type pendingPermissionPrompt struct {
 
 // askUserRequestMsg is the TUI-loop equivalent of permissionRequestMsg: the
 // agent goroutine sends it (via the runtime sink) and blocks until the model
-// hands answers back through the answer callback.
+// hands answers back through the answer callback. The human flag tells
+// whether a person submitted the answers (picker choice or typed text) as
+// opposed to an automatic resolution (stale run, displaced prompt, empty
+// questionnaire); only human answers may unlock the explicit-model gate.
 type askUserRequestMsg struct {
 	runID   int
 	request agent.AskUserRequest
-	answer  func([]string)
+	answer  func(answers []string, human bool)
 }
 
 // pendingAskUserPrompt tracks an in-progress questionnaire rendered in the composer
@@ -1194,7 +1197,7 @@ type askUserRequestMsg struct {
 // picker/free-text state and committed answer. See ask_user_prompt.go.
 type pendingAskUserPrompt struct {
 	request agent.AskUserRequest
-	answer  func([]string)
+	answer  func(answers []string, human bool)
 	active  int
 	states  []askUserAnswerState
 }
@@ -3171,7 +3174,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case askUserRequestMsg:
 		if msg.runID != m.activeRunID {
 			if msg.answer != nil {
-				msg.answer(nil)
+				msg.answer(nil, false)
 			}
 			return m, nil
 		}
@@ -3182,7 +3185,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.request.Questions) == 0 {
 			m.transcript = appendTranscriptRow(m.transcript, askUserTranscriptRow(msg.request))
 			if msg.answer != nil {
-				msg.answer([]string{})
+				msg.answer([]string{}, false)
 			}
 			return m, nil
 		}
@@ -7532,10 +7535,10 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 			if m.notifier != nil && len(request.Questions) > 0 {
 				m.notifier.Notify(notify.AwaitingInput, notify.DefaultMessage(notify.AwaitingInput))
 			}
-			answerCh := make(chan []string, 1)
-			m.sendAskUserRequest(runID, request, func(answers []string) {
+			answerCh := make(chan askUserAnswer, 1)
+			m.sendAskUserRequest(runID, request, func(answers []string, human bool) {
 				select {
-				case answerCh <- answers:
+				case answerCh <- askUserAnswer{answers: answers, human: human}:
 				default:
 				}
 			})
@@ -7544,7 +7547,8 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 				Payload: askUserSessionPayload(request),
 			}})
 			select {
-			case answers := <-answerCh:
+			case answered := <-answerCh:
+				answers := answered.answers
 				// Persist the answers next to the question event so the exchange
 				// is complete on /resume; rehydration renders them as a system note.
 				queueLiveEvents([]pendingSessionEvent{{
@@ -7555,7 +7559,7 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 						"answers":    answers,
 					},
 				}})
-				return agent.AskUserResponse{Answers: answers}, nil
+				return agent.AskUserResponse{Answers: answers, Human: answered.human}, nil
 			case <-ctx.Done():
 				return agent.AskUserResponse{}, ctx.Err()
 			}
@@ -7964,7 +7968,14 @@ func autoResolvedPermissionDecision(action agent.PermissionAction) agent.Permiss
 	}
 }
 
-func (m model) sendAskUserRequest(runID int, request agent.AskUserRequest, answer func([]string)) {
+// askUserAnswer carries a delivered questionnaire with its provenance: human
+// is true only when a person submitted the prompt (choice or typed text).
+type askUserAnswer struct {
+	answers []string
+	human   bool
+}
+
+func (m model) sendAskUserRequest(runID int, request agent.AskUserRequest, answer func(answers []string, human bool)) {
 	if m.runtimeMessageSink == nil {
 		return
 	}

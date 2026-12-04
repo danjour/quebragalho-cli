@@ -154,6 +154,11 @@ func TestGenerateImageRunTooLargeForModelStaysSaved(t *testing.T) {
 	// 11 MiB com assinatura PNG: passa no download (teto de 50 MB) mas não
 	// no LoadFile (teto de 10 MB, o mesmo dos anexos).
 	tool, calls := newFakeMediaToolWithImage(t, fakeMediaCatalog, fakeMediaBalance, root, bigPNG(t, 11<<20))
+	if _, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "um cavalo enorme",
+	}); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
 	result := tool.Run(context.Background(), map[string]any{
 		"model": "gpt-image-2.6", "prompt": "um cavalo enorme",
 	})
@@ -183,6 +188,11 @@ func TestGenerateImageRunSaveFailureReportsCharged(t *testing.T) {
 	}
 	file.Close()
 	tool, calls := newFakeMediaTool(t, fakeMediaCatalog, fakeMediaBalance, file.Name())
+	if _, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "um cavalo",
+	}); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
 	result := tool.Run(context.Background(), map[string]any{
 		"model": "gpt-image-2.6", "prompt": "um cavalo",
 	})
@@ -223,6 +233,11 @@ func TestGenerateImageGatewayErrorTellsModelNotToRetry(t *testing.T) {
 	account := qgaccount.NewClient("test-key")
 	account.BaseURL = server.URL
 	tool := NewGenerateImageTool(account, root)
+	if _, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "um cavalo",
+	}); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
 	result := tool.Run(context.Background(), map[string]any{
 		"model": "gpt-image-2.6", "prompt": "um cavalo",
 	})
@@ -232,6 +247,9 @@ func TestGenerateImageGatewayErrorTellsModelNotToRetry(t *testing.T) {
 	if !strings.Contains(result.Output, "Do not retry") || !strings.Contains(result.Output, "asking the user") {
 		t.Fatalf("Output = %q, want instrução em inglês para não repetir sem perguntar", result.Output)
 	}
+	if strings.Contains(result.Output, "usuário Do not retry") {
+		t.Fatalf("Output = %q, want frases separadas por pontuação", result.Output)
+	}
 	if n := atomic.LoadInt32(&calls); n != 1 {
 		t.Fatalf("geração chamada %d vezes, want 1", n)
 	}
@@ -240,6 +258,11 @@ func TestGenerateImageGatewayErrorTellsModelNotToRetry(t *testing.T) {
 func TestGenerateImageRunSavesInsideWorkspace(t *testing.T) {
 	root := t.TempDir()
 	tool, calls := newFakeMediaTool(t, fakeMediaCatalog, fakeMediaBalance, root)
+	if _, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "Um cavalo branco!",
+	}); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
 	result := tool.Run(context.Background(), map[string]any{
 		"model": "gpt-image-2.6", "prompt": "Um cavalo branco!",
 	})
@@ -271,6 +294,11 @@ func TestGenerateImageRunSavesInsideWorkspace(t *testing.T) {
 		t.Fatalf("ChangedFiles = %q, want o caminho absoluto", result.ChangedFiles)
 	}
 	// Nome ocupado ganha sufixo, nunca sobrescreve.
+	if _, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "Um cavalo branco!",
+	}); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
 	second := tool.Run(context.Background(), map[string]any{
 		"model": "gpt-image-2.6", "prompt": "Um cavalo branco!",
 	})
@@ -282,5 +310,38 @@ func TestGenerateImageRunSavesInsideWorkspace(t *testing.T) {
 	}
 	if !strings.Contains(second.Meta[MediaPathMetaKey], "-2.png") {
 		t.Fatalf("segundo arquivo = %q, want sufixo -2", second.Meta[MediaPathMetaKey])
+	}
+}
+
+// TestGenerateImageRefusesWhenPriceRisesAfterApproval pins the same
+// approved==executed rule for images: the catalog raises the 1K price
+// between SpendingApprovalReason and Run, so the run refuses before
+// GenerateImage — zero generations, asking for a fresh approval.
+func TestGenerateImageRefusesWhenPriceRisesAfterApproval(t *testing.T) {
+	catalogLow := strings.Replace(fakeMediaCatalog, `"price": "0.42"`, `"price": "0.10"`, 1)
+	var calls int32
+	gateway := &fakeMediaGateway{catalog: catalogLow, balance: fakeMediaBalance, calls: &calls, image: tinyPNG}
+	server := httptest.NewServer(gateway.handler())
+	t.Cleanup(server.Close)
+	account := qgaccount.NewClient("test-key")
+	account.BaseURL = server.URL
+	tool := NewGenerateImageTool(account, t.TempDir())
+	args := map[string]any{"model": "gpt-image-2.6", "prompt": "um cavalo"}
+	if _, err := tool.SpendingApprovalReason(context.Background(), args); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	gateway.catalog = fakeMediaCatalog
+	result := tool.Run(context.Background(), args)
+	if result.Status != StatusError {
+		t.Fatalf("Run = (%v, %q), want recusa após alta de preço", result.Status, result.Output)
+	}
+	if !strings.Contains(result.Output, "o preço mudou desde a aprovação; peça de novo") {
+		t.Fatalf("Output = %q, want recusa de preço em português", result.Output)
+	}
+	if strings.Contains(result.Output, "Do not retry") {
+		t.Fatalf("Output = %q, want erro simples: nada foi criado nem gasto", result.Output)
+	}
+	if n := atomic.LoadInt32(&calls); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
 	}
 }
