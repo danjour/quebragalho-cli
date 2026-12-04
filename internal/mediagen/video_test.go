@@ -147,6 +147,40 @@ func TestCreateVideoNeverRetries(t *testing.T) {
 	}
 }
 
+func TestCreateVideoMalformedSuccessWarnsNoRepeat(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"corpo truncado", `{"id":"op_1","status":"que`},
+		{"sem id", `{"object":"video","status":"queued","progress":0}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hits := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits++
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+
+			_, err := videoTestClient(server).CreateVideo(context.Background(), VideoRequest{Model: "minimax-h3", Prompt: "x", Seconds: 6, Resolution: "768p"})
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if hits != 1 {
+				t.Fatalf("hits = %d, want a single POST", hits)
+			}
+			for _, want := range []string{"aceitou o pedido", "pode ter sido criado", "não repita"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q must warn %q", err.Error(), want)
+				}
+			}
+		})
+	}
+}
+
 func TestVideoStatusRetriesTransientFailures(t *testing.T) {
 	cases := []struct {
 		name    string

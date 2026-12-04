@@ -116,11 +116,14 @@ func (c *Client) CreateVideo(ctx context.Context, req VideoRequest) (VideoJob, e
 		Status   string `json:"status"`
 		Progress int    `json:"progress"`
 	}
+	// Um 2xx malformado também pode ter criado e reservado: o gateway aceitou
+	// o pedido mas a resposta não trouxe o id, então vale o mesmo aviso dos
+	// outros caminhos incertos.
 	if err := json.NewDecoder(io.LimitReader(response.Body, errorBodyLimit)).Decode(&payload); err != nil {
-		return VideoJob{}, fmt.Errorf("geração de vídeo: resposta inválida do gateway (%v)", err)
+		return VideoJob{}, fmt.Errorf("o gateway aceitou o pedido mas a resposta veio ilegível (%v); o vídeo pode ter sido criado e reservado — não repita sem perguntar ao usuário", err)
 	}
 	if strings.TrimSpace(payload.ID) == "" {
-		return VideoJob{}, fmt.Errorf("geração de vídeo: o gateway não devolveu o id do job")
+		return VideoJob{}, fmt.Errorf("o gateway aceitou o pedido mas não devolveu o id do job; o vídeo pode ter sido criado e reservado — não repita sem perguntar ao usuário")
 	}
 	return VideoJob{ID: payload.ID, Status: payload.Status, Progress: payload.Progress}, nil
 }
