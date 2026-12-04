@@ -48,6 +48,93 @@ var ErrReparse = errors.New("refusing to write through a link")
 // will not reach on demand.
 var randomBytes = rand.Read
 
+// CreateFileExclusive creates name relative to the workspace root (for example
+// "qg-media/20261203-153000-model.png"), creating any missing parent
+// directories, and returns it open for streaming writes with the cleaned
+// relative path.
+//
+// An existing name is never truncated or replaced: the caller gets an error
+// wrapping fs.ErrExist and picks another name (usually by adding a suffix).
+// Absolute names, ".." escapes, and links anywhere along the path —
+// including a link planted at an intermediate directory — are refused with
+// ErrEscapes or ErrReparse before anything is created. The final MkdirAll
+// and OpenFile still go through the handle, so a link swapped in between
+// the checks and the creates is refused by the kernel instead of followed;
+// such a race only changes a precise ErrReparse into a plain refusal.
+func CreateFileExclusive(handle *os.Root, name string) (*os.File, string, error) {
+	if name == "" {
+		return nil, "", fmt.Errorf("%w: no file to create", ErrEscapes)
+	}
+	cleaned := filepath.Clean(name)
+	// Lexical boundary first, before the handle is involved. filepath.IsAbs
+	// misses a bare root without a volume ("\\x" on Windows), so test the
+	// separator explicitly; filepath.VolumeName catches drive letters, UNC
+	// shares, and drive-relative spellings. "." names the root itself,
+	// which is a directory, not a file to create.
+	if cleaned == "." || filepath.IsAbs(cleaned) || filepath.VolumeName(cleaned) != "" ||
+		(len(cleaned) > 0 && os.IsPathSeparator(cleaned[0])) {
+		return nil, "", fmt.Errorf("%w: %q is not inside the workspace", ErrEscapes, name)
+	}
+	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return nil, "", fmt.Errorf("%w: %q escapes the workspace", ErrEscapes, name)
+	}
+	// Walk the parent chain against the handle: an absent component ends the
+	// walk (MkdirAll creates the rest below), a link refuses the whole
+	// create, anything else must already be a directory to descend into.
+	// This is a precise error up front; the handle remains the race-safe
+	// backstop if the tree changes underneath us.
+	dir := filepath.Dir(cleaned)
+	if dir != "." {
+		prefix := ""
+		for _, component := range strings.Split(dir, string(filepath.Separator)) {
+			if prefix == "" {
+				prefix = component
+			} else {
+				prefix = prefix + string(filepath.Separator) + component
+			}
+			info, err := handle.Lstat(prefix)
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					break
+				}
+				return nil, "", fmt.Errorf("inspect %s: %w", prefix, err)
+			}
+			if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+				return nil, "", fmt.Errorf("%w: %s", ErrReparse, prefix)
+			}
+			if !info.IsDir() {
+				return nil, "", fmt.Errorf("%w: %s is a file, not a directory", fs.ErrExist, prefix)
+			}
+		}
+		// Deliverable permissions, like the other files qg creates in the
+		// workspace (see file_commit.go): the output may go to a landing
+		// page or git, so 0644/0755 instead of the temp-file 0600/0700.
+		if err := handle.MkdirAll(dir, 0o755); err != nil {
+			return nil, "", fmt.Errorf("create parent directories for %s: %w", cleaned, err)
+		}
+	}
+	// The terminal component gets the same treatment: a link is refused as
+	// a link (not merely as "exists"), and anything else already there is
+	// reported so the caller can pick another name. O_EXCL below still
+	// arbitrates a create raced between this check and the open.
+	if info, err := handle.Lstat(cleaned); err == nil {
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return nil, "", fmt.Errorf("%w: %s", ErrReparse, cleaned)
+		}
+		return nil, "", fmt.Errorf("%w: %s already exists", fs.ErrExist, cleaned)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", fmt.Errorf("inspect %s: %w", cleaned, err)
+	}
+	file, err := handle.OpenFile(cleaned, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil, "", fmt.Errorf("%w: %s already exists", fs.ErrExist, cleaned)
+		}
+		return nil, "", err
+	}
+	return file, cleaned, nil
+}
+
 // CreateTemp makes an O_EXCL temp file named prefix.<random>suffix inside dir,
 // relative to handle, and returns it with its relative path.
 //
