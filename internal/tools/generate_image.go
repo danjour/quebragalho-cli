@@ -158,6 +158,13 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 	fail := func(err error) Result {
 		return Result{Status: StatusError, Output: "Error: " + err.Error()}
 	}
+	// failGateway reports failures at or after the generation call, when the
+	// gateway may already have charged. The English instruction is for the
+	// model: never retry a spent-or-uncertain generation on its own — ask
+	// the user first (the next attempt asks for approval again anyway).
+	failGateway := func(err error) Result {
+		return Result{Status: StatusError, Output: "Error: " + err.Error() + " Do not retry this generation without asking the user first."}
+	}
 	if t.account == nil || t.media == nil {
 		return fail(fmt.Errorf("geração de imagem indisponível: sem conta do QG"))
 	}
@@ -183,11 +190,11 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 	}
 	file, err := t.media.GenerateImage(ctx, modelID, prompt, resolution)
 	if err != nil {
-		return fail(err)
+		return failGateway(err)
 	}
 	relPath, absPath, err := t.saveGeneration(file.Data, file.Extension, prompt)
 	if err != nil {
-		return fail(fmt.Errorf("a imagem foi gerada e cobrada, mas não foi salva: %v", err))
+		return failGateway(fmt.Errorf("a imagem foi gerada e cobrada, mas não foi salva: %v", err))
 	}
 	displayName := modelID
 	if entry.DisplayName != nil && strings.TrimSpace(*entry.DisplayName) != "" {
@@ -211,7 +218,7 @@ func (t *GenerateImageTool) Run(ctx context.Context, args map[string]any) Result
 				},
 			}
 		}
-		return fail(fmt.Errorf("a imagem foi gerada e cobrada, mas não foi salva de forma legível: %v", err))
+		return failGateway(fmt.Errorf("a imagem foi gerada e cobrada, mas não foi salva de forma legível: %v", err))
 	}
 	return Result{
 		Status:       StatusOK,

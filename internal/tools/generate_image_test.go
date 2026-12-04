@@ -42,6 +42,9 @@ type fakeMediaGateway struct {
 	balance string
 	calls   *int32
 	image   []byte
+	// failGenerations, when non-zero, makes /images/generations answer with
+	// that HTTP status and an upstream-style error body instead of a URL.
+	failGenerations int
 }
 
 func (fake *fakeMediaGateway) handler() http.Handler {
@@ -56,6 +59,12 @@ func (fake *fakeMediaGateway) handler() http.Handler {
 	})
 	mux.HandleFunc("/images/generations", func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(fake.calls, 1)
+		if fake.failGenerations != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(fake.failGenerations)
+			_, _ = w.Write([]byte(`{"error":{"code":"upstream_outcome_uncertain","message":"upstream outcome is uncertain"}}`))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"data":[{"url":"http://%s/file.png"}]}`, r.Host)
 	})
@@ -198,6 +207,33 @@ func TestMediaFileSlugKeepsRuneBoundary(t *testing.T) {
 	}
 	if !strings.Contains(got, "é") {
 		t.Fatalf("slug = %q, want o é preservado", got)
+	}
+}
+
+// TestGenerateImageGatewayErrorTellsModelNotToRetry: depois de um erro do
+// gateway (ex.: 503 com outcome incerto), a saída diz ao modelo, em inglês,
+// para não repetir sem perguntar ao usuário — a aprovação continua
+// obrigatória, mas o modelo não deve tentar de novo sozinho.
+func TestGenerateImageGatewayErrorTellsModelNotToRetry(t *testing.T) {
+	root := t.TempDir()
+	var calls int32
+	gateway := &fakeMediaGateway{catalog: fakeMediaCatalog, balance: fakeMediaBalance, calls: &calls, image: tinyPNG, failGenerations: http.StatusServiceUnavailable}
+	server := httptest.NewServer(gateway.handler())
+	t.Cleanup(server.Close)
+	account := qgaccount.NewClient("test-key")
+	account.BaseURL = server.URL
+	tool := NewGenerateImageTool(account, root)
+	result := tool.Run(context.Background(), map[string]any{
+		"model": "gpt-image-2.6", "prompt": "um cavalo",
+	})
+	if result.Status != StatusError {
+		t.Fatalf("Run = (%v, %q), want erro", result.Status, result.Output)
+	}
+	if !strings.Contains(result.Output, "Do not retry") || !strings.Contains(result.Output, "asking the user") {
+		t.Fatalf("Output = %q, want instrução em inglês para não repetir sem perguntar", result.Output)
+	}
+	if n := atomic.LoadInt32(&calls); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
 	}
 }
 
