@@ -8,6 +8,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -26,6 +27,12 @@ const (
 	rowError
 	rowSpecialist
 	rowRecap
+	// rowMediaImage is the blank block a generated-image thumbnail draws
+	// into, rendered right below its generate_image result card. It carries
+	// the decoded thumbnail (bounded at decode time) and renders as empty
+	// lines, so without image support (or without the file, on resume) it
+	// contributes nothing and only the caption shows.
+	rowMediaImage
 )
 
 type transcriptRow struct {
@@ -65,6 +72,12 @@ type transcriptRow struct {
 	// attachments records what accompanied a user turn without retaining the
 	// original bytes in transcript memory or the session log.
 	attachments transcriptAttachmentSummary
+
+	// mediaImage holds a generated-image thumbnail for rowMediaImage rows.
+	// The animation is decoded once (bounded pixel count, see media_image.go)
+	// and shared by pointer; transcript rows copy cheaply around it. Nil for
+	// every other row kind.
+	mediaImage *termimage.Animation
 }
 
 type transcriptAttachmentSummary struct {
@@ -287,6 +300,13 @@ func transcriptRowKey(row transcriptRow) string {
 		}
 		if row.askUser != nil && row.askUser.ToolCallID != "" {
 			return fmt.Sprintf("%d:%d:%s", row.kind, row.runID, row.askUser.ToolCallID)
+		}
+	case rowMediaImage:
+		// The id already carries the owning tool row (plus "/img"), so the
+		// turn-end reconcile dedupes the live sink row exactly once — the
+		// same shape as tool result rows.
+		if row.id != "" {
+			return fmt.Sprintf("%d:%d:%s", row.kind, row.runID, row.id)
 		}
 	}
 	return ""

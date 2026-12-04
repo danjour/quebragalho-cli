@@ -462,6 +462,10 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		rows = appendRow(rows, rowSystem, fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", loopsCleared))
 	}
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
+	// Thumbnails are not session events: re-derive them from the tool rows
+	// whose saved file still exists in the workspace (missing file = caption
+	// only, same as the live path without image bytes).
+	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
 	// Every rehydrated row is settled by construction, so resetting the flush
 	// frontier sends the whole resumed history to native scrollback in one

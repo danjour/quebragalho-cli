@@ -49,10 +49,15 @@ func Run(ctx context.Context, options Options) int {
 	imageSupport := termimage.DetectImageSupport(os.Getenv)
 	imageCache := terminalImageFrameCache(options)
 	attachmentRenderers := make([]*termimage.ImageRenderer, attachmentPreviewMaxImages)
-	outputRenderers := make([]*termimage.ImageRenderer, 0, len(attachmentRenderers))
+	outputRenderers := make([]*termimage.ImageRenderer, 0, len(attachmentRenderers)+mediaImageSlots)
 	for index := range attachmentRenderers {
 		attachmentRenderers[index] = termimage.NewImageRendererWithCache(imageSupport, imageCache)
 		outputRenderers = append(outputRenderers, attachmentRenderers[index])
+	}
+	mediaRenderers := make([]*termimage.ImageRenderer, mediaImageSlots)
+	for index := range mediaRenderers {
+		mediaRenderers[index] = termimage.NewImageRendererWithCache(imageSupport, imageCache)
+		outputRenderers = append(outputRenderers, mediaRenderers[index])
 	}
 	imageOutput := newImageOutput(os.Stdout, outputRenderers...)
 
@@ -96,6 +101,7 @@ func Run(ctx context.Context, options Options) int {
 	// should not mutate the package-level render palette for those callers.
 	applyTheme(initialModel.themeMode, initialModel.hasDarkBg)
 	initialModel.attachmentRenderers = attachmentRenderers
+	initialModel.mediaRenderers = mediaRenderers
 	if initialModel.wantsMouseCapture() {
 		initialModel.mouseCapture = true
 	}

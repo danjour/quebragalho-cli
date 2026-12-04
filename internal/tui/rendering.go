@@ -292,6 +292,8 @@ func (m model) renderRowModeUncached(row transcriptRow, width int, rc rowContext
 			return m.renderSpecialistCard(*row.specialistInfo, width)
 		}
 		return ""
+	case rowMediaImage:
+		return m.renderMediaImageRow(row, width)
 	case rowRecap:
 		return renderRecapRow(row, width)
 	default:
