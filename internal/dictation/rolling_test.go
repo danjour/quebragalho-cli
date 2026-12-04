@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -164,11 +163,12 @@ func runStream(tr Transcriber, ctx context.Context, chunks chan []byte, log *par
 // then only advances in lockstep with what the loop evaluated, and a trigger
 // consumed while a run is in flight is simply retried on the next send.
 //
-// Gosched yields every iteration so an instantly-returning fake's run
-// goroutine gets a timeslice: a tight unbuffered ping-pong between this loop
-// and StreamTranscribe would otherwise never free a P for it on a loaded
-// machine, starving the completion it must report. Correctness still comes
-// from the channel signals, never from timing.
+// Every iteration parks briefly so an instantly-returning fake's run
+// goroutine gets scheduled: a tight unbuffered ping-pong between this loop
+// and StreamTranscribe would otherwise outrun the freshly spawned worker on
+// a loaded machine for the whole budget (the rendezvous only proves the
+// engine loop consumed the chunk, not that the worker ran). Correctness
+// still comes from the channel signals, never from timing.
 func feedUntilCall(t *testing.T, fake *scriptedTranscriber, chunks chan []byte, clock *stubClock, want int) {
 	t.Helper()
 	chunk := pcmBytes(1000, 100)
@@ -185,7 +185,13 @@ func feedUntilCall(t *testing.T, fake *scriptedTranscriber, chunks chan []byte, 
 		}
 		clock.advance(100 * time.Millisecond)
 		chunks <- chunk
-		runtime.Gosched()
+		// Park instead of hot-spinning: the run's Transcribe executes in a
+		// freshly spawned worker goroutine, and under load the test loop can
+		// otherwise outrun it for the whole 500-iteration budget (the
+		// channel rendezvous only proves the engine loop consumed the
+		// chunk, not that the worker ran). Gosched is not enough — it keeps
+		// the test runnable and competing; sleeping takes it off the core.
+		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("run %d never started", want)
 }
