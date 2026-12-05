@@ -2160,3 +2160,68 @@ func TestCleanSkipsLegacyWorktreeWithIgnoredData(t *testing.T) {
 		}
 	}
 }
+
+// Prepare must persist the ownership marker inside the worktree's own git
+// admin directory (`git rev-parse --absolute-git-dir`), never as
+// <target>/qg-owner in the working tree: a marker in the tree would show up
+// as untracked noise and defeat Clean's dirty check (or need a .gitignore
+// entry this package has no business adding to a caller's repository).
+// This exercises the real git binary so the admin-dir resolution is the one
+// git itself reports, not a fixture path.
+func TestPrepareWritesOwnershipMarkerIntoGitAdminDir(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := physicalTestPath(t, t.TempDir())
+	base := physicalTestPath(t, t.TempDir())
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				t.Fatalf("git %v: %v\n%s", args, err, string(ee.Stderr))
+			}
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(out)
+	}
+	run(root, "init", "--quiet")
+	run(root, "config", "user.email", "qg@example.com")
+	run(root, "config", "user.name", "qg")
+	if err := os.WriteFile(filepath.Join(root, "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(root, "add", "file")
+	run(root, "commit", "--quiet", "-m", "initial")
+
+	result, err := Prepare(context.Background(), Options{
+		Cwd:     root,
+		Name:    "marker-spot",
+		BaseDir: base,
+		Now:     fixedTime("2026-06-05T10:30:00Z"),
+		RunGit:  defaultRunGit,
+	})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	target := physicalTestPath(t, result.Path)
+
+	// The marker must NOT live in the working tree.
+	if _, err := os.Stat(filepath.Join(target, zeroOwnerMarkerFile)); !os.IsNotExist(err) {
+		t.Fatalf("qg-owner must not exist in the working tree: %v", err)
+	}
+	// It must live exactly where git says the admin dir is.
+	gitDir, err := filepath.EvalSymlinks(strings.TrimSpace(run(target, "rev-parse", "--absolute-git-dir")))
+	if err != nil {
+		t.Fatalf("resolve admin dir: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(gitDir, zeroOwnerMarkerFile))
+	if err != nil {
+		t.Fatalf("read marker from admin dir %q: %v", gitDir, err)
+	}
+	if string(content) != zeroOwnerMarkerContent {
+		t.Fatalf("marker content = %q, want %q", content, zeroOwnerMarkerContent)
+	}
+}
