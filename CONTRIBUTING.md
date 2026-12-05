@@ -94,6 +94,37 @@ Before opening a community pull request, make sure all of the following are true
 Pull requests with unrelated changes, broad rewrites, formatting-only changes,
 or unapproved work may be closed without review.
 
+## Review Checklist
+
+For reviewers (human or agent) checking a pull request. The commands these
+pair with are in the PR template checklist.
+
+### Implementation conventions
+
+- Use the Go version from `go.mod` (enforced by Make/CI); build and release
+  only via `make` and `go run ./cmd/qg-release ...`.
+- Keep tests beside their source (`foo_test.go` plus a regression test); run
+  concurrent code under `-race`.
+- Prefer one cross-platform function with small `GOOS` checks over duplicated
+  helpers. Preserve the user's working tree; never stage or commit unrelated files.
+
+### Common blockers
+
+Fix before requesting review:
+
+- **Fresh base:** rebase onto the PR base; a stale head rolling back mainline is a hard blocker.
+- **Platform truth:** pass on Linux/macOS/Windows; compare paths canonicalized, never raw `t.TempDir()`.
+- **Targets:** only [supported platforms](#supported-platforms) targets count; `plan9` is fixture-only.
+- **Security:** secrets out of argv/env/logs (redact both paths); fail closed; contain at open/use (rooted/handle-relative, no-follow on every component — final-only fails, reparse points too on Windows); roll back only what you created; never report success on failed cleanup.
+- **Normalize before matching:** canonicalize first, then match; include a split case in the test.
+- **Atomic state:** temp file + atomic replace (create-exclusive or a write lock alone is not enough for readers); serialize read-modify-write.
+- **Tests match the claim:** regression incl. failure path; non-Linux case for path logic.
+- **Honest scope:** description/help/comments match what shipped; no allowlist widening by name.
+- **Tool floors:** record the exact-subcommand floor (git `--end-of-options`: general parser 2.24 but `rev-parse` 2.30; `--show-current` branch 2.22) or keep a fallback; skip below it.
+- **Fail-before proof:** each regression test must fail unfixed, for the reason claimed; call the target layer directly.
+- **Hermetic tests:** never touch real config/cache; redirect XDG + `HOME` (+ `%AppData%`/`%LocalAppData%`) or take the dir as a parameter.
+- **Error codes:** confirm per target/flag combo; never reason from the man page.
+
 ## Project Consistency
 
 Pull requests should stay within the project's existing technical direction.
