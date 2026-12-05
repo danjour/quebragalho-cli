@@ -436,14 +436,9 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 		return options, false, execUsageError{"--use-spec cannot be used inside a specialist child session."}
 	}
 	if options.useSpec && options.selfCorrect {
-		// The spec-draft (planning) path never wires the post-edit self-correct loop,
-		// so accepting the flag here would silently ignore it. Reject the combination
-		// rather than pretend it took effect.
 		return options, false, execUsageError{"--self-correct cannot be combined with --use-spec."}
 	}
 	if options.useSpec && options.noCompletionGate {
-		// Same reasoning as --self-correct above: the spec-draft path never consults
-		// the completion gate, so the flag would be silently ignored.
 		return options, false, execUsageError{"--no-completion-gate cannot be combined with --use-spec."}
 	}
 	if !options.useSpec && options.specModel != "" {
@@ -452,10 +447,6 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 	if !options.useSpec && options.specReasoningEffort != "" {
 		return options, false, execUsageError{"--spec-reasoning-effort requires --use-spec."}
 	}
-	// Plan mode may be entered via --plan or --permission-mode plan. Combination
-	// guards must key off both: otherwise --permission-mode plan bypasses the
-	// worktree/unsafe/use-spec rejects that --plan alone enforces, and worktree
-	// prep mutates the filesystem before the read-only mode is assigned.
 	planMode := options.plan || strings.EqualFold(strings.TrimSpace(options.permissionMode), "plan")
 	if planMode && options.useSpec {
 		return options, false, execUsageError{"Use either --plan or --use-spec, not both."}
@@ -464,10 +455,6 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 		return options, false, execUsageError{"Use either --plan or --dangerously-skip-permissions, not both."}
 	}
 	if planMode && options.worktree {
-		// Worktree prep (copying/branching the workspace) runs before the plan
-		// permission mode is assigned, so it would happen even under plan mode's
-		// read-only, no-side-effects promise. Reject the combination outright
-		// rather than let a mutation slip in ahead of the mode gate.
 		return options, false, execUsageError{"--plan cannot be combined with --worktree."}
 	}
 	if options.plan && options.permissionMode != "" && strings.ToLower(options.permissionMode) != "plan" {
@@ -527,7 +514,6 @@ func nextFlagValue(args []string, index int, flag string) (string, int, error) {
 		return "", index, execUsageError{fmt.Sprintf("%s requires a value", flag)}
 	}
 
-	// Validate specific flag values to prevent consuming positional prompt text
 	switch flag {
 	case "--auto":
 		switch strings.ToLower(next) {

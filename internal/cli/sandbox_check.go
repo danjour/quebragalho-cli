@@ -19,12 +19,6 @@ type sandboxCheckOptions struct {
 	json       bool
 }
 
-// sandboxCheckReport is the combined snapshot `qg sandbox check` emits: the
-// active plan (policy + backend + restrictions), the decision the engine would
-// make for the described tool action, and any persistent grant that matches the
-// tool. It is the production consumer of the qgcommands sandbox-snapshot
-// contract, giving operators and CI a stable, redacted JSON view of "what would
-// the sandbox do for this action?".
 type sandboxCheckReport struct {
 	Tool     string                               `json:"tool"`
 	Plan     qgcommands.SandboxPlanSnapshot       `json:"plan"`
@@ -78,10 +72,6 @@ func runSandboxCheck(args []string, stdout io.Writer, stderr io.Writer, deps app
 		}
 	}
 
-	// Build the engine with the SAME write scope the real entrypoints use
-	// (workspace root + configured additional write roots) so the check's
-	// decision matches actual enforcement and a stale extra-root config surfaces
-	// here too, instead of silently falling back to a workspace-only scope.
 	scope, err := qgSandbox.NewScope(workspaceRoot, resolved.Sandbox.AdditionalWriteRoots)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitProvider)
@@ -185,9 +175,6 @@ func assignSandboxCheckFlag(options *sandboxCheckOptions, flag string, value str
 	}
 }
 
-// parseSandboxCheckSideEffect validates --side-effect against the closed set the
-// help advertises (empty defaults to read), so a typo returns a usage error
-// instead of being passed to the engine as an unknown side effect.
 func parseSandboxCheckSideEffect(value string) (qgSandbox.SideEffect, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "read":

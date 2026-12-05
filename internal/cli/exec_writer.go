@@ -30,10 +30,8 @@ type execEventWriter struct {
 	sessionID    string
 	streamedText *strings.Builder
 	err          error
-	// model attributes usage events that carry no model of their own; pricing
-	// (nil unless the provider is QG) fills costBrl/costUsd on stream-json usage.
-	model   string
-	pricing *execPricing
+	model        string
+	pricing      *execPricing
 }
 
 func (writer *execEventWriter) runStart(cwd string, metadata execRunMetadata, permissionMode agent.PermissionMode) {
@@ -72,12 +70,6 @@ func (writer *execEventWriter) warning(message string) {
 	writer.writeStderr("[qg] Aviso: " + humanExecMessage(message) + "\n")
 }
 
-// humanExecMessage renders a canonical exec warning or error message for a
-// person. Only the text branch uses it: JSON and stream-json keep the
-// canonical English message byte-identical, and dynamic content the table
-// cannot name (file lists, provider errors, finish reasons) stays in
-// English as the detail. Entries match exact strings or anchored shapes of
-// messages the CLI itself builds, never provider output.
 func humanExecMessage(message string) string {
 	if translated, ok := humanExecMessageTable[message]; ok {
 		return translated
@@ -88,8 +80,6 @@ func humanExecMessage(message string) string {
 	return message
 }
 
-// humanExecMessageTable maps exact canonical exec messages to their human
-// rendering. Keep in sync with the call sites that build these strings.
 var humanExecMessageTable = map[string]string{
 	"Unsafe permissions are active for this run because --dangerously-skip-permissions was passed.": "Permissões sem confirmação ativas nesta execução (--dangerously-skip-permissions): os comandos rodam sem isolamento e com acesso total ao computador.",
 	"Unsafe permissions are active for this run because --auto high was passed.":                    "Permissões sem confirmação ativas nesta execução (--auto high): os comandos rodam sem isolamento e com acesso total ao computador.",
@@ -101,9 +91,6 @@ var humanExecMessageTable = map[string]string{
 	"No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.": "Nenhum provedor configurado. Defina " + strings.Replace(providercatalog.KeyEnvHint, "(or ", "(ou ", 1) + " no ambiente ou rode `qg login`, depois rode `qg setup qg` (veja `qg setup --help`), ou adicione .qg/config.json.",
 }
 
-// humanExecScratchWarning renders the scratch-file warning, which carries a
-// count and file list. It matches the anchored shape built by
-// scratchFileWarning; anything else passes through untouched.
 func humanExecScratchWarning(message string) (string, bool) {
 	const prefix = "This run left "
 	rest, ok := strings.CutPrefix(message, prefix)
@@ -202,7 +189,6 @@ func (writer *execEventWriter) checkpoint(event sessions.Event) {
 			"files":    files,
 		})
 	}
-	// Plain text mode stays silent: checkpoints are background safety, not output.
 }
 
 func (writer *execEventWriter) toolResult(result agent.ToolResult) {
@@ -318,8 +304,6 @@ func (writer *execEventWriter) permission(event agent.PermissionEvent) {
 	}
 }
 
-// humanPermissionAction renders a permission action for exec text output.
-// The JSON and stream-json branches keep the canonical action value.
 func humanPermissionAction(action agent.PermissionAction) string {
 	switch action {
 	case agent.PermissionActionPrompt:
@@ -335,9 +319,6 @@ func humanPermissionAction(action agent.PermissionAction) string {
 	}
 }
 
-// humanPermissionReason renders a canonical permission reason for exec text
-// output through the shared agent mapping: the agent and JSON layers keep the
-// canonical English string, only the human branch translates.
 func humanPermissionReason(reason string) string {
 	return agent.DisplayPermissionReason(reason)
 }
@@ -527,13 +508,9 @@ func truncateForStreamJSONOutput(value string) (string, bool) {
 	if len(value) <= streamJSONToolResultOutputLimit {
 		return value, false
 	}
-	// Rune-boundary cut: stream-json is a machine-readable protocol and a
-	// mid-rune byte slice would emit invalid UTF-8 into it.
 	return cutRuneBoundary(value, streamJSONToolResultOutputLimit) + "\n[truncated]", true
 }
 
-// cutRuneBoundary truncates s to at most n bytes without splitting a UTF-8
-// rune (the cut lands on the last rune boundary at or before n).
 func cutRuneBoundary(s string, n int) string {
 	if n <= 0 {
 		return ""
