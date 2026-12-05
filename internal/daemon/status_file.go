@@ -84,7 +84,6 @@ func writeStatusFileAtomicallyRoot(
 	if replace != nil {
 		rename = func(src, dst string) error { return replace(root, src, dst) }
 	}
-	// On Windows a reader that omitted FILE_SHARE_DELETE can block this replacement.
 	var committedWarning error
 	if err := fsutil.RenameWithRetry(tempName, statusName, rename); err != nil {
 		var committedReplacement *fsutil.CommittedReplacementCleanupError
