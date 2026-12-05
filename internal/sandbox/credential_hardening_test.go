@@ -99,7 +99,6 @@ func TestCredentialDenyReadPathsCoversIssue815Stores(t *testing.T) {
 		}
 	}
 
-	// Verify both Seatbelt and Linux bwrap plans enforce the newly added stores.
 	sbpl := seatbeltProfileFromPermissionProfile(profile, DefaultPolicy(), "")
 	for _, mustDeny := range []string{sshDir, gnupgDir, kubeDir, filepath.Join(home, ".pypirc"), ghDir} {
 		norm := normalizeProfilePath(mustDeny)
