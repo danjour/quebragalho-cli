@@ -21,6 +21,7 @@ const (
 	probeEnvControl = "QG_SANDBOX_PROBE_CONTROL"
 	probeEnvTarget  = "QG_SANDBOX_PROBE_TARGET"
 	probeEnvAllowed = "QG_SANDBOX_PROBE_ALLOWED"
+	probeEnvCover   = "QG_SANDBOX_PROBE_COVERDIR"
 )
 
 func TestSandboxPrivilegeProbe(t *testing.T) {
@@ -98,7 +99,13 @@ func reexecProbe(t *testing.T, probeRole string) {
 	env := os.Environ()
 	env = setProbeEnv(env, probeEnvRole, probeRole)
 	env = setProbeEnv(env, probeEnvControl, "")
-	if err := syscall.Exec(exe, []string{exe, "-test.run=^TestSandboxPrivilegeProbe$"}, env); err != nil {
+	env = setProbeEnv(env, "GOCOVERDIR", "")
+	argv := []string{exe, "-test.run=^TestSandboxPrivilegeProbe$"}
+	if cover := os.Getenv(probeEnvCover); cover != "" && testing.CoverMode() != "" {
+		env = append(env, "GOCOVERDIR="+cover)
+		argv = append(argv, "-test.gocoverdir="+cover)
+	}
+	if err := syscall.Exec(exe, argv, env); err != nil {
 		t.Fatalf("exec: %v", err)
 	}
 }
@@ -123,9 +130,16 @@ func runProbeChild(t *testing.T, role string, extraEnv []string) (string, error)
 	if err != nil {
 		t.Fatalf("executable: %v", err)
 	}
-	cmd := exec.Command(exe, "-test.run=^TestSandboxPrivilegeProbe$")
+	args := []string{"-test.run=^TestSandboxPrivilegeProbe$"}
+	for _, kv := range extraEnv {
+		if testing.CoverMode() != "" && strings.HasPrefix(kv, probeEnvCover+"=") {
+			args = append(args, "-test.gocoverdir="+strings.TrimPrefix(kv, probeEnvCover+"="))
+		}
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(), probeEnvRole+"="+role)
 	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.Env = setProbeEnv(cmd.Env, "GOCOVERDIR", "")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
