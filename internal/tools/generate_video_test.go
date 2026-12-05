@@ -1,14 +1,21 @@
 package tools
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
@@ -19,6 +26,7 @@ type fakeVideoGateway struct {
 	modelsHits      *int32
 	generationsHits *int32
 	cancelsHits     *int32
+	createBody      *[]byte
 	balance         string
 	catalog         string
 	failCreate      int
@@ -38,6 +46,10 @@ func (fake *fakeVideoGateway) handler() http.Handler {
 	})
 	mux.HandleFunc("/videos", func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(fake.generationsHits, 1)
+		if fake.createBody != nil {
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			*fake.createBody = raw
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if fake.failCreate != 0 {
 			w.WriteHeader(fake.failCreate)
@@ -500,5 +512,338 @@ func TestJoinNoRetrySeparator(t *testing.T) {
 				t.Fatalf("joinNoRetry(%q) = %q, want %q", tc.msg, got, tc.want)
 			}
 		})
+	}
+}
+
+// frameTestPNG is a minimal PNG: only the 8-byte signature matters to the
+// content sniffer (the gateway, not the CLI, validates decodability).
+var frameTestPNG = []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+
+// frameTestJPEG and frameTestWEBP carry just their magic bytes for the same reason.
+var frameTestJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+var frameTestWEBP = []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P'}
+
+// newFrameHarness serves catalog/balance/creation off httptest and captures
+// the creation body, so tests assert exactly what would be billed.
+func newFrameHarness(t *testing.T, workspace string, extra func(*fakeVideoGateway)) (*GenerateVideoTool, *int32, *int32, *[]byte) {
+	t.Helper()
+	var modelsHits, generationsHits int32
+	var body []byte
+	gateway := &fakeVideoGateway{modelsHits: &modelsHits, generationsHits: &generationsHits, createBody: &body, balance: fakeVideoBalance, catalog: fakeVideoCatalog}
+	if extra != nil {
+		extra(gateway)
+	}
+	server := httptest.NewServer(gateway.handler())
+	t.Cleanup(server.Close)
+	account := qgaccount.NewClient("test-key")
+	account.BaseURL = server.URL
+	tool := NewGenerateVideoTool(account, workspace, &fakeVideoTracker{})
+	return tool, &modelsHits, &generationsHits, &body
+}
+
+func writeFrameFile(t *testing.T, dir, name string, data []byte) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func decodeDataURI(t *testing.T, uri, wantPrefix string) []byte {
+	t.Helper()
+	rest, ok := strings.CutPrefix(uri, wantPrefix)
+	if !ok {
+		t.Fatalf("input_reference = %q, want prefix %q", uri, wantPrefix)
+	}
+	data, err := base64.StdEncoding.DecodeString(rest)
+	if err != nil {
+		t.Fatalf("input_reference não é base64 válido: %v", err)
+	}
+	return data
+}
+
+// TestVideoFirstFrameSendsDataURI: the approved frame travels as a data URI
+// and the creation carries exactly the file bytes, for every supported
+// still type (content-sniffed, not by extension).
+func TestVideoFirstFrameSendsDataURI(t *testing.T) {
+	cases := []struct {
+		name   string
+		file   string
+		data   []byte
+		prefix string
+	}{
+		{name: "png", file: "qg-media/quadro.png", data: frameTestPNG, prefix: "data:image/png;base64,"},
+		{name: "jpeg", file: "qg-media/quadro.jpg", data: frameTestJPEG, prefix: "data:image/jpeg;base64,"},
+		{name: "webp", file: "qg-media/quadro.webp", data: frameTestWEBP, prefix: "data:image/webp;base64,"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			rel := writeFrameFile(t, root, tc.file, tc.data)
+			tool, _, generations, body := newFrameHarness(t, root, nil)
+			args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+			reason, err := tool.SpendingApprovalReason(context.Background(), args)
+			if err != nil {
+				t.Fatalf("SpendingApprovalReason: %v", err)
+			}
+			if !strings.Contains(reason, "quadro inicial: "+rel) {
+				t.Fatalf("Reason = %q, want o caminho do quadro", reason)
+			}
+			result := tool.Run(context.Background(), args)
+			if result.Status != StatusOK {
+				t.Fatalf("Run = (%v, %q), want ok", result.Status, result.Output)
+			}
+			if n := atomic.LoadInt32(generations); n != 1 {
+				t.Fatalf("geração chamada %d vezes, want 1", n)
+			}
+			var sent map[string]any
+			if err := json.Unmarshal(*body, &sent); err != nil {
+				t.Fatalf("corpo do POST ilegível: %v", err)
+			}
+			uri, _ := sent["input_reference"].(string)
+			if got := decodeDataURI(t, uri, tc.prefix); !bytes.Equal(got, tc.data) {
+				t.Fatal("input_reference não carrega os bytes exatos do arquivo")
+			}
+		})
+	}
+}
+
+// TestVideoFirstFrameAbsentOmitsField: without first_frame the POST carries
+// no input_reference at all.
+func TestVideoFirstFrameAbsentOmitsField(t *testing.T) {
+	root := t.TempDir()
+	tool, _, generations, body := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6)}
+	if _, err := tool.SpendingApprovalReason(context.Background(), args); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	if result := tool.Run(context.Background(), args); result.Status != StatusOK {
+		t.Fatalf("Run = (%v, %q), want ok", result.Status, result.Output)
+	}
+	if n := atomic.LoadInt32(generations); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(*body, &sent); err != nil {
+		t.Fatalf("corpo do POST ilegível: %v", err)
+	}
+	if _, ok := sent["input_reference"]; ok {
+		t.Fatalf("corpo = %v, want sem input_reference", sent)
+	}
+}
+
+// TestVideoFirstFrameRejectsOutsideWorkspace: paths escaping the workspace
+// (relative or absolute) refuse in Portuguese before any network.
+func TestVideoFirstFrameRejectsOutsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "fora.png")
+	if err := os.WriteFile(outside, frameTestPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{name: "relativo com ..", path: "../fora.png"},
+		{name: "absoluto fora", path: outside},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool, modelsHits, generations, _ := newFrameHarness(t, root, nil)
+			args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": tc.path}
+			if _, err := tool.SpendingApprovalReason(context.Background(), args); err == nil ||
+				!strings.Contains(err.Error(), "fora da pasta de trabalho") {
+				t.Fatalf("err = %v, want recusa fora da pasta", err)
+			}
+			if n := atomic.LoadInt32(modelsHits); n != 0 {
+				t.Fatalf("catálogo consultado %d vezes, want 0 (antes de qualquer rede)", n)
+			}
+			if n := atomic.LoadInt32(generations); n != 0 {
+				t.Fatalf("geração chamada %d vezes, want 0", n)
+			}
+		})
+	}
+}
+
+// TestVideoFirstFrameRejectsEscapeSymlink: a symlink inside the workspace
+// pointing outside is not a regular workspace file — refused, no network.
+func TestVideoFirstFrameRejectsEscapeSymlink(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(t.TempDir(), "alvo.png")
+	if err := os.WriteFile(target, frameTestPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "atalho.png")); err != nil {
+		t.Skipf("symlink indisponível: %v", err)
+	}
+	tool, modelsHits, generations, _ := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": "atalho.png"}
+	_, err := tool.SpendingApprovalReason(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "regular") {
+		t.Fatalf("err = %v, want recusa de link", err)
+	}
+	if n := atomic.LoadInt32(modelsHits); n != 0 {
+		t.Fatalf("catálogo consultado %d vezes, want 0 (antes de qualquer rede)", n)
+	}
+	if n := atomic.LoadInt32(generations); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
+	}
+}
+
+// TestVideoFirstFrameRejectsUnsupportedType sniffs content, not extension:
+// GIF bytes named .png are refused with the supported list.
+func TestVideoFirstFrameRejectsUnsupportedType(t *testing.T) {
+	root := t.TempDir()
+	gif := []byte{'G', 'I', 'F', '8', '9', 'a', 0x01, 0x00}
+	rel := writeFrameFile(t, root, "quadro.png", gif)
+	tool, modelsHits, generations, _ := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+	_, err := tool.SpendingApprovalReason(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "png, jpeg ou webp") {
+		t.Fatalf("err = %v, want recusa de tipo em PT", err)
+	}
+	if n := atomic.LoadInt32(modelsHits); n != 0 {
+		t.Fatalf("catálogo consultado %d vezes, want 0 (antes de qualquer rede)", n)
+	}
+	if n := atomic.LoadInt32(generations); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
+	}
+}
+
+// TestVideoFirstFrameRejectsOversized: above the imageinput cap refuses
+// before any network, without ever buffering past the cap.
+func TestVideoFirstFrameRejectsOversized(t *testing.T) {
+	root := t.TempDir()
+	big := make([]byte, imageinput.MaxImageBytes+1)
+	copy(big, frameTestPNG)
+	rel := writeFrameFile(t, root, "grande.png", big)
+	tool, modelsHits, generations, _ := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+	_, err := tool.SpendingApprovalReason(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "10 MiB") {
+		t.Fatalf("err = %v, want recusa de tamanho em PT", err)
+	}
+	if n := atomic.LoadInt32(modelsHits); n != 0 {
+		t.Fatalf("catálogo consultado %d vezes, want 0 (antes de qualquer rede)", n)
+	}
+	if n := atomic.LoadInt32(generations); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0", n)
+	}
+}
+
+// TestVideoFirstFrameChangedAfterApproval: the quote binds path plus sha256
+// of the approved bytes — editing the file between approval and run refuses
+// like a risen price, with zero POST.
+func TestVideoFirstFrameChangedAfterApproval(t *testing.T) {
+	root := t.TempDir()
+	rel := writeFrameFile(t, root, "quadro.png", frameTestPNG)
+	tool, _, generations, _ := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+	if _, err := tool.SpendingApprovalReason(context.Background(), args); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, rel), frameTestJPEG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result := tool.Run(context.Background(), args)
+	if result.Status != StatusError {
+		t.Fatalf("Run = (%v, %q), want recusa após troca do arquivo", result.Status, result.Output)
+	}
+	if !strings.Contains(result.Output, "o preço mudou desde a aprovação; peça de novo") {
+		t.Fatalf("Output = %q, want recusa de cotação", result.Output)
+	}
+	if strings.Contains(result.Output, "Do not retry") {
+		t.Fatalf("Output = %q, want erro simples: nada foi criado nem gasto", result.Output)
+	}
+	if n := atomic.LoadInt32(generations); n != 0 {
+		t.Fatalf("geração chamada %d vezes, want 0 POST", n)
+	}
+}
+
+// TestVideoFirstFrameSameBytesStillRuns: rewriting identical bytes keeps the
+// hash — the approval still covers the run.
+func TestVideoFirstFrameSameBytesStillRuns(t *testing.T) {
+	root := t.TempDir()
+	rel := writeFrameFile(t, root, "quadro.png", frameTestPNG)
+	tool, _, generations, body := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+	if _, err := tool.SpendingApprovalReason(context.Background(), args); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, rel), frameTestPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if result := tool.Run(context.Background(), args); result.Status != StatusOK {
+		t.Fatalf("Run = (%v, %q), want ok com bytes idênticos", result.Status, result.Output)
+	}
+	if n := atomic.LoadInt32(generations); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(*body, &sent); err != nil {
+		t.Fatalf("corpo do POST ilegível: %v", err)
+	}
+	if _, ok := sent["input_reference"].(string); !ok {
+		t.Fatalf("corpo = %v, want input_reference", sent)
+	}
+}
+
+// TestVideoFirstFrameGatewayRefusalDoesNotRetry: a 400 on the framed
+// creation (e.g. model without input_reference support) fails closed with
+// the no-retry instruction and no tracking.
+func TestVideoFirstFrameGatewayRefusalDoesNotRetry(t *testing.T) {
+	root := t.TempDir()
+	rel := writeFrameFile(t, root, "quadro.png", frameTestPNG)
+	tool, _, generations, _ := newFrameHarness(t, root, func(g *fakeVideoGateway) { g.failCreate = http.StatusBadRequest })
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": rel}
+	if _, err := tool.SpendingApprovalReason(context.Background(), args); err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	result := tool.Run(context.Background(), args)
+	if result.Status != StatusError {
+		t.Fatalf("Run = (%v, %q), want erro de gateway", result.Status, result.Output)
+	}
+	if !strings.Contains(result.Output, "Do not retry") {
+		t.Fatalf("Output = %q, want instrução de não repetir", result.Output)
+	}
+	if n := atomic.LoadInt32(generations); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
+	}
+}
+
+// TestVideoFirstFrameAbsoluteInsideWorkspace: an absolute path resolving
+// inside the workspace is accepted and canonicalized to the relative form
+// shown on the approval card.
+func TestVideoFirstFrameAbsoluteInsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	rel := writeFrameFile(t, root, "qg-media/quadro.png", frameTestPNG)
+	abs, err := filepath.Abs(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool, _, generations, body := newFrameHarness(t, root, nil)
+	args := map[string]any{"model": "minimax-h3", "prompt": "um farol", "seconds": float64(6), "first_frame": abs}
+	reason, err := tool.SpendingApprovalReason(context.Background(), args)
+	if err != nil {
+		t.Fatalf("SpendingApprovalReason: %v", err)
+	}
+	if !strings.Contains(reason, "quadro inicial: "+rel) {
+		t.Fatalf("Reason = %q, want o caminho canônico relativo", reason)
+	}
+	if result := tool.Run(context.Background(), args); result.Status != StatusOK {
+		t.Fatalf("Run = (%v, %q), want ok", result.Status, result.Output)
+	}
+	if n := atomic.LoadInt32(generations); n != 1 {
+		t.Fatalf("geração chamada %d vezes, want 1", n)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(*body, &sent); err != nil {
+		t.Fatalf("corpo do POST ilegível: %v", err)
+	}
+	uri, _ := sent["input_reference"].(string)
+	if got := decodeDataURI(t, uri, "data:image/png;base64,"); !bytes.Equal(got, frameTestPNG) {
+		t.Fatal("input_reference não carrega os bytes exatos do arquivo")
 	}
 }

@@ -2,12 +2,18 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"io"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediagen"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
@@ -63,6 +69,7 @@ func (t *GenerateVideoTool) Description() string {
 	return "Generate a video with a QG video model and track it to completion. Call ONLY when the human explicitly named a video model in this turn's message; " +
 		"pass that exact model id or display name as `model`. " +
 		"`seconds` is required: if the human did not give a duration, use the smallest the model accepts (for example 6 for minimax-h3, 5 for seedance-2.5). " +
+		"When the human asks to animate or start from an image (for example, an image generated under qg-media/), pass its workspace-relative path as `first_frame`. " +
 		"If the human did not name a model, do NOT call this tool."
 }
 
@@ -84,6 +91,10 @@ func (t *GenerateVideoTool) Parameters() Schema {
 				Type:        "string",
 				Description: "Optional aspect ratio: 16:9, 9:16, or 1:1. Omitted when empty.",
 				Enum:        []string{"16:9", "9:16", "1:1"},
+			},
+			"first_frame": {
+				Type:        "string",
+				Description: "Optional still image inside the workspace to use as the video's first frame. Set it when the human asks to animate or start from an image (for example, an image generated under qg-media/). Path relative to the workspace; PNG, JPEG, or WebP up to 10 MiB; symlinks are refused.",
 			},
 		},
 		Required: []string{"model", "prompt", "seconds"},
@@ -116,6 +127,12 @@ func (t *GenerateVideoTool) SpendingApprovalReason(ctx context.Context, args map
 	if t.tracker == nil {
 		return "", fmt.Errorf("geração de vídeo só funciona no terminal do qg (precisa acompanhar o progresso). Use o qg no terminal ou /video")
 	}
+	// The frame is read before any network: an unreadable frame refuses
+	// before the catalog, the balance, or any spend is touched.
+	framePath, _, frameHash, err := t.resolveFirstFrame(args)
+	if err != nil {
+		return "", err
+	}
 	entry, _, resolution, seconds, err := t.resolveVideoInput(ctx, args)
 	if err != nil {
 		return "", err
@@ -128,8 +145,15 @@ func (t *GenerateVideoTool) SpendingApprovalReason(ctx context.Context, args map
 	if err != nil {
 		return "", err
 	}
-	t.quotes.store(videoQuoteKey(entry.ID, seconds, resolution, videoQuoteAspect(args)), estimate.PriceBRL)
-	return estimate.ApprovalText()
+	t.quotes.store(videoQuoteKey(entry.ID, seconds, resolution, videoQuoteAspect(args), framePath, frameHash), estimate.PriceBRL)
+	approval, err := estimate.ApprovalText()
+	if err != nil {
+		return "", err
+	}
+	if framePath != "" {
+		approval += "\nquadro inicial: " + framePath
+	}
+	return approval, nil
 }
 
 // quotedVideoInput resolves the tool arguments against the video catalog:
@@ -203,6 +227,10 @@ func (t *GenerateVideoTool) Run(ctx context.Context, args map[string]any) Result
 	if strings.TrimSpace(t.workspaceRoot) == "" {
 		return fail(fmt.Errorf("geração de vídeo: pasta de trabalho indisponível"))
 	}
+	framePath, frameURI, frameHash, err := t.resolveFirstFrame(args)
+	if err != nil {
+		return fail(err)
+	}
 	entry, modelID, resolution, seconds, err := t.resolveVideoInput(ctx, args)
 	if err != nil {
 		return fail(err)
@@ -221,16 +249,17 @@ func (t *GenerateVideoTool) Run(ctx context.Context, args map[string]any) Result
 	// quote stored by SpendingApprovalReason and refuse when it is
 	// missing or the recalculated price grew past it. Nothing is created
 	// on this path, so the refusal is a plain error, not a gateway one.
-	approved, ok := t.quotes.consume(videoQuoteKey(modelID, seconds, resolution, videoQuoteAspect(args)))
+	approved, ok := t.quotes.consume(videoQuoteKey(modelID, seconds, resolution, videoQuoteAspect(args), framePath, frameHash))
 	if !ok || quotePriceHigher(estimate.PriceBRL, approved) {
 		return fail(fmt.Errorf("o preço mudou desde a aprovação; peça de novo"))
 	}
 	job, err := t.media.CreateVideo(ctx, mediagen.VideoRequest{
-		Model:       modelID,
-		Prompt:      strings.TrimSpace(prompt),
-		Seconds:     seconds,
-		Resolution:  resolution,
-		AspectRatio: strings.TrimSpace(aspectRatio),
+		Model:          modelID,
+		Prompt:         strings.TrimSpace(prompt),
+		Seconds:        seconds,
+		Resolution:     resolution,
+		AspectRatio:    strings.TrimSpace(aspectRatio),
+		InputReference: frameURI,
 	})
 	if err != nil {
 		return failGateway(err)
@@ -333,9 +362,114 @@ func videoQuoteAspect(args map[string]any) string {
 }
 
 // videoQuoteKey binds a quote to its canonical arguments: resolved model
-// id, seconds, resolution (already defaulted), and aspect ratio.
-func videoQuoteKey(modelID string, seconds int, resolution, aspect string) string {
-	return mediaQuoteKey(modelID, strconv.Itoa(seconds), resolution, aspect)
+// id, seconds, resolution (already defaulted), aspect ratio, and the first
+// frame (path plus sha256 of the bytes read). A frame edited between the
+// approval and the run changes the hash, so no stored quote matches and
+// the run refuses like a risen price.
+func videoQuoteKey(modelID string, seconds int, resolution, aspect, framePath, frameHash string) string {
+	return mediaQuoteKey(modelID, strconv.Itoa(seconds), resolution, aspect, framePath, frameHash)
+}
+
+// resolveFirstFrame reads the optional first_frame argument: a still image
+// inside the workspace used as the video's first frame. It returns the
+// canonical relative path, the data URI for the gateway, and the sha256
+// of the bytes read (which binds the approval to these exact bytes).
+// Empty when the argument is absent. Reading happens before any network:
+// an unreadable frame refuses before the catalog, the balance, or any
+// spend is touched.
+func (t *GenerateVideoTool) resolveFirstFrame(args map[string]any) (relPath, dataURI, hashHex string, err error) {
+	raw, _ := args["first_frame"].(string)
+	if strings.TrimSpace(raw) == "" {
+		return "", "", "", nil
+	}
+	if strings.TrimSpace(t.workspaceRoot) == "" {
+		return "", "", "", fmt.Errorf("geração de vídeo: pasta de trabalho indisponível")
+	}
+	rel, err := videoFrameRelPath(t.workspaceRoot, raw)
+	if err != nil {
+		return "", "", "", err
+	}
+	data, err := videoFrameRead(t.workspaceRoot, rel)
+	if err != nil {
+		return "", "", "", err
+	}
+	subtype, ok := videoFrameImageType(data)
+	if !ok {
+		return "", "", "", fmt.Errorf("quadro inicial %s: tipo de imagem não suportado (use png, jpeg ou webp)", rel)
+	}
+	sum := sha256.Sum256(data)
+	return rel, "data:image/" + subtype + ";base64," + base64.StdEncoding.EncodeToString(data), fmt.Sprintf("%x", sum), nil
+}
+
+// videoFrameRelPath canonicalizes a first_frame argument to a workspace-
+// relative path. Absolute paths are accepted only when they resolve inside
+// the workspace; anything escaping it is refused with guidance. os.Root
+// enforces the same containment again at open time.
+func videoFrameRelPath(workspaceRoot, arg string) (string, error) {
+	p := strings.TrimSpace(arg)
+	if filepath.IsAbs(p) {
+		rel, err := filepath.Rel(workspaceRoot, filepath.Clean(p))
+		if err != nil {
+			return "", fmt.Errorf("quadro inicial fora da pasta de trabalho: %s. Informe o caminho relativo à pasta de trabalho", strings.TrimSpace(arg))
+		}
+		p = rel
+	}
+	p = filepath.Clean(p)
+	if p == "." || p == ".." || p == string(filepath.Separator) || strings.HasPrefix(p, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("quadro inicial fora da pasta de trabalho: %s. Informe o caminho relativo à pasta de trabalho", strings.TrimSpace(arg))
+	}
+	return p, nil
+}
+
+// videoFrameRead loads a workspace file through os.Root: symlinks escaping
+// the workspace fail at open, and only regular files pass. The read is
+// bounded by the imageinput per-image cap, so an unbounded source can
+// never allocate past it.
+func videoFrameRead(workspaceRoot, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(workspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("quadro inicial: não foi possível abrir a pasta de trabalho: %v", err)
+	}
+	defer func() { _ = root.Close() }()
+	if info, err := root.Lstat(rel); err != nil {
+		return nil, fmt.Errorf("quadro inicial %s indisponível: %v. Informe um caminho de imagem dentro da pasta de trabalho", rel, err)
+	} else if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("quadro inicial %s não é um arquivo regular (sem links, pastas ou dispositivos)", rel)
+	}
+	file, err := root.Open(rel)
+	if err != nil {
+		return nil, fmt.Errorf("quadro inicial %s indisponível: %v. Informe um caminho de imagem dentro da pasta de trabalho", rel, err)
+	}
+	defer func() { _ = file.Close() }()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("quadro inicial %s não é um arquivo regular (sem links, pastas ou dispositivos)", rel)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, imageinput.MaxImageBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("quadro inicial %s não pôde ser lido: %v", rel, err)
+	}
+	if int64(len(data)) > imageinput.MaxImageBytes {
+		return nil, fmt.Errorf("quadro inicial %s maior que o limite de 10 MiB", rel)
+	}
+	return data, nil
+}
+
+// videoFrameImageType sniffs the frame bytes for the gateway-supported
+// still types (png, jpeg, webp). http.DetectContentType does not recognize
+// webp, so the magic bytes are matched directly; anything else — gif
+// included — is refused with guidance.
+func videoFrameImageType(data []byte) (string, bool) {
+	if len(data) >= 8 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G' &&
+		data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A {
+		return "png", true
+	}
+	if len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+		return "jpeg", true
+	}
+	if len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		return "webp", true
+	}
+	return "", false
 }
 
 // parseVideoSeconds reads whole seconds out of a decoded JSON argument:

@@ -48,6 +48,9 @@ type VideoRequest struct {
 	Seconds     int
 	Resolution  string
 	AspectRatio string
+	// InputReference is the optional first frame: an https URL or a
+	// data:image/<png|jpeg|webp>;base64 URI. Empty omits the field.
+	InputReference string
 }
 
 // VideoJob is one snapshot of GET /v1/videos/{id}.
@@ -153,7 +156,7 @@ func (c *Client) CreateVideo(ctx context.Context, req VideoRequest) (VideoJob, e
 }
 
 // videoCreateBody renders the POST fields: seconds as a JSON number,
-// aspect_ratio only when set.
+// aspect_ratio and input_reference only when set.
 func videoCreateBody(req VideoRequest) map[string]any {
 	body := map[string]any{
 		"model":      strings.TrimSpace(req.Model),
@@ -163,6 +166,9 @@ func videoCreateBody(req VideoRequest) map[string]any {
 	}
 	if strings.TrimSpace(req.AspectRatio) != "" {
 		body["aspect_ratio"] = strings.TrimSpace(req.AspectRatio)
+	}
+	if strings.TrimSpace(req.InputReference) != "" {
+		body["input_reference"] = strings.TrimSpace(req.InputReference)
 	}
 	return body
 }
