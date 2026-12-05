@@ -37,9 +37,6 @@ func TestMicBufferDropsOldestWhenReaderLags(t *testing.T) {
 	if n != 100 {
 		t.Fatalf("read %d bytes, want the newest 100", n)
 	}
-	// The two oldest pushes (120 bytes) are gone; the newest 100 survive:
-	// 20 bytes of the second push and all 60 of the third... precisely, the
-	// tail after dropping 180-100=80 bytes: 40 of fill 2, then 60 of fill 3.
 	tail := got[:n]
 	for i, v := range tail[:40] {
 		if v != 2 {
@@ -94,7 +91,7 @@ func TestMicBufferPushAfterCloseDropped(t *testing.T) {
 	b := newMicBuffer(1 << 20)
 	b.close()
 	b.push([]byte{1})
-	b.close() // second close is fine
+	b.close()
 	if _, err := b.read(make([]byte, 8)); !errors.Is(err, io.EOF) {
 		t.Errorf("read = %v, want io.EOF", err)
 	}
@@ -228,7 +225,6 @@ func TestCheckMicrophoneFailure(t *testing.T) {
 }
 
 func TestMicBufferCapBytes(t *testing.T) {
-	// 16kHz mono PCM16 holds 2s in 64000 bytes.
 	if got := micBufferCapBytes(DefaultSampleRate, micBufferCapHold); got != 64000 {
 		t.Errorf("micBufferCapBytes = %d, want 64000", got)
 	}

@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// TestEnsureLocalEngineRealDownload exercises the full auto-download against the
-// REAL k2-fsa/sherpa-onnx GitHub API (resolve → verify digest → extract → run).
-// It downloads ~130MB, so it is opt-in via QG_STT_DOWNLOAD_TEST=1.
-//
-//	QG_STT_DOWNLOAD_TEST=1 go test ./internal/dictation/ -run RealDownload -v -timeout 10m
 func TestEnsureLocalEngineRealDownload(t *testing.T) {
 	if os.Getenv("QG_STT_DOWNLOAD_TEST") == "" {
 		t.Skip("set QG_STT_DOWNLOAD_TEST=1 to run the real ~130MB download smoke test")
@@ -28,7 +23,6 @@ func TestEnsureLocalEngineRealDownload(t *testing.T) {
 		t.Fatalf("missing components: %+v", comp)
 	}
 
-	// The downloaded engine + model must actually transcribe.
 	wav := filepath.Join(comp.ModelPath, "test_wavs", "0.wav")
 	if !fileExists(wav) {
 		t.Skipf("no bundled test wav at %s", wav)

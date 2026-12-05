@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// realManifest loads a published manifest from testdata. Only the version
-// field may be overridden, so the shape under test stays the registry's.
 func realManifest(t *testing.T, name string, version string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", name))
@@ -30,11 +28,6 @@ func realManifest(t *testing.T, name string, version string) []byte {
 	return raw
 }
 
-// realNpmLayout builds the published install shape: a wrapper root carrying
-// the real wrapper manifest (bin entry, broad os/cpu, no marker) and a
-// platform payload below it carrying the real platform manifest (same name,
-// X-os-arch version, single os/cpu, no bin). It returns the prefix, the
-// wrapper root, and the platform binary.
 func realNpmLayout(t *testing.T, version string, platformVersion string) (string, string, string) {
 	t.Helper()
 	prefix := t.TempDir()
@@ -56,11 +49,6 @@ func realNpmLayout(t *testing.T, version string, platformVersion string) (string
 	return prefix, root, binary
 }
 
-// TestFindNpmPackageRootSkipsPlatformPayload is the P1 regression: the
-// platform payload manifest carries the same package name with a single
-// os/cpu, so a name-and-manifest check stops at the platform directory and
-// the prefix inference fails. The walk must reach the wrapper root whose
-// path ends in node_modules/@quebragalho/cli.
 func TestFindNpmPackageRootSkipsPlatformPayload(t *testing.T) {
 	prefix, root, binary := realNpmLayout(t, "0.0.11", "0.0.11-darwin-arm64")
 	got, ok := findNpmPackageRoot(binary)
@@ -76,8 +64,6 @@ func TestFindNpmPackageRootSkipsPlatformPayload(t *testing.T) {
 	}
 }
 
-// TestFindNpmPackageRootUsesMarkerAtWrapperRoot covers the download-fallback
-// shape: the binary sits next to the wrapper marker.
 func TestFindNpmPackageRootUsesMarkerAtWrapperRoot(t *testing.T) {
 	prefix, root, _ := realNpmLayout(t, "0.0.11", "0.0.11-darwin-arm64")
 	binary := filepath.Join(root, "qg")
@@ -96,9 +82,6 @@ func TestFindNpmPackageRootUsesMarkerAtWrapperRoot(t *testing.T) {
 	}
 }
 
-// TestDetectInstallMethodWithRealManifests pins detection on the published
-// shapes: the platform payload (same name, single os/cpu) reads as npm, the
-// broad wrapper manifest alone reads as standalone.
 func TestDetectInstallMethodWithRealManifests(t *testing.T) {
 	_, root, binary := realNpmLayout(t, "0.0.11", "0.0.11-darwin-arm64")
 	if got := DetectInstallMethod(binary); got != InstallMethodNpm {

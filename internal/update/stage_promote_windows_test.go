@@ -26,11 +26,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestPromoteInstallsTheStagedObjectNotTheStagedPath is the regression test for
-// the live handoff half of #742: randomizing the staging name and creating it
-// exclusively stops PRE-creation, but not substitution after the verified bytes
-// are written. Windows renames through the staging HANDLE, so a substituted entry
-// at the staging pathname is simply not what gets promoted.
+// Regression test for the live handoff half of #742.
 func TestPromoteInstallsTheStagedObjectNotTheStagedPath(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -53,10 +49,6 @@ func TestPromoteInstallsTheStagedObjectNotTheStagedPath(t *testing.T) {
 		}
 	}()
 
-	// Rehearse the strongest form of the substitution: the staging entry is
-	// replaced wholesale between the write and the swap. (A real attacker also has
-	// to get past the exclusive share mode this handle holds; the test does not,
-	// which only makes the check stricter.)
 	substituted := false
 	if err := os.Remove(staged.path); err == nil {
 		if err := os.WriteFile(staged.path, []byte("attacker-binary"), 0o755); err != nil {
@@ -66,24 +58,10 @@ func TestPromoteInstallsTheStagedObjectNotTheStagedPath(t *testing.T) {
 	}
 
 	promoteErr := staged.promote(targetPath)
-	// The staging handle keeps the promoted (or, on failure, discarded) file open
-	// with an exclusive share mode, so release it before reading installed bytes
-	// (installBinary's deferred discard does the same).
 	staged.discard()
 	discarded = true
 
 	if promoteErr != nil {
-		// Fully unlinking the staging file (its directory entry removed, then a
-		// new file recreated at that name) is not something every Windows build
-		// honors a same-handle rename back into: verifyPromotedTarget's post-
-		// rename identity check can find nothing at targetPath and fail the
-		// promotion, which restoreOriginalBinary then recovers from by moving
-		// the pre-update binary back. That is this test's real security
-		// property holding — the attacker's substituted bytes are never
-		// installed — just via the fail-closed path instead of the handle-
-		// rename defeating the substitution outright. Only accept the failure
-		// when it actually happened via a real substitution; any other promote
-		// error is a genuine regression.
 		if !substituted {
 			t.Fatalf("promote failed without substitution: %v", promoteErr)
 		}
@@ -106,16 +84,7 @@ func TestPromoteInstallsTheStagedObjectNotTheStagedPath(t *testing.T) {
 	}
 }
 
-// TestPromoteRejectsALyingRenameByHandle is the regression test for a review
-// finding on PR #751: SetFileInformationByHandle reporting success is not, on
-// its own, proof the object actually ended up at targetPath. Some Windows
-// versions have been observed accepting the rename call against a handle
-// whose directory entry was substituted out from under it without the object
-// actually moving — this simulates that by stubbing the rename to lie, since
-// the real trigger condition is Windows-version-specific and not reliably
-// reproducible on demand. Without verifyPromotedTarget, promote would return
-// nil while targetPath silently ends up missing, reporting a successful
-// update that actually stranded the user without an executable at all.
+// Regression test for a review finding on PR #751: SetFileInformationByHandle success alone does not prove the object moved.
 func TestPromoteRejectsALyingRenameByHandle(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -135,7 +104,7 @@ func TestPromoteRejectsALyingRenameByHandle(t *testing.T) {
 
 	original := renameFileByHandle
 	renameFileByHandle = func(file *os.File, target string) error {
-		return nil // lie: report success without touching anything
+		return nil
 	}
 	defer func() { renameFileByHandle = original }()
 
@@ -158,9 +127,6 @@ func TestPromoteRejectsALyingRenameByHandle(t *testing.T) {
 	}
 }
 
-// A promotion failure followed by a blocked restore is security-relevant all
-// the way through installBinary; its contextual wrappers must not erase the
-// sentinel that callers of Apply use to distinguish possible path tampering.
 func TestInstallBinaryPreservesPossibleTamperingError(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -210,12 +176,7 @@ func TestInstallBinaryPreservesPossibleTamperingError(t *testing.T) {
 	}
 }
 
-// TestPromoteRefusesWhileRecoveryCopyIsMarked covers jatmn's #751 P1: skipping
-// the pre-rename cleanup was not enough to protect a marked recovery copy.
-// os.Rename uses MOVEFILE_REPLACE_EXISTING on Windows, so renaming the running
-// binary aside overwrote the last verified copy with the unverified bytes the
-// earlier failure left at the target — and if this promotion then failed,
-// restoreOriginalBinary could only move those unverified bytes back.
+// Covers jatmn's #751 P1: skipping pre-rename cleanup must still protect a marked recovery copy.
 func TestPromoteRefusesWhileRecoveryCopyIsMarked(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -238,7 +199,6 @@ func TestPromoteRefusesWhileRecoveryCopyIsMarked(t *testing.T) {
 	if !errors.Is(err, ErrTargetPossiblyTampered) {
 		t.Fatalf("installBinary error = %v, want a refusal wrapping ErrTargetPossiblyTampered", err)
 	}
-	// The whole point: the known-good copy is still there afterwards.
 	got, readErr := os.ReadFile(oldPath)
 	if readErr != nil {
 		t.Fatalf("recovery copy was destroyed by the retry: %v", readErr)
@@ -246,15 +206,12 @@ func TestPromoteRefusesWhileRecoveryCopyIsMarked(t *testing.T) {
 	if string(got) != "known-good" {
 		t.Fatalf("recovery copy = %q, want the last verified binary", got)
 	}
-	// And the error names both moves that end the state.
 	for _, want := range []string{oldPath, targetPath, oldPath + oldBinaryPreservedSuffix} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %v, want it to name %q", err, want)
 		}
 	}
 
-	// Clearing the marker is the operator accepting the installed binary; the
-	// next promotion proceeds normally without destroying the recovery copy.
 	clearOldBinaryPreserved(oldPath)
 	stubRandomStagingSuffix(t, "deadbeef")
 	if err := installBinary(sourcePath, targetPath); err != nil {
@@ -268,11 +225,7 @@ func TestPromoteRefusesWhileRecoveryCopyIsMarked(t *testing.T) {
 	}
 }
 
-// TestPreflightRefusesWhenRecoveryMarkerIsDeletedButTrustedRecordRemains is the
-// #868 regression: after a failed restore, the sibling .keep marker is the
-// only on-disk signal in the install directory that the aside copy is the last
-// verified binary. A writer in that directory can delete it. The identity-bound
-// per-user record written on the same failure path must still cause refusal.
+// #868 regression: after a failed restore, the per-user record must still cause refusal when the .keep marker is deleted.
 func TestPreflightRefusesWhenRecoveryMarkerIsDeletedButTrustedRecordRemains(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -314,8 +267,6 @@ func TestPreflightRefusesWhenRecoveryMarkerIsDeletedButTrustedRecordRemains(t *t
 		_ = windows.CloseHandle(conflicting)
 		conflicting = 0
 	}
-	// Restore the production rename so a missed preflight refusal would
-	// actually install, rather than fail for the injected reason.
 	renameFileByHandle = original
 
 	recoveryPath := targetPath + ".qg-update-" + suffix + ".old"
@@ -350,11 +301,7 @@ func TestPreflightRefusesWhenRecoveryMarkerIsDeletedButTrustedRecordRemains(t *t
 	}
 }
 
-// TestPreflightRefusesWhenRecordWriteFailsAndRecoveryMarkerIsDeleted is the
-// #868 follow-up: if the per-user unresolved record cannot be written, the
-// sibling .keep marker is the only remaining install-directory signal. A
-// writer there can delete it. The failed-restore path must still leave a
-// durable fail-closed signal so the next promotion refuses.
+// #868 follow-up: the failed-restore path must still leave a fail-closed signal when the per-user record write fails.
 func TestPreflightRefusesWhenRecordWriteFailsAndRecoveryMarkerIsDeleted(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -401,8 +348,6 @@ func TestPreflightRefusesWhenRecordWriteFailsAndRecoveryMarkerIsDeleted(t *testi
 		_ = windows.CloseHandle(conflicting)
 		conflicting = 0
 	}
-	// Restore production seams so a missed preflight refusal would actually
-	// install, rather than fail for the injected reason.
 	renameFileByHandle = originalRename
 	appendUnresolvedRecoveryRecord = originalAppend
 
@@ -444,11 +389,6 @@ func TestPreflightRefusesWhenRecordWriteFailsAndRecoveryMarkerIsDeleted(t *testi
 	}
 }
 
-// TestPersistFailedRestoreSignalDoesNotRelocateLiveBinary is the compensation
-// identity check: when the per-user record write fails, persistFailedRestoreSignal
-// must not rename through the handle unless that object is still the aside copy.
-// If restore already put the verified bytes back at targetPath, relocating would
-// remove the binary the user is running.
 func TestPersistFailedRestoreSignalDoesNotRelocateLiveBinary(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -565,10 +505,6 @@ func TestReplaceRecoveryCleanupFileUsesWriteThrough(t *testing.T) {
 	}
 }
 
-// TestPreflightFailsClosedWhenRecoveryRecordIsUnreadable: a truncated or
-// unparseable per-user state file is not "nothing to report". The file exists
-// to remember that something went wrong; refusing to parse it must refuse the
-// next promotion rather than silently switch the refusal off.
 func TestPreflightFailsClosedWhenRecoveryRecordIsUnreadable(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -606,8 +542,6 @@ func TestPreflightFailsClosedWhenRecoveryRecordIsUnreadable(t *testing.T) {
 	}
 }
 
-// TestLoadRecoveryCleanupQueueMissingIsEmpty keeps a missing state file as
-// "nothing to report", distinct from an unreadable file that must fail closed.
 func TestLoadRecoveryCleanupQueueMissingIsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -620,9 +554,7 @@ func TestLoadRecoveryCleanupQueueMissingIsEmpty(t *testing.T) {
 	}
 }
 
-// TestSuccessfulPromoteCleanupRecordDoesNotBlockLaterUpdate pins the success
-// path for #868: a verified promotion still writes a cleanup record, that
-// record is not unresolved, and the next update proceeds.
+// Success path for #868: a verified promotion's cleanup record is not unresolved and must not block the next update.
 func TestSuccessfulPromoteCleanupRecordDoesNotBlockLaterUpdate(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -664,8 +596,6 @@ func TestSuccessfulPromoteCleanupRecordDoesNotBlockLaterUpdate(t *testing.T) {
 	}
 }
 
-// TestPrepareRecoveryCleanupSkipsUnresolvedRecords keeps a failed-restore copy
-// out of destructive cleanup even if the sibling marker is already gone.
 func TestPrepareRecoveryCleanupSkipsUnresolvedRecords(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -865,9 +795,6 @@ func TestInstallBinaryThroughReparsePointAncestor(t *testing.T) {
 	}
 }
 
-// TestInstallBinaryInstallsVerifiedBytes is the success control for the ordinary
-// path: the staged bytes land at the target, the running binary is preserved at
-// an updater-owned recovery path, and no staging artifact survives.
 func TestInstallBinaryInstallsVerifiedBytes(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -914,8 +841,6 @@ func TestInstallBinaryPreservesArbitraryOldFilesDuringCleanup(t *testing.T) {
 	if err := os.WriteFile(manualBackup, []byte("manual-backup"), 0o755); err != nil {
 		t.Fatalf("WriteFile manual backup: %v", err)
 	}
-	// Also cover a name that resembles the updater namespace but does not carry
-	// the exact 128-bit hexadecimal suffix generated by randomStagingSuffix.
 	lookalike := targetPath + ".qg-update-not-owned.old"
 	if err := os.WriteFile(lookalike, []byte("lookalike-backup"), 0o755); err != nil {
 		t.Fatalf("WriteFile lookalike backup: %v", err)
@@ -946,10 +871,6 @@ func TestInstallBinaryPreservesArbitraryOldFilesDuringCleanup(t *testing.T) {
 	}
 }
 
-// TestRecoveryCleanupRefusesSubstitutedAside pins the provenance rule that
-// makes handle-bound cleanup safe: a recorded recovery path whose object has
-// been swapped out underneath the record is never opened as a cleanup
-// candidate, so the substitute is not deleted on the next promotion.
 func TestRecoveryCleanupRefusesSubstitutedAside(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -986,9 +907,6 @@ func TestRecoveryCleanupRefusesSubstitutedAside(t *testing.T) {
 	}
 }
 
-// TestAppendRecoveryCleanupRecordRejectsForeignPath keeps the trusted record
-// from ever vouching for a name this updater could not have created, which is
-// what stops cleanup from deleting an operator's own backup.
 func TestAppendRecoveryCleanupRecordRejectsForeignPath(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -1008,10 +926,6 @@ func TestAppendRecoveryCleanupRecordRejectsForeignPath(t *testing.T) {
 	}
 }
 
-// TestRecoveryCleanupRetiresRecordsForVanishedCopies keeps the backlog that
-// makes transient-lock retries possible from becoming its own unbounded growth:
-// a record whose object an operator already removed can never become
-// actionable, so it must not be carried forever.
 func TestRecoveryCleanupRetiresRecordsForVanishedCopies(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -1032,7 +946,6 @@ func TestRecoveryCleanupRetiresRecordsForVanishedCopies(t *testing.T) {
 	if got := recordedRecoveryCleanupCount(t, targetPath); got != 1 {
 		t.Fatalf("recorded cleanup entries = %d, want 1", got)
 	}
-	// The operator removes the recovery copy themselves.
 	if err := os.Remove(recoveries[0]); err != nil {
 		t.Fatalf("Remove recovery copy: %v", err)
 	}
@@ -1272,9 +1185,6 @@ func TestPromotionLockSerializesSameTarget(t *testing.T) {
 	}
 }
 
-// TestInstallBinaryCleansUpWhenStagingFails covers the cleanup ordering: a
-// failure after the staging file exists must not leave it behind, because each
-// attempt now uses a fresh random name that the next attempt never reuses.
 func TestInstallBinaryCleansUpWhenStagingFails(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -1288,9 +1198,6 @@ func TestInstallBinaryCleansUpWhenStagingFails(t *testing.T) {
 	assertNoStagingLeftovers(t, dir)
 }
 
-// TestDiscardDeletesTheStagedObjectThroughItsHandle pins that failure-path
-// cleanup removes the object this updater staged rather than re-resolving the
-// staging name after the handle is released.
 func TestDiscardDeletesTheStagedObjectThroughItsHandle(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -1308,12 +1215,6 @@ func TestDiscardDeletesTheStagedObjectThroughItsHandle(t *testing.T) {
 	assertNoStagingLeftovers(t, dir)
 }
 
-// TestDiscardLeavesASubstitutedStagingEntryAlone is the impostor-survival
-// counterpart of the POSIX promote tests: cleanup is bound to the staged
-// object, so an entry a principal who can write the installation directory
-// plants at the staging name once the handle is gone is never deleted. The
-// substitution is staged by hand here because the exclusive, no-share handle
-// makes it impossible while the updater still holds the object.
 func TestDiscardLeavesASubstitutedStagingEntryAlone(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -1322,8 +1223,6 @@ func TestDiscardLeavesASubstitutedStagingEntryAlone(t *testing.T) {
 		t.Fatalf("createStagedBinary: %v", err)
 	}
 	stagingPath := staged.path
-	// Run the handle-bound half of discard, then let the substitution win the
-	// race that a pathname-based removal would lose.
 	staged.discardOpenObject()
 	if err := staged.file.Close(); err != nil {
 		t.Fatalf("Close staged handle: %v", err)

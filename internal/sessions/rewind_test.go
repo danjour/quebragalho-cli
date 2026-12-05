@@ -9,32 +9,24 @@ import (
 	"time"
 )
 
-// Finding 6: when several checkpoints touch the same path, only the
-// closest-to-target (oldest) entry must take effect. If that entry is Skipped
-// but a newer entry has a blob, the file must NOT be restored from the newer
-// blob, and FilesRestored must not be double-counted.
 func TestRestoreClosestToTargetSkippedWins(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
 
-	// Seed a blob so the newer (further-from-target) checkpoint references it.
 	hash, err := store.writeBlob("s", []byte("newer-blob-content"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Oldest checkpoint (closest to target) marks the path Skipped (not recoverable).
 	store.AppendEvent("s", AppendEventInput{Type: EventSessionCheckpoint, Payload: CheckpointPayload{
 		Tool:  "edit_file",
 		Files: []CheckpointFile{{Path: "a.txt", Skipped: true}},
 	}})
-	// Newer checkpoint (further from target) has a real blob.
 	store.AppendEvent("s", AppendEventInput{Type: EventSessionCheckpoint, Payload: CheckpointPayload{
 		Tool:  "edit_file",
 		Files: []CheckpointFile{{Path: "a.txt", Blob: hash}},
 	}})
 
-	// Current on-disk state the user wants reverted.
 	path := filepath.Join(ws, "a.txt")
 	if err := os.WriteFile(path, []byte("current"), 0o644); err != nil {
 		t.Fatal(err)
@@ -44,7 +36,6 @@ func TestRestoreClosestToTargetSkippedWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The closest-to-target entry is Skipped: the file must be left as-is.
 	got, _ := os.ReadFile(path)
 	if string(got) != "current" {
 		t.Fatalf("Skipped closest entry must not be overwritten by a newer blob, got %q", got)
@@ -57,8 +48,6 @@ func TestRestoreClosestToTargetSkippedWins(t *testing.T) {
 	}
 }
 
-// Finding 6 (LOW double-count): a path touched by several blob checkpoints must
-// be restored once, not once per checkpoint.
 func TestRestoreDoesNotDoubleCountFilesRestored(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
@@ -87,7 +76,6 @@ func TestRestoreDoesNotDoubleCountFilesRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Closest-to-target blob must win, and the count must be 1 (not 2).
 	if got, _ := os.ReadFile(path); string(got) != "closest-content" {
 		t.Fatalf("closest-to-target blob should win, got %q", got)
 	}
@@ -96,15 +84,12 @@ func TestRestoreDoesNotDoubleCountFilesRestored(t *testing.T) {
 	}
 }
 
-// Finding 9: readBlob must verify the content matches the requested sha256. A
-// corrupted blob must be reported as Skipped, not written as truth.
 func TestReadBlobRejectsCorruptContent(t *testing.T) {
 	store, _ := newCkStore(t)
 	hash, err := store.writeBlob("s", []byte("trusted-content"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Corrupt the blob on disk without changing its (content-addressed) name.
 	if err := os.WriteFile(store.blobPath("s", hash), []byte("tampered"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +109,6 @@ func TestRestoreSkipsCorruptBlob(t *testing.T) {
 		Tool:  "edit_file",
 		Files: []CheckpointFile{{Path: "a.txt", Blob: hash}},
 	}})
-	// Corrupt the stored blob.
 	_ = os.WriteFile(store.blobPath("s", hash), []byte("tampered-evil"), 0o600)
 
 	path := filepath.Join(ws, "a.txt")
@@ -142,9 +126,6 @@ func TestRestoreSkipsCorruptBlob(t *testing.T) {
 	}
 }
 
-// Finding 7: an in-workspace symlink that points outside the workspace must not
-// let a restore write outside the root. resolveWithinWorkspace must resolve
-// symlinks, not just reject lexical "..".
 func TestRestoreRejectsInWorkspaceSymlinkEscape(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink semantics differ on windows")
@@ -152,16 +133,12 @@ func TestRestoreRejectsInWorkspaceSymlinkEscape(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
 
-	// A directory outside the workspace holding a file we must not clobber.
 	outsideDir := t.TempDir()
 	outsideFile := filepath.Join(outsideDir, "secret.txt")
 	if err := os.WriteFile(outsideFile, []byte("keep me"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	// An in-workspace symlink "link" -> outsideDir. The relative path
-	// "link/secret.txt" is lexically clean (no ".."), so a purely lexical check
-	// would let the write escape the workspace.
 	if err := os.Symlink(outsideDir, filepath.Join(ws, "link")); err != nil {
 		t.Fatal(err)
 	}
@@ -190,10 +167,6 @@ func TestRestoreRejectsInWorkspaceSymlinkEscape(t *testing.T) {
 	}
 }
 
-// Audit finding (HIGH): Fork must copy content-addressed checkpoint blobs into
-// the fork, not just the checkpoint EVENTS. Otherwise an ApplyRewind on the
-// fork reads a blob that does not exist in the fork's blobs dir and silently
-// skips the file instead of restoring it.
 func TestForkRewindRestoresFromCopiedBlobs(t *testing.T) {
 	store := NewStore(StoreOptions{RootDir: t.TempDir()})
 	ws := t.TempDir()
@@ -204,7 +177,6 @@ func TestForkRewindRestoresFromCopiedBlobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Capture "original" into a checkpoint, then mutate on disk.
 	path := filepath.Join(ws, "a.txt")
 	mustWriteFile(t, path, "original")
 	if _, err := store.CaptureToolCheckpoint("parent", ws, "write_file", []string{"a.txt"}); err != nil {
@@ -217,7 +189,6 @@ func TestForkRewindRestoresFromCopiedBlobs(t *testing.T) {
 		t.Fatalf("Fork: %v", err)
 	}
 
-	// The fork must carry the parent's blobs so rewind can read them.
 	parentBlobs, _ := os.ReadDir(store.blobsDir("parent"))
 	if len(parentBlobs) == 0 {
 		t.Fatal("precondition: parent should have at least one blob")
@@ -228,8 +199,6 @@ func TestForkRewindRestoresFromCopiedBlobs(t *testing.T) {
 		}
 	}
 
-	// Rewind on the fork (target seq matches the copied EventMessage) must
-	// restore "original" from the copied blob.
 	report, err := store.ApplyRewind(fork.SessionID, ws, target.Sequence)
 	if err != nil {
 		t.Fatalf("ApplyRewind on fork: %v", err)
@@ -242,8 +211,6 @@ func TestForkRewindRestoresFromCopiedBlobs(t *testing.T) {
 	}
 }
 
-// Audit finding (LOW): restoring a checkpointed blob must preserve the original
-// file permission bits (an executable script must not come back as 0o644).
 func TestRestorePreservesExecutableMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix file modes do not apply on windows")
@@ -254,8 +221,7 @@ func TestRestorePreservesExecutableMode(t *testing.T) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustCapture(t, store, ws, "write_file", "run.sh") // captures 0o755 content
-	// Mutate content (and clobber mode) as a tool edit would.
+	mustCapture(t, store, ws, "write_file", "run.sh")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\necho bye\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +242,6 @@ func TestRestorePreservesExecutableMode(t *testing.T) {
 	}
 }
 
-// Audit finding (MED): ApplyRewind must hold the session lock once across all
-// sub-steps and must NOT deadlock by re-acquiring the non-reentrant mutex.
 func TestApplyRewindDoesNotDeadlock(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
@@ -304,9 +268,6 @@ func TestApplyRewindDoesNotDeadlock(t *testing.T) {
 	}
 }
 
-// Audit findings (MED): a concurrent CaptureToolCheckpoint and pruneOrphanBlobs
-// must not race or delete a freshly-written-but-referenced blob, and must not
-// deadlock. Exercised under -race.
 func TestCaptureAndPruneConcurrent(t *testing.T) {
 	store, ws := newCkStore(t)
 	var wg sync.WaitGroup
@@ -336,8 +297,6 @@ func TestCaptureAndPruneConcurrent(t *testing.T) {
 	}()
 	wg.Wait()
 
-	// Every blob referenced by a surviving checkpoint event must still exist on
-	// disk: prune must not have deleted a blob that capture had referenced.
 	refs, err := store.referencedBlobs("s")
 	if err != nil {
 		t.Fatal(err)
@@ -349,9 +308,6 @@ func TestCaptureAndPruneConcurrent(t *testing.T) {
 	}
 }
 
-// Finding 8: an OS-level file lock must serialize session mutations across
-// separate Store instances on the same RootDir (e.g. CLI rewind vs TUI). While
-// one Store holds the session lock, another Store's AppendEvent must block.
 func TestSessionFileLockSerializesAcrossStores(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("flock semantics differ on windows")
@@ -363,7 +319,6 @@ func TestSessionFileLockSerializesAcrossStores(t *testing.T) {
 	}
 	storeB := NewStore(StoreOptions{RootDir: root})
 
-	// storeA grabs the OS lock and holds it.
 	unlock, err := storeA.lockSession("s")
 	if err != nil {
 		t.Fatalf("lockSession: %v", err)
@@ -376,7 +331,6 @@ func TestSessionFileLockSerializesAcrossStores(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		close(started)
-		// This must block until storeA releases the OS lock.
 		if _, err := storeB.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}}); err != nil {
 			t.Errorf("storeB AppendEvent: %v", err)
 		}
@@ -388,14 +342,12 @@ func TestSessionFileLockSerializesAcrossStores(t *testing.T) {
 	case <-done:
 		t.Fatalf("storeB AppendEvent completed while storeA held the OS lock")
 	case <-time.After(150 * time.Millisecond):
-		// Expected: still blocked.
 	}
 
 	unlock()
 
 	select {
 	case <-done:
-		// storeB proceeded once the lock was released.
 	case <-time.After(2 * time.Second):
 		t.Fatalf("storeB AppendEvent did not proceed after lock release")
 	}

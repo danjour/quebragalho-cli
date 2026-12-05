@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// AppendEventUnlessExists must perform the existence check and append atomically:
-// under concurrency, exactly ONE caller appends even though all see the event
-// absent at first. This is the dedup the specialist accounting paths rely on.
 func TestAppendEventUnlessExistsIsAtomic(t *testing.T) {
 	store := NewStore(StoreOptions{RootDir: t.TempDir()})
 	if _, err := store.Create(CreateInput{SessionID: "s"}); err != nil {
@@ -64,7 +61,6 @@ func TestAppendEventUnlessExistsIsAtomic(t *testing.T) {
 	}
 }
 
-// A nil predicate always appends (parity with AppendEvent).
 func TestAppendEventUnlessExistsNilPredicateAppends(t *testing.T) {
 	store := NewStore(StoreOptions{RootDir: t.TempDir()})
 	if _, err := store.Create(CreateInput{SessionID: "s"}); err != nil {

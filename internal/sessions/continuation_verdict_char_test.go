@@ -8,9 +8,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
-// Characterization of the continuation resume path (commit A, pure refactor).
-// Passes before and after without edits: every case compares the resulting
-// wire byte-for-byte (JSON), pinning today's behavior.
 func mustWireJSON(t *testing.T, msgs []qgruntime.Message) string {
 	t.Helper()
 	data, err := json.Marshal(msgs)
@@ -62,7 +59,6 @@ func TestContinuationCharStaleOldSnapshot(t *testing.T) {
 	if len(delta) == 0 {
 		t.Fatal("stale delta must be non-empty")
 	}
-	// Reconstructed wire from the log must contain the later message text.
 	events, _ := store.ReadEvents(s.SessionID)
 	rebuilt := ReconstructContinuationMessages(events)
 	wire := mustWireJSON(t, rebuilt)
@@ -157,7 +153,6 @@ func TestContinuationCharOrphanWireAndLogShareNotice(t *testing.T) {
 	if lastPayload["output"] != interruptedToolResultNotice {
 		t.Fatalf("log backfill must use the same notice bytes, got %v", lastPayload)
 	}
-	// Wire and log notices are byte-identical (single shared const).
 	if wireJSON == "" || lastPayload["output"] == "" {
 		t.Fatal("empty notice")
 	}

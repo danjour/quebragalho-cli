@@ -6,17 +6,6 @@ import (
 	"testing"
 )
 
-// A CALL'S PAYLOAD MUST NOT RIDE INTO A LATER PROMPT ANY MORE THAN A RESULT'S.
-//
-// toolResultOutcome drops result bodies, and calls were left verbatim, so an
-// interrupted write_file put its content into the next turn's prompt while the
-// matching result body did not. Same secret, one door left open. The identity
-// still has to survive, since a resumed turn knowing WHICH file was written is
-// the whole point of admitting calls at all.
-//
-// Pinned as whole lines, compared as fields, for the same reason the result test
-// is: a substring search for one fixture secret passes when a truncated or
-// reworded copy leaks, and the renderer walks a map so field order varies.
 func TestResumePromptCarriesToolCallIdentityWithoutPayload(t *testing.T) {
 	const secret = "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG"
 	const token = "Bearer sk-live-4eC39HqLyjWDarjtT1zdp7dc"
@@ -36,14 +25,12 @@ func TestResumePromptCarriesToolCallIdentityWithoutPayload(t *testing.T) {
 	}
 	out := resumePrompt(t, events)
 
-	// The payloads: none of them, in any form.
 	for _, leaked := range []string{secret, secret[:16], token, token[:14], "rotated", "Begin Patch", "curl -H"} {
 		if strings.Contains(out, leaked) {
 			t.Errorf("tool call payload %q reached the resume prompt:\n%s", leaked, out)
 		}
 	}
 
-	// The identities: every one of them, from the call side.
 	want := map[int]struct {
 		kind   string
 		fields []string
@@ -84,7 +71,6 @@ func TestResumePromptCarriesToolCallIdentityWithoutPayload(t *testing.T) {
 			t.Errorf("tool_call #%d did not reach the resume prompt at all, so the interrupted work is invisible again", sequence)
 		}
 	}
-	// read_file keeps its window too, or a resumed turn re-reads a part it had.
 	if !strings.Contains(out, `"offset":1`) || !strings.Contains(out, `"limit":40`) {
 		t.Errorf("read_file lost its offset/limit window:\n%s", out)
 	}
@@ -96,9 +82,6 @@ func containsField(fields []string, want string) bool {
 			return true
 		}
 	}
-	// The reduced arguments object may carry more than one identity key, in map
-	// order, so a single-key expectation is also satisfied by an object that
-	// contains that key.
 	if strings.HasPrefix(want, "{") {
 		key := strings.TrimSuffix(strings.TrimPrefix(want, "{"), "}")
 		for _, field := range fields {
@@ -110,11 +93,6 @@ func containsField(fields []string, want string) bool {
 	return false
 }
 
-// ARGUMENTS THAT CANNOT BE READ ARE NOT PASSED THROUGH AS TEXT.
-//
-// An allow-list only protects what it can see. Arguments that do not decode as
-// an object are dropped rather than rendered, since text this file could not
-// inspect is text it cannot vouch for.
 func TestResumePromptDropsUnreadableToolCallArguments(t *testing.T) {
 	const secret = "sk-live-unparseable-9f8e7d6c"
 	events := []Event{
@@ -131,11 +109,6 @@ func TestResumePromptDropsUnreadableToolCallArguments(t *testing.T) {
 	}
 }
 
-// AND A TOOL THIS FILE HAS NEVER HEARD OF STILL KEEPS ITS PATH.
-//
-// The allow-list is by key, not by tool name, so an MCP tool or a future core
-// tool whose argument is a path or a url carries it into the resume prompt
-// without being enumerated here, while any body field it has is dropped.
 func TestResumePromptKeepsIdentityForUnknownTools(t *testing.T) {
 	const body = "large opaque payload that must not be replayed"
 	events := []Event{
@@ -152,14 +125,6 @@ func TestResumePromptKeepsIdentityForUnknownTools(t *testing.T) {
 	}
 }
 
-// AND AN ALLOW-LISTED KEY IS NOT A SAFE VALUE.
-//
-// web_fetch accepts a credential in the query string and redacts the URL it
-// reports back, so an interrupted fetch had its token dropped from the result
-// and kept verbatim in the call. This projection is what admits the call into a
-// later turn's prompt, so the token rode into the next resume or fork. The
-// identity the resumed turn actually needs is the host and path, and those
-// survive.
 func TestResumePromptRedactsCredentialsInsideRetainedValues(t *testing.T) {
 	const token = "secret-value-9f8e7d6c5b4a"
 	events := []Event{
@@ -175,7 +140,6 @@ func TestResumePromptRedactsCredentialsInsideRetainedValues(t *testing.T) {
 			t.Errorf("credential %q reached the resume prompt:\n%s", leaked, out)
 		}
 	}
-	// The non-secret identity is the whole reason calls are admitted at all.
 	for _, kept := range []string{"api.example", "/data", "page=2", "/feed"} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("URL identity %q was lost to the scrub:\n%s", kept, out)
@@ -183,8 +147,6 @@ func TestResumePromptRedactsCredentialsInsideRetainedValues(t *testing.T) {
 	}
 }
 
-// The scrub must not eat ordinary identities. A path, a glob and a query are
-// what the resumed turn navigates by, and none of them is a credential.
 func TestResumePromptKeepsOrdinaryIdentitiesThroughTheScrub(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: toolContextPayload(t, map[string]any{"role": "user", "content": "go"})},
@@ -198,20 +160,11 @@ func TestResumePromptKeepsOrdinaryIdentitiesThroughTheScrub(t *testing.T) {
 			t.Errorf("identity %q was lost to the scrub:\n%s", kept, out)
 		}
 	}
-	// Numbers are not strings and are nothing to scrub; they must survive whole.
 	if !strings.Contains(out, "40") {
 		t.Errorf("a numeric read window did not survive the scrub:\n%s", out)
 	}
 }
 
-// AND A FIELD THIS FILE HAS NEVER HEARD OF DOES NOT RIDE ALONG.
-//
-// toolResultOutcome builds its output from the fields it keeps, so an unknown
-// one cannot reach a prompt through it. The call side edited arguments in place
-// and returned every sibling key, which is the opposite contract: a producer
-// recording one more top-level field, or the same payload with no arguments at
-// all, put that field straight into the next turn. The projection names what
-// survives, so both halves now drop what they do not name.
 func TestResumePromptProjectsTopLevelToolCallFields(t *testing.T) {
 	const body = "opaque top-level payload that must not be replayed"
 	events := []Event{
@@ -219,8 +172,6 @@ func TestResumePromptProjectsTopLevelToolCallFields(t *testing.T) {
 		{Sequence: 2, Type: EventToolCall, Payload: toolContextPayload(t, map[string]any{
 			"id": "c1", "name": "write_file", "arguments": `{"path":"deploy/prod.env"}`, "rawInput": body,
 		})},
-		// The same shape with no arguments at all, which used to return the whole
-		// payload untouched.
 		{Sequence: 3, Type: EventToolCall, Payload: toolContextPayload(t, map[string]any{
 			"id": "c2", "name": "read_file", "stashedContent": body,
 		})},
@@ -233,7 +184,6 @@ func TestResumePromptProjectsTopLevelToolCallFields(t *testing.T) {
 			t.Errorf("an unnamed top-level field %q reached the resume prompt:\n%s", leaked, out)
 		}
 	}
-	// The identity itself still survives, from both calls.
 	for _, kept := range []string{"c1", "write_file", "deploy/prod.env", "c2", "read_file"} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("call identity %q was lost to the projection:\n%s", kept, out)
@@ -241,13 +191,6 @@ func TestResumePromptProjectsTopLevelToolCallFields(t *testing.T) {
 	}
 }
 
-// AND A PERMITTED KEY IS NOT PERMISSION FOR WHATEVER HANGS UNDER IT.
-//
-// The projection scrubbed strings and passed everything else through, which
-// reads as "a number is nothing to scrub" and is true of a number and not of an
-// object. MCP schemas allow object and array properties, so a whole payload can
-// arrive under a permitted key. Redacting a serialized object would not help:
-// ordinary private text has no credential shape to match.
 func TestResumePromptDropsNestedArgumentContainers(t *testing.T) {
 	const body = "private body text with no credential shape at all"
 	const token = "secret-value-9f8e7d6c5b4a"
@@ -270,7 +213,6 @@ func TestResumePromptDropsNestedArgumentContainers(t *testing.T) {
 			t.Errorf("nested argument content %q reached the resume prompt:\n%s", leaked, out)
 		}
 	}
-	// The call still says which tool ran, so a resumed turn can ask again.
 	for _, kept := range []string{"c1", "mcp_search", "c2", "web_fetch"} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("call identity %q was lost along with the container:\n%s", kept, out)
@@ -278,11 +220,6 @@ func TestResumePromptDropsNestedArgumentContainers(t *testing.T) {
 	}
 }
 
-// THE SEARCH ALIASES ARE TOOL-SPECIFIC, AND ONE OF THEM IS A TRAP.
-//
-// grep accepts `search` for its pattern and edit_file accepts the same word for
-// the text being replaced. Admitting it globally for the sake of the first would
-// replay file contents through the second.
 func TestResumePromptKeepsGrepSearchAndDropsEditSearch(t *testing.T) {
 	const oldText = "OLD FILE CONTENTS THAT MUST NOT BE REPLAYED"
 	events := []Event{
@@ -303,7 +240,6 @@ func TestResumePromptKeepsGrepSearchAndDropsEditSearch(t *testing.T) {
 	if strings.Contains(out, oldText) || strings.Contains(out, oldText[:20]) {
 		t.Errorf("edit_file replayed the text it was replacing:\n%s", out)
 	}
-	// Both calls keep the path, which is identity for either tool.
 	for _, kept := range []string{"internal/sessions", "a.go"} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("path identity %q was lost:\n%s", kept, out)
@@ -311,9 +247,6 @@ func TestResumePromptKeepsGrepSearchAndDropsEditSearch(t *testing.T) {
 	}
 }
 
-// AND THE SUPPORTED SEARCH AND WINDOW FORMS SURVIVE, not only the canonical
-// ones. A resumed turn that knows the path but not which slice was asked for
-// has half the identity and will read again.
 func TestResumePromptKeepsSupportedAliasesAndWindows(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: toolContextPayload(t, map[string]any{"role": "user", "content": "go"})},
@@ -330,9 +263,6 @@ func TestResumePromptKeepsSupportedAliasesAndWindows(t *testing.T) {
 	}
 	out := resumePrompt(t, events)
 
-	// KEY AND VALUE TOGETHER, NOT THE NUMBER ALONE. Searching for "40" finds
-	// it inside "4096", so the start_line assertion passed whether or not
-	// start_line survived at all, which is the opposite of what it claims.
 	for _, kept := range []string{
 		"src/**/*.go",
 		`"byte_offset":4096`, `"byte_limit":512`,
@@ -344,12 +274,6 @@ func TestResumePromptKeepsSupportedAliasesAndWindows(t *testing.T) {
 	}
 }
 
-// THE SHARED TABLE MUST NEVER NAME A MUTATING TOOL'S BODY ARGUMENT.
-//
-// This is the rule the grep/edit_file collision taught, kept as a test so the
-// next alias added for a search tool cannot quietly open the same door. The
-// aliases below are the ones the mutating tools accept for the content they
-// write; they belong in the per-tool table or nowhere.
 func TestIdentityKeysNeverNameAMutatingToolBodyArgument(t *testing.T) {
 	bodyAliases := map[string][]string{
 		"edit_file":   {"old_string", "old", "search", "find", "old_str", "new_string", "new", "replace", "replacement", "new_str"},
@@ -363,25 +287,11 @@ func TestIdentityKeysNeverNameAMutatingToolBodyArgument(t *testing.T) {
 			}
 		}
 	}
-	// The per-tool table is where an ambiguous name belongs, and grep's use of
-	// `search` is the case that proves the mechanism is wired.
 	if !toolCallIdentityKeysByTool["grep"]["search"] {
 		t.Error("grep lost its search alias, so an interrupted grep resumes without the pattern")
 	}
 }
 
-// THROUGH THE STORE, NOT JUST THE RENDERER.
-//
-// Every test above hands FormatExecPrompt an events slice it built in memory,
-// so none of them shows the projection still applies to events that were
-// written, reloaded and prepared by the real resume and fork paths. That is
-// where it has to hold: the leak this guards against is a later turn reading a
-// recorded call, and the recording is what makes it later.
-//
-// Includes a call the tool would have REJECTED. The agent records OnToolCall
-// before execution, so a read_file whose path is an object is persisted even
-// though the tool refuses it, and a projection that only considered
-// well-formed calls would carry it through.
 func TestPersistedToolCallsAreProjectedOnResumeAndFork(t *testing.T) {
 	const body = "private body text with no credential shape at all"
 	const token = "secret-value-9f8e7d6c5b4a"
@@ -402,7 +312,6 @@ func TestPersistedToolCallsAreProjectedOnResumeAndFork(t *testing.T) {
 			"id": "c2", "name": "edit_file",
 			"arguments": `{"path":"a.go","search":"` + oldText + `","replace":"new"}`,
 		}},
-		// Rejected by read_file, recorded anyway.
 		{Type: EventToolCall, Payload: map[string]any{
 			"id": "c3", "name": "read_file",
 			"arguments": `{"path":{"nested":"` + body + `"},"start_line":40}`,
@@ -436,7 +345,6 @@ func TestPersistedToolCallsAreProjectedOnResumeAndFork(t *testing.T) {
 					t.Errorf("%q survived persistence into the %s prompt:\n%s", leaked, mode.name, prompt)
 				}
 			}
-			// The identities that make the tail worth carrying at all.
 			for _, kept := range []string{"mcp_search", "edit_file", "read_file", "grep", "func toolCallIdentity", "internal/sessions", "a.go"} {
 				if !strings.Contains(prompt, kept) {
 					t.Errorf("identity %q was lost from the %s prompt:\n%s", kept, mode.name, prompt)
@@ -445,8 +353,6 @@ func TestPersistedToolCallsAreProjectedOnResumeAndFork(t *testing.T) {
 		})
 	}
 
-	// AND THE STORE STILL HOLDS THE ORIGINALS. The projection is a view for the
-	// prompt, not an edit to the record: /rewind and an audit read the events.
 	events, err := store.ReadEvents(session.SessionID)
 	if err != nil {
 		t.Fatal(err)

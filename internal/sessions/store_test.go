@@ -97,7 +97,6 @@ func TestReadEventsToleratesTornTail(t *testing.T) {
 			t.Fatalf("AppendEvent: %v", err)
 		}
 	}
-	// Simulate a crash mid-append: a truncated final JSON line.
 	file, err := os.OpenFile(store.eventsPath(session.SessionID), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatalf("open events: %v", err)
@@ -127,8 +126,6 @@ func TestReadEventsFailsOnMidFileCorruption(t *testing.T) {
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{Type: EventMessage, Payload: map[string]any{"content": "ok"}}); err != nil {
 		t.Fatalf("AppendEvent: %v", err)
 	}
-	// A corrupt line BEFORE a later valid line is real corruption, not a torn
-	// tail, and must still fail loudly.
 	file, err := os.OpenFile(store.eventsPath(session.SessionID), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatalf("open events: %v", err)
@@ -228,8 +225,6 @@ func TestStoreForkSkipsUsageEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadEvents returned error: %v", err)
 	}
-	// Usage accounting must NOT be copied (else parent + fork double-count); the
-	// message is copied and the fork marker is appended.
 	got := []EventType{}
 	for _, event := range events {
 		if event.Type == EventUsage {
@@ -385,8 +380,6 @@ func TestListAndLatestResumableExcludeSubRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse start time: %v", err)
 	}
-	// Advancing clock: each created session is strictly newer than the last, so
-	// LatestResumable is deterministic regardless of how often Create reads Now.
 	clock := func() time.Time {
 		at = at.Add(time.Second)
 		return at
@@ -405,9 +398,9 @@ func TestListAndLatestResumableExcludeSubRuns(t *testing.T) {
 	mk(SessionKindChild, "child-1")
 	mk(SessionKindSpecDraft, "spec-draft-1")
 	mk(SessionKindSpecImpl, "spec-impl-1")
-	newestResumable := mk("", "conversation-2") // newest standalone conversation
-	mk(SessionKindChild, "child-2")             // newer overall, but a sub-run
-	mk(SessionKindSide, "side-1")               // newer overall, but non-resumable
+	newestResumable := mk("", "conversation-2")
+	mk(SessionKindChild, "child-2")
+	mk(SessionKindSide, "side-1")
 
 	resumable, err := store.ListResumable()
 	if err != nil {
@@ -610,16 +603,7 @@ func TestFormatExecPromptKeepsConversationMessagesWhenNoisyEventsFollow(t *testi
 			t.Fatalf("expected prompt to contain %q, got %q", want, prompt)
 		}
 	}
-	// The tool results here follow the last assistant answer, so they are work
-	// nothing has spoken for yet. They are carried on purpose: that is the whole
-	// of what an interrupted turn leaves behind (#913). The property this test
-	// was written for (#460) is that CONVERSATION survives a noisy turn, and the
-	// assertions above still hold it.
-	// The tool results here follow the last assistant answer, so they are work
-	// nothing has spoken for yet, and an interrupted turn leaves exactly this
-	// behind (#913). Their IDENTITY is carried; their OUTPUT is not, because the
-	// call beside them already names what was touched and the body is the part
-	// that can carry file contents into a later prompt.
+	// Regression coverage for #913 (interrupted turn) and #460 (conversation survives noisy turns).
 	if !strings.Contains(prompt, "tool_result: read_file") {
 		t.Fatalf("expected unanswered tool work to be named, got %q", prompt)
 	}
@@ -631,11 +615,6 @@ func TestFormatExecPromptKeepsConversationMessagesWhenNoisyEventsFollow(t *testi
 	}
 }
 
-// AND WORK THE ASSISTANT ALREADY SPOKE FOR STAYS FILTERED.
-//
-// The counterpart to the case above, and what keeps that one from being
-// satisfied by carrying every tool event ever recorded. Once an answer describes
-// the work, repeating the raw results adds length and no information.
 func TestFormatExecPromptOmitsToolWorkAnAnswerAlreadyCovers(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: json.RawMessage(`{"role":"user","content":"first user request"}`)},
@@ -726,12 +705,8 @@ func TestFormatExecPromptTruncatesConversationMessagesAfterFilteringNoise(t *tes
 	}
 }
 
-// A truncation cut at a raw byte offset can land in the middle of a
-// multi-byte UTF-8 rune (e.g. CJK text), embedding invalid UTF-8 into the
-// exec prompt. The per-event head+tail cut must back off to a rune boundary
-// instead.
 func TestFormatExecPromptTruncatesCJKOnRuneBoundary(t *testing.T) {
-	content := strings.Repeat("中文", 1000) // 6000 bytes of 3-byte runes, over the 2 KiB event budget
+	content := strings.Repeat("中文", 1000)
 	prompt := FormatExecPrompt("continue", PreparedExec{
 		Mode:    ModeResume,
 		Session: Metadata{SessionID: "rune"},
@@ -911,9 +886,6 @@ func TestEnsureSpecImplementationReusesExistingPromptSession(t *testing.T) {
 
 func TestTreeMissingRootReturnsNotFoundError(t *testing.T) {
 	store := NewStore(StoreOptions{RootDir: t.TempDir(), Now: fixedClock("2026-06-04T11:45:00Z")})
-	// A syntactically valid but non-existent root must yield a not-found error, not
-	// panic: store.Get returns (nil, nil) for a missing session, so Tree must guard
-	// the nil before dereferencing it.
 	if _, err := store.Tree("missingroot"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("Tree on a missing root = %v, want a not-found error", err)
 	}
@@ -956,9 +928,6 @@ func TestWriteFileSyncRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	// Windows does not honor Unix permission bits: Go reports 0o666 for a writable
-	// file regardless of the mode passed to OpenFile, so only assert the exact perm
-	// where the filesystem actually enforces it.
 	if runtime.GOOS != "windows" {
 		if perm := info.Mode().Perm(); perm != 0o600 {
 			t.Fatalf("perm = %o, want 600", perm)

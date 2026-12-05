@@ -22,8 +22,6 @@ func resetWarmMic(t *testing.T) {
 	t.Cleanup(clear)
 }
 
-// TestWarmMicrophoneIsTakenOver: the warmed stream is the one the next
-// recording gets, it is opened once, and it is handed over only once.
 func TestWarmMicrophoneIsTakenOver(t *testing.T) {
 	resetWarmMic(t)
 	fake := &fakeWarmStream{}
@@ -58,8 +56,6 @@ func TestWarmMicrophoneIsTakenOver(t *testing.T) {
 	}
 }
 
-// TestWarmMicrophoneSkipsProgramCapture: platforms that record through an
-// external program, and a failed open, leave nothing warmed.
 func TestWarmMicrophoneSkipsProgramCapture(t *testing.T) {
 	resetWarmMic(t)
 	opens := 0

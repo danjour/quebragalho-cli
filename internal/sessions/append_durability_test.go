@@ -10,17 +10,6 @@ import (
 	"time"
 )
 
-// Durability contract for the normal AppendEvent path: at most 1 fsync per
-// event (the events.jsonl one). metadata.json is no longer rewritten on every
-// event; its derived fields (EventCount, UpdatedAt, LastEventType) are
-// reconciled from events.jsonl on Get/List instead. This keeps the crash
-// recovery guarantee — every acknowledged event is in the fsync'd log, and the
-// hot path never touches metadata.json (so it can never surface torn after a
-// power loss) — without changing the on-disk file format.
-
-// Only the first append (the 0->1 transition) may rewrite metadata.json, with
-// full durability; later appends must not touch it: the only fsync on the
-// steady-state path is the events.jsonl one.
 func TestAppendEventLeavesMetadataFileUntouched(t *testing.T) {
 	store := seqTestStore(t)
 	session, err := store.Create(CreateInput{SessionID: "qg_fsync_1", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
@@ -63,10 +52,6 @@ func TestAppendEventLeavesMetadataFileUntouched(t *testing.T) {
 	}
 }
 
-// The 0->1 transition persists EventCount/UpdatedAt/LastEventType to disk with
-// full durability. The on-disk EventCount > 0 is what tells resume paths that
-// the session is populated, so a missing events.jsonl is rejected instead of
-// silently resumed as empty (see TestACPResumeRejectsMissingPopulatedEventLog).
 func TestFirstAppendPersistsPopulatedMarkerToDisk(t *testing.T) {
 	store := seqTestStore(t)
 	session, err := store.Create(CreateInput{SessionID: "qg_fsync_5", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
@@ -77,8 +62,6 @@ func TestFirstAppendPersistsPopulatedMarkerToDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Read the raw file, bypassing the read-path reconciliation: the marker
-	// must be durable on disk, not just derived.
 	raw, err := store.readMetadata(session.SessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -94,9 +77,6 @@ func TestFirstAppendPersistsPopulatedMarkerToDisk(t *testing.T) {
 	}
 }
 
-// Get must reconcile the derived counters from the log when metadata.json is
-// stale (the normal state after the fix, or the crash window between the
-// append and the metadata write in the old layout).
 func TestGetReconcilesDerivedCountersFromLog(t *testing.T) {
 	store := seqTestStore(t)
 	session, err := store.Create(CreateInput{SessionID: "qg_fsync_2", Title: "titulo", Cwd: "/repo", ModelID: "m", Provider: "p"})
@@ -111,7 +91,6 @@ func TestGetReconcilesDerivedCountersFromLog(t *testing.T) {
 		}
 	}
 
-	// Simulate stale metadata: zeroed EventCount and creation-time UpdatedAt.
 	meta, err := store.readMetadata(session.SessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +126,6 @@ func TestGetReconcilesDerivedCountersFromLog(t *testing.T) {
 	}
 }
 
-// List must order by the activity derived from the log, not by the UpdatedAt
-// frozen in metadata.json.
 func TestListReflectsDerivedActivity(t *testing.T) {
 	base, err := time.Parse(time.RFC3339, "2026-06-04T10:00:00Z")
 	if err != nil {
@@ -186,8 +163,6 @@ func TestListReflectsDerivedActivity(t *testing.T) {
 	}
 }
 
-// Appends create no new files in the session directory (format compatibility:
-// old versions keep opening sessions written by new versions).
 func TestSessionDirLayoutStableAfterAppends(t *testing.T) {
 	store := seqTestStore(t)
 	session, err := store.Create(CreateInput{SessionID: "qg_fsync_3", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
@@ -211,8 +186,6 @@ func TestSessionDirLayoutStableAfterAppends(t *testing.T) {
 	}
 }
 
-// The file format does not change: metadata.json keeps the known keys and
-// every events.jsonl line carries the required fields.
 func TestSessionFileFormatUnchanged(t *testing.T) {
 	store := seqTestStore(t)
 	session, err := store.Create(CreateInput{SessionID: "qg_fsync_4", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})

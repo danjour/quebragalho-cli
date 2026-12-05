@@ -6,14 +6,6 @@ import (
 	"testing"
 )
 
-// TestLocalTranscribeRealBinary exercises the full local batch path against a
-// REAL sherpa-onnx-offline binary and model — the manual smoke test §14 calls
-// out as not CI-able. Skipped unless both env vars point at a real install:
-//
-//	QG_STT_TEST_BINARY=/path/to/sherpa-onnx-offline \
-//	QG_STT_TEST_MODEL=/path/to/model-dir \
-//	QG_STT_TEST_WAV=/path/to/16k-mono.wav \
-//	go test ./internal/dictation/ -run TestLocalTranscribeRealBinary -v
 func TestLocalTranscribeRealBinary(t *testing.T) {
 	binary := os.Getenv("QG_STT_TEST_BINARY")
 	model := os.Getenv("QG_STT_TEST_MODEL")

@@ -17,15 +17,10 @@ const stagingDirPrefix = ".qg-stage-"
 
 const stagingDirectoryCreateAttempts = 100
 
-// openStagingDirectory is a test seam for the creation-to-open race.
 var openStagingDirectory = func(parentFD int, name string) (int, error) {
 	return unix.Openat(parentFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 }
 
-// createStagedBinary creates a private directory next to targetPath, binds that
-// directory and its parent to descriptors, and creates the staged file through
-// the directory descriptor. No later staging operation re-walks the directory
-// pathname.
 func createStagedBinary(targetPath string) (*stagedBinary, error) {
 	parentPath := filepath.Dir(targetPath)
 	parentHandle, err := os.Open(parentPath)
@@ -64,10 +59,6 @@ func createStagedBinary(targetPath string) (*stagedBinary, error) {
 	}, nil
 }
 
-// createStagingDirectory creates and stats the directory relative to the
-// already-open installation directory. POSIX has no mkdir-and-open primitive,
-// so openAndVerifyStagingDirectory additionally verifies that the entry still
-// names this object and is a private directory owned by this effective user.
 func createStagingDirectory(parent *os.File) (string, unix.Stat_t, error) {
 	for attempt := 0; attempt < stagingDirectoryCreateAttempts; attempt++ {
 		var random [16]byte
@@ -83,12 +74,6 @@ func createStagingDirectory(parent *os.File) (string, unix.Stat_t, error) {
 		}
 		var created unix.Stat_t
 		if err := unix.Fstatat(int(parent.Fd()), name, &created, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			// Nothing else knows this name yet, so a failure here would otherwise
-			// leave an empty .qg-stage-* directory behind for good. Removing it
-			// with rmdir semantics is safe without a prior identity check: the name
-			// was minted from fresh randomness moments ago, and rmdir refuses
-			// anything that is not an empty directory, so the worst an entry
-			// substituted in that window can do is make this call fail.
 			_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
 			return "", unix.Stat_t{}, err
 		}
@@ -119,9 +104,6 @@ func openAndVerifyStagingDirectory(parent *os.File, name string, createdStat uni
 	return handle, nil
 }
 
-// removeStagingDirectoryIfSame removes only the empty directory entry observed
-// after creation. It never follows the entry or recursively removes contents;
-// a substituted or non-empty directory is preserved.
 func removeStagingDirectoryIfSame(parent *os.File, name string, createdStat unix.Stat_t) {
 	var current unix.Stat_t
 	if err := unix.Fstatat(int(parent.Fd()), name, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
@@ -133,10 +115,6 @@ func removeStagingDirectoryIfSame(parent *os.File, name string, createdStat unix
 	_ = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
 }
 
-// createStagingFileAt creates name inside the directory dir is bound to.
-// O_EXCL refuses any pre-existing entry — including a dangling symlink, which
-// POSIX guarantees is not resolved — and O_NOFOLLOW refuses a symlink at the
-// final component, so neither can redirect the verified bytes elsewhere.
 func createStagingFileAt(dir *os.File, name string, displayPath string) (*os.File, error) {
 	fd, err := unix.Openat(
 		int(dir.Fd()),
@@ -190,13 +168,8 @@ func (staged *stagedBinary) verifyStagedIdentity() error {
 	return nil
 }
 
-// discardOpenObject has nothing to do here: discardPaths already removes the
-// staged child through the descriptor bound to the private staging directory,
-// which no other principal can write, so there is no pathname handoff to close.
 func (staged *stagedBinary) discardOpenObject() {}
 
-// discardPaths removes the child through the bound directory descriptor and
-// removes the directory only while its original parent entry still names it.
 func (staged *stagedBinary) discardPaths() {
 	if staged.dirHandle != nil && !staged.promoted {
 		_ = unix.Unlinkat(int(staged.dirHandle.Fd()), filepath.Base(staged.path), 0)

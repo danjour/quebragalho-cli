@@ -15,22 +15,12 @@ import (
 	"time"
 )
 
-// Recorder captures microphone audio. Start/Stop is the batch path (used on
-// Termux, and as the fallback everywhere); StartStreaming is the desktop-only
-// continuous-PCM path.
 type Recorder interface {
 	Start() error
-	// Stop ends a batch recording and returns the recorded audio bytes (WAV on
-	// desktop, M4A on Termux — SniffFormat distinguishes them).
 	Stop() ([]byte, error)
-	// StartStreaming begins continuous capture of raw little-endian PCM16 mono
-	// at the configured sample rate. Chunks arrive on the channel in ~50ms
-	// units; the channel closes when capture ends (stop called, max duration
-	// hit, or trailing-silence auto-stop). stop is idempotent.
 	StartStreaming() (chunks <-chan []byte, stop func() error, err error)
 }
 
-// Platform selects the audio-capture toolchain (§9 of the design doc).
 type Platform string
 
 const (
@@ -41,9 +31,6 @@ const (
 	PlatformUnsupported Platform = ""
 )
 
-// DetectPlatform picks the capture toolchain for the current host. Termux is
-// detected by its environment (it reports GOOS=linux/android): TERMUX_VERSION
-// is exported to every Termux shell, and PREFIX carries the app package path.
 func DetectPlatform() Platform {
 	if os.Getenv("TERMUX_VERSION") != "" || strings.Contains(os.Getenv("PREFIX"), "com.termux") {
 		return PlatformTermux
@@ -59,9 +46,6 @@ func DetectPlatform() Platform {
 	return PlatformUnsupported
 }
 
-// StreamingSupported reports whether the platform's capture tool can write raw
-// PCM to stdout. Termux's termux-microphone-record requires a regular output
-// file — a hard tool limitation, so Termux is batch-only permanently.
 func (p Platform) StreamingSupported() bool {
 	switch p {
 	case PlatformLinux, PlatformDarwin, PlatformWindows:
@@ -71,17 +55,9 @@ func (p Platform) StreamingSupported() bool {
 }
 
 const (
-	// DefaultSampleRate is what the local engine and Deepgram consume.
-	// OpenAI Realtime's pcm16 requires 24kHz; its transcriber constructs the
-	// recorder accordingly.
-	DefaultSampleRate = 16000
-	// DefaultMaxDuration is the hard runaway-recording cap (§12), applied on
-	// every platform, batch and streaming. Overridable via
-	// stt.maxDurationSeconds.
+	DefaultSampleRate  = 16000
 	DefaultMaxDuration = 5 * time.Minute
 
-	// Trailing-silence auto-stop (§9): stop ~2s after the signal falls below a
-	// 3% amplitude threshold — SoX's own `silence 1 0.1 3% 1 2.0 3%` numbers.
 	silenceThresholdPct = 3
 	silenceHold         = 2 * time.Second
 
@@ -89,26 +65,17 @@ const (
 	stopGrace     = 3 * time.Second
 )
 
-// RecorderOptions configures a Recorder. Zero values pick sensible defaults.
 type RecorderOptions struct {
-	Platform        Platform
-	SampleRate      int
-	MaxDuration     time.Duration
-	SilenceAutoStop bool
-	// WindowsAudioDevice is the dshow capture device name; auto-detected from
-	// `ffmpeg -list_devices` when empty.
+	Platform           Platform
+	SampleRate         int
+	MaxDuration        time.Duration
+	SilenceAutoStop    bool
 	WindowsAudioDevice string
 
-	// Test seams (unexported): fake the OS boundary, mirroring how
-	// internal/lsp/manager_test.go stubs serverStarter.
-	starter   processStarter
-	runOutput commandOutputRunner
-	tempDir   func() (string, error)
-	now       func() time.Time
-	// openMic opens the in-process microphone on platforms that have one
-	// (macOS, Windows). forceProgram is the QG_STT_CAPTURE=program escape
-	// hatch, forcing the external-program path everywhere. lookPath probes
-	// for the fallback capture program.
+	starter      processStarter
+	runOutput    commandOutputRunner
+	tempDir      func() (string, error)
+	now          func() time.Time
 	openMic      func(sampleRate int) (micStream, error)
 	forceProgram bool
 	lookPath     func(string) (string, error)
@@ -148,8 +115,6 @@ func (o RecorderOptions) withDefaults() RecorderOptions {
 	return o
 }
 
-// NewRecorder builds the platform recorder. Construction is cheap and
-// side-effect free; tools are only exec'd on Start/StartStreaming.
 func NewRecorder(opts RecorderOptions) Recorder {
 	o := opts.withDefaults()
 	return &recorder{opts: o}
@@ -162,12 +127,9 @@ type recorder struct {
 	proc      processHandle
 	filePath  string
 	recording bool
-	// native is non-nil while a native-microphone batch recording is open:
-	// the reader goroutine owns nb.pcm until nb.done closes.
-	native *nativeBatch
+	native    *nativeBatch
 }
 
-// nativeBatch is an in-progress native-microphone batch recording.
 type nativeBatch struct {
 	stream micStream
 	done   chan struct{}
@@ -176,7 +138,6 @@ type nativeBatch struct {
 
 var errAlreadyRecording = errors.New("a recording is already in progress")
 
-// Start begins a batch (record-to-file) capture.
 func (r *recorder) Start() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -187,10 +148,6 @@ func (r *recorder) Start() error {
 		return fmt.Errorf("dictation is not supported on %s", runtime.GOOS)
 	}
 
-	// macOS and Windows (without a named FFmpeg device) record through the
-	// system audio API from inside the QG binary — no external program. On
-	// failure with the program installed, fall through to today's program
-	// path; with no program, report the microphone itself.
 	if r.opts.useNativeMic() {
 		if stream, err := r.opts.openMic(r.opts.SampleRate); err == nil {
 			nb := &nativeBatch{stream: stream, done: make(chan struct{})}
@@ -219,9 +176,6 @@ func (r *recorder) Start() error {
 	_ = tmp.Close()
 
 	if r.opts.Platform == PlatformTermux {
-		// termux-microphone-record starts the recording in the Termux:API
-		// companion app and exits immediately; there is no long-lived process
-		// to hold. Stop is a separate `-q` invocation.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		out, err := r.opts.runOutput(ctx, captureTool(r.opts.Platform),
@@ -251,8 +205,6 @@ func (r *recorder) Start() error {
 	return nil
 }
 
-// Stop ends a batch capture, reads the recorded file, deletes it, and returns
-// the audio bytes.
 func (r *recorder) Stop() ([]byte, error) {
 	r.mu.Lock()
 	if !r.recording {
@@ -272,11 +224,6 @@ func (r *recorder) Stop() ([]byte, error) {
 		return encodeWAV(nb.pcm, rate), nil
 	}
 	proc, path := r.proc, r.filePath
-	// Termux: Start's termux-microphone-record branch leaves r.proc nil because
-	// there's no long-lived process to hold (Stop is a separate `-q` invocation
-	// via runOutput). Treat that as legitimate; only reject a nil proc that
-	// came from StartStreaming (which owns its process via the returned
-	// closure).
 	if proc == nil && r.opts.Platform != PlatformTermux {
 		r.mu.Unlock()
 		return nil, errors.New("recording was started with StartStreaming; call the stop closure returned from StartStreaming instead of Stop()")
@@ -297,8 +244,6 @@ func (r *recorder) Stop() ([]byte, error) {
 	if err := proc.StopGracefully(); err != nil {
 		_ = proc.Kill()
 	}
-	// A signal-terminated capture tool reports a non-zero exit — expected, not
-	// an error. The recorded file's contents are the real success signal.
 	_ = waitWithTimeout(proc, stopGrace)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -310,10 +255,6 @@ func (r *recorder) Stop() ([]byte, error) {
 	return data, nil
 }
 
-// accumulateNativeBatch drains a native microphone stream into memory for a
-// batch recording, bounded by the max duration, ending after the same
-// trailing silence as the streaming path when SilenceAutoStop is set. It owns
-// nb.pcm until it closes nb.done.
 func accumulateNativeBatch(opts RecorderOptions, stream micStream, nb *nativeBatch) {
 	defer close(nb.done)
 	chunkBytes := chunkSizeBytes(opts.SampleRate)
@@ -351,10 +292,6 @@ func accumulateNativeBatch(opts RecorderOptions, stream micStream, nb *nativeBat
 	nb.pcm = pcm
 }
 
-// pumpPCMToChunks moves fixed-size chunks from any PCM16 source (a capture
-// process's stdout or a native microphone stream) to chunks with the §12
-// safety nets: a hard max-duration cap and Go-side trailing-silence
-// auto-stop. requestStop ends the capture; the caller's stop owns teardown.
 func pumpPCMToChunks(opts RecorderOptions, src io.Reader, chunkBytes int, chunks chan<- []byte, done <-chan struct{}, requestStop func()) {
 	threshold := int16(32767 * silenceThresholdPct / 100)
 	silentChunks, speechSeen := 0, false
@@ -387,8 +324,6 @@ func pumpPCMToChunks(opts RecorderOptions, src io.Reader, chunkBytes int, chunks
 	}
 }
 
-// serveStream serves StartStreaming from any PCM16 source. The caller holds
-// r.mu; closeSrc releases whatever the source holds (process or device).
 func (r *recorder) serveStream(src io.Reader, closeSrc func()) (<-chan []byte, func() error, error) {
 	r.recording = true
 
@@ -407,26 +342,17 @@ func (r *recorder) serveStream(src io.Reader, closeSrc func()) (<-chan []byte, f
 		return nil
 	}
 
-	// Max-duration cap: streaming has no tool-side -d/-t equivalent that also
-	// flushes stdout cleanly everywhere, so the cap runs on our side of the pipe.
 	capTimer := time.AfterFunc(r.opts.MaxDuration, func() { _ = stop() })
 
 	go func() {
 		defer close(chunks)
 		defer capTimer.Stop()
-		// Tear down on ANY exit — including the capture source ending on its own
-		// (EOF/crash), which the loop below returns on without going through an
-		// explicit stop(). stop() is idempotent (sync.Once), so this is safe even
-		// when the session was already stopped externally; it clears r.recording and
-		// releases the source so a self-terminating device doesn't wedge the recorder.
 		defer func() { _ = stop() }()
 		pumpPCMToChunks(r.opts, src, chunkBytes, chunks, done, func() { _ = stop() })
 	}()
 	return chunks, stop, nil
 }
 
-// readRecordingWithRetry reads the Termux recording, retrying briefly: the
-// companion app finalizes the file asynchronously after `-q` returns.
 func readRecordingWithRetry(path string, now func() time.Time) ([]byte, error) {
 	deadline := now().Add(2 * time.Second)
 	for {
@@ -444,9 +370,6 @@ func readRecordingWithRetry(path string, now func() time.Time) ([]byte, error) {
 	}
 }
 
-// batchCommand builds the record-to-file argv for desktop platforms (§9).
-// The max-duration cap is enforced by the tool itself so a runaway recording
-// ends even if QG never calls Stop.
 func batchCommand(opts RecorderOptions, path string) (commandSpec, error) {
 	rate := strconv.Itoa(opts.SampleRate)
 	maxSec := strconv.Itoa(maxSeconds(opts.MaxDuration))
@@ -459,9 +382,6 @@ func batchCommand(opts RecorderOptions, path string) (commandSpec, error) {
 	case PlatformDarwin:
 		args := []string{"-q", "-d", "-r", rate, "-c", "1", "-b", "16", "-e", "signed-integer", path, "trim", "0", maxSec}
 		if opts.SilenceAutoStop {
-			// SoX's built-in trailing-silence auto-stop: end ~2s after the
-			// signal falls below 3% amplitude. A backstop for a forgotten
-			// manual stop, not VAD — recording still starts on an explicit key.
 			args = append(args, "silence", "1", "0.1", "3%", "1", "2.0", "3%")
 		}
 		return commandSpec{name: captureTool(opts.Platform), args: args}, nil
@@ -484,9 +404,6 @@ func batchCommand(opts RecorderOptions, path string) (commandSpec, error) {
 	return commandSpec{}, fmt.Errorf("no batch capture tool for platform %q", opts.Platform)
 }
 
-// streamCommand builds the raw-PCM-to-stdout argv for desktop platforms (§9).
-// Same tools as batch, invoked with their stdout flag — Termux has no stdout
-// mode, which is why it is batch-only.
 func streamCommand(opts RecorderOptions) (commandSpec, error) {
 	rate := strconv.Itoa(opts.SampleRate)
 	switch opts.Platform {
@@ -522,9 +439,6 @@ func streamCommand(opts RecorderOptions) (commandSpec, error) {
 	return commandSpec{}, fmt.Errorf("streaming capture is not supported on platform %q", opts.Platform)
 }
 
-// StartStreaming begins continuous PCM capture with the §12 safety nets: a
-// hard max-duration cap and Go-side trailing-silence auto-stop (the streaming
-// analog of SoX's silence effect — we see the samples, so we measure them).
 func (r *recorder) StartStreaming() (<-chan []byte, func() error, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -537,7 +451,6 @@ func (r *recorder) StartStreaming() (<-chan []byte, func() error, error) {
 		} else if _, lookErr := r.opts.lookPath(captureTool(r.opts.Platform)); lookErr != nil {
 			return nil, nil, nativeMicSetupError(err)
 		}
-		// Fall through to the external-program path.
 	}
 	spec, err := streamCommand(r.opts)
 	if err != nil {
@@ -560,14 +473,10 @@ func (r *recorder) StartStreaming() (<-chan []byte, func() error, error) {
 	})
 }
 
-// chunkSizeBytes is 50ms of PCM16 mono at the given rate — small chunks mean
-// faster time-to-first-partial (§6a).
 func chunkSizeBytes(sampleRate int) int {
 	return sampleRate * 2 / int(time.Second/chunkInterval)
 }
 
-// readFullOrEOF fills buf from r, returning what it read and any terminal
-// error. A short final read (pipe closing mid-chunk) still returns its bytes.
 func readFullOrEOF(r interface{ Read([]byte) (int, error) }, buf []byte) (int, error) {
 	total := 0
 	for total < len(buf) {
@@ -580,7 +489,6 @@ func readFullOrEOF(r interface{ Read([]byte) (int, error) }, buf []byte) (int, e
 	return total, nil
 }
 
-// chunkPeak returns the loudest absolute sample in a little-endian PCM16 chunk.
 func chunkPeak(chunk []byte) int16 {
 	var peak int16
 	for i := 0; i+1 < len(chunk); i += 2 {
@@ -598,18 +506,11 @@ func chunkPeak(chunk []byte) int16 {
 	return peak
 }
 
-// levelFloorDB and levelCeilDB bound the RMS→meter mapping. Speech RMS is small
-// (roughly -45 dBFS quiet to -15 dBFS loud), so a LINEAR scale barely moves the
-// bars — a dB (logarithmic) scale, like real audio meters, is what makes normal
-// speech span the meter.
 const (
-	levelFloorDB = -50.0 // ≈ near-silence → empty
-	levelCeilDB  = -15.0 // loud speech → full
+	levelFloorDB = -50.0
+	levelCeilDB  = -15.0
 )
 
-// ChunkLevel returns a perceptual 0..1 loudness for a little-endian PCM16 chunk,
-// driving the live recording waveform from the actual microphone input. It uses
-// an RMS→dBFS→linear mapping over [levelFloorDB, levelCeilDB].
 func ChunkLevel(chunk []byte) float64 {
 	var sumSq float64
 	n := 0
@@ -626,7 +527,7 @@ func ChunkLevel(chunk []byte) float64 {
 	if rms <= 0 {
 		return 0
 	}
-	db := 20 * math.Log10(rms) // dBFS (negative)
+	db := 20 * math.Log10(rms)
 	level := (db - levelFloorDB) / (levelCeilDB - levelFloorDB)
 	if level < 0 {
 		level = 0
@@ -645,15 +546,10 @@ func maxSeconds(d time.Duration) int {
 	return sec
 }
 
-// detectWindowsAudioDevice picks the first dshow audio capture device from
-// `ffmpeg -list_devices`. dshow has no "default" alias, so a concrete device
-// name is required; stt.windowsAudioDevice overrides the auto-pick.
 func detectWindowsAudioDevice(runOutput commandOutputRunner) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, _ := runOutput(ctx, "ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
-	// Listing always "fails" (dummy isn't a real input); the device table is
-	// in the output regardless. Lines look like: [dshow @ ...] "Mic name" (audio)
 	for _, line := range strings.Split(string(out), "\n") {
 		if !strings.Contains(line, "(audio)") {
 			continue
@@ -675,9 +571,6 @@ func detectWindowsAudioDevice(runOutput commandOutputRunner) (string, error) {
 	}
 }
 
-// startError maps a failed capture-tool launch to setup guidance: a missing
-// binary is an expected unconfigured state (matching internal/lsp's
-// missing-server philosophy), not an internal error.
 func startError(tool string, platform Platform, err error, output []byte) error {
 	if errors.Is(err, exec.ErrNotFound) {
 		return &SetupError{Tool: tool, Hint: installHint(platform)}
@@ -702,9 +595,6 @@ func installHint(platform Platform) string {
 	return "ditado não é suportado nesta plataforma"
 }
 
-// captureTool names the executable this platform records with. Batch and
-// streaming share the tool; Termux uses its companion-app command. One table
-// only — batchCommand, streamCommand and CheckCaptureTool all derive from it.
 func captureTool(platform Platform) string {
 	switch platform {
 	case PlatformLinux:
@@ -719,13 +609,6 @@ func captureTool(platform Platform) string {
 	return ""
 }
 
-// CheckCaptureTool reports whether this platform's capture program is
-// installed — a preflight the interface runs before the first recording, so a
-// missing tool surfaces as guidance instead of a failed take. macOS and
-// Windows record through the system audio API from inside the QG binary, so
-// nothing needs to be installed there; QG_STT_CAPTURE=program restores the
-// program check on every platform. A missing tool returns the same
-// *SetupError a failed recording returns today.
 func CheckCaptureTool(platform Platform, lookPath func(string) (string, error)) error {
 	if os.Getenv("QG_STT_CAPTURE") != "program" &&
 		(platform == PlatformDarwin || platform == PlatformWindows) {

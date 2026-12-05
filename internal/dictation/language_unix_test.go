@@ -54,8 +54,6 @@ func TestDictationLanguageFallsBackToSystem(t *testing.T) {
 	}
 }
 
-// TestSystemLanguageOSSettingBeatsLANG: the OS language wins over LANG (which
-// terminals set to en_US by default) but not over an explicit LC_ALL.
 func TestSystemLanguageOSSettingBeatsLANG(t *testing.T) {
 	old, oldOS := localeEnv, osPreferredLanguage
 	defer func() { localeEnv, osPreferredLanguage = old, oldOS }()

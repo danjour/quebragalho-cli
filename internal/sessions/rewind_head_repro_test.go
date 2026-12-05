@@ -9,14 +9,6 @@ import (
 	"testing"
 )
 
-// Rewind/truncate repro tests for the concrete checkpoint defects (commit A):
-// M5 (checkpoint + rewind). They run against the untouched dev code and the
-// defect tests MUST FAIL here (see report); the characterization tests MUST
-// PASS before and after the fix without edits.
-
-// Defect (a): truncateEventsLocked does not recalculate LastEventType after
-// cutting the log. After truncating back to the first event, metadata must
-// describe the kept head, not the truncated tail.
 func TestTruncateRecalculatesLastEventType(t *testing.T) {
 	store, _ := newCkStore(t)
 	first, err := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{"i": 0}})
@@ -44,13 +36,6 @@ func TestTruncateRecalculatesLastEventType(t *testing.T) {
 	}
 }
 
-// Defect (b): EventCount becomes a count, not the last kept Sequence.
-// Reachability of a gapped log via a real production path: a crash (kill -9)
-// between the truncate's events-file rewrite and its metadata rewrite leaves
-// metadata.EventCount STALE-HIGH; the next append then derives its sequence
-// from max(metadata+1, logTail+1) and leaves a benign gap. This is the exact
-// scenario blessed by TestAppendWithStaleHighMetadataLeavesGapNotDuplicate
-// ("e.g. an interrupted truncate").
 func TestTruncateEventCountIsLastSequenceWithGap(t *testing.T) {
 	store, _ := newCkStore(t)
 	if _, err := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{"i": 0}}); err != nil {
@@ -59,8 +44,6 @@ func TestTruncateEventCountIsLastSequenceWithGap(t *testing.T) {
 	if _, err := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{"i": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate the crash: interrupted truncate left metadata high while the
-	// log only has 1,2.
 	meta, err := store.readMetadata("s")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +59,6 @@ func TestTruncateEventCountIsLastSequenceWithGap(t *testing.T) {
 	if gapped.Sequence != 6 {
 		t.Fatalf("precondition: expected log-derived sequence 6 (gap 3-5), got %d", gapped.Sequence)
 	}
-	// Keep everything through the gapped head: 3 events kept, last Sequence 6.
 	if err := store.TruncateEvents("s", gapped.Sequence); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +74,6 @@ func TestTruncateEventCountIsLastSequenceWithGap(t *testing.T) {
 	}
 }
 
-// Defect (d): a CheckpointFile with no Blob/Absent/Skipped matches no restore
-// branch and is a silent success (neither restored nor reported).
 func TestRestoreReportsInvalidCheckpointFile(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, err := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
@@ -129,10 +109,6 @@ func TestRestoreReportsInvalidCheckpointFile(t *testing.T) {
 	}
 }
 
-// Regression: ApplyRewind must keep Sequence and deterministic event IDs
-// (sess:seq) strictly monotonic above any truncated event, without changing
-// the on-disk JSON schema. Stale pre-rewind EventRefs (ID + Sequence + Type)
-// must never resolve to post-rewind events.
 func TestRewindDoesNotReuseSequenceOrID(t *testing.T) {
 	store, _ := newCkStore(t)
 	if _, err := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{"v": "one"}}); err != nil {
@@ -186,7 +162,6 @@ func TestRewindDoesNotReuseSequenceOrID(t *testing.T) {
 		t.Fatalf("unexpected post-rewind sequence layout: events=%+v nextMsg=%+v", events, nextMsg)
 	}
 
-	// Second rewind across an already-gapped log must stay monotonic too.
 	if _, err := store.ApplyRewind("s", ws, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -215,16 +190,12 @@ func TestRewindDoesNotReuseSequenceOrID(t *testing.T) {
 	}
 }
 
-// Characterization (valid checkpoints): rewind must never delete/restore a
-// file differently than today for valid entries. Passes before and after the
-// fix WITHOUT edits: blob restores, absent deletes, skipped leaves alone,
-// outside-workspace is confined, mode 0 preserves the existing mode.
 func TestRestoreValidVariantsCharacterization(t *testing.T) {
 	cases := []struct {
 		name        string
 		setup       func(t *testing.T, store *Store, ws string, target Event)
 		path        string
-		wantContent string // "" means file must not exist
+		wantContent string
 		wantReport  func(t *testing.T, r RestoreReport)
 	}{
 		{
@@ -306,7 +277,6 @@ func TestRestoreValidVariantsCharacterization(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// Old checkpoint without Mode: Blob set, Mode 0.
 				if _, err := store.AppendEvent("s", AppendEventInput{
 					Type:    EventSessionCheckpoint,
 					Payload: CheckpointPayload{Tool: "write_file", Files: []CheckpointFile{{Path: "run.sh", Blob: hash}}},
@@ -354,10 +324,6 @@ func TestRestoreValidVariantsCharacterization(t *testing.T) {
 				t.Fatalf("content = %q, want %q", got, tc.wantContent)
 			}
 			if tc.name == "mode 0 preserves existing mode" {
-				// Unix permission bits do not exist on Windows (os.Chmod only
-				// maps the owner-write bit to read-only there), so the mode
-				// assertion is Unix-only. Content restoration above still
-				// asserts everywhere.
 				if runtime.GOOS == "windows" {
 					return
 				}
@@ -365,8 +331,6 @@ func TestRestoreValidVariantsCharacterization(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// Current behavior: mode unknown -> preserve the file's mode
-				// at restore time (0o600 as mutated above), no signal.
 				if info.Mode().Perm() != 0o600 {
 					t.Fatalf("mode = %v, want 0o600 (existing preserved)", info.Mode().Perm())
 				}

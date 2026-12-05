@@ -25,8 +25,6 @@ func budgetPrompt(t *testing.T, events []Event) string {
 	})
 }
 
-// The previous turn ended with a ~3KB answer whose question sits at the very
-// end. Resuming with "Sim" must still see that question.
 func TestBudgetLastAssistantAnswerSurvivesWhole(t *testing.T) {
 	body := strings.Repeat("lorem ipsum dolor sit amet ", 110)
 	question := "E no fim, voce quer que eu continue com a correcao? Responda Sim ou Nao."
@@ -47,8 +45,6 @@ func TestBudgetLastAssistantAnswerSurvivesWhole(t *testing.T) {
 	}
 }
 
-// Message lines name the role first, so a long event keeps its speaker even
-// after the head+tail cut.
 func TestBudgetRoleComesBeforeContent(t *testing.T) {
 	long := "HEAD-MARKER-ABC123 " + strings.Repeat("x", 3000) + " TAIL-MARKER-XYZ789"
 	events := []Event{
@@ -65,8 +61,6 @@ func TestBudgetRoleComesBeforeContent(t *testing.T) {
 	}
 }
 
-// A content list carries text next to binary parts: only the text reaches the
-// prompt, with no role duplication and no base64.
 func TestBudgetMessagePartsKeepTextOnly(t *testing.T) {
 	payload := mustBudgetPayload(t, map[string]any{
 		"role": "user",
@@ -90,7 +84,6 @@ func TestBudgetMessagePartsKeepTextOnly(t *testing.T) {
 	}
 }
 
-// A last answer over 24 KiB keeps head and tail with an omission marker.
 func TestBudgetHugeLastAnswerKeepsHeadAndTail(t *testing.T) {
 	head := "HEAD-KEEP-ME-111 "
 	tail := " TAIL-KEEP-ME-222 pergunta final: devo prosseguir?"
@@ -112,8 +105,6 @@ func TestBudgetHugeLastAnswerKeepsHeadAndTail(t *testing.T) {
 	}
 }
 
-// The block has a total budget: old events drop with one omission line while
-// the session's first user request stays.
 func TestBudgetTotalKeepsFirstAndOmitsOld(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: mustBudgetPayload(t, map[string]any{"role": "user", "content": "FIRST-USER-MARKER-keep-me"})},
@@ -147,9 +138,6 @@ func TestBudgetTotalKeepsFirstAndOmitsOld(t *testing.T) {
 	}
 }
 
-// Events recorded before the first user message are counted in the leading
-// gap: with the budget blown, the block stays chronological with the omission
-// line between the pins and the suffix.
 func TestBudgetPreFirstUserEventKeepsOrder(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventError, Payload: mustBudgetPayload(t, map[string]any{"message": "PRE-MARKER-01"})},
@@ -187,8 +175,6 @@ func TestBudgetPreFirstUserEventKeepsOrder(t *testing.T) {
 	}
 }
 
-// The last assistant answer survives a heavy interrupted tail: both pins are
-// kept while the budget takes the most recent events first.
 func TestBudgetLastAssistantPinnedUnderTailPressure(t *testing.T) {
 	big := "LAST-ASSISTANT-MARKER " + strings.Repeat("y", 20*1024)
 	if len(big) >= 24*1024 {
@@ -214,8 +200,6 @@ func TestBudgetLastAssistantPinnedUnderTailPressure(t *testing.T) {
 	}
 }
 
-// Past the first event that does not fit, nothing older appears: the kept
-// tail is a contiguous suffix, so the single omission line tells the truth.
 func TestBudgetSuffixStaysContiguous(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: mustBudgetPayload(t, map[string]any{"role": "user", "content": "FIRST-USER-MARKER"})},
@@ -244,8 +228,6 @@ func TestBudgetSuffixStaysContiguous(t *testing.T) {
 	}
 }
 
-// Each gap gets its own omission line with that gap's count: an event before
-// the first user message and a break inside the tail are two gaps, not one.
 func TestBudgetOmissionMarksEachGap(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventError, Payload: mustBudgetPayload(t, map[string]any{"message": "PRE-MARKER"})},

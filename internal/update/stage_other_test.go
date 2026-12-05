@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// stageAtPath drives the production staging primitive — createStagingFileAt,
-// the one createStagedBinary calls — against path by binding a descriptor to
-// its parent first. The tests below go through it rather than a path-taking
-// helper of their own so that weakening the real open flags fails them.
 func stageAtPath(path string) (*os.File, error) {
 	parent, err := os.Open(filepath.Dir(path))
 	if err != nil {
@@ -22,11 +18,7 @@ func stageAtPath(path string) (*os.File, error) {
 	return createStagingFileAt(parent, filepath.Base(path), path)
 }
 
-// TestCreateStagingFileRefusesPrecreatedHardLink is the regression test for
-// #742: a lower-privileged attacker who can write in the installation
-// directory pre-creates the staging path as a hard link to another file the
-// (possibly elevated) updater can write. Staging must fail instead of opening
-// and truncating through that link.
+// Regression test for #742: a lower-privileged attacker can write in the installation directory.
 func TestCreateStagingFileRefusesPrecreatedHardLink(t *testing.T) {
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim")
@@ -51,9 +43,7 @@ func TestCreateStagingFileRefusesPrecreatedHardLink(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileRefusesPrecreatedSymlink covers the reparse-point
-// variant of the same #742 primitive: the staging path pre-created as a
-// symlink to another writable file.
+// Symlink variant of the same #742 primitive.
 func TestCreateStagingFileRefusesPrecreatedSymlink(t *testing.T) {
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim")
@@ -78,8 +68,6 @@ func TestCreateStagingFileRefusesPrecreatedSymlink(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileSucceedsForFreshPath is the control: a path with
-// nothing pre-existing must still work normally.
 func TestCreateStagingFileSucceedsForFreshPath(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "staged")
@@ -104,11 +92,6 @@ func TestCreateStagingFileSucceedsForFreshPath(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileConcurrentRaceOnlyOneWinner exercises a race on a
-// single fixed path (installBinary normally avoids this by randomizing the
-// name, but the exclusive-creation guarantee must hold regardless): exactly
-// one concurrent caller may create the file, and the rest must fail cleanly
-// rather than silently truncate the winner's content.
 func TestCreateStagingFileConcurrentRaceOnlyOneWinner(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "staged")

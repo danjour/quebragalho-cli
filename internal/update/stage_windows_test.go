@@ -9,11 +9,7 @@ import (
 	"testing"
 )
 
-// TestCreateStagingFileRefusesPrecreatedHardLink is the regression test for
-// #742: a lower-privileged attacker who can write in the installation
-// directory pre-creates the staging path as a hard link to another file the
-// (possibly elevated) updater can write. createStagingFile must fail instead
-// of opening and truncating through that link.
+// Regression test for #742: a lower-privileged attacker can write in the installation directory.
 func TestCreateStagingFileRefusesPrecreatedHardLink(t *testing.T) {
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim")
@@ -38,10 +34,7 @@ func TestCreateStagingFileRefusesPrecreatedHardLink(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileRefusesPrecreatedSymlink covers the reparse-point
-// variant of the same #742 primitive. Creating a file symlink on Windows
-// needs SeCreateSymbolicLinkPrivilege (admin) or Developer Mode; skip rather
-// than fail where that isn't available.
+// Reparse-point variant of the same #742 primitive (file symlink on Windows).
 func TestCreateStagingFileRefusesPrecreatedSymlink(t *testing.T) {
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim")
@@ -66,8 +59,6 @@ func TestCreateStagingFileRefusesPrecreatedSymlink(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileSucceedsForFreshPath is the control: a path with
-// nothing pre-existing must still work normally.
 func TestCreateStagingFileSucceedsForFreshPath(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "staged")
@@ -92,11 +83,6 @@ func TestCreateStagingFileSucceedsForFreshPath(t *testing.T) {
 	}
 }
 
-// TestCreateStagingFileConcurrentRaceOnlyOneWinner exercises a race on a
-// single fixed path (installBinary normally avoids this by randomizing the
-// name, but the exclusive-creation guarantee must hold regardless): exactly
-// one concurrent caller may create the file, and the rest must fail cleanly
-// rather than silently truncate the winner's content.
 func TestCreateStagingFileConcurrentRaceOnlyOneWinner(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "staged")

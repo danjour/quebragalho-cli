@@ -13,30 +13,19 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
 )
 
-// CheckpointsDir is the per-session subdirectory holding content-addressed blobs.
 const CheckpointsDir = "checkpoints"
 
-const defaultMaxCheckpointBytes = 5 << 20 // 5 MiB
+const defaultMaxCheckpointBytes = 5 << 20
 
-// CheckpointFile records the before-mutation state of one workspace file.
 type CheckpointFile struct {
 	Path    string `json:"path"`
-	Blob    string `json:"blob,omitempty"`    // sha256 of prior content, "" if absent/skipped
-	Absent  bool   `json:"absent,omitempty"`  // file did not exist before (restore -> delete)
-	Skipped bool   `json:"skipped,omitempty"` // exceeded size cap; not recoverable
+	Blob    string `json:"blob,omitempty"`
+	Absent  bool   `json:"absent,omitempty"`
+	Skipped bool   `json:"skipped,omitempty"`
 	Bytes   int    `json:"bytes,omitempty"`
-	Mode    uint32 `json:"mode,omitempty"` // unix permission bits of the prior file; 0 if unknown (restore preserves existing mode)
+	Mode    uint32 `json:"mode,omitempty"`
 }
 
-// checkpointKind is the explicit sum of the variants a CheckpointFile can
-// carry on disk. The JSON shape above is unchanged (one struct with optional
-// fields, byte-identical on disk); kindOf classifies it in a single place so
-// restore never grows a silent fallthrough again.
-//
-//	invalid --report--> skipped (file untouched, path listed)
-//	skipped --skip----> skipped (file untouched, path listed)
-//	absent  --delete--> deleted (missing file is fine)
-//	blob    --restore-> restored (hash-verified content)
 type checkpointKind int
 
 const (
@@ -46,7 +35,6 @@ const (
 	checkpointBlob
 )
 
-// String names the checkpoint variant for reports and debugging.
 func (k checkpointKind) String() string {
 	switch k {
 	case checkpointAbsent:
@@ -60,9 +48,6 @@ func (k checkpointKind) String() string {
 	}
 }
 
-// kindOf classifies f without touching its JSON encoding: exactly one of
-// Blob (non-empty) / Absent / Skipped is a valid variant; anything else —
-// including the all-zero entry the producer never emits — is invalid.
 func (f CheckpointFile) kindOf() checkpointKind {
 	hasBlob := f.Blob != ""
 	switch {
@@ -77,7 +62,6 @@ func (f CheckpointFile) kindOf() checkpointKind {
 	}
 }
 
-// restoreAction is the single decision the restore loop can take for one file.
 type restoreAction int
 
 const (
@@ -87,7 +71,6 @@ const (
 	actionRestoreBlob
 )
 
-// String names the restore action for reports and debugging.
 func (a restoreAction) String() string {
 	switch a {
 	case actionSkip:
@@ -101,10 +84,6 @@ func (a restoreAction) String() string {
 	}
 }
 
-// checkpointRestoreTable is the ONLY legal kind -> action mapping. A kind
-// missing here (including out-of-range values) is refused as
-// actionReportInvalid: the file is reported, never touched, and the rewind
-// continues — an illegal transition never panics in production.
 var checkpointRestoreTable = map[checkpointKind]restoreAction{
 	checkpointBlob:    actionRestoreBlob,
 	checkpointAbsent:  actionDeleteAbsent,
@@ -112,9 +91,6 @@ var checkpointRestoreTable = map[checkpointKind]restoreAction{
 	checkpointInvalid: actionReportInvalid,
 }
 
-// transitionKind maps one checkpoint kind to its restore action. It is the
-// single owner of the kind -> action decision; unknown kinds are refused as
-// report-invalid (file untouched, rewind continues).
 func transitionKind(kind checkpointKind) restoreAction {
 	if action, ok := checkpointRestoreTable[kind]; ok {
 		return action
@@ -122,22 +98,16 @@ func transitionKind(kind checkpointKind) restoreAction {
 	return actionReportInvalid
 }
 
-// transitionCheckpointFile is the single point that maps a stored file entry
-// to its restore action.
 func transitionCheckpointFile(f CheckpointFile) (checkpointKind, restoreAction) {
 	kind := f.kindOf()
 	return kind, transitionKind(kind)
 }
 
-// CheckpointPayload is the payload of an EventSessionCheckpoint event. It indexes
-// the before-state blobs captured for one mutating tool call.
 type CheckpointPayload struct {
 	Tool  string           `json:"tool"`
 	Files []CheckpointFile `json:"files"`
 }
 
-// CheckpointsEnabled reports whether checkpoint capture is enabled (default on;
-// QG_CHECKPOINTS=0/false/no/off disables).
 func CheckpointsEnabled() bool {
 	return envbool.Parse(os.Getenv("QG_CHECKPOINTS"), true)
 }
@@ -159,10 +129,6 @@ func (store *Store) blobPath(sessionID, hash string) string {
 	return filepath.Join(store.blobsDir(sessionID), hash)
 }
 
-// CaptureToolCheckpoint snapshots the current (before-mutation) content of each
-// path and records an EventSessionCheckpoint indexing the blobs. Capture is
-// best-effort: an unreadable file is recorded as skipped rather than failing the
-// caller. Returns the appended event (or a qg Event if there was nothing to do).
 func (store *Store) CaptureToolCheckpoint(sessionID, workspaceRoot, tool string, paths []string) (Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Event{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -170,9 +136,6 @@ func (store *Store) CaptureToolCheckpoint(sessionID, workspaceRoot, tool string,
 	if !CheckpointsEnabled() || len(paths) == 0 {
 		return Event{}, nil
 	}
-	// Hold the session lock across writing the blobs AND appending the
-	// referencing event so a concurrent pruneOrphanBlobs cannot delete a blob in
-	// the gap between writeBlob and the event that references it.
 	unlock, err := store.lockSession(sessionID)
 	if err != nil {
 		return Event{}, err
@@ -186,24 +149,7 @@ func (store *Store) CaptureToolCheckpoint(sessionID, workspaceRoot, tool string,
 	return store.appendEventLocked(sessionID, AppendEventInput{Type: EventSessionCheckpoint, Payload: payload})
 }
 
-// SnapshotForCheckpoint reads and stores the before-mutation blobs for paths and
-// returns the checkpoint payload WITHOUT appending an event.
-//
-// CONTRACT: the returned payload references blobs that are ORPHAN-VULNERABLE — a
-// concurrent pruneOrphanBlobs/ApplyRewind can delete them — until the caller
-// appends an EventSessionCheckpoint carrying this payload. The caller therefore
-// MUST record that event promptly, including on cancellation paths. Prefer
-// CaptureToolCheckpoint, which writes the blobs AND appends the event atomically
-// under one session lock; use SnapshotForCheckpoint only when the event must be
-// batched IN ORDER with other session events (the TUI captures before each
-// mutating tool, batches the checkpoint with the run's other events to preserve
-// recorded ordering, and flushes them at end-of-run and on cancel).
-//
-// Returns ok=false when there is nothing to record (disabled, no paths, or no
-// capturable files).
 func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string, paths []string) (CheckpointPayload, bool) {
-	// Validate the session id (as CaptureToolCheckpoint does) so an exported caller
-	// can't route blob writes through an unexpected/invalid session path.
 	if !ValidSessionID(sessionID) {
 		return CheckpointPayload{}, false
 	}
@@ -214,10 +160,6 @@ func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string,
 	files := make([]CheckpointFile, 0, len(paths))
 	for _, rel := range paths {
 		entry := CheckpointFile{Path: rel}
-		// Confine every capture target to the workspace using the SAME guard the
-		// restore path uses (EvalSymlinks-resolved, no "../" escape). A target that
-		// does not resolve inside the workspace is Skipped — never read into a blob,
-		// and never recorded as Absent (which would delete it on rewind).
 		abs, ok := resolveWithinWorkspace(workspaceRoot, rel)
 		if !ok {
 			entry.Skipped = true
@@ -227,11 +169,8 @@ func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string,
 		info, statErr := os.Stat(abs)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
-				// Genuinely new file — restore deletes it.
 				entry.Absent = true
 			} else {
-				// Permission / IO / symlink-loop errors must NOT be rewound as a
-				// delete; record them as skipped so restore leaves the file alone.
 				entry.Skipped = true
 			}
 			files = append(files, entry)
@@ -240,8 +179,6 @@ func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string,
 		if info.IsDir() {
 			continue
 		}
-		// Compare sizes as int64 so a file larger than the cap is never silently
-		// truncated past the cap via an int overflow on a 32-bit platform.
 		if info.Size() > capBytes {
 			entry.Skipped = true
 			if info.Size() <= int64(^uint(0)>>1) {
@@ -250,8 +187,6 @@ func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string,
 			files = append(files, entry)
 			continue
 		}
-		// Record the prior permission bits so a restore can put them back (an
-		// executable script must not return as 0o644).
 		entry.Mode = uint32(info.Mode().Perm())
 		content, readErr := os.ReadFile(abs)
 		if readErr != nil {
@@ -275,8 +210,6 @@ func (store *Store) SnapshotForCheckpoint(sessionID, workspaceRoot, tool string,
 	return CheckpointPayload{Tool: tool, Files: files}, true
 }
 
-// writeBlob stores content under its sha256 (content-addressed, deduplicated) and
-// returns the hex hash. An existing blob with the same hash is left untouched.
 func (store *Store) writeBlob(sessionID string, content []byte) (string, error) {
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
@@ -286,7 +219,7 @@ func (store *Store) writeBlob(sessionID string, content []byte) (string, error) 
 	}
 	path := store.blobPath(sessionID, hash)
 	if _, err := os.Stat(path); err == nil {
-		return hash, nil // dedup: identical content already stored
+		return hash, nil
 	}
 	if err := store.writeFileAtomicSync(path, content, 0o600); err != nil {
 		return "", fmt.Errorf("write checkpoint blob: %w", err)
@@ -294,11 +227,6 @@ func (store *Store) writeBlob(sessionID string, content []byte) (string, error) 
 	return hash, nil
 }
 
-// copyBlobs copies every checkpoint blob from src into dst's blobs dir. It is
-// used by Fork so a forked session carries the parent's content-addressed blobs
-// and a rewind on the fork can restore file content. Blobs are content-addressed
-// (the filename is the sha256), so an already-present blob is left untouched.
-// A missing source blobs dir is not an error (the session had no checkpoints).
 func (store *Store) copyBlobs(srcSessionID, dstSessionID string) error {
 	srcDir := store.blobsDir(srcSessionID)
 	entries, err := os.ReadDir(srcDir)
@@ -316,7 +244,7 @@ func (store *Store) copyBlobs(srcSessionID, dstSessionID string) error {
 		}
 		dstPath := store.blobPath(dstSessionID, entry.Name())
 		if _, err := os.Stat(dstPath); err == nil {
-			continue // content-addressed: identical blob already present
+			continue
 		}
 		content, err := os.ReadFile(store.blobPath(srcSessionID, entry.Name()))
 		if err != nil {
@@ -335,10 +263,6 @@ func (store *Store) copyBlobs(srcSessionID, dstSessionID string) error {
 	return nil
 }
 
-// readBlob returns the content stored under a hash, verifying that the content
-// still hashes to the requested sha256. A mismatch (corruption/tampering) is
-// returned as an error so the caller skips the path rather than writing
-// untrusted content as truth.
 func (store *Store) readBlob(sessionID, hash string) ([]byte, error) {
 	content, err := os.ReadFile(store.blobPath(sessionID, hash))
 	if err != nil {
@@ -351,12 +275,6 @@ func (store *Store) readBlob(sessionID, hash string) ([]byte, error) {
 	return content, nil
 }
 
-// pruneOrphanBlobsLocked is the body of pruneOrphanBlobs WITHOUT acquiring the
-// session lock. The caller MUST already hold store.lockSession(sessionID).
-// Holding the lock around referencedBlobs + ReadDir + Remove is what closes the
-// race with a concurrent CaptureToolCheckpoint (which writes a blob and appends
-// the referencing event under the same lock): the prune either sees the blob
-// before it is written, or sees the event that references it — never the gap.
 func (store *Store) pruneOrphanBlobsLocked(sessionID string) (int, error) {
 	referenced, err := store.referencedBlobs(sessionID)
 	if err != nil {
@@ -404,8 +322,6 @@ func (store *Store) referencedBlobs(sessionID string) (map[string]bool, error) {
 	return refs, nil
 }
 
-// sortedCheckpointsAfter returns checkpoint events with Sequence > targetSeq,
-// newest first (so restoring applies the snapshot closest to the target last).
 func (store *Store) sortedCheckpointsAfter(sessionID string, targetSeq int) ([]Event, error) {
 	events, err := store.ReadEvents(sessionID)
 	if err != nil {

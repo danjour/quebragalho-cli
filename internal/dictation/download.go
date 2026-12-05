@@ -16,35 +16,15 @@ import (
 	"strings"
 )
 
-// Auto-download of the local engine + a default model (opt-in, behind a confirm
-// in the F9 flow). Assets come from the official k2-fsa/sherpa-onnx GitHub
-// releases and are verified against a SHA256 digest before use — the same trust
-// boundary as installing them yourself, automated. Auto-downloading a native
-// executable is a real trust decision, which is why it is opt-in and verified.
-//
-// Rather than freeze a single hardcoded version, the downloader resolves the
-// release ASSETS via the GitHub API at download time and verifies each download
-// against the API's per-asset digest — so a newer sherpa-onnx release (or
-// "latest") works with no code change. A known-good version is still the DEFAULT
-// (reproducible, smoke-tested), and for that default the resolved digest is
-// cross-checked against a pinned value so a silently-changed release is caught.
-
-// DefaultSherpaVersion is the pinned, smoke-tested release used unless
-// stt.engineVersion overrides it. "latest" or any tag also works.
 const DefaultSherpaVersion = "v1.13.3"
 
 const (
 	sherpaRepo      = "k2-fsa/sherpa-onnx"
-	modelReleaseTag = "asr-models" // rolling release the ASR models live in
+	modelReleaseTag = "asr-models"
 	modelAssetName  = "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2"
 	defaultAPIBase  = "https://api.github.com"
 )
 
-// engineAssetSuffix maps GOOS-GOARCH to the version-independent suffix of the
-// sherpa-onnx executable bundle for that platform. Matching by suffix (not a
-// full version-embedded name) is what lets any release resolve. The bundles are
-// self-contained (RPATH $ORIGIN/../lib), so the extracted bin/ executables run
-// with no library-path setup.
 var engineAssetSuffix = map[string]string{
 	"linux-amd64":   "linux-x64-shared-no-tts.tar.bz2",
 	"darwin-arm64":  "osx-arm64-shared-no-tts.tar.bz2",
@@ -52,9 +32,6 @@ var engineAssetSuffix = map[string]string{
 	"windows-amd64": "win-x64-shared-MT-Release-no-tts.tar.bz2",
 }
 
-// pinnedEngineDigest cross-checks the DefaultSherpaVersion engine assets (a
-// silently-changed pinned release is refused). Empty for non-default versions,
-// which are verified against the API digest only.
 var pinnedEngineDigest = map[string]string{
 	"linux-amd64":   "e5cbfd96f3666c25d2272d468e337764fce6a4d50ed074e4b8e5021bfd7fefc1",
 	"darwin-arm64":  "ea73233bc250019ccf1f8a16feb29460efcd3425b50cac16980bcb76281d60bf",
@@ -62,13 +39,8 @@ var pinnedEngineDigest = map[string]string{
 	"windows-amd64": "343c6c39cb4fe1880a9fb1abc8401d5174629ccbb147fca1fd53c440b2664570",
 }
 
-// pinnedModelDigest cross-checks the default Moonshine-tiny int8 model.
 const pinnedModelDigest = "d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2"
 
-// ModelVariant is a downloadable model the /stt-model picker offers, with a
-// pinned SHA256 (the model release predates GitHub's per-asset digests, so these
-// must be pinned). Batch variants use sherpa-onnx-offline; streaming variants
-// use the sherpa-onnx online file decoder wrapped in rollingTranscriber.
 type ModelVariant struct {
 	ID          string
 	Label       string
@@ -78,33 +50,13 @@ type ModelVariant struct {
 	Digest      string
 	DirName     string
 	Streaming   bool
-	// Recommended marks a curated, checksum-pinned, validated model (shown first).
 	Recommended bool
-	// Language is the ISO-639-1 code the model understands ("en", "pt"), or ""
-	// for multilingual models (they follow any language).
-	Language string
-	// Languages lists what a multilingual model (Language == "") understands.
-	// nil means any language.
-	Languages []string
+	Language    string
+	Languages   []string
 }
 
-// ModelVariants returns the curated models the download picker offers: English
-// batch/streaming models plus multilingual models covering Portuguese and other
-// languages. This is a hand-picked shortlist (each pinned by SHA256 since the
-// model release predates GitHub's per-asset digests), NOT the whole sherpa-onnx
-// model zoo — many more models (other languages, sizes, and streaming/batch
-// families) work via a manual stt.localModelPath. Streaming (live) options
-// come first.
 func ModelVariants() []ModelVariant {
 	return []ModelVariant{
-		// Live / streaming — transcript builds up as you speak.
-		// DirName MUST match what ListModels derives from the asset ("model-"+id, id =
-		// asset minus "sherpa-onnx-" prefix and ".tar.bz2" suffix, dates included) so a
-		// model extracts to the same directory whether picked from the curated shortlist
-		// or the full browse list — otherwise installed-detection disagrees between the
-		// two views and the same model can be downloaded twice. Recommended matches the
-		// full list too (recommendedModelIDs marks every curated variant), so the ★ and
-		// ordering don't change when the background fetch swaps the curated list out.
 		{
 			ID: "streaming-zipformer-en-kroko", Label: "Kroko (newest, fastest)",
 			Description: "smallest live model", Bytes: 54 << 20,
@@ -143,7 +95,6 @@ func ModelVariants() []ModelVariant {
 			Recommended: true,
 			Language:    "en",
 		},
-		// Batch — transcribes once when you stop.
 		// nvidia/parakeet-tdt-0.6b-v3, CC BY 4.0 (attribution: NVIDIA).
 		{
 			ID: "nemo-parakeet-tdt-0.6b-v3-int8", Label: "Parakeet v3",
@@ -182,10 +133,6 @@ func ModelVariants() []ModelVariant {
 			Languages:   []string{"zh", "en", "ja", "ko"},
 		},
 		{
-			// Heavy (~1 GB) but the best transcription quality — recommended when
-			// accuracy matters more than speed/size. The asr-models release publishes
-			// no digest for it, so (like every browse-listed model) it downloads with
-			// TLS-only verification.
 			ID: "whisper-large-v3", Label: "Whisper large v3",
 			Description: "best accuracy, heavy", Bytes: 1019 << 20,
 			AssetName:   "sherpa-onnx-whisper-large-v3.tar.bz2",
@@ -195,15 +142,9 @@ func ModelVariants() []ModelVariant {
 	}
 }
 
-// defaultDictationModelID is the curated model QG offers to download on the
-// first /voice: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0, attribution: NVIDIA) —
-// free, on-device, and understanding Portuguese plus 24 other European
-// languages with punctuation.
+// Default: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0, attribution: NVIDIA).
 const defaultDictationModelID = "nemo-parakeet-tdt-0.6b-v3-int8"
 
-// DefaultVariantFor returns the model QG offers to download on the first
-// /voice for a user who dictates in lang ("" when unknown): the default
-// curated model, unless lang is known and the model does not cover it.
 func DefaultVariantFor(lang string) (ModelVariant, bool) {
 	for _, v := range ModelVariants() {
 		if v.ID != defaultDictationModelID {
@@ -217,9 +158,6 @@ func DefaultVariantFor(lang string) (ModelVariant, bool) {
 	return ModelVariant{}, false
 }
 
-// variantCoversLanguage reports whether a curated model understands lang: a
-// monolingual model covers exactly its language, a multilingual one covers
-// every language when Languages is nil, else only the listed ones.
 func variantCoversLanguage(v ModelVariant, lang string) bool {
 	if v.Language != "" {
 		return v.Language == lang
@@ -235,9 +173,6 @@ func variantCoversLanguage(v ModelVariant, lang string) bool {
 	return false
 }
 
-// recommendedModelIDs marks the curated variants flagged Recommended so the full
-// browse list stars (and surfaces) exactly the ones the curated shortlist does —
-// keyed off the same Recommended flag so the two views never disagree.
 var recommendedModelIDs = func() map[string]bool {
 	m := map[string]bool{}
 	for _, v := range ModelVariants() {
@@ -248,8 +183,6 @@ var recommendedModelIDs = func() map[string]bool {
 	return m
 }()
 
-// pinnedModelDigests maps a model asset name to its pinned SHA256 (the curated
-// variants), so browse-listed models we happen to know get verified too.
 var pinnedModelDigests = func() map[string]string {
 	m := map[string]string{}
 	for _, v := range ModelVariants() {
@@ -258,8 +191,6 @@ var pinnedModelDigests = func() map[string]string {
 	return m
 }()
 
-// curatedLabels maps a curated model's asset name to its friendly label, so the
-// recommended rows read nicely in the full browse list too.
 var curatedLabels = func() map[string]string {
 	m := map[string]string{}
 	for _, v := range ModelVariants() {
@@ -268,9 +199,6 @@ var curatedLabels = func() map[string]string {
 	return m
 }()
 
-// browseLabel turns a raw asset id into a shorter display label: it drops the
-// redundant "-int8"/quantization noise and the "streaming-" prefix (the group
-// header already says live vs batch).
 func browseLabel(id string) string {
 	label := strings.TrimPrefix(id, "streaming-")
 	for _, drop := range []string{"-int8", ".int8", "-quantized", "-fp16"} {
@@ -279,11 +207,6 @@ func browseLabel(id string) string {
 	return label
 }
 
-// ListModels fetches every transcription model in the sherpa-onnx asr-models
-// release and returns them as variants (the curated ones flagged Recommended and
-// carrying a pinned digest; the rest with an empty digest, downloaded with
-// TLS-only verification since that release predates GitHub's per-asset digests).
-// Non-ASR assets (VAD, TTS, punctuation, speaker/keyword/…): filtered out.
 func ListModels(ctx context.Context, client *http.Client, apiBase string) ([]ModelVariant, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -291,7 +214,6 @@ func ListModels(ctx context.Context, client *http.Client, apiBase string) ([]Mod
 	if apiBase == "" {
 		apiBase = defaultAPIBase
 	}
-	// Resolve the release id, then page its assets (a release can have hundreds).
 	relURL := fmt.Sprintf("%s/repos/%s/releases/tags/%s", strings.TrimRight(apiBase, "/"), sherpaRepo, modelReleaseTag)
 	var rel struct {
 		ID     int64 `json:"id"`
@@ -301,7 +223,6 @@ func ListModels(ctx context.Context, client *http.Client, apiBase string) ([]Mod
 		return nil, fmt.Errorf("listing dictation models: %w", err)
 	}
 	assets := rel.Assets
-	// If the inline assets look capped, page the assets endpoint for the rest.
 	for page := 1; len(assets)%100 == 0 && len(assets) > 0; page++ {
 		var more []githubAsset
 		u := fmt.Sprintf("%s/repos/%s/releases/%d/assets?per_page=100&page=%d", strings.TrimRight(apiBase, "/"), sherpaRepo, rel.ID, page+1)
@@ -324,13 +245,13 @@ func ListModels(ctx context.Context, client *http.Client, apiBase string) ([]Mod
 		id := strings.TrimSuffix(strings.TrimPrefix(a.Name, "sherpa-onnx-"), ".tar.bz2")
 		digest := strings.TrimPrefix(a.Digest, "sha256:")
 		if digest == "" {
-			digest = pinnedModelDigests[a.Name] // may still be empty (browse/unverified)
+			digest = pinnedModelDigests[a.Name]
 		}
 		label := browseLabel(id)
-		desc := modelFamily(a.Name) // readable language, e.g. "French"
+		desc := modelFamily(a.Name)
 		if nice, ok := curatedLabels[a.Name]; ok {
 			label = nice
-			desc = curatedDescriptions[a.Name] // curated blurb ("fast, smallest")
+			desc = curatedDescriptions[a.Name]
 		}
 		out = append(out, ModelVariant{
 			ID:          id,
@@ -372,8 +293,6 @@ func getJSON(ctx context.Context, client *http.Client, url string, v any) error 
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-// isTranscriptionModelAsset reports whether an asset is a speech-to-text model
-// (as opposed to a VAD/TTS/punctuation/speaker/keyword/enhancement tool).
 func isTranscriptionModelAsset(name string) bool {
 	n := strings.ToLower(name)
 	if !strings.HasPrefix(n, "sherpa-onnx-") || !strings.HasSuffix(n, ".tar.bz2") {
@@ -384,8 +303,6 @@ func isTranscriptionModelAsset(name string) bool {
 		"audio-tagging", "denois", "source-separation", "speech-enhancement",
 		"spoken-language", "language-identification", "-lid", "melo", "kokoro",
 		"vits", "matcha", "piper", "wespeaker",
-		// Rockchip NPU (RKNN) builds for specific ARM boards — not CPU/ONNX, so
-		// the standard sherpa-onnx binary can't run them.
 		"rknn", "rk3566", "rk3568", "rk3562", "rk3588", "rk3576", "rk3528", "rk3399",
 	} {
 		if strings.Contains(n, bad) {
@@ -405,7 +322,6 @@ func isTranscriptionModelAsset(name string) bool {
 	return false
 }
 
-// langNames maps ISO-ish language tokens in a model name to readable names.
 var langNames = map[string]string{
 	"en": "English", "zh": "Chinese", "yue": "Cantonese", "fr": "French",
 	"de": "German", "es": "Spanish", "ru": "Russian", "ja": "Japanese",
@@ -416,9 +332,6 @@ var langNames = map[string]string{
 	"fi": "Finnish", "el": "Greek", "he": "Hebrew", "ro": "Romanian",
 }
 
-// modelFamily is a short readable descriptor for a model, favoring the language
-// (the most useful thing not already obvious from the group header) and falling
-// back to the family. E.g. "French", "Chinese", "Multilingual".
 func modelFamily(name string) string {
 	n := strings.ToLower(name)
 	if strings.Contains(n, "multi") || strings.Contains(n, "bilingual") ||
@@ -437,7 +350,6 @@ func modelFamily(name string) string {
 	for _, tok := range strings.Split(strings.TrimSuffix(n, ".tar.bz2"), "-") {
 		add(langNames[tok])
 	}
-	// Full language words spelled out in some names (e.g. "-cantonese-").
 	for word, name := range map[string]string{
 		"cantonese": "Cantonese", "mandarin": "Chinese", "english": "English",
 		"chinese": "Chinese", "korean": "Korean", "japanese": "Japanese",
@@ -461,7 +373,6 @@ func modelFamily(name string) string {
 	}
 }
 
-// curatedDescriptions maps a curated model's asset name to its quality blurb.
 var curatedDescriptions = func() map[string]string {
 	m := map[string]string{}
 	for _, v := range ModelVariants() {
@@ -470,9 +381,6 @@ var curatedDescriptions = func() map[string]string {
 	return m
 }()
 
-// curatedLanguages maps a curated model's asset name to the language it
-// understands, so the fetched full list carries the same language as the
-// curated shortlist. Non-curated models keep Language "" (unknown).
 var curatedLanguages = func() map[string]string {
 	m := map[string]string{}
 	for _, v := range ModelVariants() {
@@ -483,9 +391,6 @@ var curatedLanguages = func() map[string]string {
 	return m
 }()
 
-// curatedModelLanguages maps a curated multilingual model's asset name to the
-// languages it understands, so the fetched full list carries the same coverage
-// as the curated shortlist. Non-curated models keep Languages nil.
 var curatedModelLanguages = func() map[string][]string {
 	m := map[string][]string{}
 	for _, v := range ModelVariants() {
@@ -496,48 +401,27 @@ var curatedModelLanguages = func() map[string][]string {
 	return m
 }()
 
-// EngineComponents identifies the resolved local-engine paths.
 type EngineComponents struct {
-	BinaryPath       string // extracted sherpa-onnx-offline
-	OnlineBinaryPath string // extracted sherpa-onnx (streaming/online file decoder)
-	ModelPath        string // extracted model directory
+	BinaryPath       string
+	OnlineBinaryPath string
+	ModelPath        string
 }
 
-// DownloadOptions configures EnsureLocalEngine.
 type DownloadOptions struct {
-	// DestRoot is where extracted engines/models live (e.g. ~/.config/qg/stt).
-	DestRoot string
-	// EngineVersion selects the sherpa-onnx release tag ("" → DefaultSherpaVersion;
-	// "latest" and any tag also work).
-	EngineVersion string
-	// HTTPClient is injectable for tests; nil uses a plain client.
-	HTTPClient *http.Client
-	// APIBase overrides the GitHub API base (tests). "" → api.github.com.
-	APIBase string
-	// Model selection (default: the Moonshine-tiny int8 batch model). Set these
-	// from a ModelVariant to download a different model.
+	DestRoot          string
+	EngineVersion     string
+	HTTPClient        *http.Client
+	APIBase           string
 	ModelAssetName    string
 	ModelPinnedDigest string
 	ModelDirName      string
-	// ModelLabel is the friendly model name shown in progress ("Zipformer 20M").
-	ModelLabel string
-	// Progress receives live status strings for the UI, including a percentage
-	// while downloading (e.g. "Engine 45% · 57/126 MB").
-	Progress func(status string)
-	// ProgressBytes reports the bytes of the file being downloaded. label is
-	// the same label Progress uses ("motor", the model's label). total is 0
-	// when the size is unknown. Called at most once per whole percent.
-	ProgressBytes func(label string, done, total int64)
-	// platformKey overrides runtime detection (tests).
-	platformKey string
-	// skipPinned disables the pinned-digest cross-check (tests, which use fixture
-	// assets); the API-digest verification still runs.
-	skipPinned bool
+	ModelLabel        string
+	Progress          func(status string)
+	ProgressBytes     func(label string, done, total int64)
+	platformKey       string
+	skipPinned        bool
 }
 
-// AutoDownloadSupported reports whether the current platform has a known engine
-// asset (so the F9 flow can offer the download). Termux/Android and unusual
-// arches install manually or use a cloud provider.
 func AutoDownloadSupported() bool {
 	_, ok := engineAssetSuffix[platformKey()]
 	return ok
@@ -545,10 +429,6 @@ func AutoDownloadSupported() bool {
 
 func platformKey() string { return runtime.GOOS + "-" + runtime.GOARCH }
 
-// EnsureLocalEngine downloads (if absent) and verifies the sherpa-onnx engine and
-// the default model into DestRoot, returning the resolved paths. Idempotent: an
-// already-extracted, still-present engine/model is reused without re-downloading.
-// Every archive is SHA256-verified against the GitHub API digest before extraction.
 func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineComponents, error) {
 	if strings.TrimSpace(opts.DestRoot) == "" {
 		return EngineComponents{}, fmt.Errorf("dictation download: DestRoot is required")
@@ -583,8 +463,6 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 
 	engineDir := filepath.Join(opts.DestRoot, "engine-"+version+"-"+key)
 	targetWindows := strings.HasPrefix(key, "windows-")
-	// Resolve through the tarball's flattened subdir so an ALREADY-extracted
-	// engine is found and not needlessly re-downloaded (the idempotency check).
 	binPath, onlineBinPath := resolveEnginePaths(engineDir, targetWindows)
 	if !fileExists(binPath) || !fileExists(onlineBinPath) {
 		pinned := ""
@@ -619,8 +497,6 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 			return EngineComponents{}, err
 		}
 		modelPinned := opts.ModelPinnedDigest
-		// Only fall back to the built-in digest for the DEFAULT model — a different
-		// (browse-listed) model must never be checked against the default's digest.
 		if modelPinned == "" && opts.ModelAssetName == "" {
 			modelPinned = pinnedModelDigest
 		}
@@ -631,11 +507,6 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 		if modelLabel == "" {
 			modelLabel = "Model"
 		}
-		// Models are data files from the official release: verify against a digest
-		// when we have one (curated/pinned or API-provided), else allow a TLS-only
-		// download (the model release predates GitHub's per-asset digests). The
-		// engine BINARY above never allows this — a native executable is always
-		// digest-verified.
 		if err := downloadVerifyExtract(ctx, client, asset, modelPinned, true, modelLabel, modelDir, progress, opts.ProgressBytes); err != nil {
 			return EngineComponents{}, err
 		}
@@ -659,8 +530,6 @@ type resolvedAsset struct {
 	name   string
 }
 
-// resolveAsset queries the GitHub release for tag and returns the asset whose
-// name has the given prefix and suffix, plus its SHA256 digest and size.
 func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePrefix, nameSuffix string) (resolvedAsset, error) {
 	tagPath := "tags/" + tag
 	if tag == "" || tag == "latest" {
@@ -696,10 +565,6 @@ func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePr
 		if !strings.HasPrefix(a.Name, namePrefix) || !strings.HasSuffix(a.Name, nameSuffix) {
 			continue
 		}
-		// The API digest may be empty for older assets (GitHub only populates it for
-		// assets uploaded after ~2024 — the ASR models predate that). An empty
-		// digest is fine here; downloadVerifyExtract requires the API digest OR a
-		// pinned one and refuses only when neither exists.
 		digest := strings.TrimPrefix(a.Digest, "sha256:")
 		return resolvedAsset{url: a.DownloadURL, sha256: digest, size: a.Size, name: a.Name}, nil
 	}
@@ -709,15 +574,7 @@ func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePr
 	}
 }
 
-// downloadVerifyExtract fetches the asset to a temp file, verifies its SHA256
-// (against the API digest, and — when pinned is set — a cross-check that the
-// resolved digest equals the audited value), and extracts the tar.bz2. A
-// mismatch aborts before anything is extracted or run.
 func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resolvedAsset, pinned string, allowUnverified bool, label, destDir string, progress func(string), progressBytes func(string, int64, int64)) error {
-	// Determine the digest to verify against: the API digest and the pinned digest
-	// must agree when both exist; at least one must exist unless allowUnverified
-	// (models are data files from the official release — TLS-only is acceptable;
-	// a native executable never sets allowUnverified).
 	expected := asset.sha256
 	if pinned != "" {
 		if expected != "" && !strings.EqualFold(expected, pinned) {
@@ -728,15 +585,9 @@ func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resol
 	if expected == "" && !allowUnverified {
 		return fmt.Errorf("dictation download: no SHA256 available for %s (neither the GitHub API nor a pinned value) — refusing an unverifiable download", asset.name)
 	}
-	// Ensure the parent of destDir exists; the final destDir is created by
-	// the atomic rename at the end of the function.
 	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
 		return err
 	}
-	// Stage the extraction into a sibling temp dir and only swap it into
-	// destDir on success. An interrupted run that left a truncated engine
-	// binary in destDir would otherwise pass fileExists() on the next start
-	// and break the local recorder silently.
 	stageDir, err := os.MkdirTemp(filepath.Dir(destDir), filepath.Base(destDir)+".stage-*")
 	if err != nil {
 		return err
@@ -793,8 +644,6 @@ func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resol
 	if err := extractTarBz2(tmpPath, stageDir, "Extracting "+label, progress); err != nil {
 		return err
 	}
-	// Remove any pre-existing destDir so Rename is atomic on the same
-	// filesystem (os.Rename refuses to overwrite a non-empty dir).
 	if err := os.RemoveAll(destDir); err != nil {
 		return fmt.Errorf("clearing previous %s install: %w", label, err)
 	}
@@ -805,11 +654,6 @@ func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resol
 	return nil
 }
 
-// progressReader reports download progress as a percentage on each whole-percent
-// change, formatted "<label> NN% · X/Y MB". reportBytes (when non-nil) fires at
-// the same moments with the raw byte counts, so byte progress and text progress
-// stay in lockstep; both callbacks are optional. Extraction and verification do
-// not report byte progress.
 type progressReader struct {
 	r           io.Reader
 	total       int64
@@ -838,10 +682,6 @@ func (p *progressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// enginePaths builds the engine executable paths. The ".exe" suffix follows the
-// TARGET platform (the one the engine was downloaded for), not the host — they
-// match in production (you download your own platform), but keying off the target
-// keeps resolution correct when the two differ (e.g. a cross-platform test).
 func enginePaths(engineDir string, targetWindows bool) (offlineBin, onlineBin string) {
 	ext := ""
 	if targetWindows {
@@ -851,8 +691,6 @@ func enginePaths(engineDir string, targetWindows bool) (offlineBin, onlineBin st
 		filepath.Join(engineDir, "bin", "sherpa-onnx"+ext)
 }
 
-// resolveEnginePaths finds the executables, flattening the tarball's single
-// top-level directory when present.
 func resolveEnginePaths(engineDir string, targetWindows bool) (offlineBin, onlineBin string) {
 	offlineBin, onlineBin = enginePaths(engineDir, targetWindows)
 	if fileExists(offlineBin) || fileExists(onlineBin) {
@@ -864,10 +702,6 @@ func resolveEnginePaths(engineDir string, targetWindows bool) (offlineBin, onlin
 	return offlineBin, onlineBin
 }
 
-// extractTarBz2 unpacks a bzip2-compressed tar into destDir, guarding against
-// path-traversal entries. It reports extraction progress by how much of the
-// (compressed) archive it has consumed — the same MB scale as the download, so
-// "Extracting … 50% · 520/1041 MB" lines up with the download that preceded it.
 func extractTarBz2(archivePath, destDir, label string, progress func(string)) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
@@ -925,8 +759,6 @@ func extractTarBz2(archivePath, destDir, label string, progress func(string)) er
 	}
 }
 
-// flattenSingleChild returns the sole subdirectory of dir (the tarball's
-// top-level folder) when dir contains exactly one directory entry.
 func flattenSingleChild(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -944,9 +776,6 @@ func flattenSingleChild(dir string) (string, error) {
 	return dir, nil
 }
 
-// ModelDownloaded reports whether a model variant is already extracted under
-// destRoot (so the picker can mark it as installed). dirName is the variant's
-// DirName.
 func ModelDownloaded(destRoot, dirName string) bool {
 	if destRoot == "" || dirName == "" {
 		return false
@@ -954,9 +783,6 @@ func ModelDownloaded(destRoot, dirName string) bool {
 	return dirHasModel(filepath.Join(destRoot, dirName))
 }
 
-// EngineDownloaded reports whether the shared sherpa-onnx engine is already on
-// disk for this platform (one engine serves every model), so the picker can drop
-// the engine's size from a model's download total once it's been fetched.
 func EngineDownloaded(destRoot, version string) bool {
 	if destRoot == "" {
 		return false
@@ -979,8 +805,6 @@ func dirHasModel(dir string) bool {
 	return false
 }
 
-// hasTokensFile reports whether dir holds a sherpa tokens file — usually
-// "tokens.txt", but some families (Whisper) prefix it as "<model>-tokens.txt".
 func hasTokensFile(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

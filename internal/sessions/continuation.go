@@ -11,22 +11,10 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
-// ContinuationFile holds the exact provider wire for a session: the real
-// []qgruntime.Message the next turn would send had qg never closed, plus the
-// deferred tools loaded at the end of the last step. It is the only source
-// that can resume byte-identical: events.jsonl stores scrubbed previews and
-// drops images, reasoning blocks, signatures and transient system context.
 const ContinuationFile = "continuation.json"
 
 const continuationVersion = 1
 
-// ContinuationSnapshot is the last-write-wins exact-resume state for one
-// session. Only the newest state is kept; there is no history.
-//
-// EventSeq is the event-log head the snapshot was saved against. RunID
-// identifies the agent run that wrote it: a single per-session writer only
-// accepts snapshots from the newest run, so a cancelled run that finishes
-// late can never overwrite a newer turn.
 type ContinuationSnapshot struct {
 	Version         int                 `json:"v"`
 	SessionID       string              `json:"sessionId"`
@@ -45,12 +33,6 @@ func (store *Store) continuationPath(sessionID string) string {
 	return filepath.Join(store.sessionPath(sessionID), ContinuationFile)
 }
 
-// WriteContinuation durably replaces the session's snapshot. Atomic
-// tmp+rename+fsync like metadata/events: a crash never surfaces a torn file.
-// 0600 so only the user reads it: the snapshot carries full tool arguments
-// and outputs (already secret-scrubbed on the live wire) plus images. On
-// Windows the mode bits are best-effort (only read-only is enforced); the
-// session directory itself is 0700.
 func (store *Store) WriteContinuation(snap ContinuationSnapshot) error {
 	if !ValidSessionID(snap.SessionID) {
 		return fmt.Errorf("invalid qg session id %q", snap.SessionID)
@@ -77,10 +59,6 @@ func (store *Store) WriteContinuation(snap ContinuationSnapshot) error {
 	return nil
 }
 
-// ReadContinuation loads the session's snapshot, or nil when none was saved
-// (old sessions). A missing version, a cross-session file, a malformed wire
-// or an unpaired tool call is an error so the caller falls back to event
-// reconstruction with a specific warning instead of sending a bad request.
 func (store *Store) ReadContinuation(sessionID string) (*ContinuationSnapshot, error) {
 	if !ValidSessionID(sessionID) {
 		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -102,12 +80,6 @@ func (store *Store) ReadContinuation(sessionID string) (*ContinuationSnapshot, e
 	return &snap, nil
 }
 
-// ValidateContinuationSnapshot rejects anything the provider would refuse:
-// wrong version or session, empty history, a non-conversation opener (the
-// wire must start with system or user — a post-/rewind snapshot rebuilt from
-// the truncated log carries no frozen system), unknown roles, a tool result
-// without an id or an answered call, and any orphaned call (snapshots are
-// repaired before every write, so orphans mean corruption).
 func ValidateContinuationSnapshot(sessionID string, snap *ContinuationSnapshot) error {
 	if snap == nil {
 		return fmt.Errorf("invalid qg continuation %s: empty snapshot", sessionID)
@@ -154,8 +126,6 @@ func ValidateContinuationSnapshot(sessionID string, snap *ContinuationSnapshot) 
 	return nil
 }
 
-// InvalidateContinuation drops the snapshot. Used when a session is abandoned;
-// /rewind and /compact rewrite from the new state instead.
 func (store *Store) InvalidateContinuation(sessionID string) error {
 	if !ValidSessionID(sessionID) {
 		return fmt.Errorf("invalid qg session id %q", sessionID)
@@ -167,13 +137,6 @@ func (store *Store) InvalidateContinuation(sessionID string) error {
 	return nil
 }
 
-// CheckContinuationFresh reports whether the snapshot still covers the event
-// log head. Usage/error/permission/checkpoint-only drift keeps it fresh:
-// those events never enter the provider wire (checkpoints are file-restore
-// blobs for /rewind; a kill landing between the snapshot and the checkpoint
-// write must still resume exact). Any conversation, compaction, rewind,
-// fork, goal or spec event after snap.EventSeq makes it stale. Returns the
-// stale delta for the caller to inspect.
 func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationSnapshot) (bool, []Event, error) {
 	if snap == nil {
 		return false, nil, nil
@@ -187,8 +150,6 @@ func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationS
 	}
 	last := events[len(events)-1].Sequence
 	if last <= snap.EventSeq {
-		// Log rewound to or before the snapshot: stale (rewind changes the
-		// rehydrated history the snapshot was built on).
 		if last < snap.EventSeq {
 			return false, nil, nil
 		}
@@ -200,12 +161,6 @@ func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationS
 			delta = append(delta, event)
 		}
 	}
-	// Call ids the snapshot already carries (advertised calls and their
-	// results). A kill can land between the step snapshot and the log
-	// catching up with that same step's tool_call/tool_result: the wire
-	// already covers those ids, so they don't invalidate the snapshot.
-	// Anything else conversational (a new message, an unknown call, a
-	// compaction, rewind, fork, goal or spec event) makes it stale.
 	covered := map[string]bool{}
 	for _, message := range snap.Messages {
 		for _, call := range message.ToolCalls {
@@ -234,19 +189,8 @@ func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationS
 	return true, delta, nil
 }
 
-// interruptedToolResultNotice is the single shared synthetic tool result
-// closing an orphaned tool_call when a turn was interrupted (Ctrl+C, SIGHUP,
-// kill, crash), mirroring what Claude/Codex do so the provider still sees a
-// valid tool_use/tool_result pair on the next turn. Both the wire repair
-// (RepairOrphanToolCalls) and the log backfill (BackfillOrphanResults) embed
-// this exact byte sequence; the value never changes.
 const interruptedToolResultNotice = "interrupted: run halted before the tool result was recorded"
 
-// RepairOrphanToolCalls inserts a synthetic error tool_result for every
-// assistant tool_call with no later matching tool_result. Each synthetic goes
-// immediately after its owner's existing results — before any following
-// message — so strict providers (Anthropic) see every tool_use answered in
-// order. Conversations that already pair every call are returned unchanged.
 func RepairOrphanToolCalls(messages []qgruntime.Message) []qgruntime.Message {
 	answered := map[string]bool{}
 	for _, message := range messages {
@@ -268,13 +212,9 @@ func RepairOrphanToolCalls(messages []qgruntime.Message) []qgruntime.Message {
 	if !needsRepair {
 		return messages
 	}
-	// Rebuild inserting one synthetic tool_result per unanswered call
-	// directly after its owner's contiguous result run.
 	return spliceOrphanResults(messages, answered)
 }
 
-// spliceOrphanResults rebuilds messages inserting one synthetic tool_result
-// per unanswered call directly after its owner's contiguous result run.
 func spliceOrphanResults(messages []qgruntime.Message, answered map[string]bool) []qgruntime.Message {
 	orphanOf := func(call qgruntime.ToolCall) bool {
 		return call.ID != "" && !answered[call.ID]
@@ -288,7 +228,6 @@ func spliceOrphanResults(messages []qgruntime.Message, answered map[string]bool)
 		if message.Role != qgruntime.MessageRoleAssistant || len(message.ToolCalls) == 0 {
 			continue
 		}
-		// Consume this owner's contiguous tool results.
 		for index < len(messages) && messages[index].Role == qgruntime.MessageRoleTool {
 			out = append(out, messages[index])
 			index++
@@ -310,11 +249,6 @@ func spliceOrphanResults(messages []qgruntime.Message, answered map[string]bool)
 	return out
 }
 
-// FilterContinuationForModel adapts a snapshot's messages for a model change.
-// Same model: deep copy unchanged. Different model: the frozen system prompt
-// belongs to the old family, so it is dropped and the loop rebuilds the
-// current one; provider-native call ids, reasoning signatures and foreign
-// reasoning blocks must not leak across families. Never mutates the input.
 func FilterContinuationForModel(messages []qgruntime.Message, fromModel, toModel string) []qgruntime.Message {
 	if strings.TrimSpace(fromModel) == strings.TrimSpace(toModel) {
 		return deepCopyMessages(messages)
@@ -354,14 +288,6 @@ func deepCopyMessages(messages []qgruntime.Message) []qgruntime.Message {
 	return out
 }
 
-// ReconstructContinuationMessages rebuilds a structured provider history from
-// durable events for sessions without an exact snapshot. Unlike the 48 KB
-// textual summary (FormatExecPrompt), this keeps messages as messages: user
-// and assistant texts, tool calls with their arguments, tool results with
-// their outputs, and compaction summaries. Provider-native artifacts the
-// events never stored (images, reasoning blocks, signatures, transient
-// system) cannot come back. Only conversation events are converted;
-// permission/usage/error/goal markers never rode the wire, so they stay out.
 func ReconstructContinuationMessages(events []Event) []qgruntime.Message {
 	filtered := make([]Event, 0, len(events))
 	seenCalls := map[string]bool{}
@@ -375,9 +301,6 @@ func ReconstructContinuationMessages(events []Event) []qgruntime.Message {
 			}
 			filtered = append(filtered, event)
 		case EventToolResult:
-			// A compaction cut landing between a tool_call and its tool_result
-			// leaves a result with no preceding call in the rehydrated log;
-			// providers reject a dangling tool message, so skip orphans here.
 			if id := eventToolCallID(event.Payload); id != "" && seenCalls[id] {
 				filtered = append(filtered, event)
 			}
@@ -386,15 +309,6 @@ func ReconstructContinuationMessages(events []Event) []qgruntime.Message {
 	return mergeToolCallAssistants(CompactionMessages(filtered))
 }
 
-// LoadResumeContinuation resolves the structured provider history for a
-// resumed session, sharing the interactive TUI's /resume verdict:
-//   - ContExact: repairs and filters the fresh ContinuationSnapshot for
-//     effectiveModel/effectiveProvider, keeping the frozen system prompt,
-//     tool call/result wire, reasoning blocks, and loaded deferred tools.
-//   - Otherwise (no snapshot, unreadable snapshot, or stale log after a
-//     compaction/rewind/external write): reconstructs structured messages from
-//     prepared.ContextEvents (which already starts at the latest recorded
-//     compaction summary).
 func LoadResumeContinuation(prepared PreparedExec, effectiveModel, effectiveProvider, goalKey string) (messages []qgruntime.Message, loadedTools []string, exact bool) {
 	if prepared.Mode != ModeResume || prepared.Store == nil || strings.TrimSpace(prepared.Session.SessionID) == "" {
 		return nil, nil, false
@@ -428,12 +342,6 @@ func LoadResumeContinuation(prepared PreparedExec, effectiveModel, effectiveProv
 	return rebuilt, nil, false
 }
 
-// mergeToolCallAssistants fuses call/result pairs back into the live wire
-// shape: CompactionMessages emits one single-call assistant per tool_call
-// event, while the live turn sends one assistant with all of the turn's
-// calls followed by their results. A run of assistant(calls)+tool(result)
-// pairs is regrouped into one assistant plus the results in order; any other
-// message (text, user, system) ends the group.
 func mergeToolCallAssistants(messages []qgruntime.Message) []qgruntime.Message {
 	out := make([]qgruntime.Message, 0, len(messages))
 	index := 0
@@ -467,12 +375,6 @@ func mergeToolCallAssistants(messages []qgruntime.Message) []qgruntime.Message {
 	return out
 }
 
-// BackfillOrphanResults appends the missing tool_call event (when the kill
-// landed before it was logged) and a synthetic interrupted tool_result for
-// every snapshot tool call with no logged result, so log, screen and model
-// agree after a mid-turn kill. It is idempotent: logged calls and results are
-// skipped by call ID, so a second resume appends nothing. Returns the number
-// of appended events.
 func (store *Store) BackfillOrphanResults(sessionID string, snap *ContinuationSnapshot) (int, error) {
 	if snap == nil || len(snap.Messages) == 0 {
 		return 0, nil

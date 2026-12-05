@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// TestNpmPackageNameMatchesPackageJSON holds the Go constant to the name the
-// release publishes: package.json is the one place the name lives, and a
-// drift would make every npm install read as standalone.
 func TestNpmPackageNameMatchesPackageJSON(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "package.json"))
 	if err != nil {
@@ -32,8 +29,6 @@ func TestNpmPackageNameMatchesPackageJSON(t *testing.T) {
 	}
 }
 
-// legacyManifest is a published manifest from testdata renamed to the legacy
-// package name, aliases included, as the bridge release assembles it.
 func legacyManifest(t *testing.T, name string, version string) []byte {
 	t.Helper()
 	var manifest map[string]any
@@ -55,9 +50,6 @@ func legacyManifest(t *testing.T, name string, version string) []byte {
 	return raw
 }
 
-// legacyNpmLayout is realNpmLayout under the legacy name: the wrapper root at
-// <prefix>/lib/node_modules/@quebragalho-dev/cli and the platform payload
-// below it. It returns the prefix, the wrapper root and the platform binary.
 func legacyNpmLayout(t *testing.T, version string, platformVersion string) (string, string, string) {
 	t.Helper()
 	prefix := t.TempDir()
@@ -79,9 +71,6 @@ func legacyNpmLayout(t *testing.T, version string, platformVersion string) (stri
 	return prefix, root, binary
 }
 
-// TestLegacyNpmInstallIsRecognized pins the bridge's footing: a binary
-// installed under the legacy name still reads as npm-managed, with its root
-// and prefix, and is told apart from an install under the current name.
 func TestLegacyNpmInstallIsRecognized(t *testing.T) {
 	prefix, root, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	if method := DetectInstallMethod(binary); method != InstallMethodNpm {
@@ -103,9 +92,6 @@ func TestLegacyNpmInstallIsRecognized(t *testing.T) {
 	}
 }
 
-// TestNpmWrapperRootNameNeedsMatchingPathAndManifest keeps the walk honest: a
-// directory only counts as a wrapper root when its path is the install
-// location of the very name its manifest carries.
 func TestNpmWrapperRootNameNeedsMatchingPathAndManifest(t *testing.T) {
 	base := t.TempDir()
 	write := func(dir string, name string) string {
@@ -140,10 +126,6 @@ func TestNpmWrapperRootNameNeedsMatchingPathAndManifest(t *testing.T) {
 	}
 }
 
-// TestApplyLegacyNpmHandsOffTheMoveWhenUpToDate is the bridge's main path for
-// `qg upgrade`: the old name gets no more versions, so the move is handed to
-// the wrapper even when the check finds nothing newer, and npm never runs
-// in-process (it would remove the directory holding this binary).
 func TestApplyLegacyNpmHandsOffTheMoveWhenUpToDate(t *testing.T) {
 	_, _, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -189,8 +171,6 @@ func TestApplyLegacyNpmHandsOffTheMoveWhenUpToDate(t *testing.T) {
 	}
 }
 
-// TestApplyLegacyNpmTargetsANewerRelease moves straight to the latest release
-// when one is out, instead of moving first and updating after.
 func TestApplyLegacyNpmTargetsANewerRelease(t *testing.T) {
 	_, _, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -218,8 +198,6 @@ func TestApplyLegacyNpmTargetsANewerRelease(t *testing.T) {
 	}
 }
 
-// TestApplyLegacyNpmMovesOffline: without release metadata the move still
-// goes out, at the running version.
 func TestApplyLegacyNpmMovesOffline(t *testing.T) {
 	_, _, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -246,9 +224,6 @@ func TestApplyLegacyNpmMovesOffline(t *testing.T) {
 	}
 }
 
-// TestApplyLegacyNpmRefusesOutsideTheWrapper: run directly, the binary has no
-// wrapper to finish the move, so it refuses with both commands, each with the
-// owning prefix, and runs nothing.
 func TestApplyLegacyNpmRefusesOutsideTheWrapper(t *testing.T) {
 	prefix, _, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -276,8 +251,6 @@ func TestApplyLegacyNpmRefusesOutsideTheWrapper(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("runNpm ran %d times, want 0", calls)
 	}
-	// The prefix comes from the resolved executable path (/var is
-	// /private/var on macOS), so compare against the canonical spelling.
 	if canonical, err := filepath.EvalSymlinks(prefix); err == nil {
 		prefix = canonical
 	}
@@ -291,9 +264,6 @@ func TestApplyLegacyNpmRefusesOutsideTheWrapper(t *testing.T) {
 	}
 }
 
-// TestApplyLegacyJustInstalledIsNoSuccess: reopened still under the legacy
-// name after an update means the move did not happen, which `qg upgrade`
-// must not report as done.
 func TestApplyLegacyJustInstalledIsNoSuccess(t *testing.T) {
 	_, _, binary := legacyNpmLayout(t, "0.0.16", "0.0.16-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -312,9 +282,6 @@ func TestApplyLegacyJustInstalledIsNoSuccess(t *testing.T) {
 	}
 }
 
-// TestFormatGuidesALegacyInstallToMove: `qg update` tells a legacy install how
-// to move whether or not an update is out, and never offers the plain npm
-// reinstall, which fails on it (both names own the qg bin).
 func TestFormatGuidesALegacyInstallToMove(t *testing.T) {
 	for _, available := range []bool{false, true} {
 		result := Result{

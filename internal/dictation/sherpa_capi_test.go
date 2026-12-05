@@ -64,7 +64,6 @@ func TestFindSherpaCAPILibrary(t *testing.T) {
 		t.Fatalf("expected empty when library is absent, got %q", got)
 	}
 
-	// Unix/macOS layout: ../lib/libsherpa-onnx-c-api.{so,dylib}.
 	libInLib := filepath.Join(libDir, libName)
 	if err := os.WriteFile(libInLib, []byte("lib"), 0o644); err != nil {
 		t.Fatal(err)
@@ -77,7 +76,6 @@ func TestFindSherpaCAPILibrary(t *testing.T) {
 		t.Fatalf("FindSherpaCAPILibrary(../lib) = %q, want %q", got, wantInLib)
 	}
 
-	// Sibling in bin/ takes precedence (Windows layout).
 	libInBin := filepath.Join(binDir, libName)
 	if err := os.WriteFile(libInBin, []byte("lib"), 0o644); err != nil {
 		t.Fatal(err)
@@ -112,7 +110,6 @@ func TestDetectOnlineModelSpec(t *testing.T) {
 		t.Errorf("incomplete transducer spec: %+v", spec)
 	}
 
-	// WeNet online models are CLI-only (unsupported by C API struct).
 	wenetDir := filepath.Join(t.TempDir(), "sherpa-onnx-streaming-wenet-en")
 	if err := os.MkdirAll(wenetDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -130,7 +127,6 @@ func TestDetectOnlineModelSpec(t *testing.T) {
 		t.Fatal("wenet should return ok=false so it falls back to rolling CLI")
 	}
 
-	// Missing tokens.txt yields a SetupError.
 	badDir := writeModelDir(t, "encoder.onnx", "decoder.onnx", "joiner.onnx")
 	_, _, err = detectOnlineModelSpec(badDir)
 	var setupErr *SetupError
@@ -241,8 +237,6 @@ func TestLocalStreamingTranscriberFlushesTailWithoutReDecode(t *testing.T) {
 		done <- text
 	}()
 
-	// Send 3200 bytes (1600 samples) split across an odd byte boundary to verify
-	// carry-byte handling too.
 	pcm := make([]byte, 3200)
 	chunks <- pcm[:1599]
 	chunks <- pcm[1599:]
@@ -287,8 +281,6 @@ func TestLocalStreamingTranscriberDrainsChunksWhileLoading(t *testing.T) {
 		},
 	}
 
-	// Unbuffered channel: if StreamTranscribe blocked waiting for acquire(),
-	// sending chunks would deadlock!
 	chunks := make(chan []byte)
 	done := make(chan string, 1)
 	go func() {
@@ -349,7 +341,6 @@ func TestLocalStreamingTranscriberCancelReleasesLateAcquire(t *testing.T) {
 		t.Fatal("StreamTranscribe did not exit promptly on cancel")
 	}
 
-	// Once acquire finishes later, the defer cleanup must release its ref.
 	close(gate)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -481,11 +472,8 @@ func TestLocalStreamingTranscriberFallbackOnAcquireFailure(t *testing.T) {
 	}()
 
 	<-started
-	// Send 1600 bytes BEFORE acquire fails (buffered in pending).
 	chunks <- make([]byte, 1600)
-	// Let acquire fail while chunks channel is still open.
 	close(gate)
-	// Send 1600 more bytes AFTER acquire failed.
 	chunks <- make([]byte, 1600)
 	close(chunks)
 
@@ -512,9 +500,6 @@ func TestLocalStreamingTranscriberFallbackOnAcquireFailure(t *testing.T) {
 	}
 }
 
-// TestLocalStreamingRealCAPI runs StreamTranscribe against a REAL
-// sherpa-onnx-c-api shared library and streaming model when opt-in env vars are
-// set.
 func TestLocalStreamingRealCAPI(t *testing.T) {
 	bin := os.Getenv("QG_STT_STREAM_BINARY")
 	model := os.Getenv("QG_STT_STREAM_MODEL")

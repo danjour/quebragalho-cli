@@ -10,13 +10,6 @@ import (
 	"testing"
 )
 
-// The path rule itself, checked for every target from any machine. Gating this
-// on runtime.GOOS would skip it on Windows, leaving the Windows branch of the
-// rule to be verified by nobody.
-//
-// The keg SHAPE only. Whether a real keg lives there is a separate question with
-// a separate answer on disk — see TestOnlyAKegWithAReceiptIsHomebrew, which is
-// the check that stops a user's own Cellar directory being classified.
 func TestHomebrewKegShapePerTarget(t *testing.T) {
 	cases := []struct {
 		goos string
@@ -28,18 +21,13 @@ func TestHomebrewKegShapePerTarget(t *testing.T) {
 		{"linux", "/home/linuxbrew/.linuxbrew/Cellar/qg/0.7.1/bin/qg", true},
 		{"darwin", "/usr/local/bin/qg", false},
 		{"darwin", "/Users/someone/.local/bin/qg", false},
-		{"linux", "/opt/cellar/bin/qg", false},        // lowercase is not a keg
-		{"linux", "/opt/CellarX/bin/qg", false},       // segment must match exactly
-		{"windows", `C:\Cellar\qg\bin\qg.exe`, false}, // Homebrew does not run here
-		// User directories called Cellar. Too shallow to be a keg.
+		{"linux", "/opt/cellar/bin/qg", false},
+		{"linux", "/opt/CellarX/bin/qg", false},
+		{"windows", `C:\Cellar\qg\bin\qg.exe`, false},
 		{"linux", "/home/someone/Cellar/qg", false},
 		{"darwin", "/Users/someone/Cellar/bin/qg", false},
-		// The case the reviewer of #910 raised. It is one segment short of a keg,
-		// so the depth rule alone already refuses it.
+		// The case the reviewer of #910 raised.
 		{"linux", "/work/Cellar/tools/bin/qg", false},
-		// One segment deeper it IS a keg by shape, and still not a keg. Nothing in
-		// the path can tell the difference — only the receipt can, which is what
-		// TestOnlyAKegWithAReceiptIsHomebrew covers.
 		{"linux", "/work/Cellar/tools/1.0/bin/qg", true},
 	}
 	for _, testCase := range cases {
@@ -49,24 +37,12 @@ func TestHomebrewKegShapePerTarget(t *testing.T) {
 	}
 }
 
-// THE REGRESSION THE REVIEWER ASKED FOR, and the reason the receipt check
-// exists: a directory tree a user built themselves can have exactly a keg's
-// shape. Classifying it as Homebrew refuses a `qg upgrade` that would have
-// worked perfectly, on a machine Homebrew has never touched.
-//
 // Homebrew writes INSTALL_RECEIPT.json into every keg it installs and nothing
 // else does, so its presence is what separates the two.
 func TestOnlyAKegWithAReceiptIsHomebrew(t *testing.T) {
-	// An explicit target rather than runtime.GOOS, so the receipt rule is checked
-	// on every platform including the one it is switched off for. isHomebrewPath
-	// already takes the target, so the skip bought nothing and cost the ability to
-	// catch a break anywhere but CI. Two tests broke exactly that way when the
-	// receipt requirement landed: they build a keg with no receipt, and only
-	// macOS and Linux ever ran them.
 	const target = "darwin"
 	root := t.TempDir()
 
-	// Same shape, same depth. The only difference is the receipt.
 	real := filepath.Join(root, "prefix", "Cellar", "qg", "0.7.1")
 	fake := filepath.Join(root, "work", "Cellar", "tools", "0.7.1")
 	for _, keg := range []string{real, fake} {
@@ -89,11 +65,7 @@ func TestOnlyAKegWithAReceiptIsHomebrew(t *testing.T) {
 	}
 }
 
-// A receipt that is a DIRECTORY is not a receipt. Cheap to get wrong with a
-// bare Stat, and the failure would be silent.
 func TestADirectoryNamedLikeTheReceiptIsNotOne(t *testing.T) {
-	// Explicit target, same reason as above: the rule is worth checking wherever
-	// the tests run, not only where the feature is switched on.
 	const target = "darwin"
 	keg := filepath.Join(t.TempDir(), "prefix", "Cellar", "qg", "0.7.1")
 	if err := os.MkdirAll(filepath.Join(keg, "INSTALL_RECEIPT.json"), 0o755); err != nil {
@@ -107,9 +79,6 @@ func TestADirectoryNamedLikeTheReceiptIsNotOne(t *testing.T) {
 	}
 }
 
-// A Homebrew install is a keg under <prefix>/Cellar with <prefix>/bin/qg
-// linked to it. Detection has to survive both spellings, because Check passes
-// the unresolved path and Apply passes the resolved one.
 func TestDetectInstallMethodRecognisesAHomebrewKeg(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("DetectInstallMethod is GOOS-gated; the rule itself is covered by TestIsHomebrewPathPerTarget")
@@ -119,9 +88,6 @@ func TestDetectInstallMethodRecognisesAHomebrewKeg(t *testing.T) {
 	if err := os.MkdirAll(keg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The receipt is what separates a keg from any directory that happens to sit
-	// under a path containing "Cellar". Without it detection correctly answers
-	// standalone, which is what this test would otherwise be asserting against.
 	if err := os.WriteFile(filepath.Join(filepath.Dir(keg), homebrewReceipt), []byte(`{"source":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -141,16 +107,11 @@ func TestDetectInstallMethodRecognisesAHomebrewKeg(t *testing.T) {
 	if err := os.Symlink(binary, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	// The path Check sees. Without symlink resolution this reads as standalone
-	// and the guidance tells a Homebrew user to run `qg upgrade`.
 	if got := DetectInstallMethod(link); got != InstallMethodHomebrew {
 		t.Errorf("linked path: got %q, want %q", got, InstallMethodHomebrew)
 	}
 }
 
-// The failure that matters more than a missed detection: refusing to update an
-// install Homebrew has never heard of. /usr/local is a Homebrew prefix on Intel
-// macOS and an ordinary install location everywhere.
 func TestDetectInstallMethodLeavesOrdinaryInstallsAlone(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{
@@ -171,8 +132,6 @@ func TestDetectInstallMethodLeavesOrdinaryInstallsAlone(t *testing.T) {
 	}
 }
 
-// An npm install must not start reading as Homebrew now that a second check
-// runs first.
 func TestDetectInstallMethodStillRecognisesNpm(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "qg")
@@ -203,7 +162,6 @@ func TestUpgradeGuidanceSendsHomebrewUsersToBrew(t *testing.T) {
 	}
 }
 
-// A custom source flag must not talk a Homebrew user back into `qg upgrade`.
 func TestUpgradeGuidanceIgnoresSourceFlagForHomebrew(t *testing.T) {
 	guidance := upgradeGuidance(AssetCheck{}, "--source", InstallMethodHomebrew, "", "")
 	if !strings.Contains(guidance, "brew upgrade qg") {
@@ -211,12 +169,6 @@ func TestUpgradeGuidanceIgnoresSourceFlagForHomebrew(t *testing.T) {
 	}
 }
 
-// A CROSS-TARGET check outranks the install method, on purpose.
-//
-// Homebrew is a property of the binary on THIS machine. When the check was asked
-// about a different target, the answer is about that other machine, and
-// `brew upgrade qg` would change this one instead. Pinned as a test because it
-// reads like an ordering bug until you see which question is being answered.
 func TestUpgradeGuidanceKeepsCrossTargetAnswerForHomebrew(t *testing.T) {
 	local := localReleaseTarget()
 	other := "linux-arm64"
@@ -238,12 +190,6 @@ func TestUpgradeGuidanceKeepsCrossTargetAnswerForHomebrew(t *testing.T) {
 	}
 }
 
-// localReleaseEndpoint builds a data: release whose assets match THIS platform.
-//
-// Apply runs Check first, and Check fails outright when the release carries no
-// archive for the running target. An empty asset list therefore made the
-// Homebrew test pass on the error it was looking for and fail on the message,
-// which is a fixture that proves nothing about the branch it was written for.
 func localReleaseEndpoint(t *testing.T, version string) string {
 	t.Helper()
 	target := localReleaseTarget()
@@ -261,9 +207,6 @@ func localReleaseEndpoint(t *testing.T, version string) string {
 	return "data:application/json," + payload
 }
 
-// Guards the helper above on EVERY platform, including the ones where the
-// Homebrew test that uses it has to skip. The fixture broke on macOS while
-// passing everywhere it was not exercised, so the fixture gets its own check.
 func TestLocalReleaseEndpointIsAcceptedByCheck(t *testing.T) {
 	result, err := Check(context.Background(), Options{
 		CurrentVersion: "0.1.0",
@@ -277,8 +220,6 @@ func TestLocalReleaseEndpointIsAcceptedByCheck(t *testing.T) {
 	}
 }
 
-// Apply must refuse a Homebrew keg outright: no download, no write, and an error
-// that names the command which does work.
 func TestApplyRefusesToUpdateAHomebrewKeg(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("DetectInstallMethod is GOOS-gated; see TestIsHomebrewPathPerTarget")
@@ -288,10 +229,6 @@ func TestApplyRefusesToUpdateAHomebrewKeg(t *testing.T) {
 	if err := os.MkdirAll(keg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Without the receipt this is not a keg, Apply proceeds to the download, and
-	// the assertion below fails on a network error instead of on the refusal.
-	// Without the receipt this is not a keg, Apply proceeds to the download, and
-	// the assertion below fails on a network error instead of on the refusal.
 	if err := os.WriteFile(filepath.Join(filepath.Dir(keg), homebrewReceipt), []byte(`{"source":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -87,8 +87,6 @@ func (store *Store) ListChildren(parentSessionID string) ([]Metadata, error) {
 	return children, nil
 }
 
-// sortChildSessions orders child sessions newest-spawn-first (then most-recently
-// updated). It is the single source of truth shared by ListChildren and Tree.
 func sortChildSessions(children []Metadata) {
 	sort.SliceStable(children, func(left int, right int) bool {
 		if children[left].SpawnedFromSequence == children[right].SpawnedFromSequence {
@@ -130,23 +128,13 @@ func (store *Store) Tree(rootSessionID string) (TreeNode, error) {
 	if !ValidSessionID(rootSessionID) {
 		return TreeNode{}, fmt.Errorf("invalid qg session id %q", rootSessionID)
 	}
-	// Fetch the root directly first. store.List() silently skips sessions whose
-	// metadata cannot be read, so a corrupt/unreadable root would otherwise degrade
-	// to a generic "not found"; a direct Get surfaces the real metadata error and
-	// distinguishes corruption from genuine absence.
 	root, err := store.Get(rootSessionID)
 	if err != nil {
 		return TreeNode{}, err
 	}
 	if root == nil {
-		// Get returns (nil, nil) for a session that does not exist; treat that as a
-		// clean not-found rather than dereferencing nil below.
 		return TreeNode{}, fmt.Errorf("qg session not found: %s", rootSessionID)
 	}
-	// Snapshot every session once and index children by parent in memory. The
-	// previous recursion called ListChildren per node, and each ListChildren ran a
-	// full store.List() disk scan (reading every metadata.json), making Tree
-	// O(nodes * total-sessions) reads; this does a single scan up front.
 	all, err := store.List()
 	if err != nil {
 		return TreeNode{}, err
@@ -159,8 +147,6 @@ func (store *Store) Tree(rootSessionID string) (TreeNode, error) {
 			childrenByParent[session.ParentSessionID] = append(childrenByParent[session.ParentSessionID], session)
 		}
 	}
-	// Ensure the validated root is present even if List() skipped it (e.g. a
-	// transient read race), so the tree still builds from it.
 	byID[rootSessionID] = *root
 	for parent := range childrenByParent {
 		sortChildSessions(childrenByParent[parent])

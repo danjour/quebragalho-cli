@@ -13,14 +13,9 @@ import (
 	"testing"
 )
 
-// npmApplyFixture builds a fake global npm layout:
-// <prefix>/lib/node_modules/@quebragalho/cli with a binary, a marker,
-// and a wrapper manifest at version. It returns the prefix and the binary.
 func npmApplyFixture(t *testing.T, version string) (string, string) {
 	t.Helper()
 	prefix := t.TempDir()
-	// Apply resolves symlinks on the executable path (macOS /var -> /private/var),
-	// so canonicalize the prefix the same way before comparing.
 	resolved, err := filepath.EvalSymlinks(prefix)
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +40,6 @@ func stubCurrentExecutable(t *testing.T, binary string) {
 	t.Cleanup(func() { currentExecutable = original })
 }
 
-// stubNpmRun replaces runNpm with a fake that records its arguments and runs
-// install instead. It returns the recorded arguments.
 func stubNpmRun(t *testing.T, install func()) *[]string {
 	t.Helper()
 	var got []string
@@ -62,10 +55,6 @@ func stubNpmRun(t *testing.T, install func()) *[]string {
 	return &got
 }
 
-// TestApplyNpmUpdateUsesPrefixAndVerifiesVersion is the regression test for
-// the --prefix bug: a global install owned by another prefix must be updated
-// in place, and success requires the invoked install to carry the new
-// version.
 func TestApplyNpmUpdateUsesPrefixAndVerifiesVersion(t *testing.T) {
 	prefix, binary := npmApplyFixture(t, "0.1.0")
 	stubCurrentExecutable(t, binary)
@@ -92,7 +81,6 @@ func TestApplyNpmUpdateUsesPrefixAndVerifiesVersion(t *testing.T) {
 	if !reflect.DeepEqual(*gotArgs, wantArgs) {
 		t.Fatalf("npm args = %q, want %q", *gotArgs, wantArgs)
 	}
-	// The machine contract stays in English even though humans read pt-BR.
 	if result.Message != "updated via npm to 0.2.0" {
 		t.Fatalf("Message = %q, want the English machine message", result.Message)
 	}
@@ -118,14 +106,9 @@ func TestApplyNpmUpdateUsesPrefixAndVerifiesVersion(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateFailsWhenInvokedVersionUnchanged covers the fake-success
-// the bug produced: npm exits 0 but the invoked install is untouched (it
-// installed elsewhere), so Apply must error instead of reporting "updated".
 func TestApplyNpmUpdateFailsWhenInvokedVersionUnchanged(t *testing.T) {
 	prefix, binary := npmApplyFixture(t, "0.1.0")
 	stubCurrentExecutable(t, binary)
-	// The fake npm succeeds without touching the invoked root, as a bare
-	// `npm install -g` into another prefix does.
 	gotArgs := stubNpmRun(t, nil)
 
 	_, err := Apply(context.Background(), Options{
@@ -154,9 +137,6 @@ func TestApplyNpmUpdateFailsWhenInvokedVersionUnchanged(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateFailsWhenVersionMovesElsewhere guards the exact-version
-// comparison: a partial move (some other version lands in the root) is still
-// a failure, not an update.
 func TestApplyNpmUpdateFailsWhenVersionMovesElsewhere(t *testing.T) {
 	_, binary := npmApplyFixture(t, "0.1.0")
 	stubCurrentExecutable(t, binary)
@@ -181,9 +161,6 @@ func TestApplyNpmUpdateFailsWhenVersionMovesElsewhere(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateRefusesWithoutPrefix pins the fail-closed no-prefix
-// rule: when no prefix can be inferred the updater runs nothing and reports
-// the manual command, instead of installing elsewhere and failing after.
 func TestApplyNpmUpdateRefusesWithoutPrefix(t *testing.T) {
 	dir := t.TempDir()
 	writeNpmWrapperPackage(t, dir, "0.1.0")
@@ -228,8 +205,6 @@ func TestApplyNpmUpdateRefusesWithoutPrefix(t *testing.T) {
 	}
 }
 
-// TestIsWritePermissionError pins the permission hint: EACCES-family text,
-// and npm's EACCES exit status 243 observed on a real unwritable prefix.
 func TestIsWritePermissionError(t *testing.T) {
 	for _, text := range []string{
 		"EACCES: permission denied, mkdir '/x'",
@@ -255,8 +230,6 @@ func TestIsWritePermissionError(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateReportsMissingNpm pins the fail-closed no-npm path and
-// its pt-BR guidance.
 func TestApplyNpmUpdateReportsMissingNpm(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, binary := npmApplyFixture(t, "0.1.0")
@@ -272,8 +245,6 @@ func TestApplyNpmUpdateReportsMissingNpm(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateMissingNpmNamesPrefixedManual pins the --prefix command
-// in the missing-npm guidance when the prefix is inferable.
 func TestApplyNpmUpdateMissingNpmNamesPrefixedManual(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	prefix, binary := npmApplyFixture(t, "0.1.0")
@@ -287,8 +258,6 @@ func TestApplyNpmUpdateMissingNpmNamesPrefixedManual(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateReportsPermissionError pins the EACCES path: the error
-// names the unwritable prefix and appends the manual command.
 func TestApplyNpmUpdateReportsPermissionError(t *testing.T) {
 	prefix, binary := npmApplyFixture(t, "0.1.0")
 	stubCurrentExecutable(t, binary)
@@ -320,8 +289,6 @@ func TestApplyNpmUpdateReportsPermissionError(t *testing.T) {
 	}
 }
 
-// TestApplyNpmUpdateReportsNpmFailure keeps the npm error path intact: a
-// failing npm run is an error, never a success.
 func TestApplyNpmUpdateReportsNpmFailure(t *testing.T) {
 	_, binary := npmApplyFixture(t, "0.1.0")
 	stubCurrentExecutable(t, binary)

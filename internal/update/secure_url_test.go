@@ -21,8 +21,6 @@ func shortContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// Pins that custom endpoints with a non-loopback plain-http (or non-web)
-// scheme are refused.
 func TestResolveEndpointRefusesPlainHTTP(t *testing.T) {
 	for _, endpoint := range []string{
 		"http://example.test/releases/latest",
@@ -37,7 +35,6 @@ func TestResolveEndpointRefusesPlainHTTP(t *testing.T) {
 	}
 }
 
-// Pins that loopback plain-http, https and data endpoints keep working.
 func TestResolveEndpointKeepsLoopbackHTTPAndDataEndpoints(t *testing.T) {
 	for _, endpoint := range []string{
 		"http://127.0.0.1:8080/latest",
@@ -52,7 +49,6 @@ func TestResolveEndpointKeepsLoopbackHTTPAndDataEndpoints(t *testing.T) {
 	}
 }
 
-// Pins that release metadata is never fetched over plain http.
 func TestFetchReleaseRefusesPlainHTTP(t *testing.T) {
 	_, err := fetchRelease(shortContext(t), "http://example.test/releases/latest")
 	if err == nil || !strings.Contains(err.Error(), insecureUpdateURLMarker) {
@@ -60,8 +56,6 @@ func TestFetchReleaseRefusesPlainHTTP(t *testing.T) {
 	}
 }
 
-// Pins that release files are never downloaded over plain http, and that a
-// refused download leaves no file behind.
 func TestDownloadFileRefusesPlainHTTP(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "archive")
 	err := downloadFile(shortContext(t), "http://example.test/qg.tar.gz", dest)
@@ -73,7 +67,6 @@ func TestDownloadFileRefusesPlainHTTP(t *testing.T) {
 	}
 }
 
-// Pins that an https-to-http downgrade redirect is refused for downloads.
 func TestDownloadFileRefusesARedirectFromHTTPSToHTTP(t *testing.T) {
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("served over plaintext"))
@@ -83,8 +76,6 @@ func TestDownloadFileRefusesARedirectFromHTTPSToHTTP(t *testing.T) {
 		http.Redirect(w, r, plain.URL+"/qg.tar.gz", http.StatusFound)
 	}))
 	defer secure.Close()
-	// The updater's client has no transport of its own, so it uses the default
-	// one; swapping it is how the test server's certificate becomes trusted.
 	previous := http.DefaultTransport
 	http.DefaultTransport = secure.Client().Transport
 	t.Cleanup(func() { http.DefaultTransport = previous })
@@ -99,7 +90,6 @@ func TestDownloadFileRefusesARedirectFromHTTPSToHTTP(t *testing.T) {
 	}
 }
 
-// Pins that an https-to-http downgrade redirect is refused for metadata.
 func TestFetchReleaseRefusesARedirectFromHTTPSToHTTP(t *testing.T) {
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"tag_name":"v9.9.9"}`))
@@ -119,7 +109,6 @@ func TestFetchReleaseRefusesARedirectFromHTTPSToHTTP(t *testing.T) {
 	}
 }
 
-// Pins that a redirect from a loopback URL to a remote plain-http URL is refused.
 func TestDownloadFileRefusesARedirectFromLoopbackToRemoteHTTP(t *testing.T) {
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://example.test/qg.tar.gz", http.StatusFound)
@@ -132,7 +121,6 @@ func TestDownloadFileRefusesARedirectFromLoopbackToRemoteHTTP(t *testing.T) {
 	}
 }
 
-// Pins that https-to-https redirects keep being followed for downloads.
 func TestDownloadFileStillFollowsAnHTTPSRedirect(t *testing.T) {
 	var secure *httptest.Server
 	secure = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,9 +144,6 @@ func TestDownloadFileStillFollowsAnHTTPSRedirect(t *testing.T) {
 	}
 }
 
-// Pins that the updater's own redirect policy keeps a redirect limit: a server
-// that redirects forever must fail at once instead of spinning until the
-// context expires.
 func TestDownloadFileStopsARedirectLoop(t *testing.T) {
 	var hits atomic.Int32
 	var local *httptest.Server

@@ -6,19 +6,6 @@ import (
 	"testing"
 )
 
-// ONE SESSION HAS TO RENDER ONE PROMPT.
-//
-// extractText walked a map[string]any directly, and Go randomizes map
-// iteration, so the resume context put the same fields in a different order in
-// every process: `c1 read_file {"path":...}` one run, `{"path":...} c1
-// read_file` the next. That block is part of the user prompt, so the prompt
-// itself changed run to run, which gives a provider nothing stable to
-// prefix-cache and makes two resumes of one session impossible to diff.
-//
-// PINNED AS AN EXACT STRING, NOT AS TWO RUNS AGREEING. A test that renders the
-// same payload twice in one process and compares the results passes whenever
-// the randomized order happens to repeat, which for a small map is often. The
-// only assertion that cannot pass by luck names the order it expects.
 func TestNormalizePayloadTextRendersFieldsInKeyOrder(t *testing.T) {
 	payload := map[string]any{
 		"id":        "c1",
@@ -27,7 +14,6 @@ func TestNormalizePayloadTextRendersFieldsInKeyOrder(t *testing.T) {
 		"status":    "ok",
 	}
 
-	// Keys sorted: arguments, id, name, status.
 	const want = `{"path":"deploy/prod.env"} c1 read_file ok`
 	for attempt := range 50 {
 		if got := normalizePayloadText(payload); got != want {
@@ -36,8 +22,6 @@ func TestNormalizePayloadTextRendersFieldsInKeyOrder(t *testing.T) {
 	}
 }
 
-// The same for a payload that arrives as raw JSON, which is the shape the store
-// hands back, since that decodes into a map and takes the same path.
 func TestNormalizePayloadTextRendersRawJSONInKeyOrder(t *testing.T) {
 	raw, err := json.Marshal(map[string]any{
 		"zulu":  "last",
@@ -56,8 +40,6 @@ func TestNormalizePayloadTextRendersRawJSONInKeyOrder(t *testing.T) {
 	}
 }
 
-// The summary short-circuit is untouched: a payload carrying one still answers
-// with it alone, rather than with every field in key order.
 func TestNormalizePayloadTextStillPrefersASummary(t *testing.T) {
 	payload := map[string]any{
 		"alpha":   "not this",
@@ -69,8 +51,6 @@ func TestNormalizePayloadTextStillPrefersASummary(t *testing.T) {
 	}
 }
 
-// And a list keeps the order it was written in, which is the caller's and not
-// this function's to sort.
 func TestNormalizePayloadTextKeepsListOrder(t *testing.T) {
 	payload := map[string]any{"items": []any{"third", "first", "second"}}
 	if got := normalizePayloadText(payload); got != "third first second" {
@@ -78,14 +58,6 @@ func TestNormalizePayloadTextKeepsListOrder(t *testing.T) {
 	}
 }
 
-// THE WHOLE BLOCK IS STABLE, not just one payload. Rendered through the exact
-// prompt path a resume actually uses, so a future renderer that walks a map of
-// its own is caught here too. Message lines name the role first.
-//
-// THE EXPECTED PROMPT IS WRITTEN OUT, NOT TAKEN FROM THE FIRST RENDER.
-// Comparing later renders against the first only asks whether the renderer is
-// stable, and a renderer that is stably wrong passes: any fixed field order
-// satisfies it. Naming the expected prompt makes both failures visible.
 func TestResumeContextBlockIsIdenticalAcrossRenders(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: mustOrderPayload(t, map[string]any{"role": "user", "content": "rotate the deploy key"})},

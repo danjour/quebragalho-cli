@@ -12,10 +12,9 @@ func TestListModelsFiltersAndFlags(t *testing.T) {
 	assets := []map[string]any{
 		{"name": "sherpa-onnx-streaming-zipformer-en-2023-06-26.tar.bz2", "size": 1 << 20, "digest": "sha256:abc"},
 		{"name": "sherpa-onnx-whisper-tiny.en.tar.bz2", "size": 2 << 20},
-		{"name": "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2", "size": 3 << 20},                  // curated but not flagged recommended
-		{"name": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2", "size": 1 << 20}, // curated → recommended
+		{"name": "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2", "size": 3 << 20},
+		{"name": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2", "size": 1 << 20},
 		{"name": "sherpa-onnx-paraformer-zh-2024-03-09.tar.bz2", "size": 4 << 20},
-		// Non-ASR tools that MUST be filtered out:
 		{"name": "sherpa-onnx-vad-silero.tar.bz2", "size": 1},
 		{"name": "vits-piper-en_US-amy.tar.bz2", "size": 1},
 		{"name": "sherpa-onnx-punct-en.tar.bz2", "size": 1},
@@ -52,15 +51,12 @@ func TestListModelsFiltersAndFlags(t *testing.T) {
 	if byID["paraformer-zh-2024-03-09"].Recommended {
 		t.Error("an uncurated model should not be Recommended")
 	}
-	// A curated model with no API digest still gets its pinned digest.
 	if byID["moonshine-tiny-en-int8"].Digest == "" {
 		t.Error("curated model should carry a pinned digest")
 	}
-	// An uncurated model with no API digest has an empty digest (TLS-only download).
 	if byID["whisper-tiny.en"].Digest != "" {
 		t.Error("uncurated model without an API digest should have an empty digest")
 	}
-	// The API-provided digest is used when present.
 	if byID["streaming-zipformer-en-2023-06-26"].Digest != "abc" {
 		t.Errorf("expected the API digest, got %q", byID["streaming-zipformer-en-2023-06-26"].Digest)
 	}

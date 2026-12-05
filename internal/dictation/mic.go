@@ -11,19 +11,11 @@ import (
 	"time"
 )
 
-// micStream is an open microphone delivering raw little-endian PCM16 mono at
-// the sample rate it was opened with.
 type micStream interface {
-	// Read blocks until audio is available. It returns io.EOF after Close.
 	Read(p []byte) (int, error)
-	// Close stops the device and releases it. Idempotent, safe from any goroutine.
 	Close() error
 }
 
-// useNativeMic reports whether a recording with these options goes through
-// the in-process microphone instead of the external capture program. A user
-// who named a Windows FFmpeg device keeps the FFmpeg path, and
-// QG_STT_CAPTURE=program forces the program path on every system.
 func (o RecorderOptions) useNativeMic() bool {
 	if o.forceProgram {
 		return false
@@ -37,9 +29,6 @@ func (o RecorderOptions) useNativeMic() bool {
 	return false
 }
 
-// nativeMicSetupError maps a failed microphone open with no program to fall
-// back to into setup guidance: the device may be unplugged or the terminal
-// may lack the OS microphone permission.
 func nativeMicSetupError(err error) *SetupError {
 	return &SetupError{
 		Tool: "microfone",
@@ -47,18 +36,12 @@ func nativeMicSetupError(err error) *SetupError {
 	}
 }
 
-// micBufferCapHold is how far the reader may fall behind before the oldest
-// audio is dropped: the callback/worker feeding the buffer never blocks.
 const micBufferCapHold = 2 * time.Second
 
-// micBufferCapBytes bounds one micBuffer to hold seconds of PCM16 mono.
 func micBufferCapBytes(sampleRate int, hold time.Duration) int {
 	return sampleRate * 2 * int(hold) / int(time.Second)
 }
 
-// micBuffer is a bounded FIFO of PCM bytes between the OS audio thread and
-// the reader. push copies and never blocks; read blocks until audio is
-// available and returns io.EOF after close.
 type micBuffer struct {
 	mu       sync.Mutex
 	cond     *sync.Cond
@@ -119,8 +102,6 @@ func (b *micBuffer) close() {
 	b.cond.Broadcast()
 }
 
-// encodeWAV wraps raw PCM16 mono samples in a 44-byte RIFF header so
-// SniffFormat and every transcriber keep working on native batch takes.
 func encodeWAV(pcm []byte, sampleRate int) []byte {
 	out := make([]byte, 0, 44+len(pcm))
 	out = append(out, "RIFF"...)
@@ -128,19 +109,18 @@ func encodeWAV(pcm []byte, sampleRate int) []byte {
 	out = append(out, "WAVE"...)
 	out = append(out, "fmt "...)
 	out = binary.LittleEndian.AppendUint32(out, 16)
-	out = binary.LittleEndian.AppendUint16(out, 1) // PCM
-	out = binary.LittleEndian.AppendUint16(out, 1) // mono
+	out = binary.LittleEndian.AppendUint16(out, 1)
+	out = binary.LittleEndian.AppendUint16(out, 1)
 	out = binary.LittleEndian.AppendUint32(out, uint32(sampleRate))
-	out = binary.LittleEndian.AppendUint32(out, uint32(sampleRate*2)) // byte rate
-	out = binary.LittleEndian.AppendUint16(out, 2)                    // block align
-	out = binary.LittleEndian.AppendUint16(out, 16)                   // bits per sample
+	out = binary.LittleEndian.AppendUint32(out, uint32(sampleRate*2))
+	out = binary.LittleEndian.AppendUint16(out, 2)
+	out = binary.LittleEndian.AppendUint16(out, 16)
 	out = append(out, "data"...)
 	out = binary.LittleEndian.AppendUint32(out, uint32(len(pcm)))
 	out = append(out, pcm...)
 	return out
 }
 
-// decodeWAVHeader reads the sample rate back from a WAV image encodeWAV wrote.
 func decodeWAVHeader(wav []byte) (sampleRate int, data []byte, err error) {
 	if len(wav) < 44 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return 0, nil, errors.New("not a WAV file")
@@ -148,14 +128,11 @@ func decodeWAVHeader(wav []byte) (sampleRate int, data []byte, err error) {
 	return int(binary.LittleEndian.Uint32(wav[24:28])), wav[44:], nil
 }
 
-// MicCheck is the result of listening to the microphone for a moment.
 type MicCheck struct {
-	Peak   float64 // loudest sample, 0..1
-	Silent bool    // every sample was exactly zero: the system is not delivering audio (no permission, or muted at the system level)
+	Peak   float64
+	Silent bool
 }
 
-// CheckMicrophone records for d and reports what came in. It uses the same
-// path a recording would use.
 func CheckMicrophone(ctx context.Context, opts RecorderOptions, d time.Duration) (MicCheck, error) {
 	r := NewRecorder(opts)
 	chunks, stop, err := r.StartStreaming()
@@ -211,10 +188,6 @@ func CheckMicrophone(ctx context.Context, opts RecorderOptions, d time.Duration)
 	}
 }
 
-// nativeCaptureEnv reads the QG_STT_CAPTURE escape hatch once per
-// withDefaults: "program" forces today's external-program path on every
-// system. Tests set RecorderOptions.forceProgram directly, not the
-// environment.
 func nativeCaptureEnv() bool {
 	return os.Getenv("QG_STT_CAPTURE") == "program"
 }

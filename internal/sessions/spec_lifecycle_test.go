@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// Table fixing the whole state x event space of the spec-lifecycle machine
-// (commit B). Exactly the 8 production cells are legal; everything else is
-// refused with an error and no state change (never a panic).
 func TestSpecTransitionTable(t *testing.T) {
 	allFrom := []specPhase{specEmpty, specDraftPhase, specApprovedPhase, specRejectedPhase}
 	allTo := []specPhase{specDraftPhase, specApprovedPhase, specRejectedPhase}
@@ -34,7 +31,6 @@ func TestSpecTransitionTable(t *testing.T) {
 				if got != want {
 					t.Errorf("specLegal(%s -> %s, hasImpl=%v) = %v, want %v", from, to, hasImpl, got, want)
 				}
-				// Table is the single source: every legal cell is in the map.
 				if want && !legal[key] {
 					t.Errorf("legal cell missing from table: %+v", key)
 				}
@@ -44,7 +40,6 @@ func TestSpecTransitionTable(t *testing.T) {
 			}
 		}
 	}
-	// Out-of-range phases are refused, never panic.
 	if specLegal(specPhase(99), specDraftPhase, false) {
 		t.Error("out-of-range from must be illegal")
 	}
@@ -59,7 +54,6 @@ func TestSpecTransitionTable(t *testing.T) {
 	}
 }
 
-// Illegal transitions are refused with no state change and no panic.
 func TestSpecTransitionRefusesWithoutMutating(t *testing.T) {
 	session := Metadata{SessionID: "s", SessionKind: SessionKindSpecDraft, SpecStatus: SpecStatusRejected}
 	before := session
@@ -81,8 +75,6 @@ func TestSpecTransitionRefusesWithoutMutating(t *testing.T) {
 	}
 }
 
-// Twin fields move together: status, impl id and mirror event are fixed in one
-// place by transitionSpecRecord.
 func TestSpecTransitionFixesTwinsTogether(t *testing.T) {
 	session := Metadata{SessionID: "s", SessionKind: SessionKindSpecDraft, SpecStatus: SpecStatusDraft}
 	event, err := transitionSpecRecord(&session, RecordSpecInput{SpecID: "id", SpecFilePath: "p", SpecStatus: SpecStatusApproved, SpecImplSessionID: "impl-9"}, SpecStatusApproved)

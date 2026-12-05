@@ -450,10 +450,6 @@ func TestFormatResult(t *testing.T) {
 		t.Fatalf("update output should not use ambiguous platform wording: %q", output)
 	}
 
-	// The upgrade recommendation is about THIS machine, so it depends on whether
-	// the checked target is this machine — assert it against the local target
-	// rather than the fixed linux-x64 fixture above, which is a cross-target
-	// check anywhere but linux/amd64.
 	local := Format(Result{
 		CurrentVersion:  "0.1.0",
 		LatestVersion:   "0.2.0",
@@ -494,12 +490,7 @@ func TestFormatResult(t *testing.T) {
 	}
 }
 
-// TestFormatCustomSourceCheckRepeatsTheSourceFlag covers jatmn's #489 finding:
-// `qg upgrade` is a fresh invocation that reads from the DEFAULT source, so
-// recommending it bare after `--check --repo <fork>` sends the user to install
-// from a repository they never asked about. The pre-PR text pointed at the
-// printed asset URLs instead; this keeps a runnable command by naming the flag
-// to repeat.
+// Covers jatmn's #489 finding: repeat the --repo source flag in custom-source guidance.
 func TestFormatCustomSourceCheckRepeatsTheSourceFlag(t *testing.T) {
 	local := assetCheckForTest(t, "v0.2.0", runtime.GOOS, runtime.GOARCH)
 	for _, tc := range []struct {
@@ -532,8 +523,6 @@ func TestFormatCustomSourceCheckRepeatsTheSourceFlag(t *testing.T) {
 		})
 	}
 
-	// The default source keeps the plain call to action, including when --repo
-	// names the default repository explicitly.
 	for _, options := range []Options{{}, {Repository: DefaultRepository}} {
 		output := Format(Result{
 			CurrentVersion:  "0.1.0",
@@ -553,9 +542,6 @@ func TestFormatCustomSourceCheckRepeatsTheSourceFlag(t *testing.T) {
 	}
 }
 
-// TestUpgradeGuidanceNpmUsesQuotedPrefix pins the manual npm command with a
-// quoted --prefix, and that the default npm answer never describes the
-// standalone download-verify-install flow.
 func TestUpgradeGuidanceNpmUsesQuotedPrefix(t *testing.T) {
 	local := assetCheckForTest(t, "v0.2.0", runtime.GOOS, runtime.GOARCH)
 
@@ -606,10 +592,6 @@ func TestFormatApplyRendersWarningsInPortuguese(t *testing.T) {
 	}
 }
 
-// TestCheckRecordsTheSourceFlagItWasGiven pins where SourceFlag comes from: the
-// per-invocation flags, and not QG_UPDATE_RELEASE_URL — the env var is read by
-// every Check including the one inside Apply, so a bare `qg upgrade` already
-// follows it and telling the user to repeat it would be wrong.
 func TestCheckRecordsTheSourceFlagItWasGiven(t *testing.T) {
 	t.Setenv("QG_UPDATE_RELEASE_URL", "")
 	fetch := func(context.Context, string) (Release, error) {
@@ -687,13 +669,8 @@ func TestFormatCrossTargetCustomSourceKeepsAccurateGuidance(t *testing.T) {
 	}
 }
 
-// TestFormatCrossTargetCheckDoesNotRecommendLocalUpgrade is the regression test
-// for jatmn's #489 finding: `qg update --check --target <other>` answers a
-// question about a different machine, but the output recommended `qg upgrade`,
-// which only ever installs onto this one. That replaced the target-specific
-// manual-download guidance the flag used to print.
+// Regression test for jatmn's #489 finding: cross-target --check must not recommend local `qg upgrade`.
 func TestFormatCrossTargetCheckDoesNotRecommendLocalUpgrade(t *testing.T) {
-	// Pick a target that is definitely not this machine.
 	goos, goarch := "linux", "amd64"
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		goos, goarch = "darwin", "arm64"

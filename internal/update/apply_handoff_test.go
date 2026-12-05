@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// TestApplyNpmHandoffWritesRequestWithoutRunningNpm pins the Windows leftover
-// fix: under the npm wrapper (QG_NPM_UPDATE_HANDOFF set) an npm update must
-// record the target version and return pending, never running npm
-// in-process while the binary is open.
 func TestApplyNpmHandoffWritesRequestWithoutRunningNpm(t *testing.T) {
 	prefix, _, binary := realNpmLayout(t, "0.1.0", "0.1.0-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -75,8 +71,6 @@ func TestApplyNpmHandoffWritesRequestWithoutRunningNpm(t *testing.T) {
 	_ = prefix
 }
 
-// TestApplyNpmHandoffSkipsWhenUpToDate ensures no handoff file is written
-// when there is nothing to install.
 func TestApplyNpmHandoffSkipsWhenUpToDate(t *testing.T) {
 	_, _, binary := realNpmLayout(t, "0.1.0", "0.1.0-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -103,9 +97,6 @@ func TestApplyNpmHandoffSkipsWhenUpToDate(t *testing.T) {
 	}
 }
 
-// TestApplyJustInstalledMismatchFailsWithoutRetryingNpm pins the reopened
-// upgrade path: when the wrapper's install did not take, Apply must error
-// with the manual command instead of running npm again in-process.
 func TestApplyJustInstalledMismatchFailsWithoutRetryingNpm(t *testing.T) {
 	prefix, _, binary := realNpmLayout(t, "0.1.0", "0.1.0-darwin-arm64")
 	canonicalPrefix, err := filepath.EvalSymlinks(prefix)
@@ -156,9 +147,6 @@ func TestApplyJustInstalledMismatchFailsWithoutRetryingNpm(t *testing.T) {
 	}
 }
 
-// TestApplyJustInstalledMatchReportsUpdatedWithoutCheck pins the reopened
-// upgrade success: when the wrapper just installed this version, Apply
-// reports Applied:true without another network check.
 func TestApplyJustInstalledMatchReportsUpdatedWithoutCheck(t *testing.T) {
 	_, _, binary := realNpmLayout(t, "0.1.0", "0.1.0-darwin-arm64")
 	stubCurrentExecutable(t, binary)
@@ -214,9 +202,6 @@ func TestApplyJustInstalledMatchReportsUpdatedWithoutCheck(t *testing.T) {
 	}
 }
 
-// TestApplyStandaloneIgnoresHandoff keeps the same handoff path on every OS:
-// a standalone binary never writes the npm handoff, even when the variable
-// is set.
 func TestApplyStandaloneIgnoresHandoff(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "qg")
@@ -236,8 +221,6 @@ func TestApplyStandaloneIgnoresHandoff(t *testing.T) {
 			return releaseForTarget(t, "v0.2.0", "linux", "amd64"), nil
 		},
 	})
-	// The standalone path needs real archive bytes and fails to download
-	// from the fake release host; the point is the handoff stays untouched.
 	if err == nil {
 		t.Fatal("expected the standalone download to fail against the fake host")
 	}
@@ -246,9 +229,6 @@ func TestApplyStandaloneIgnoresHandoff(t *testing.T) {
 	}
 }
 
-// TestApplyNpmHandoffWriteFailureFallsBackToDirectNpm pins the fallback: when
-// the handoff file cannot be written, Apply runs npm in-process as before
-// instead of failing.
 func TestApplyNpmHandoffWriteFailureFallsBackToDirectNpm(t *testing.T) {
 	prefix, root, binary := realNpmLayout(t, "0.1.0", "0.1.0-darwin-arm64")
 	canonicalPrefix, err := filepath.EvalSymlinks(prefix)
@@ -261,7 +241,6 @@ func TestApplyNpmHandoffWriteFailureFallsBackToDirectNpm(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	// A directory is not writable as a file, so the handoff fails.
 	t.Setenv("QG_NPM_UPDATE_HANDOFF", t.TempDir())
 	t.Setenv("QG_UPDATE_JUST_INSTALLED", "")
 
@@ -290,9 +269,6 @@ func TestApplyNpmHandoffWriteFailureFallsBackToDirectNpm(t *testing.T) {
 	}
 }
 
-// TestApplyJustInstalledIgnoredForStandalone pins that QG_UPDATE_JUST_INSTALLED
-// only applies to npm installs: a standalone binary proceeds to its normal
-// check instead of reporting an npm-specific outcome.
 func TestApplyJustInstalledIgnoredForStandalone(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "qg")

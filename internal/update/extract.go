@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-// extractArchive extracts a .tar.gz or .zip release archive into destDir.
 func extractArchive(archivePath string, destDir string) error {
 	if strings.HasSuffix(archivePath, ".zip") {
 		return extractZip(archivePath, destDir)
@@ -92,8 +91,6 @@ func extractTarGz(archivePath string, destDir string) error {
 				return err
 			}
 		default:
-			// Release archives only ever contain regular files and directories;
-			// reject anything else (symlinks, devices) rather than silently skip it.
 			return fmt.Errorf("unsupported archive entry type for %s", header.Name)
 		}
 	}
@@ -132,16 +129,6 @@ func extractZip(archivePath string, destDir string) error {
 			}
 			continue
 		}
-		// Release archives only ever contain regular files and directories;
-		// reject anything else (symlinks, devices) rather than silently write
-		// the link-target string (or other special content) out as an
-		// ordinary file. Unlike extractTarGz, zip symlinks stay rejected: the
-		// .zip path is the Windows release archive format, where
-		// filepath.IsAbs does not reliably reject a slash-rooted target like
-		// "/some/other/path" (Windows absolute paths need a drive letter or
-		// UNC prefix), and there is no current use case for symlinks in a
-		// Windows archive. The npm shim symlinks this feature exists for are
-		// packaged in the Unix/macOS .tar.gz archives, handled above.
 		if !entry.Mode().IsRegular() {
 			return fmt.Errorf("unsupported archive entry type for %s", entry.Name)
 		}
@@ -184,8 +171,6 @@ func writeExtractedFile(destRoot *os.Root, name string, source io.Reader, mode f
 	return closeErr
 }
 
-// cleanEntryPath resolves an archive entry name, rejecting absolute paths or
-// entries that would escape the destination via "..".
 func cleanEntryPath(name string) (string, error) {
 	cleanName := filepath.Clean(strings.ReplaceAll(name, "\\", "/"))
 	if cleanName == "." {
@@ -280,10 +265,6 @@ func walkUnderRoot(root *os.Root, base, linkTarget string, depth int) (string, e
 	return current, nil
 }
 
-// findByBasename recursively searches root for the first regular file whose
-// basename matches name, mirroring scripts/postinstall.mjs's lookup so
-// helper binaries nested under archive subdirectories (e.g. helpers/) are
-// still found.
 func findByBasename(root string, name string) (string, error) {
 	destRoot, err := os.OpenRoot(root)
 	if err != nil {

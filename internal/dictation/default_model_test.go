@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-// curatedVariantByID returns the curated variant with the given ID, failing
-// the test when it is absent.
 func curatedVariantByID(t *testing.T, id string) ModelVariant {
 	t.Helper()
 	for _, v := range ModelVariants() {
@@ -29,7 +27,6 @@ func TestParakeetCuratedVariantInvariants(t *testing.T) {
 	vs := ModelVariants()
 	p := curatedVariantByID(t, defaultDictationModelID)
 
-	// Parakeet v3 is the first batch variant (streaming options come first).
 	firstBatch := ModelVariant{}
 	for _, v := range vs {
 		if !v.Streaming {
@@ -79,7 +76,6 @@ func TestParakeetCuratedVariantInvariants(t *testing.T) {
 		}
 		seen[l] = true
 	}
-	// DirName follows the "model-"+ID rule from the ModelVariants comment.
 	id := strings.TrimSuffix(strings.TrimPrefix(p.AssetName, "sherpa-onnx-"), ".tar.bz2")
 	if want := "model-" + id; p.DirName != want {
 		t.Errorf("Parakeet v3 DirName = %q, want %q", p.DirName, want)
@@ -232,7 +228,6 @@ func TestLocalTranscribeDefaultThreads(t *testing.T) {
 		}
 	}
 
-	// An explicit stt.numThreads wins over the default exactly once.
 	localNumCPU = func() int { return 1 }
 	got, n := countFlag(transcribeArgs(t, 6))
 	if n != 1 || got != "--num-threads=6" {
@@ -268,12 +263,9 @@ func TestProgressBytesReportsDownloadBytes(t *testing.T) {
 	for _, c := range byteCalls {
 		byLabel[c.label] = append(byLabel[c.label], c)
 	}
-	// One byte stream per downloaded file (engine + model), each monotonic and
-	// finishing at done == total.
 	if len(byLabel) != 2 {
 		t.Errorf("ProgressBytes labels = %v, want one stream per downloaded file", byLabel)
 	}
-	// The byte label is the same label the text Progress uses.
 	textLabels := map[string]bool{}
 	for _, s := range textCalls {
 		for label := range byLabel {
@@ -310,8 +302,6 @@ func TestProgressBytesReportsDownloadBytes(t *testing.T) {
 }
 
 func TestProgressReaderNilCallbacksDoNotPanic(t *testing.T) {
-	// A download with neither callback set must not panic: the release server
-	// reports known sizes, so the byte/text readers run with nil callbacks.
 	srv := fakeReleaseServer(t, engineSHA, modelSHA)
 	if _, err := EnsureLocalEngine(context.Background(), DownloadOptions{
 		DestRoot: t.TempDir(), EngineVersion: "test", APIBase: srv.URL,
@@ -320,7 +310,6 @@ func TestProgressReaderNilCallbacksDoNotPanic(t *testing.T) {
 		t.Fatalf("EnsureLocalEngine with nil Progress/ProgressBytes: %v", err)
 	}
 
-	// Direct unit check: a progressReader with both callbacks nil.
 	pr := &progressReader{r: bytesReader(make([]byte, 500)), total: 500, label: "Engine", lastPct: -1}
 	buf := make([]byte, 100)
 	for {
@@ -331,16 +320,12 @@ func TestProgressReaderNilCallbacksDoNotPanic(t *testing.T) {
 }
 
 func TestProgressBytesUnknownSizeNotCalled(t *testing.T) {
-	// Without a known size (the release reports size 0 and the body arrives
-	// chunked, so there is no Content-Length either), ProgressBytes is never
-	// called: downloadVerifyExtract only wraps the body in a progressReader when
-	// total > 0, since there are no whole-percent milestones to report.
 	engineBytes, _ := base64.StdEncoding.DecodeString(engineTarB64)
 	modelBytes, _ := base64.StdEncoding.DecodeString(modelTarB64)
 	chunked := func(w http.ResponseWriter, data []byte) {
 		w.WriteHeader(http.StatusOK)
 		if f, ok := w.(http.Flusher); ok {
-			f.Flush() // send headers first: chunked body, no Content-Length
+			f.Flush()
 		}
 		w.Write(data)
 	}
@@ -387,9 +372,6 @@ func TestProgressBytesUnknownSizeNotCalled(t *testing.T) {
 }
 
 func TestSetupErrorToolLiteralsPortuguese(t *testing.T) {
-	// No Tool literal in the package's non-test files keeps the old English
-	// fragments ("API key", "STT", "auto-download"): every Tool is either a
-	// Portuguese name or a variable (binary path, recorder tool).
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -418,7 +400,6 @@ func TestSetupErrorToolLiteralsPortuguese(t *testing.T) {
 	}
 }
 
-// quotedLiterals returns the double-quoted string literals on a line.
 func quotedLiterals(line string) []string {
 	var out []string
 	for i := 0; i < len(line); i++ {
@@ -438,8 +419,6 @@ func quotedLiterals(line string) []string {
 }
 
 func TestSetupErrorToolsRenamed(t *testing.T) {
-	// Every SetupError Tool in scope reads as a Portuguese name; none keeps the
-	// old English fragments.
 	if _, err := NewLocalTranscriber(LocalConfig{}); err == nil ||
 		!strings.Contains(err.Error(), "modelo de ditado local") {
 		t.Errorf("missing model path should mention 'modelo de ditado local', got %v", err)

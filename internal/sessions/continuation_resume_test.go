@@ -26,9 +26,6 @@ func TestRepairOrphanInsertsInlineBeforeNextMessage(t *testing.T) {
 	if len(fixed) != len(msgs)+1 {
 		t.Fatalf("len = %d, want %d", len(fixed), len(msgs)+1)
 	}
-	// The synthetic result for c3 must sit right after its owner (index 2),
-	// before the following assistant message — not at the end of the list.
-	// The answered c2 next to it must not gain a second result.
 	synthetic := -1
 	c2results := 0
 	for i, m := range fixed {
@@ -48,7 +45,6 @@ func TestRepairOrphanInsertsInlineBeforeNextMessage(t *testing.T) {
 	if !fixed[synthetic].IsError {
 		t.Fatal("synthetic result must be IsError")
 	}
-	// Pairing an already-answered call stays untouched.
 	valid := []qgruntime.Message{
 		{Role: qgruntime.MessageRoleAssistant, Content: "x", ToolCalls: []qgruntime.ToolCall{{ID: "c1", Name: "read_it", Arguments: "{}"}}},
 		{Role: qgruntime.MessageRoleTool, Content: "ok", ToolCallID: "c1"},
@@ -137,7 +133,6 @@ func TestBackfillOrphanResultsAppendsMissingCallAndResult(t *testing.T) {
 	if payload["status"] != "error" || payload["toolCallId"] != "c9" {
 		t.Fatalf("synthetic result wrong: %v", payload)
 	}
-	// Idempotent: a second resume appends nothing.
 	added, err = store.BackfillOrphanResults(session.SessionID, &snap)
 	if err != nil || added != 0 {
 		t.Fatalf("second backfill: added=%d err=%v, want 0, nil", added, err)
@@ -183,8 +178,6 @@ func TestValidateContinuationSnapshot(t *testing.T) {
 	if err := ValidateContinuationSnapshot("s1", &valid); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
 	}
-	// Post-/rewind snapshots rebuilt from the truncated log carry no frozen
-	// system: user-first is a valid wire opener.
 	userFirst := valid
 	userFirst.Messages = append([]qgruntime.Message(nil), valid.Messages[1:]...)
 	if err := ValidateContinuationSnapshot("s1", &userFirst); err != nil {
@@ -225,7 +218,6 @@ func TestReadContinuationRejectsForeignSessionID(t *testing.T) {
 	if _, err := store.Create(CreateInput{SessionID: "sess_bbb"}); err != nil {
 		t.Fatal(err)
 	}
-	// Hand-place a snapshot for A inside B's directory (copied folder).
 	if _, err := os.ReadFile(filepath.Join(store.RootDir, a.SessionID, ContinuationFile)); err == nil {
 		t.Fatal("expected no snapshot yet")
 	}
@@ -275,7 +267,6 @@ func TestFilterContinuationForModelDropsSystemAndReasoningOnSwitch(t *testing.T)
 			ToolCalls: []qgruntime.ToolCall{{ID: "c1", Name: "read_it", Arguments: "{}", ProviderCallID: "native-1", Signature: "sig"}}},
 		{Role: qgruntime.MessageRoleTool, Content: "out", ToolCallID: "c1", ToolCallProviderID: "native-1"},
 	}
-	// Same model: deep copy, nothing stripped.
 	kept := FilterContinuationForModel(msgs, "model-a", "model-a")
 	if len(kept) != len(msgs) || kept[0].Content != "frozen system of family A" {
 		t.Fatalf("same-model filter must keep the wire, got %#v", kept)
@@ -283,9 +274,6 @@ func TestFilterContinuationForModelDropsSystemAndReasoningOnSwitch(t *testing.T)
 	if len(kept[2].Reasoning) != 1 {
 		t.Fatal("same-model filter must keep reasoning blocks")
 	}
-	// Family switch: the frozen system is dropped (the loop rebuilds the
-	// current one), foreign reasoning never crosses, native ids are cleared,
-	// and the conversation itself survives.
 	switched := FilterContinuationForModel(msgs, "model-a", "model-b")
 	if len(switched) == 0 || switched[0].Role == qgruntime.MessageRoleSystem {
 		t.Fatalf("switched wire must drop the frozen system, got %#v", switched[0])
@@ -317,7 +305,6 @@ func TestFilterContinuationForModelDropsSystemAndReasoningOnSwitch(t *testing.T)
 	if !foundCall || !foundResult {
 		t.Fatal("switch must keep the conversation, only strip provider-native parts")
 	}
-	// The input is never mutated.
 	if msgs[0].Role != qgruntime.MessageRoleSystem || len(msgs[2].Reasoning) != 1 || msgs[2].ToolCalls[0].ProviderCallID != "native-1" {
 		t.Fatal("filter must not mutate its input")
 	}
@@ -329,8 +316,6 @@ func TestContinuationFreshCoversSameStepCallDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A turn's user message, then the step snapshot lands before the log
-	// catches up with the advertised tool call (kill-window ordering).
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{Type: EventMessage, Payload: map[string]any{"role": "user", "content": "go"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +336,6 @@ func TestContinuationFreshCoversSameStepCallDrift(t *testing.T) {
 	if !fresh {
 		t.Fatal("same-step call drift covered by the snapshot must stay fresh")
 	}
-	// A genuinely new turn after the snapshot (unknown call id) is stale.
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{Type: EventToolCall, Payload: map[string]any{"id": "c2", "name": "bash", "arguments": "{}"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -377,23 +361,19 @@ func TestTryAcquireSessionLock(t *testing.T) {
 	if held.SessionID() != session.SessionID {
 		t.Fatalf("lock session = %q", held.SessionID())
 	}
-	// Same-process re-acquire shares the lease (another model instance in
-	// this process, e.g. a test resume or the CLI-to-TUI handoff): no
-	// self-conflict, and the PID file still names this process.
 	second, err := store.TryAcquireSessionLock(session.SessionID)
 	if err != nil {
 		t.Fatalf("same-process re-acquire must share, got %v", err)
 	}
-	// Releasing one holder keeps the lease: the other holder still owns it.
 	second.Release()
-	second.Release() // idempotent
+	second.Release()
 	again, err := store.TryAcquireSessionLock(session.SessionID)
 	if err != nil {
 		t.Fatalf("acquire while first holder lives: %v", err)
 	}
 	again.Release()
 	held.Release()
-	held.Release() // idempotent
+	held.Release()
 	after, err := store.TryAcquireSessionLock(session.SessionID)
 	if err != nil {
 		t.Fatalf("acquire after full release: %v", err)
@@ -416,10 +396,6 @@ func TestSessionLockedErrorMessage(t *testing.T) {
 	}
 }
 
-// TestSessionLockRefusesOtherProcess proves B2 across real processes: a
-// child holding the lease makes the parent's acquire fail with a
-// *SessionLockedError naming the child's PID, and killing the child frees
-// the lease (the kernel releases a dead holder's flock).
 func TestSessionLockRefusesOtherProcess(t *testing.T) {
 	if os.Getenv("QG_TEST_LOCK_CHILD") == "1" {
 		root := os.Getenv("QG_TEST_LOCK_ROOT")
@@ -434,7 +410,7 @@ func TestSessionLockRefusesOtherProcess(t *testing.T) {
 		if err := os.WriteFile(ready, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 			t.Fatalf("child ready: %v", err)
 		}
-		time.Sleep(60 * time.Second) // hold until killed (a timer keeps the runtime's deadlock detector quiet)
+		time.Sleep(60 * time.Second)
 	}
 	root := t.TempDir()
 	store := NewStore(StoreOptions{RootDir: root})
@@ -481,8 +457,6 @@ func TestSessionLockRefusesOtherProcess(t *testing.T) {
 	if !strings.Contains(locked.Error(), "outro terminal") {
 		t.Fatalf("refusal must be in pt-BR, got %q", locked.Error())
 	}
-	// A dead holder's lock is released by the kernel: killing the child
-	// frees the lease without any cleanup.
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill child: %v", err)
 	}
@@ -494,9 +468,6 @@ func TestSessionLockRefusesOtherProcess(t *testing.T) {
 	acquired.Release()
 }
 
-// TestSessionLockChildSidecarHelper is the presence-lease child for the
-// sidecar tests: it takes the lease and prints the holder pid. Never run
-// directly; invoked with -test.run and QG_TEST_PRESENCE_CHILD=1.
 func TestSessionLockChildSidecarHelper(t *testing.T) {
 	if os.Getenv("QG_TEST_PRESENCE_CHILD") != "1" {
 		t.Skip("child helper")
@@ -544,15 +515,6 @@ func spawnLockSidecarChild(t *testing.T, root, sessionID string) (*exec.Cmd, int
 	return cmd, cmd.Process.Pid
 }
 
-// TestSessionLockRefusalReadsHolderPIDFromSidecar proves the presence PID
-// comes from the sidecar file — on Windows a byte-range lock makes ANY read
-// of the lock file fail with ERROR_LOCK_VIOLATION, so a refusal would drop
-// the holder's PID exactly when it is needed. The lock file is corrupted to
-// a string Atoi rejects, which also proves the refusal never consults it.
-// The corruption is written before the holder spawns: on Windows the lease
-// is a mandatory byte-range lock, so writing while the child holds it fails
-// and the test would die before proving anything. The holder opens the lock
-// file without truncating (O_RDWR, no O_TRUNC), so "corrupt" is still there.
 func TestSessionLockRefusalReadsHolderPIDFromSidecar(t *testing.T) {
 	root := t.TempDir()
 	store := NewStore(StoreOptions{RootDir: root})
@@ -586,14 +548,6 @@ func TestSessionLockRefusalReadsHolderPIDFromSidecar(t *testing.T) {
 	}
 }
 
-// TestSessionLockRefusalFailsClosedWithoutSidecar proves the fail-closed
-// contract: with no usable sidecar the refusal still happens in pt-BR and
-// omits the PID — even when the lock file carries a valid-looking, foreign
-// "12345" the refusal must not surface.
-// The foreign PID is written before the holder spawns: on Windows the lease
-// is a mandatory byte-range lock, so writing while the child holds it fails.
-// The holder opens the lock file without truncating, so "12345" is still
-// there when the refusal (which must ignore it) happens.
 func TestSessionLockRefusalFailsClosedWithoutSidecar(t *testing.T) {
 	root := t.TempDir()
 	store := NewStore(StoreOptions{RootDir: root})
@@ -649,7 +603,6 @@ func TestReconstructContinuationMessagesSkipsDanglingToolResultAfterCompaction(t
 			t.Fatal(err)
 		}
 	}
-	// PreserveLast: 2 splits right between EventToolCall (#2) and EventToolResult (#3).
 	plan, err := store.PlanCompaction(session.SessionID, CompactionOptions{PreserveLast: 2, SkipPrompt: true})
 	if err != nil {
 		t.Fatal(err)
@@ -715,8 +668,6 @@ func TestLoadResumeContinuationExactAndReconstructed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Exact same model + provider (including case-insensitive provider match)
-	// preserves frozen system, reasoning, provider call IDs, and loaded tools.
 	msgs, loaded, exact := LoadResumeContinuation(prepared, "m1", "P1", "")
 	if !exact || len(msgs) != 5 || msgs[0].Content != "frozen-sys" || len(msgs[2].Reasoning) != 1 || msgs[2].ToolCalls[0].ProviderCallID != "fc_1" || msgs[3].ToolCallProviderID != "fc_1" {
 		t.Fatalf("same-model exact continuation = (%v, %#v)", exact, msgs)
@@ -725,7 +676,6 @@ func TestLoadResumeContinuationExactAndReconstructed(t *testing.T) {
 		t.Fatalf("loaded tools = %#v, want [mcp_tool]", loaded)
 	}
 
-	// Missing provider on one side compares only the model ID.
 	noProvMsgs, _, exactNoProv := LoadResumeContinuation(prepared, "m1", "", "")
 	if !exactNoProv || len(noProvMsgs) != 5 || noProvMsgs[0].Content != "frozen-sys" || len(noProvMsgs[2].Reasoning) != 1 {
 		t.Fatalf("missing-provider same-model continuation must keep wire: (%v, %#v)", exactNoProv, noProvMsgs)
@@ -735,8 +685,6 @@ func TestLoadResumeContinuationExactAndReconstructed(t *testing.T) {
 		t.Fatalf("missing-provider model switch must strip frozen system: (%v, %#v)", exactNoProvSwitch, noProvModelSwitch)
 	}
 
-	// Cross-provider switch with the exact same model ID ("p1/m1" vs "p2/m1")
-	// strips frozen system, foreign reasoning, signatures, and provider-native call IDs.
 	switched, _, exactSwitch := LoadResumeContinuation(prepared, "m1", "p2", "")
 	if !exactSwitch || len(switched) != 4 || switched[0].Role == qgruntime.MessageRoleSystem {
 		t.Fatalf("cross-provider same-model continuation must drop frozen system: %#v", switched)
@@ -745,7 +693,6 @@ func TestLoadResumeContinuationExactAndReconstructed(t *testing.T) {
 		t.Fatalf("cross-provider same-model continuation must strip foreign reasoning/native IDs: %#v", switched)
 	}
 
-	// Appending a new event invalidates the snapshot and reconstructs from ContextEvents.
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{
 		Type:    EventMessage,
 		Payload: map[string]any{"role": "user", "content": "q2"},

@@ -6,12 +6,10 @@ import (
 	"time"
 )
 
-// RollingOptions tunes the simulated live transcription. Zero values pick the
-// defaults.
 type RollingOptions struct {
-	SampleRate int           // of the PCM16 mono chunks; default DefaultSampleRate
-	Interval   time.Duration // minimum time between the starts of two partial runs; default 1s
-	MinAudio   time.Duration // audio needed before the first partial run; default 2s (a shorter clip makes a multilingual model guess the language wrong)
+	SampleRate int
+	Interval   time.Duration
+	MinAudio   time.Duration
 }
 
 func (o RollingOptions) withDefaults() RollingOptions {
@@ -27,22 +25,14 @@ func (o RollingOptions) withDefaults() RollingOptions {
 	return o
 }
 
-// rollingTranscriber gives live text to a transcriber that only handles whole
-// clips: while audio arrives it transcribes everything recorded so far again
-// and reports each result as the current partial text.
 type rollingTranscriber struct {
 	inner      Transcriber
 	sampleRate int
 	interval   time.Duration
 	minAudio   time.Duration
-	// now is the clock for run scheduling (run starts, durations, duty
-	// cycle). Tests replace it with a fake; production uses time.Now.
-	now func() time.Time
+	now        func() time.Time
 }
 
-// NewRollingTranscriber gives live text to a transcriber that only handles
-// whole clips: while audio arrives it transcribes everything recorded so far
-// again and reports each result as the current partial text.
 func NewRollingTranscriber(inner Transcriber, opts RollingOptions) Transcriber {
 	opts = opts.withDefaults()
 	return &rollingTranscriber{
@@ -54,19 +44,14 @@ func NewRollingTranscriber(inner Transcriber, opts RollingOptions) Transcriber {
 	}
 }
 
-// Transcribe returns the final text for one recorded clip, delegating to the
-// wrapped transcriber.
 func (r *rollingTranscriber) Transcribe(ctx context.Context, audio []byte) (string, error) {
 	return r.inner.Transcribe(ctx, audio)
 }
 
-// SampleRate reports the capture rate the rolling transcriber works with, so
-// the recorder can be built to match.
 func (r *rollingTranscriber) SampleRate() int {
 	return r.sampleRate
 }
 
-// minAudioBytes converts the MinAudio duration into a PCM16 byte threshold.
 func (r *rollingTranscriber) minAudioBytes() int {
 	return int(int64(r.minAudio) * int64(r.sampleRate) * 2 / int64(time.Second))
 }
@@ -76,9 +61,6 @@ type rollingResult struct {
 	err  error
 }
 
-// StreamTranscribe consumes PCM16 chunks and reports incremental results via
-// onPartial(text, false) as decoding proceeds, returning the complete final
-// transcript when the chunk channel closes. See NewRollingTranscriber.
 func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan []byte, onPartial func(string, bool)) (string, error) {
 	if onPartial == nil {
 		onPartial = func(string, bool) {}
@@ -89,7 +71,7 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 	var lastStart time.Time
 	var lastEnd time.Time
 	var lastDur time.Duration
-	var seen int // PCM bytes covered by the last started run's snapshot
+	var seen int
 	var haveRun bool
 	var runCh chan rollingResult
 	var runCancel context.CancelFunc
@@ -124,13 +106,6 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 		}()
 	}
 
-	// drainPending appends chunks already queued in the channel so a snapshot
-	// reflects all audio received so far instead of going stale behind an
-	// engine loop that fell behind its producer. It never blocks: a closed
-	// channel ends the drain and the main loop still observes the close on
-	// its next pass, so the end-of-stream path is unchanged. When the drain
-	// consumes the close, the main loop may race a ready runCh in its select
-	// and discard an intermediate partial; the final transcript is unaffected.
 	drainPending := func() {
 		for {
 			select {
@@ -145,8 +120,6 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 		}
 	}
 
-	// finishRun folds a completed partial run into the schedule and reports
-	// its text when it is worth showing. A failed run is ignored.
 	finishRun := func(res rollingResult, now time.Time) {
 		runCh = nil
 		if runCancel != nil {
@@ -170,7 +143,7 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 		case <-ctx.Done():
 			if runCancel != nil {
 				runCancel()
-				<-runCh // let the run observe the cancel; its result is discarded
+				<-runCh
 				runCh = nil
 				runCancel = nil
 			}
@@ -194,7 +167,7 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 			if !ok {
 				if runCancel != nil {
 					runCancel()
-					<-runCh // the in-flight run is cancelled; its late result is discarded
+					<-runCh
 					runCh = nil
 					runCancel = nil
 				}
@@ -216,17 +189,10 @@ func (r *rollingTranscriber) StreamTranscribe(ctx context.Context, chunks <-chan
 	}
 }
 
-// wavFromPCM16 wraps raw PCM16 mono samples in a 44-byte RIFF header so a
-// whole-clip transcriber can decode the snapshot.
 func wavFromPCM16(pcm []byte, sampleRate int) []byte {
 	return encodeWAV(pcm, sampleRate)
 }
 
-// StreamingModelDir reports whether a local model directory holds an online
-// (streaming) model. QG installs a model as "model-<id>/sherpa-onnx-<id>" and
-// stt.localModelPath points at the inner directory; a streaming model's id
-// contains "streaming". A directory with neither prefix is a manual setup and
-// selects the online file decoder (true).
 func StreamingModelDir(path string) bool {
 	trimmed := strings.TrimRight(strings.TrimSpace(path), `/\`)
 	base := trimmed
