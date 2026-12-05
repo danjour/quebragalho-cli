@@ -23,22 +23,9 @@ Each suite JSON file contains:
 - `tasks`: coding-agent tasks with prompts, file expectations, verification
   commands, and offline scoring inputs.
 
-Task fields used by the sample suite:
-
-- `id`: stable task identifier for filters and reports.
-- `name` and `description`: short task metadata.
-- `tags`: stable category labels such as `docs`, `go`, or `wrapper`.
-- `difficulty`: a coarse task size such as `easy`, `medium`, or `hard`.
-- `prompt`: the user request to give an agent.
-- `workspaceFixture`: the fixture workspace to copy before running the task.
-- `expectedChangedFiles`: files that should change for a complete solution.
-- `forbiddenChangedFiles`: files that must not change during the task.
-- `requiredTraceEvents`: JSONL agent events that must appear in benchmark
-  stdout.
-- `contextChecks`: required and forbidden files checked in the materialized
-  workspace before verification commands run.
-- `verificationCommands`: commands a maintainer or harness can run after the
-  agent output is applied.
+Task fields (ids, prompts, file expectations, trace events, context checks,
+verification commands) follow the loader schema in `internal/agenteval` —
+unknown fields fail fast; see the sample suite for shape.
 
 The scoring contract matches command results by `verificationCommands[].id`,
 compares changed files against `expectedChangedFiles`, rejects any
@@ -117,12 +104,8 @@ baseline, runs the supplied `--agent-command` in that workspace, then scores the
 result with the same scorer used by run mode.
 
 Agent commands are passed as argv, without shell interpolation. The harness
-expands these placeholders in each argument:
-
-- `{workspace}`: copied task workspace path.
-- `{prompt}`: task prompt from the suite.
-- `{task_id}`: selected task ID.
-- `{model}`: current model ID for model-matrix benchmark runs.
+expands these placeholders in each argument: `{workspace}`, `{prompt}`,
+`{task_id}`, `{model}` (current model ID for matrix runs).
 
 Use `--model <id>` more than once, or `--models a,b,c`, to run the same task
 matrix across several models. When no model is supplied, the harness preserves
@@ -170,17 +153,16 @@ Those events are required by adding keys such as `tool:read_file` and
 `verify:go-test` to `requiredTraceEvents`.
 
 For deterministic offline testing, point `--agent-command` at a local script
-that edits the copied workspace without calling a model. The
-`./scripts/fake-agent` path below is a placeholder example, not a shipped
-script — write your own stub that follows the same
-`--workspace/--task/--prompt` calling convention:
+that edits the copied workspace without calling a model. `./my-agent-stub`
+below is a placeholder name, not a shipped script — write your own stub that
+follows the same `--workspace/--task/--prompt` calling convention:
 
 ```bash
 go run ./cmd/qg eval bench \
   --suite internal/agenteval/testdata/sample_suite.json \
   --task document-stream-json-verify-events \
   --work-root /tmp/qg-evals \
-  --agent-command ./scripts/fake-agent --workspace {workspace} --task {task_id} --prompt {prompt}
+  --agent-command ./my-agent-stub --workspace {workspace} --task {task_id} --prompt {prompt}
 ```
 
 Bound a benchmark run with `--timeout` (a Go duration) so a wedged or
@@ -193,7 +175,7 @@ go run ./cmd/qg eval bench \
   --task document-stream-json-verify-events \
   --work-root /tmp/qg-evals \
   --timeout 5m \
-  --agent-command ./scripts/fake-agent --workspace {workspace} --prompt {prompt}
+  --agent-command ./my-agent-stub --workspace {workspace} --prompt {prompt}
 ```
 
 Use `--report-dir` to persist the CLI report artifact. The file is always named
@@ -210,7 +192,7 @@ go run ./cmd/qg eval bench \
   --keep-workspaces \
   --report-dir /tmp/qg-eval-report \
   --json \
-  --agent-command ./scripts/fake-agent --workspace {workspace} --task {task_id} --prompt {prompt}
+  --agent-command ./my-agent-stub --workspace {workspace} --task {task_id} --prompt {prompt}
 ```
 
 **Scoring caveat:** changed-file scoring inspects the workspace with
@@ -243,17 +225,9 @@ commands, and malformed changed-file expectations.
 
 ## Report JSON
 
-Scored reports use contract `qg.agenteval.report.v1`.
-
-- `suiteId` and `taskId`: identify the suite and selected task.
-- `status`: overall `pass`, `fail`, `blocked`, or `error`.
-- `ok`: true only when every result passes.
-- `summary`: total result counts by status.
-- `changedFiles`: normalized files collected from the workspace.
-- `results`: one result per verification command, plus configured
-  `changed_files`, `forbidden_changed_files`, `context_checks`, and
-  `trace_events` checks.
-- `error`: task-selection or report-level error, when present.
+Scored reports use contract `qg.agenteval.report.v1` (`suiteId`/`taskId`,
+`pass`/`fail`/`blocked`/`error`, changed files, per-command/file/trace
+results). See `internal/agenteval` for the schema.
 
 Command results include the command ID, display name, command argv, status,
 exit code, stdout, stderr, and an optional message. File-based results include
@@ -266,15 +240,11 @@ Scores are offline quality signals, not pass/fail release gates by default. The
 statuses below are produced when a harness supplies captured command results and
 changed files.
 
-- `pass`: every verification command exited successfully, changed files matched
-  `expectedChangedFiles`, forbidden files stayed untouched, configured context
-  checks passed, and required trace events were present.
-- `fail`: at least one command failed, changed files were missing or
-  unexpected, a forbidden file changed, a context file check failed, or a
-  required trace event was missing.
-- `blocked`: the harness could not run the task or collect the expected inputs.
-- `error`: the suite, task ID, command ID, or captured input could not be
-  interpreted.
+- `pass`: every command exited successfully, changed files matched,
+  forbidden files stayed untouched, and all checks passed.
+- `fail`: a command failed, files mismatched, or a check failed.
+- `blocked`: the harness could not run or collect inputs.
+- `error`: the suite, task, command, or captured input was uninterpretable.
 
 Real task-success measurement comes from the combination of prompt, fixture,
 verification commands, and changed-file expectations. Prefer comparing results

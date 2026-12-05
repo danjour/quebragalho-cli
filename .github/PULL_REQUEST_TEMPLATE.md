@@ -4,13 +4,11 @@
 
 ## Linked issue
 
-<!-- Per CONTRIBUTING.md, PRs need an approved parent issue with the `issue-approved` label. -->
+<!-- Parent issue; see CONTRIBUTING.md for the approval rule. -->
 Fixes #
 
 ## Checklist
 
-- [ ] The linked issue already has the `issue-approved` label.
-- [ ] `go build ./...`, `go vet ./...`, and `go test ./...` pass locally.
-- [ ] `gofmt` clean.
+- [ ] `make lint test lint-static vulncheck diff-check`, `go run ./cmd/qg-release build`, and `go run ./cmd/qg-release smoke` pass locally.
 - [ ] Tests added/updated for the change (and run under `-race` where relevant).
 - [ ] UI changes include screenshots or a short recording where possible.
