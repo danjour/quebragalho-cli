@@ -21,41 +21,22 @@ const (
 )
 
 type Server struct {
-	Name    string
-	Type    ServerType
-	Command string
-	Args    []string
-	Env     map[string]string
-	URL     string
-	Headers map[string]string
-	Auth    string
-	OAuth   *OAuthConfig
-	// Timeout bounds one tool call in milliseconds (MCP_TOOL_TIMEOUT and the
-	// 60s default apply when zero). It is connection policy, not target
-	// identity, so it stays out of the identity hash.
-	Timeout int
-	// Secrets maps variable names to the non-empty process values substituted
-	// for ${VAR} when connecting. It never leaves the package boundary except
-	// through Redact, which trades values back for their ${VAR} reference in
-	// any user-, transcript-, or model-visible text.
-	Secrets map[string]string
-	// EnabledTools allow-lists remote tool names (empty means all);
-	// DisabledTools deny-lists and wins. View policy, not target identity.
-	EnabledTools  []string
-	DisabledTools []string
-	// TypeImplicit is true when the transport was inferred (a URL without an
-	// explicit type defaults to HTTP). Implicit servers may fall back from
-	// Streamable HTTP to legacy SSE; explicit ones stay strict. It is
-	// connection policy, not target identity.
-	TypeImplicit bool
-	Identity     string
-	// ProjectConfigured is true when project config touched this server. Runtime
-	// credential lookup uses it to avoid reusing legacy user tokens by name.
-	ProjectConfigured bool
-	// UnconfiguredDefault is true when this server is one of QG's built-in
-	// defaults (e.g. keyless Exa) that the user never touched in their
-	// config — no credentials, no overrides. Callers use it to avoid warning
-	// loudly when a server nobody configured fails to connect.
+	Name                string
+	Type                ServerType
+	Command             string
+	Args                []string
+	Env                 map[string]string
+	URL                 string
+	Headers             map[string]string
+	Auth                string
+	OAuth               *OAuthConfig
+	Timeout             int
+	Secrets             map[string]string
+	EnabledTools        []string
+	DisabledTools       []string
+	TypeImplicit        bool
+	Identity            string
+	ProjectConfigured   bool
 	UnconfiguredDefault bool
 }
 
@@ -89,8 +70,6 @@ func normalizeServer(name string, raw config.MCPServerConfig) (Server, error) {
 
 	serverType := ServerType(strings.ToLower(strings.TrimSpace(raw.Type)))
 	if serverType == "" {
-		// When type is omitted, a URL makes the server use HTTP validation; otherwise
-		// command-based stdio remains the default.
 		if strings.TrimSpace(raw.URL) != "" {
 			serverType = ServerTypeHTTP
 		} else {
@@ -159,9 +138,6 @@ func normalizeServer(name string, raw config.MCPServerConfig) (Server, error) {
 	return server, nil
 }
 
-// normalizeOAuthConfig converts a raw config OAuth block into the mcp package's
-// OAuthConfig, trimming endpoint and identifier fields. Credential values are
-// preserved verbatim.
 func normalizeOAuthConfig(raw *config.MCPOAuthConfig) *OAuthConfig {
 	if raw == nil {
 		return nil
@@ -208,20 +184,11 @@ func computeServerIdentity(server Server) string {
 		Auth:    server.Auth,
 		OAuth:   server.OAuth,
 	}
-	// Marshal cannot fail for this canonical shape because it only contains
-	// JSON-serializable primitive, slice, and map fields.
 	data, _ := json.Marshal(canonical)
 	sum := sha256.Sum256(data)
-	// The first 32 hex characters give a stable 128-bit identity while keeping
-	// permission records compact.
 	return hex.EncodeToString(sum[:])[:32]
 }
 
-// containsEnvRef reports whether a raw config value holds a ${VAR} reference.
-// References expand from the process environment after validation, so fields
-// carrying one skip format validation here: the expanded value is validated
-// by the connection itself, and a bad expansion surfaces as a skipped server
-// with the reason instead of a config error.
 func containsEnvRef(value string) bool {
 	return strings.Contains(value, "${")
 }
@@ -241,9 +208,6 @@ func trimStringSlice(values []string) []string {
 	return trimmed
 }
 
-// copyStringMap trims and filters keys while preserving values verbatim. Env
-// and header values may intentionally contain surrounding whitespace, unlike
-// scalar fields such as Command and URL.
 func copyStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {
 		return nil

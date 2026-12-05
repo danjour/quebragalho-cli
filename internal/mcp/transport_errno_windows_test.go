@@ -2,10 +2,6 @@
 
 package mcp
 
-// Windows proof for the errno half of the transport classifiers: a real dial
-// against a closed loopback port carries the WSA errno behind the OS wording,
-// and every classifier must recognize it. Runs only in the Windows job.
-
 import (
 	"context"
 	"net"
@@ -15,8 +11,6 @@ import (
 	"time"
 )
 
-// closedLoopbackPort reserves a loopback port and closes it, so dials to it
-// are refused by the OS with the platform wording.
 func closedLoopbackPort(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -48,8 +42,6 @@ func TestWindowsRefusedLoopbackClassifiesWithoutEnglishToken(t *testing.T) {
 		t.Errorf("isTransientConnectError(%v) = false, want true", dialErr)
 	}
 
-	// The HTTP shape: what http.Client hands the classifiers on a refused
-	// dial, with the OS wording and no English token.
 	_, httpErr := http.Post("http://"+addr+"/mcp", "application/json", nil)
 	if httpErr == nil {
 		t.Fatalf("post to closed %s succeeded, want refused", addr)

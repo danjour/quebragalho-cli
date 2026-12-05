@@ -10,7 +10,6 @@ import (
 func TestSetSTTLocalEngineResetsStreamProvider(t *testing.T) {
 	dir := t.TempDir()
 	path := dir + "/config.json"
-	// Pre-seed a cloud streaming provider and legacy server binary — both must be replaced.
 	if err := os.WriteFile(path, []byte(`{"stt":{"streamProvider":"deepgram","localServerBinary":"/old/sherpa-onnx-online-websocket-server"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -18,8 +17,6 @@ func TestSetSTTLocalEngineResetsStreamProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetSTTLocalEngine: %v", err)
 	}
-	// Switching to a local model must point BOTH pipelines at the local engine, or
-	// the leftover cloud streamProvider keeps the live transcript on the cloud.
 	if cfg.STT.Provider != STTProviderLocal || cfg.STT.StreamProvider != STTProviderLocal {
 		t.Errorf("both providers should be local, got provider=%q streamProvider=%q", cfg.STT.Provider, cfg.STT.StreamProvider)
 	}
@@ -124,7 +121,6 @@ func TestSTTConfigRoundTripsThroughMarshal(t *testing.T) {
 func TestSetSTTModelPersists(t *testing.T) {
 	dir := t.TempDir()
 	path := dir + "/config.json"
-	// Cloud provider stores under stt.model.
 	if _, err := SetSTTModel(path, STTProviderGroq, "whisper-large-v3-turbo"); err != nil {
 		t.Fatalf("SetSTTModel: %v", err)
 	}
@@ -135,7 +131,6 @@ func TestSetSTTModelPersists(t *testing.T) {
 	if cfg.STT.Provider != STTProviderGroq || cfg.STT.Model != "whisper-large-v3-turbo" {
 		t.Errorf("persisted STT = %+v", cfg.STT)
 	}
-	// Local provider stores under stt.localModelPath.
 	if _, err := SetSTTModel(path, STTProviderLocal, "/models/moonshine"); err != nil {
 		t.Fatalf("SetSTTModel local: %v", err)
 	}

@@ -3,8 +3,6 @@ package config
 import "testing"
 
 func TestEnvKeyPreservesExistingCompatibleProviderKind(t *testing.T) {
-	// A same-named openai-compatible provider (a proxy/gateway) must keep its kind
-	// when the user exports OPENAI_API_KEY (credentials only, no baseURL). H2.
 	cfg := &FileConfig{
 		ActiveProvider: "openai",
 		Providers: []ProviderProfile{{
@@ -28,7 +26,6 @@ func TestEnvKeyPreservesExistingCompatibleProviderKind(t *testing.T) {
 }
 
 func TestEnvKeyCreatesStandardProviderWhenAbsent(t *testing.T) {
-	// With no same-named provider, the env key still creates a standard provider.
 	cfg := &FileConfig{}
 	applyProviderEnv(cfg, ProviderKindOpenAI, envProfile{Name: "openai", APIKey: "sk-x"})
 	if len(cfg.Providers) != 1 || cfg.Providers[0].ProviderKind != ProviderKindOpenAI {

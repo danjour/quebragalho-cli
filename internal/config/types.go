@@ -11,8 +11,6 @@ import (
 
 const OpenAIBaseURL = "https://api.openai.com/v1"
 
-// QGBaseURL is the single QG provider endpoint. The factory defaults every
-// OpenAI-compatible profile without an explicit BaseURL here.
 const QGBaseURL = "https://api.quebragalho.dev/v1"
 const AnthropicBaseURL = "https://api.anthropic.com"
 const GoogleBaseURL = "https://generativelanguage.googleapis.com"
@@ -28,17 +26,13 @@ const (
 )
 
 type ProviderProfile struct {
-	Name         string       `json:"name"`
-	Provider     string       `json:"provider,omitempty"`
-	ProviderKind ProviderKind `json:"provider_kind,omitempty"`
-	CatalogID    string       `json:"catalogID,omitempty"`
-	BaseURL      string       `json:"baseURL,omitempty"`
-	APIKey       string       `json:"apiKey,omitempty"`
-	APIKeyEnv    string       `json:"apiKeyEnv,omitempty"`
-	// APIKeyStored marks that this provider's API key lives in the encrypted
-	// credential store (internal/credstore), not inline in APIKey. The effective
-	// key is loaded from the store at provider-build time; config.json holds only
-	// this marker, never the secret.
+	Name            string            `json:"name"`
+	Provider        string            `json:"provider,omitempty"`
+	ProviderKind    ProviderKind      `json:"provider_kind,omitempty"`
+	CatalogID       string            `json:"catalogID,omitempty"`
+	BaseURL         string            `json:"baseURL,omitempty"`
+	APIKey          string            `json:"apiKey,omitempty"`
+	APIKeyEnv       string            `json:"apiKeyEnv,omitempty"`
 	APIKeyStored    bool              `json:"apiKeyStored,omitempty"`
 	APIFormat       string            `json:"apiFormat,omitempty"`
 	AuthHeader      string            `json:"authHeader,omitempty"`
@@ -69,33 +63,11 @@ func HasProviderProfile(profile ProviderProfile) bool {
 }
 
 type SandboxConfig struct {
-	// Enabled turns the sandbox off when set to false (`"sandbox": {"enabled":
-	// false}`). A pointer distinguishes an explicit false (disable) from an
-	// omitted key (keep the default: enabled). Honored from the GLOBAL user
-	// config and CLI only — deliberately NOT project config, so a cloned repo
-	// cannot disable the sandbox that constrains it. nil / true keep enforcement.
-	Enabled *bool `json:"enabled,omitempty"`
-	// Network controls whether shell commands classified as network-touching
-	// (curl, git push, package installs, …) are allowed: "allow" or "deny".
-	// Empty keeps the built-in default (deny). Without this knob the engine's
-	// hard-coded NetworkDeny was unreachable from any config surface.
-	Network string `json:"network,omitempty"`
-	// AdditionalWriteRoots lists directories outside the workspace the sandbox
-	// allows writes in. Each entry must be an existing directory; entries are
-	// normalized (~-expanded, absolutized, symlink-resolved) at startup and an
-	// invalid entry fails the run. Honored from the GLOBAL user config and CLI
-	// flags only — deliberately not project config, so a cloned repo cannot
-	// grant itself write access. Session-only grants use /add-dir instead.
+	Enabled              *bool    `json:"enabled,omitempty"`
+	Network              string   `json:"network,omitempty"`
 	AdditionalWriteRoots []string `json:"additionalWriteRoots,omitempty"`
-	// BlockUnixSockets, when true, asks the Linux sandbox helper to install a
-	// best-effort seccomp filter that denies AF_UNIX socket creation inside the
-	// sandboxed command. Off by default; ignored on non-Linux backends.
-	BlockUnixSockets bool `json:"blockUnixSockets,omitempty"`
-	// MonitorDenials, when true on macOS, tails the unified log for this run's
-	// sandbox denials and appends them to a command's stderr so blocked operations
-	// are visible to the agent. Off by default. No-op on platforms/OS versions that
-	// do not deliver seatbelt denials to the queryable log.
-	MonitorDenials bool `json:"monitorDenials,omitempty"`
+	BlockUnixSockets     bool     `json:"blockUnixSockets,omitempty"`
+	MonitorDenials       bool     `json:"monitorDenials,omitempty"`
 }
 
 type NotifyConfig struct {
@@ -109,80 +81,37 @@ type ToolsConfig struct {
 }
 
 type PreferencesConfig struct {
-	ReasoningEfforts map[string]string `json:"reasoningEfforts,omitempty"`
-	FavoriteModels   []string          `json:"favoriteModels,omitempty"`
-	// RecentModels is the short automatic history of provider+model pairs the
-	// user has switched to via /model, newest first. Unlike FavoriteModels
-	// (manual pins), this list is maintained automatically on every switch and
-	// capped to MaxRecentModels entries. See RecentModelEntry.
-	RecentModels []RecentModelEntry `json:"recentModels,omitempty"`
-	// Theme is the persisted TUI palette preference — "auto" or a registered theme
-	// name (e.g. "dracula"). Applied at startup below the --theme flag and
-	// QG_THEME, so a /theme choice survives restart. Empty = unset (defaults auto).
-	Theme string `json:"theme,omitempty"`
-	// ResponseStyle is the persisted TUI reply-style preference (/style) — one
-	// of "balanced", "concise", "explanatory" or "review". Applied at
-	// startup below an explicit selection, so a /style choice survives
-	// restart. Empty = unset (defaults to concise).
-	ResponseStyle string `json:"responseStyle,omitempty"`
-	// Recaps is a tri-state: nil (unset) defaults to ON; an explicit false means
-	// the user turned idle recaps off. A *bool is its own tri-state, so no
-	// custom unmarshal is needed (unlike ToolsConfig.DeferThreshold's int).
-	Recaps *bool `json:"recaps,omitempty"`
-	// CompactionModel routes compaction summarization calls to this model
-	// instead of the session's main model (summaries at main-model prices are
-	// the most expensive recurring event in long runs). Empty = automatic: a
-	// curated cheap model on official endpoints, the main model elsewhere.
-	// "main" forces the main model. QG_COMPACTION_MODEL overrides.
-	CompactionModel string `json:"compactionModel,omitempty"`
-	// AutoCompactLimit is the /autocompact setting, in tokens. 0 (or absent) =
-	// automatic: the agent compacts at its own threshold for the model's
-	// context window. > 0 = compact when the conversation nears that many
-	// tokens, even on a model with a larger window. AutoCompactOff = never
-	// compact proactively. See NormalizeAutoCompactLimit.
-	AutoCompactLimit int `json:"autoCompactLimit,omitempty"`
+	ReasoningEfforts map[string]string  `json:"reasoningEfforts,omitempty"`
+	FavoriteModels   []string           `json:"favoriteModels,omitempty"`
+	RecentModels     []RecentModelEntry `json:"recentModels,omitempty"`
+	Theme            string             `json:"theme,omitempty"`
+	ResponseStyle    string             `json:"responseStyle,omitempty"`
+	Recaps           *bool              `json:"recaps,omitempty"`
+	CompactionModel  string             `json:"compactionModel,omitempty"`
+	AutoCompactLimit int                `json:"autoCompactLimit,omitempty"`
 }
 
-// RecentModelEntry is one provider-qualified model selection recorded in
-// Preferences.RecentModels. Provider is the saved provider profile's Name (not
-// a display label), so a recent entry can be resolved back to a concrete
-// profile the same way the /model picker's cross-provider rows are.
 type RecentModelEntry struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 }
 
-// MaxRecentModels caps the persisted/displayed recent-selection history.
 const MaxRecentModels = 5
 
-// RecapsEnabled reports whether idle recaps are on. Unset defaults to ON.
 func (p PreferencesConfig) RecapsEnabled() bool {
 	return p.Recaps == nil || *p.Recaps
 }
 
-// KeyBindingDef defines one key binding string (e.g. "ctrl+o") that the TUI
-// can remap. An empty string means "use the built-in default" for that action.
 type KeyBindingDef string
 
-// KeyBindingsConfig holds the subset of TUI keybindings that users may remap
-// via config.json. Each field defaults to a sensible built-in when empty.
 type KeyBindingsConfig struct {
-	// ToggleDetailed toggles the detailed transcript view (default: ctrl+o).
 	ToggleDetailed KeyBindingDef `json:"toggleDetailed,omitempty"`
-	// ToggleMouse toggles mouse capture release (default: ctrl+e).
-	ToggleMouse KeyBindingDef `json:"toggleMouse,omitempty"`
-	// CycleReasoning cycles through reasoning effort levels (default: ctrl+t).
+	ToggleMouse    KeyBindingDef `json:"toggleMouse,omitempty"`
 	CycleReasoning KeyBindingDef `json:"cycleReasoning,omitempty"`
-	// TogglePlan is retained for configuration compatibility. Plan updates render
-	// in the transcript and no longer have a persistent panel to toggle.
-	TogglePlan KeyBindingDef `json:"togglePlan,omitempty"`
-	// ToggleSidebar toggles the right context sidebar (default: ctrl+b).
-	ToggleSidebar KeyBindingDef `json:"toggleSidebar,omitempty"`
+	TogglePlan     KeyBindingDef `json:"togglePlan,omitempty"`
+	ToggleSidebar  KeyBindingDef `json:"toggleSidebar,omitempty"`
 }
 
-// STTProviderKind is the batch (or streaming) transcription backend selector.
-// Validated at config load time against the known set, so a typo fails loudly
-// with the valid options rather than silently falling back to a default.
 type STTProviderKind string
 
 const (
@@ -192,65 +121,27 @@ const (
 	STTProviderDeepgram STTProviderKind = "deepgram"
 )
 
-// STTConfig configures speech-to-text dictation. All fields are optional; empty
-// values take the documented defaults. Booleans that need a real tri-state
-// (distinguishing "unset" from "false") use *bool, matching PreferencesConfig.Recaps.
 type STTConfig struct {
-	// Provider is the batch transcription backend: "local" (sherpa-onnx-offline,
-	// the default), "groq", or "openai". Termux and the fallback everywhere use
-	// this path.
-	Provider STTProviderKind `json:"provider,omitempty"`
-	// StreamProvider is the streaming backend on desktop: "local" (sherpa-onnx
-	// via rolling file transcription, default), "deepgram", or "openai" (Realtime).
-	StreamProvider STTProviderKind `json:"streamProvider,omitempty"`
-	// Streaming enables the live-transcript pipeline on platforms that support
-	// it (desktop). Defaults to on; set false to always use the batch pipeline.
-	Streaming *bool `json:"streaming,omitempty"`
-	// Model overrides the cloud batch model (e.g. "whisper-large-v3-turbo" for
-	// Groq, "whisper-1" for OpenAI). Empty uses the provider default.
-	Model string `json:"model,omitempty"`
-	// StreamModel overrides the cloud streaming model (Deepgram/OpenAI Realtime).
-	StreamModel string `json:"streamModel,omitempty"`
-	// LocalModelPath is the sherpa-onnx model directory for local transcription
-	// (batch and streaming). Required to use a local provider.
-	LocalModelPath string `json:"localModelPath,omitempty"`
-	// LocalBinary overrides the offline binary name/path (default
-	// "sherpa-onnx-offline"); LocalOnlineBinary overrides the streaming-model
-	// file decoder binary (default "sherpa-onnx"). Both looked up on PATH.
-	// LocalServerBinary and LocalServerPort are legacy fields kept for config
-	// compatibility and no longer start a network server.
-	LocalBinary       string `json:"localBinary,omitempty"`
-	LocalOnlineBinary string `json:"localOnlineBinary,omitempty"`
-	LocalServerBinary string `json:"localServerBinary,omitempty"`
-	LocalServerPort   int    `json:"localServerPort,omitempty"`
-	// EngineVersion selects the sherpa-onnx release the auto-download fetches
-	// ("" → a pinned known-good default; "latest" or any release tag also works,
-	// so a newer engine needs no QG update). Verified against the release's
-	// published SHA256 digest either way.
-	EngineVersion string `json:"engineVersion,omitempty"`
-	// NumThreads sets the local engine's thread count (0 = engine default).
-	NumThreads int `json:"numThreads,omitempty"`
-	// Language optionally constrains recognition (ISO-639-1, e.g. "en"). Empty =
-	// auto-detect.
-	Language string `json:"language,omitempty"`
-	// MaxDurationSeconds is the hard runaway-recording cap on every platform
-	// (0 = default 300s).
-	MaxDurationSeconds int `json:"maxDurationSeconds,omitempty"`
-	// SilenceAutoStop ends a recording ~2s after the signal goes quiet, as a
-	// backstop for a forgotten manual stop (not VAD-triggered start). Defaults on.
-	SilenceAutoStop *bool `json:"silenceAutoStop,omitempty"`
-	// AutoSubmit fires the transcript at the agent instead of inserting it for
-	// review. Defaults OFF — insert-for-review is the safety net for a misheard
-	// prompt (§3).
-	AutoSubmit *bool `json:"autoSubmit,omitempty"`
-	// VoiceMode is the /voice setting: dictation mode is on at startup and
-	// stays on until /voice turns it off. Absent means off.
-	VoiceMode bool `json:"voiceMode,omitempty"`
-	// WindowsAudioDevice names the dshow capture device (auto-detected when empty).
-	WindowsAudioDevice string `json:"windowsAudioDevice,omitempty"`
+	Provider           STTProviderKind `json:"provider,omitempty"`
+	StreamProvider     STTProviderKind `json:"streamProvider,omitempty"`
+	Streaming          *bool           `json:"streaming,omitempty"`
+	Model              string          `json:"model,omitempty"`
+	StreamModel        string          `json:"streamModel,omitempty"`
+	LocalModelPath     string          `json:"localModelPath,omitempty"`
+	LocalBinary        string          `json:"localBinary,omitempty"`
+	LocalOnlineBinary  string          `json:"localOnlineBinary,omitempty"`
+	LocalServerBinary  string          `json:"localServerBinary,omitempty"`
+	LocalServerPort    int             `json:"localServerPort,omitempty"`
+	EngineVersion      string          `json:"engineVersion,omitempty"`
+	NumThreads         int             `json:"numThreads,omitempty"`
+	Language           string          `json:"language,omitempty"`
+	MaxDurationSeconds int             `json:"maxDurationSeconds,omitempty"`
+	SilenceAutoStop    *bool           `json:"silenceAutoStop,omitempty"`
+	AutoSubmit         *bool           `json:"autoSubmit,omitempty"`
+	VoiceMode          bool            `json:"voiceMode,omitempty"`
+	WindowsAudioDevice string          `json:"windowsAudioDevice,omitempty"`
 }
 
-// STTProvider returns the configured batch provider, defaulting to local.
 func (c STTConfig) STTProvider() STTProviderKind {
 	if c.Provider == "" {
 		return STTProviderLocal
@@ -258,7 +149,6 @@ func (c STTConfig) STTProvider() STTProviderKind {
 	return c.Provider
 }
 
-// STTStreamProvider returns the configured streaming provider, defaulting to local.
 func (c STTConfig) STTStreamProvider() STTProviderKind {
 	if c.StreamProvider == "" {
 		return STTProviderLocal
@@ -266,24 +156,18 @@ func (c STTConfig) STTStreamProvider() STTProviderKind {
 	return c.StreamProvider
 }
 
-// StreamingEnabled reports whether the live pipeline is on. Unset defaults ON.
 func (c STTConfig) StreamingEnabled() bool {
 	return c.Streaming == nil || *c.Streaming
 }
 
-// SilenceAutoStopEnabled reports whether trailing-silence auto-stop is on.
-// Unset defaults ON.
 func (c STTConfig) SilenceAutoStopEnabled() bool {
 	return c.SilenceAutoStop == nil || *c.SilenceAutoStop
 }
 
-// AutoSubmitEnabled reports whether transcripts are auto-fired. Unset defaults OFF.
 func (c STTConfig) AutoSubmitEnabled() bool {
 	return c.AutoSubmit != nil && *c.AutoSubmit
 }
 
-// Empty reports whether the STT config carries no user-set values (so it can be
-// omitted from a marshaled config).
 func (c STTConfig) Empty() bool {
 	return c.Provider == "" && c.StreamProvider == "" && c.Streaming == nil &&
 		c.Model == "" && c.StreamModel == "" && c.LocalModelPath == "" &&
@@ -293,9 +177,6 @@ func (c STTConfig) Empty() bool {
 		!c.VoiceMode && c.WindowsAudioDevice == ""
 }
 
-// LocalControlConfig controls local browser/desktop/terminal automation helpers.
-// Helpers are discovered lazily by the tool that needs them; no setup command or
-// background probe is required during startup.
 type LocalControlConfig struct {
 	Enabled      bool                     `json:"enabled,omitempty"`
 	Browser      LocalControlDriverConfig `json:"browser,omitempty"`
@@ -344,10 +225,6 @@ func (cfg LocalControlDriverConfig) Empty() bool {
 		cfg.Driver == ""
 }
 
-// SwarmConfig tunes the multi-agent swarm. MaxTeamSize caps how many members run
-// concurrently per team; 0 uses the built-in default (8). Spawns past the cap
-// queue and launch as slots free, so lowering it bounds parallelism (and provider
-// load / rate-limit pressure) without dropping work.
 type SwarmConfig struct {
 	MaxTeamSize int `json:"maxTeamSize,omitempty"`
 }
@@ -383,17 +260,9 @@ type FileConfig struct {
 	LocalControl        LocalControlConfig `json:"localControl,omitempty"`
 	STT                 STTConfig          `json:"stt,omitempty"`
 	CrossSessionInbound string             `json:"crossSessionInbound,omitempty"`
-	// StatusLine customizes the TUI status line layout and optional external
-	// command. The zero value renders the built-in layout. Layout fields may
-	// come from project config; Command is user-config only (see Resolve).
-	StatusLine StatusLineConfig `json:"statusline,omitempty"`
-	// maxTurnsSet records that some merge source supplied a positive maxTurns —
-	// i.e. the value is configured, not the built-in default. Unexported like
-	// Tools.deferThresholdSet: merge bookkeeping, not a config key.
-	maxTurnsSet bool
-	// Extra preserves top-level fields written by newer QG versions or
-	// extensions so a read-modify-write through this version is non-destructive.
-	Extra map[string]json.RawMessage `json:"-"`
+	StatusLine          StatusLineConfig   `json:"statusline,omitempty"`
+	maxTurnsSet         bool
+	Extra               map[string]json.RawMessage `json:"-"`
 }
 
 func (cfg FileConfig) MarshalJSON() ([]byte, error) {
@@ -469,11 +338,7 @@ type ResolveOptions struct {
 	ProviderCommand   string
 	Env               map[string]string
 	Overrides         Overrides
-	// ExcludeProject drops the project config layer (ProjectConfigPath) from MCP
-	// resolution when the workspace is untrusted, so a cloned repo's ./.qg/config.json
-	// cannot spawn stdio MCP servers. It is fail-closed: only a trusted workspace sets
-	// it false. Mirrors the ExcludeProject option hooks and plugins already honor.
-	ExcludeProject bool
+	ExcludeProject    bool
 }
 
 type Overrides struct {
@@ -492,33 +357,23 @@ type Overrides struct {
 }
 
 type ResolvedConfig struct {
-	ActiveProvider string
-	Providers      []ProviderProfile
-	Provider       ProviderProfile
-	MaxTurns       int
-	// MaxTurnsSet reports whether MaxTurns came from an explicit source (a
-	// config file, a provider command, QG_MAX_TURNS, or CLI overrides) rather
-	// than the built-in default — callers that need a different default can
-	// tell the two apart.
-	MaxTurnsSet         bool
-	MCP                 MCPConfig
-	Sandbox             SandboxConfig
-	Notify              NotifyConfig
-	Tools               ToolsConfig
-	Swarm               SwarmConfig
-	Preferences         PreferencesConfig
-	KeyBindings         KeyBindingsConfig
-	LocalControl        LocalControlConfig
-	STT                 STTConfig
-	CrossSessionInbound string
-	// StatusLine is the resolved statusline customization (user layout plus
-	// command, optionally with project layout underneath). Zero means default.
-	StatusLine StatusLineConfig
-	// StatusLineWarnings reports cosmetic adjustments applied at Resolve
-	// (clamped cadences, trimmed layouts), surfaced once at startup.
-	StatusLineWarnings []string
-	// ProjectStatusLineCommandIgnored reports that the project config carried
-	// a statusline command, which was dropped (user-config only).
+	ActiveProvider                  string
+	Providers                       []ProviderProfile
+	Provider                        ProviderProfile
+	MaxTurns                        int
+	MaxTurnsSet                     bool
+	MCP                             MCPConfig
+	Sandbox                         SandboxConfig
+	Notify                          NotifyConfig
+	Tools                           ToolsConfig
+	Swarm                           SwarmConfig
+	Preferences                     PreferencesConfig
+	KeyBindings                     KeyBindingsConfig
+	LocalControl                    LocalControlConfig
+	STT                             STTConfig
+	CrossSessionInbound             string
+	StatusLine                      StatusLineConfig
+	StatusLineWarnings              []string
 	ProjectStatusLineCommandIgnored bool
 }
 
@@ -527,44 +382,23 @@ type MCPConfig struct {
 }
 
 type MCPServerConfig struct {
-	Type    string            `json:"type,omitempty"`
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	URL     string            `json:"url,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Auth    string            `json:"auth,omitempty"`
-	// Timeout bounds one tool call in milliseconds. Zero means the
-	// MCP_TOOL_TIMEOUT environment (milliseconds) or the 60s default.
-	Timeout int `json:"timeout,omitempty"`
-	// EnabledTools allow-lists remote tool names; empty means all. DisabledTools
-	// deny-lists names and wins over the allow-list. Both spellings are
-	// accepted in JSON (enabledTools/enabled_tools); the camelCase key wins.
-	EnabledTools  []string        `json:"enabledTools,omitempty"`
-	DisabledTools []string        `json:"disabledTools,omitempty"`
-	OAuth         *MCPOAuthConfig `json:"oauth,omitempty"`
-	Disabled      bool            `json:"disabled,omitempty"`
-	// ProjectConfigured marks servers touched by project config. It is runtime
-	// metadata, not persisted config.
-	ProjectConfigured bool `json:"-"`
+	Type              string            `json:"type,omitempty"`
+	Command           string            `json:"command,omitempty"`
+	Args              []string          `json:"args,omitempty"`
+	Env               map[string]string `json:"env,omitempty"`
+	URL               string            `json:"url,omitempty"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	Auth              string            `json:"auth,omitempty"`
+	Timeout           int               `json:"timeout,omitempty"`
+	EnabledTools      []string          `json:"enabledTools,omitempty"`
+	DisabledTools     []string          `json:"disabledTools,omitempty"`
+	OAuth             *MCPOAuthConfig   `json:"oauth,omitempty"`
+	Disabled          bool              `json:"disabled,omitempty"`
+	ProjectConfigured bool              `json:"-"`
 	disabledSet       bool
-	// configured is true when the user's config JSON declared an object for
-	// this server at all (i.e. UnmarshalJSON ran for it), regardless of which
-	// fields it set or what values they hold. A built-in default seeded by
-	// DefaultMCPServers() is never unmarshaled from JSON, so it starts false;
-	// any explicit entry in the user/project file — even one that happens to
-	// repeat a default's exact field values (e.g. re-declaring Exa's
-	// default URL) — sets it true. IsUnconfiguredDefault checks this alongside
-	// a resolved-value comparison, so redeclaring default values verbatim still
-	// counts as user-configured.
-	configured bool
+	configured        bool
 }
 
-// MCPOAuthConfig describes how to authenticate to a remote MCP server using an
-// OAuth 2.0 + PKCE authorization-code flow. Endpoints may be discovered from the
-// authorization server's metadata document; explicit values here override or
-// fill in anything discovery cannot provide. Client credentials are optional
-// when the server supports dynamic client registration.
 type MCPOAuthConfig struct {
 	ClientID              string   `json:"clientID,omitempty"`
 	ClientSecret          string   `json:"clientSecret,omitempty"`
@@ -613,11 +447,6 @@ func (cfg *FileConfig) UnmarshalJSON(data []byte) error {
 	}
 	cfg.ActiveProvider = raw.ActiveProvider
 	cfg.Providers = raw.Providers
-	// A negative maxTurns is unambiguously invalid; without this it would be
-	// silently dropped by the `MaxTurns > 0` merge gates and fall back to the
-	// default, hiding a misconfiguration. (0 is left as-is: with omitempty it is
-	// indistinguishable from "unset" and means "use the default".) The CLI flag
-	// rejects 0 too because there an explicit "0" is distinguishable from absent.
 	if raw.MaxTurns < 0 {
 		return fmt.Errorf("invalid maxTurns %d: must be >= 0", raw.MaxTurns)
 	}
@@ -782,9 +611,6 @@ func (server *MCPServerConfig) UnmarshalJSON(data []byte) error {
 		server.Disabled = *raw.Disabled
 		server.disabledSet = true
 	}
-	// This method only runs when the user's JSON actually has an object for this
-	// server key (built-in defaults are seeded as Go struct literals, never
-	// unmarshaled), so reaching here at all means the user configured it.
 	server.configured = true
 	return nil
 }

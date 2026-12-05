@@ -50,9 +50,6 @@ type advertisedOAuthDiscoveryTransport struct {
 	policy oauthDiscoveryNetworkPolicy
 }
 
-// newAdvertisedOAuthDiscoveryClient binds server-advertised discovery to the
-// public network. Loopback targets remain available only when the operator
-// explicitly configured a loopback MCP resource.
 func newAdvertisedOAuthDiscoveryClient(client *http.Client, resourceURL string) (*http.Client, error) {
 	policy, err := newOAuthDiscoveryNetworkPolicy(resourceURL)
 	if err != nil {
@@ -171,9 +168,6 @@ func roundTripPinnedOAuthDiscovery(request *http.Request, base *http.Transport, 
 		pinnedTransport.TLSClientConfig = pinnedTransport.TLSClientConfig.Clone()
 		pinnedTransport.TLSClientConfig.ServerName = originalHost
 	}
-	// A custom TLS dialer must not resolve the advertised hostname again after
-	// the policy has pinned it. For an HTTPS proxy, however, that proxy remains
-	// the TLS first hop and the transport sends CONNECT to the pinned target.
 	dialContext := pinnedTransport.DialContext
 	if dialContext == nil {
 		dialContext = (&net.Dialer{}).DialContext

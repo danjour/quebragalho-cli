@@ -56,11 +56,6 @@ func TestStartupBackgroundRetryAdoptsRecoveredServer(t *testing.T) {
 	}
 }
 
-// A startup failure that is qg's own handshake budget (the initialize timeout
-// winning the race against the startup bound when MCP_TIMEOUT collapses both
-// to the same value) is a slow server, not a permanent failure: the background
-// retry must still be scheduled. Without this, the slow-CI race silently
-// schedules no retry and the server is never adopted.
 func TestStartupBackgroundRetryAdoptsAfterConnectBudgetError(t *testing.T) {
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {
@@ -96,9 +91,6 @@ func TestStartupBackgroundRetryAdoptsAfterConnectBudgetError(t *testing.T) {
 	}
 }
 
-// A background attempt cut by qg's own handshake budget (the initialize
-// timeout winning the race against the attempt bound) costs only that attempt:
-// the loop continues and adopts the server on the next one.
 func TestBackgroundRetryContinuesAfterConnectBudgetError(t *testing.T) {
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {
@@ -129,8 +121,6 @@ func TestBackgroundRetryContinuesAfterConnectBudgetError(t *testing.T) {
 	}
 }
 
-// A stdio server that fails at startup must not gain a background respawn:
-// the background loop is HTTP/SSE only, like connectWithRetry.
 func TestStartupNeverRetriesStdioInBackground(t *testing.T) {
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {

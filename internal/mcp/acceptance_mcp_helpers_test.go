@@ -20,10 +20,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// Hermetic environment shared by every MCP acceptance test: private HOME, XDG
-// dirs and TMPDIR (the spill directory lives under os.TempDir), and the file
-// credential backend so no test can reach the macOS Keychain. Nothing in this
-// suite talks to a non-loopback address.
 func acceptanceHermeticEnv(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -33,9 +29,6 @@ func acceptanceHermeticEnv(t *testing.T) string {
 		}
 	}
 	t.Setenv("HOME", root)
-	// Windows resolves the user config and state under APPDATA/LOCALAPPDATA
-	// (os.UserConfigDir, userStateDir), ignoring HOME and XDG_*, so those
-	// point at the fixture root too; on other platforms they are inert.
 	t.Setenv("USERPROFILE", root)
 	t.Setenv("APPDATA", root)
 	t.Setenv("LOCALAPPDATA", root)
@@ -52,9 +45,6 @@ func acceptanceHermeticEnv(t *testing.T) string {
 	return root
 }
 
-// acceptanceConfig parses the `mcp` block exactly as a user writes it in
-// config.json, so new keys (timeout, enabled_tools, disabled_tools) are tested
-// through the real file contract instead of Go struct fields.
 func acceptanceConfig(t *testing.T, servers string) config.MCPConfig {
 	t.Helper()
 	var cfg config.MCPConfig
@@ -87,8 +77,6 @@ func acceptanceSkippedReason(runtime *Runtime, server string) (string, bool) {
 	return "", false
 }
 
-// acceptanceRun calls a registered MCP tool the way the agent loop does and
-// bounds the wait, so a hang fails the test instead of the suite.
 func acceptanceRun(t *testing.T, registry *tools.Registry, name string, bound time.Duration) (tools.Result, bool) {
 	t.Helper()
 	done := make(chan tools.Result, 1)
@@ -118,18 +106,12 @@ func containsAnyFold(haystack string, needles ...string) bool {
 	return false
 }
 
-// ---------------------------------------------------------------------------
-// Streamable HTTP server
-// ---------------------------------------------------------------------------
-
 type acceptanceHTTPServer struct {
 	*httptest.Server
-	release chan struct{}
-	mu      sync.Mutex
-	// announced is the protocolVersion of the latest initialize request.
+	release   chan struct{}
+	mu        sync.Mutex
 	announced string
-	// headers records the MCP-Protocol-Version header per method.
-	headers map[string]string
+	headers   map[string]string
 }
 
 func (server *acceptanceHTTPServer) announcedVersion() string {
@@ -144,8 +126,6 @@ func (server *acceptanceHTTPServer) protocolHeader(method string) string {
 	return server.headers[method]
 }
 
-// block parks a handler until the client gives up or the test ends; cleanup
-// releases it so httptest.Server.Close never waits on a parked handler.
 func (server *acceptanceHTTPServer) block(r *http.Request) {
 	select {
 	case <-r.Context().Done():
@@ -153,9 +133,6 @@ func (server *acceptanceHTTPServer) block(r *http.Request) {
 	}
 }
 
-// newAcceptanceHTTPServer answers initialize (echoing the client's version),
-// tools/list (one tool "lookup") and tools/call ("ok"). hook may take over any
-// request by returning true.
 func newAcceptanceHTTPServer(t *testing.T, hook func(server *acceptanceHTTPServer, message rpcMessage, w http.ResponseWriter, r *http.Request) bool) *acceptanceHTTPServer {
 	t.Helper()
 	server := &acceptanceHTTPServer{release: make(chan struct{}), headers: map[string]string{}}
@@ -192,7 +169,7 @@ func newAcceptanceHTTPServer(t *testing.T, hook func(server *acceptanceHTTPServe
 		}
 	}))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { close(server.release) }) // LIFO: runs before Close
+	t.Cleanup(func() { close(server.release) })
 	return server
 }
 
@@ -205,11 +182,6 @@ func hijackClose(w http.ResponseWriter) {
 	}
 	w.WriteHeader(http.StatusServiceUnavailable)
 }
-
-// ---------------------------------------------------------------------------
-// Legacy HTTP+SSE server: GET /sse streams, POST /messages enqueues the
-// response on the stream, POST /sse is refused like a real legacy server.
-// ---------------------------------------------------------------------------
 
 type acceptanceSSEServer struct {
 	*httptest.Server
@@ -274,12 +246,6 @@ func newAcceptanceSSEServer(t *testing.T, hangToolCall bool) *acceptanceSSEServe
 	return server
 }
 
-// ---------------------------------------------------------------------------
-// stdio server: this test binary re-executed with a mode. The mode and a state
-// directory travel in the server's env block (Server.Env), which is exactly
-// how a user-configured stdio server receives its environment.
-// ---------------------------------------------------------------------------
-
 const (
 	acceptanceHelperModeEnv  = "QG_ACCEPT_HELPER_MODE"
 	acceptanceHelperStateEnv = "QG_ACCEPT_HELPER_STATE"
@@ -306,7 +272,6 @@ func newAcceptanceStdio(t *testing.T, mode string) acceptanceStdio {
 	}
 }
 
-// configJSON renders the server entry for acceptanceConfig.
 func (helper acceptanceStdio) configJSON(extra string) string {
 	args, _ := json.Marshal(helper.args)
 	env, _ := json.Marshal(map[string]string{acceptanceHelperModeEnv: helper.mode, acceptanceHelperStateEnv: helper.state})
@@ -322,7 +287,6 @@ func (helper acceptanceStdio) starts() int {
 	return strings.Count(string(data), "\n")
 }
 
-// observed returns the argv and selected env the spawned process really got.
 func (helper acceptanceStdio) observed(t *testing.T) (args []string, env map[string]string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(helper.state, "observed.json"))
@@ -344,17 +308,6 @@ func (helper acceptanceStdio) announced() string {
 	return strings.TrimSpace(string(data))
 }
 
-// TestAcceptanceStdioHelperProcess is not a test: it is the stdio MCP server
-// process for the acceptance suite and returns immediately unless spawned
-// with QG_ACCEPT_HELPER_MODE.
-//
-// Modes:
-//   - "basic": one tool "lookup".
-//   - "hang": tools/call never answers.
-//   - "crash-once": the first process exits on tools/call without answering;
-//     later processes answer normally (proves restart on next use).
-//   - "list-changed": tools/call bumps the catalog to "lookup_v2" and sends
-//     notifications/tools/list_changed before answering, i.e. mid-turn.
 func TestAcceptanceStdioHelperProcess(t *testing.T) {
 	mode := os.Getenv(acceptanceHelperModeEnv)
 	if mode == "" {

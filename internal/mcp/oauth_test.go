@@ -52,11 +52,6 @@ func TestDiscoverParsesMetadata(t *testing.T) {
 }
 
 func TestResolveEndpointsFallsBackToConfig(t *testing.T) {
-	// Server with no metadata document: discovery must fail and the resolver must
-	// fall back to the explicitly configured authorization endpoint. Only one
-	// endpoint is configured so the skip-discovery fast path does not fire;
-	// the token endpoint comes from discovery (which fails here), so the
-	// resolver must return an error for the missing token endpoint.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}))
@@ -74,9 +69,6 @@ func TestResolveEndpointsFallsBackToConfig(t *testing.T) {
 	}
 }
 
-// Discovered MCP metadata that serves an insecure endpoint must be rejected
-// before use, so discovery cannot downgrade the MCP login to an
-// attacker-controlled origin (issue #511).
 func TestResolveAuthorizationServerRejectsInsecureDiscovered(t *testing.T) {
 	mux := http.NewServeMux()
 	server := httptest.NewServer(mux)
@@ -90,16 +82,11 @@ func TestResolveAuthorizationServerRejectsInsecureDiscovered(t *testing.T) {
 	}
 }
 
-// roundTripperFunc adapts a function to http.RoundTripper so a test can
-// observe every outbound request.
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestResolveEndpointsSkipsDiscoveryWhenBothConfigured(t *testing.T) {
-	// When both endpoints are configured, discovery must be skipped entirely.
-	// The client fails any outbound request, so this test distinguishes the
-	// fast path from a discovery failure rescued by the config fallback.
 	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected HTTP request to %s: discovery should be skipped", r.URL)
 		return nil, errors.New("discovery must be skipped")
@@ -283,7 +270,6 @@ func TestPKCEChallengeIsS256OfVerifier(t *testing.T) {
 	if pkce.Challenge != want {
 		t.Fatalf("challenge = %q, want %q", pkce.Challenge, want)
 	}
-	// Verifiers must carry high entropy and stay within the RFC 7636 length bounds.
 	if len(pkce.Verifier) < 43 || len(pkce.Verifier) > 128 {
 		t.Fatalf("verifier length = %d, want 43..128", len(pkce.Verifier))
 	}
@@ -438,7 +424,6 @@ func TestRefreshTokenExchange(t *testing.T) {
 	if token.AccessToken != "access-new" {
 		t.Fatalf("access token = %q", token.AccessToken)
 	}
-	// A refresh response without a new refresh_token must preserve the old one.
 	if token.RefreshToken != "refresh-old" {
 		t.Fatalf("refresh token = %q, want carried over", token.RefreshToken)
 	}
@@ -502,8 +487,6 @@ func TestTokensNeverAppearInRedactedOutput(t *testing.T) {
 }
 
 func TestFullFlowStoresTokens(t *testing.T) {
-	// End-to-end: discovery + authorization URL + simulated callback + exchange,
-	// driven by a fake browser that immediately hits the loopback redirect.
 	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/oauth-authorization-server":
@@ -534,8 +517,6 @@ func TestFullFlowStoresTokens(t *testing.T) {
 		Scopes:                []string{"read"},
 	}
 
-	// The browser opener receives the authorization URL and replies on the
-	// loopback redirect with a code + the issued state.
 	opener := func(authURL string) error {
 		parsed, err := url.Parse(authURL)
 		if err != nil {

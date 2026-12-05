@@ -1,10 +1,5 @@
 package mcp
 
-// MCP acceptance tests for calls that never reached the server and for the
-// redial that brings it back: such a call runs on the restarted server,
-// concurrent callers share one restart, a heal never dials a server another
-// call already healed, and a 429 never holds a call past its own timeout.
-
 import (
 	"context"
 	"fmt"
@@ -22,9 +17,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// killWhileIdle kills the server's current process between calls, the way a
-// server that crashes or exits on its own while idle disappears. The pause
-// lets the client see the process's output end before the next call.
 func killWhileIdle(t *testing.T, server lifecycleServer) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(server.state, "starts"))
@@ -49,8 +41,6 @@ func killWhileIdle(t *testing.T, server lifecycleServer) {
 	time.Sleep(500 * time.Millisecond)
 }
 
-// A process that dies while idle takes no call with it: the next call never
-// reached it, so it runs on a restarted process instead of failing.
 func TestAcceptanceMCPCallAfterAnIdleExitRunsOnARestartedProcess(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newLifecycleServer(t, "ok")
@@ -69,9 +59,6 @@ func TestAcceptanceMCPCallAfterAnIdleExitRunsOnARestartedProcess(t *testing.T) {
 	}
 }
 
-// Three calls arrive together after the process died while idle. None of them
-// reached the dead process: one restarts it, and all three run on that one
-// restart.
 func TestAcceptanceMCPParallelCallsAfterAnIdleExitShareOneRestart(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newLifecycleServer(t, "ok")
@@ -103,8 +90,6 @@ func TestAcceptanceMCPParallelCallsAfterAnIdleExitShareOneRestart(t *testing.T) 
 	}
 }
 
-// A call made while the dial is refused never reached the server: it is sent
-// once the server is back on the same address instead of failing.
 func TestAcceptanceMCPCallMadeWhileTheDialIsRefusedRunsOnceTheServerIsBack(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var received atomic.Int32
@@ -150,10 +135,6 @@ func TestAcceptanceMCPCallMadeWhileTheDialIsRefusedRunsOnceTheServerIsBack(t *te
 	}
 }
 
-// After a call is cut mid-flight, the next uses heal the transport before
-// sending. Two calls heal while the server is still down, and it comes back
-// between their attempts: whichever call heals first wins, and the other runs
-// on that fresh connection instead of dialing the server again.
 func TestAcceptanceMCPHealNeverRedialsAServerAnotherCallHealed(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var down atomic.Bool
@@ -198,9 +179,6 @@ func TestAcceptanceMCPHealNeverRedialsAServerAnotherCallHealed(t *testing.T) {
 	}
 }
 
-// callRefusedWith429 makes one call to a server that answers every tools/call
-// with 429 and the given Retry-After. It stops waiting at bound and reports
-// whether the call came back by then, and how many sends reached the server.
 func callRefusedWith429(t *testing.T, timeoutMillis int, retryAfter string, bound time.Duration) (tools.Result, bool, int32) {
 	t.Helper()
 	var sends atomic.Int32
@@ -230,8 +208,6 @@ func callRefusedWith429(t *testing.T, timeoutMillis int, retryAfter string, boun
 	}
 }
 
-// A Retry-After longer than the call's whole timeout cannot be waited out:
-// the 429 goes back to the model at once, without a wait or a resend.
 func TestAcceptanceMCPRetryAfterLongerThanTheCallTimeoutReturnsThe429AtOnce(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	result, returned, sends := callRefusedWith429(t, 5000, "20", time.Second)
@@ -246,9 +222,6 @@ func TestAcceptanceMCPRetryAfterLongerThanTheCallTimeoutReturnsThe429AtOnce(t *t
 	}
 }
 
-// Each Retry-After fits the timeout, but the waits add up: the call stops
-// once the next wait no longer fits in what is left, and never outlasts its
-// own timeout.
 func TestAcceptanceMCPRetryAfterWaitsNeverAddUpPastTheCallTimeout(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	const timeout = 2500 * time.Millisecond

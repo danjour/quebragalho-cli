@@ -1,11 +1,5 @@
 package mcp
 
-// MCP acceptance tests for remote servers that cannot be reached. An error
-// that will not heal in seconds (a host that does not resolve, a certificate
-// the client rejects) fails the initial connect at once and names the real
-// failure. A server that was live and goes away mid-session keeps its full
-// redial, whatever startup does with servers that never came up.
-
 import (
 	"io"
 	"log"
@@ -20,12 +14,8 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// permanentFailureBound is how long the initial connect may take when the
-// failure cannot heal: no retry, so well under the first 1s backoff.
 const permanentFailureBound = time.Second
 
-// timedRegister runs the real startup registration and reports how long it
-// took.
 func timedRegister(t *testing.T, servers string) (*Runtime, time.Duration) {
 	t.Helper()
 	start := time.Now()
@@ -33,9 +23,6 @@ func timedRegister(t *testing.T, servers string) (*Runtime, time.Duration) {
 	return runtime, time.Since(start)
 }
 
-// A host that does not resolve will not resolve a second later: the initial
-// connect gives up on the first attempt, and the reason names the lookup
-// failure.
 func TestAcceptanceMCPUnresolvableHostFailsTheInitialConnectAtOnce(t *testing.T) {
 	for _, transport := range []string{"http", "sse"} {
 		t.Run(transport, func(t *testing.T) {
@@ -55,8 +42,6 @@ func TestAcceptanceMCPUnresolvableHostFailsTheInitialConnectAtOnce(t *testing.T)
 	}
 }
 
-// A certificate the client rejects is rejected the same way on every attempt:
-// the initial connect makes one connection, gives up at once, and says why.
 func TestAcceptanceMCPRejectedCertificateFailsTheInitialConnectAtOnce(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var connections atomic.Int32
@@ -85,10 +70,6 @@ func TestAcceptanceMCPRejectedCertificateFailsTheInitialConnectAtOnce(t *testing
 	}
 }
 
-// A server that was live and goes away mid-session keeps its full redial: a
-// call made while the dial is refused still runs once the server is back,
-// even when that takes several seconds of backoff. Startup never waits on a
-// server that is down, but a live one is worth waiting for.
 func TestAcceptanceMCPLiveServerRedialWaitsSecondsForTheServerToComeBack(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var received atomic.Int32

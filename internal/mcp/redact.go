@@ -9,15 +9,8 @@ import (
 	"strings"
 )
 
-// mcpURLPattern finds http(s) URLs inside error text. net/http errors echo
-// the request URL, so a ${VAR} expanded into a query string would otherwise
-// leak the secret into skipped reasons, check/list output, and model errors.
 var mcpURLPattern = regexp.MustCompile(`https?://[^\s"'<>]+`)
 
-// sanitizeMCPErrorText redacts every URL in free-form error text to
-// scheme://host/path, dropping userinfo, query, and fragment where expanded
-// secrets travel. Use it on any error that reaches the user, the transcript,
-// or the model.
 func sanitizeMCPErrorText(text string) string {
 	if !strings.Contains(text, "http") {
 		return text
@@ -25,17 +18,8 @@ func sanitizeMCPErrorText(text string) string {
 	return mcpURLPattern.ReplaceAllStringFunc(text, redactURLForError)
 }
 
-// minRedactableSecretLen is the shortest substituted value worth trading
-// back for its ${VAR} reference. Short values (a mode, a port, a boolean)
-// occur naturally in text and must never rewrite tool data; only real
-// secrets travel this path.
 const minRedactableSecretLen = 8
 
-// Redact trades every ${VAR} value this server substituted back for its
-// ${VAR} reference, longest values first, including the URL-escaped forms
-// net/http errors carry. Only error, status, and list/check text goes
-// through here — never a successful tool result, whose content belongs to
-// the model verbatim.
 func (server Server) Redact(text string) string {
 	if len(server.Secrets) == 0 || text == "" {
 		return text
@@ -62,9 +46,6 @@ func (server Server) Redact(text string) string {
 	return text
 }
 
-// redactedError carries an error whose text had expanded secrets traded back
-// for ${VAR} references. It unwraps to the original so errors.As keeps
-// working across the redaction.
 type redactedError struct {
 	text string
 	err  error
@@ -73,8 +54,6 @@ type redactedError struct {
 func (err *redactedError) Error() string { return err.text }
 func (err *redactedError) Unwrap() error { return err.err }
 
-// redactError trades a server's substituted values out of an error message,
-// preserving the error chain for errors.As.
 func redactError(server Server, err error) error {
 	if err == nil {
 		return nil
@@ -86,8 +65,6 @@ func redactError(server Server, err error) error {
 	return &redactedError{text: redacted, err: err}
 }
 
-// mcpVarRefPattern finds the ${NAME} references Redact trades expanded
-// secrets back for, so the URL sanitizer can shelter them from encoding.
 var mcpVarRefPattern = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
 
 func redactURLForError(raw string) string {
@@ -123,9 +100,6 @@ func redactURLForError(raw string) string {
 	return out + trail
 }
 
-// sanitizedMCPRequestError rewrites a request failure so the echoed URL
-// cannot carry an expanded secret: userinfo and query are stripped, the
-// transport error itself is preserved for errors.As/Is matching.
 func sanitizedMCPRequestError(err error) error {
 	var urlErr *url.Error
 	if !errors.As(err, &urlErr) {

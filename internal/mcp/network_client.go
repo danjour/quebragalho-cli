@@ -58,18 +58,12 @@ func connectNetwork(ctx context.Context, server Server) (ToolClient, error) {
 	if err == nil {
 		return client, nil
 	}
-	// An inferred transport that does not speak Streamable HTTP may still
-	// speak legacy SSE (other clients try HTTP first and switch). Only the
-	// implicit default falls back; an explicit http stays strict.
 	if server.Type == ServerTypeHTTP && server.TypeImplicit && isSSEFallbackError(err) {
 		return connectRemoteSSE(ctx, server)
 	}
 	return nil, err
 }
 
-// isSSEFallbackError reports whether a failed Streamable-HTTP initialize
-// looks like a server that only speaks the legacy SSE dialect (unknown
-// endpoint or method), rather than an auth or server failure.
 func isSSEFallbackError(err error) bool {
 	var status *MCPHTTPStatusError
 	if !errors.As(err, &status) {
@@ -166,9 +160,6 @@ func (client *remoteSSEClient) initialize(ctx context.Context) error {
 	return client.notify(ctx, "notifications/initialized", map[string]any{})
 }
 
-// markConnectBudgetError tags a handshake failure caused by qg's own connect
-// budget (not the server hanging up) so the reconnect loop treats it as
-// terminal instead of flapping against a peer that never answered.
 func markConnectBudgetError(ctx, initCtx context.Context, err error) error {
 	if err != nil && initCtx.Err() != nil && ctx.Err() == nil {
 		return &connectBudgetError{err: err}
@@ -176,8 +167,6 @@ func markConnectBudgetError(ctx, initCtx context.Context, err error) error {
 	return err
 }
 
-// connectBudgetError is a handshake failure produced by qg's own timeout. It
-// unwraps to the transport error for messages but never retries.
 type connectBudgetError struct{ err error }
 
 func (err *connectBudgetError) Error() string { return err.err.Error() }
@@ -410,7 +399,6 @@ func (client *networkClient) post(ctx context.Context, message rpcMessage, expec
 	if err != nil {
 		err = sanitizedMCPRequestError(err)
 		if isDialPhaseError(err) {
-			// The dial never left: the server cannot have the request.
 			err = markNotDelivered(err)
 		}
 		return rpcMessage{}, fmt.Errorf("call MCP %s server %s: %w", client.server.Type, client.server.Name, err)
@@ -483,7 +471,6 @@ func (client *remoteSSEClient) post(ctx context.Context, message rpcMessage) (er
 	if err != nil {
 		err = sanitizedMCPRequestError(err)
 		if isDialPhaseError(err) {
-			// The dial never left: the server cannot have the request.
 			err = markNotDelivered(err)
 		}
 		return fmt.Errorf("post MCP SSE message to %s: %w", client.server.Name, err)
@@ -505,8 +492,6 @@ func (client *networkClient) applyHeaders(request *http.Request) {
 	if client.sessionID != "" {
 		request.Header.Set("Mcp-Session-Id", client.sessionID)
 	}
-	// MCP Streamable HTTP (2025-06-18+): every request after initialize
-	// carries the negotiated protocol version. Called with client.mu held.
 	if client.protocolVersion >= "2025-06-18" {
 		request.Header.Set("MCP-Protocol-Version", client.protocolVersion)
 	}
@@ -686,10 +671,6 @@ func (client *remoteSSEClient) removePending(key string) {
 	}
 }
 
-// errMCPStreamClosed marks a clean server-side end of a legacy SSE stream
-// (a restart, an idle proxy cutting it). Unlike errMCPClientClosed — our own
-// Close — a closed stream is a dead transport: the next call redials it.
-// It always travels wrapped in the server-specific message.
 var errMCPStreamClosed = errors.New("MCP SSE stream closed")
 
 func (client *remoteSSEClient) failPending(err error) {
@@ -738,11 +719,6 @@ func decodeSSERPCMessageWithNotify(reader io.Reader, notify func(rpcMessage)) (r
 			decodeErr = fmt.Errorf("decode MCP SSE response: %w", err)
 			return false
 		}
-		// The POST's event stream may carry server-initiated notifications or
-		// requests (which have a method) before the response to our request. Skip
-		// those — the response has no method — and keep scanning. Previously the
-		// first message event was returned unconditionally, so a leading
-		// notification surfaced to the caller as an id mismatch and failed the call.
 		if candidate.isRequestOrNotification() {
 			if notify != nil {
 				notify(candidate)
@@ -764,10 +740,6 @@ func decodeSSERPCMessageWithNotify(reader io.Reader, notify func(rpcMessage)) (r
 	return rpcMessage{}, fmt.Errorf("missing MCP SSE response data")
 }
 
-// maxSSEEventBytes bounds a single SSE line/event. The previous 1 MiB cap made a
-// large but legitimate MCP message (e.g. a big tool result) hit bufio.ErrTooLong,
-// which failed the request permanently with no recovery. Raise it to a generous
-// bound that still protects against an unbounded remote server.
 const maxSSEEventBytes = 8 * 1024 * 1024
 
 func scanSSEEvents(reader io.Reader, handle func(sseEvent) bool) error {
@@ -812,13 +784,8 @@ func scanSSEEvents(reader io.Reader, handle func(sseEvent) bool) error {
 		case "event":
 			event.Name = value
 		case "data":
-			// The per-line scanner cap bounds one line, but many `data:` lines
-			// accumulate before a blank line flushes the event. Cap the aggregate too
-			// so a server can't force unbounded memory by never terminating the event.
-			// Only count the joining newline once there is prior content, mirroring
-			// strings.Join, so a single line isn't over-counted.
 			if dataBytes > 0 {
-				dataBytes++ // joining newline between data lines
+				dataBytes++
 			}
 			dataBytes += len(value)
 			if dataBytes > maxSSEEventBytes {
@@ -860,15 +827,11 @@ func rpcResponseKey(id any) string {
 	return fmt.Sprint(id)
 }
 
-// oauthTokenSource supplies a current bearer token and refreshes it on demand.
 type oauthTokenSource interface {
 	AccessToken(ctx context.Context) (string, error)
 	Refresh(ctx context.Context) (string, error)
 }
 
-// oauthRoundTripper attaches a bearer token to every request and, on a 401,
-// refreshes the token once and retries the request a single time. A refresh
-// failure is surfaced as an actionable error that points at the login command.
 type oauthRoundTripper struct {
 	base       http.RoundTripper
 	source     oauthTokenSource
@@ -900,7 +863,6 @@ func (transport *oauthRoundTripper) RoundTrip(request *http.Request) (*http.Resp
 		return response, nil
 	}
 
-	// Drain and close the 401 body before retrying to free the connection.
 	_, _ = io.Copy(io.Discard, response.Body)
 	_ = response.Body.Close()
 
@@ -920,8 +882,6 @@ func (transport *oauthRoundTripper) RoundTrip(request *http.Request) (*http.Resp
 	return transport.base.RoundTrip(retry)
 }
 
-// cloneRequestWithBearer copies a request, buffers its body so the request can
-// be retried, and sets the Authorization header.
 func cloneRequestWithBearer(request *http.Request, token string) (*http.Request, []byte, error) {
 	var body []byte
 	if request.Body != nil {
@@ -943,8 +903,6 @@ func cloneRequestWithBearer(request *http.Request, token string) (*http.Request,
 	return clone, body, nil
 }
 
-// storeTokenSource adapts the persistent token store and refresh logic to the
-// oauthTokenSource interface used by the round tripper.
 type storeTokenSource struct {
 	server     Server
 	store      *TokenStore
@@ -988,9 +946,6 @@ func (source *storeTokenSource) Refresh(ctx context.Context) (string, error) {
 	return refreshed.AccessToken, nil
 }
 
-// oauthHTTPClient returns an HTTP client whose transport attaches OAuth bearer
-// tokens and refreshes them on 401 for OAuth-configured servers. Servers that do
-// not declare OAuth use the default transport with the same MCP redirect guard.
 func oauthHTTPClient(server Server) (*http.Client, error) {
 	if !strings.EqualFold(strings.TrimSpace(server.Auth), ServerAuthOAuth) {
 		return mcpHTTPClient(server, nil), nil

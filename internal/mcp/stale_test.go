@@ -11,8 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// TestMCPStdioListChangedHelperProcess is a stdio MCP server that emits one
-// unsolicited notifications/tools/list_changed right after initialize.
 func TestMCPStdioListChangedHelperProcess(t *testing.T) {
 	if os.Getenv("QG_MCP_STDIO_LIST_CHANGED_HELPER") != "1" {
 		return
@@ -62,8 +60,6 @@ func TestMCPStdioListChangedHelperProcess(t *testing.T) {
 	}
 }
 
-// An unsolicited tools/list_changed notification must mark the client stale
-// so the catalog refreshes on the next turn instead of mid-request.
 func TestStdioListChangedMarksClientStale(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -127,9 +123,6 @@ func (client *evolvingFakeClient) markToolsStale() {
 	}
 }
 
-// A stale server re-lists on the next turn boundary: new tools appear,
-// vanished tools leave, and the change is ledgered as "ferramentas mudaram"
-// for cache accounting.
 func TestRefreshIfStaleUpdatesCatalogBetweenTurns(t *testing.T) {
 	fake := &evolvingFakeClient{
 		listed: []RemoteTool{{Name: "v1"}},
@@ -170,9 +163,6 @@ func TestRefreshIfStaleUpdatesCatalogBetweenTurns(t *testing.T) {
 	}
 }
 
-// A Run never refreshes the catalog itself. A pending list_changed
-// notification stays pending across tool calls; only the turn driver
-// (RefreshPendingTools) applies it between turns.
 func TestRunDoesNotConsumeStaleSignal(t *testing.T) {
 	fake := &evolvingFakeClient{
 		listed: []RemoteTool{{Name: "echo"}},

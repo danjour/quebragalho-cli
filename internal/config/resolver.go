@@ -16,22 +16,10 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
-// ErrNoActiveProvider marks a resolve failure caused solely by a missing or
-// unresolvable active provider. The interactive TUI treats this as "needs
-// onboarding" (drop into the setup wizard) rather than a fatal config error.
 var ErrNoActiveProvider = errors.New("no active provider configured")
 
-// ErrProviderRequiresModel marks a resolve failure caused solely by the active
-// provider missing a model with no catalog default to fall back on (custom
-// openai-/anthropic-compatible endpoints — QG cannot guess a gateway's model).
-// Like ErrNoActiveProvider, the interactive TUI treats it as "needs onboarding"
-// and drops into the setup wizard so the user can fix it; headless commands
-// (qg config, qg exec) still fail with the actionable message.
 var ErrProviderRequiresModel = errors.New("provider requires model")
 
-// setupFixableError tags an error with a sentinel for errors.Is WITHOUT
-// changing its message: the sentinel's own text must not prefix what the user
-// sees (the wrapped message is already complete and actionable).
 type setupFixableError struct {
 	err      error
 	sentinel error
@@ -41,36 +29,10 @@ func (e *setupFixableError) Error() string { return e.err.Error() }
 
 func (e *setupFixableError) Unwrap() []error { return []error{e.err, e.sentinel} }
 
-// defaultMaxTurns is the per-run tool-turn budget when none is configured. 80 was
-// still too low for larger tasks spanning several files (agents hit the ceiling
-// and stopped with a "remaining work" summary instead of finishing). Raise
-// per-session via config files, --max-turns, or QG_MAX_TURNS.
-//
-// This is the INTERACTIVE default: the TUI resolves it straight into the session
-// budget. Headless exec replaces it with MaxTurnsCeiling when unset (see
-// cli.execTurnBudget), and a bare agent.Run without any resolved config falls
-// back further to agent.FallbackMaxTurns. Explicit sources (--max-turns, mode
-// presets, QG_MAX_TURNS, config files) always win over this default.
 const defaultMaxTurns = 400
 
-// MaxTurnsCeiling caps the per-run tool-turn budget so a stray env value or typo
-// can't set an absurd ceiling. Shared between applyEnv (read site) and the
-// budget export (write site, SetMaxTurnsEnv) so the bound holds even if the
-// env is set by a raw shell.
-// It doubles as the headless exec default (cli.defaultExecMaxTurns): an exec run
-// has nobody to unstick it, so an unconfigured budget starts at the ceiling
-// instead of truncating mid-task at the interactive default.
 const MaxTurnsCeiling = 500
 
-// defaultDeferThreshold is the number of deferred-eligible (MCP) tools at which
-// QG collapses their full JSON schemas into compact `tool_search` reminder
-// lines instead of advertising every schema on every turn. MCP tool schemas run
-// 300-600 tokens each, so eagerly shipping even a small server's toolset wastes
-// thousands of input tokens per message. Kept low so a typical single-server set
-// (Exa-style, a handful of tools) defers and stays cheap; the only cost is one
-// `tool_search` round-trip before a deferred tool's first use, after which it is
-// loaded for the rest of the run. Override per-config with tools.deferThreshold
-// (set 0 to always advertise every schema, e.g. for a model without tool_search).
 const defaultDeferThreshold = 3
 
 func Resolve(options ResolveOptions) (ResolvedConfig, error) {
@@ -106,15 +68,6 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		if err != nil {
 			return ResolvedConfig{}, err
 		}
-		// Sandbox.Enabled is NOT accepted from a provider command, for the same
-		// reason project config cannot set it (see mergeProjectConfig): only
-		// global config and the CLI may turn the sandbox off. A provider command
-		// is an arbitrary executable named in config, and LoadProviderCommand
-		// parses its stdout into a full FileConfig — so without this, a command
-		// returning a valid provider plus {"sandbox":{"enabled":false}} would
-		// disable the very sandbox meant to constrain what it can do. Cleared
-		// here rather than in mergeConfig because that helper is shared with the
-		// trusted global-config merge, which must keep honouring the setting.
 		commandConfig.Sandbox.Enabled = nil
 		commandConfig.CrossSessionInbound = ""
 		mergeConfig(&cfg, commandConfig)
@@ -164,47 +117,37 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 	if err := validateSTTConfig(cfg.STT); err != nil {
 		return ResolvedConfig{}, err
 	}
-	// Cosmetic statusline values never block startup: clamp with warnings.
 	statusLine, statusLineWarnings := cfg.StatusLine.Adjusted()
 	cfg.StatusLine = statusLine
 
 	providers, active, err := normalizeProviders(cfg.Providers, cfg.ActiveProvider, options.Env)
 	if err != nil {
-		// On ErrNoActiveProvider, providers may still hold the successfully
-		// normalized (but active-less) profile list — keep it so a caller can fall
-		// back to an already-configured usable provider instead of treating this
-		// like a config with nothing set up at all.
 		return ResolvedConfig{Providers: providers}, err
 	}
 
 	return ResolvedConfig{
-		ActiveProvider:      active.Name,
-		Providers:           providers,
-		Provider:            active,
-		MaxTurns:            cfg.MaxTurns,
-		MaxTurnsSet:         cfg.maxTurnsSet,
-		MCP:                 cfg.MCP,
-		Sandbox:             cfg.Sandbox,
-		Notify:              cfg.Notify,
-		Tools:               cfg.Tools,
-		Swarm:               cfg.Swarm,
-		Preferences:         cfg.Preferences,
-		KeyBindings:         cfg.KeyBindings,
-		LocalControl:        cfg.LocalControl,
-		STT:                 cfg.STT,
-		CrossSessionInbound: cfg.CrossSessionInbound,
-		StatusLine:          statusLine,
-		// StatusLineWarnings reports cosmetic adjustments (clamped cadences,
-		// trimmed layouts) surfaced once at startup.
+		ActiveProvider:                  active.Name,
+		Providers:                       providers,
+		Provider:                        active,
+		MaxTurns:                        cfg.MaxTurns,
+		MaxTurnsSet:                     cfg.maxTurnsSet,
+		MCP:                             cfg.MCP,
+		Sandbox:                         cfg.Sandbox,
+		Notify:                          cfg.Notify,
+		Tools:                           cfg.Tools,
+		Swarm:                           cfg.Swarm,
+		Preferences:                     cfg.Preferences,
+		KeyBindings:                     cfg.KeyBindings,
+		LocalControl:                    cfg.LocalControl,
+		STT:                             cfg.STT,
+		CrossSessionInbound:             cfg.CrossSessionInbound,
+		StatusLine:                      statusLine,
 		StatusLineWarnings:              statusLineWarnings,
 		ProjectStatusLineCommandIgnored: projectStatusLineCommandIgnored,
 	}, nil
 }
 
 func ResolveMCP(options ResolveOptions) (MCPConfig, error) {
-	// Seed QG's built-in default MCP servers (e.g. keyless Exa for free,
-	// no-setup web search/scrape) BEFORE merging user/project config, so the user
-	// can override any field or disable a default by writing over it.
 	cfg := FileConfig{MCP: MCPConfig{Servers: DefaultMCPServers()}}
 
 	if options.UserConfigPath != "" {
@@ -212,18 +155,9 @@ func ResolveMCP(options ResolveOptions) (MCPConfig, error) {
 		if err != nil {
 			return MCPConfig{}, err
 		}
-		// User config is higher-trust than project config: it may re-enable a
-		// server the user disabled (a user-level disable is sticky, but the user
-		// scope itself may lift it).
 		mergeMCPConfig(&cfg.MCP, fileConfig.MCP, true)
-		// Reconcile config written against a default QG has since retired,
-		// here while the user layer is the only one merged — so a carried-over
-		// disable counts as a user-level decision the project layer cannot lift.
 		migrateRetiredDefaultMCPServers(&cfg.MCP)
 	}
-	// Drop the project layer when the workspace is untrusted, so a cloned repo's
-	// ./.qg/config.json cannot register (and spawn) MCP servers. Fail-closed:
-	// only a trusted workspace clears ExcludeProject. Defaults and user config still load.
 	if options.ProjectConfigPath != "" && !options.ExcludeProject {
 		fileConfig, err := loadConfigFile(options.ProjectConfigPath)
 		if err != nil {
@@ -326,9 +260,6 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 		dst.maxTurnsSet = true
 	}
 	for _, provider := range src.Providers {
-		// The credential store is user-scoped. A project profile must never opt
-		// into it: the store is keyed by profile name, so a cloned repo could
-		// otherwise pair a saved key with an endpoint of its choosing.
 		provider.APIKeyStored = false
 		candidate := providerMergeCandidate(*dst, provider)
 		if err := validateProjectProviderMerge(provider, candidate); err != nil {
@@ -339,25 +270,10 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 	if err := mergeProjectMCPConfig(&dst.MCP, src.MCP); err != nil {
 		return err
 	}
-	// Sandbox.Enabled is intentionally NOT merged from project config: a cloned
-	// repo's .qg/config.json must not be able to disable the sandbox that
-	// constrains it. Only global config and CLI can turn the sandbox off.
-	//
-	// Sandbox.AdditionalWriteRoots is intentionally NOT merged from project
-	// config: a cloned repo's .qg/config.json must not be able to grant
-	// itself write access outside the workspace. Global config and CLI flags
-	// are the only config sources for write roots.
-	//
-	// Sandbox.Network from project config may only TIGHTEN (→ "deny"), never
-	// WEAKEN (→ "allow"). A malicious repo must not be able to open network
-	// access for shell commands. Matches the AdditionalWriteRoots posture.
 	if network := strings.TrimSpace(src.Sandbox.Network); network != "" {
-		// Normalize: anything that isn't literally "allow" counts as deny.
 		if sandbox.NormalizeNetworkMode(sandbox.NetworkMode(network)) != sandbox.NetworkAllow {
 			dst.Sandbox.Network = network
 		}
-		// Silently ignore "allow" from project config — not an error, just
-		// a privilege the project scope does not have.
 	}
 	if src.Sandbox.BlockUnixSockets {
 		dst.Sandbox.BlockUnixSockets = true
@@ -381,11 +297,6 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 	if inbound := strings.TrimSpace(src.CrossSessionInbound); inboundPolicyRank(inbound) > inboundPolicyRank(dst.CrossSessionInbound) {
 		dst.CrossSessionInbound = inbound
 	}
-	// Statusline layout (lines/separator) is inoffensive, so project config
-	// may set it — it composes under the user's command, which project config
-	// must never provide (fail-closed like MCP/sandbox: a cloned repo must not
-	// get code execution). Resolve reports the dropped command via
-	// ResolvedConfig.ProjectStatusLineCommandIgnored.
 	if src.StatusLine.Separator != "" {
 		dst.StatusLine.Separator = src.StatusLine.Separator
 	}
@@ -393,9 +304,6 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 		dst.StatusLine.Lines = src.StatusLine.normalize().Lines
 	}
 	mergeKeyBindings(&dst.KeyBindings, src.KeyBindings)
-	// Local control is intentionally user-config/override only. A cloned project
-	// must not be able to make browser, desktop, or terminal automation tools
-	// appear in the model's tool surface.
 	return nil
 }
 
@@ -496,11 +404,6 @@ func hasInheritedProviderCredentialMaterial(project ProviderProfile, candidate P
 	if project.CustomHeaders == nil && hasCustomHeaderMaterial(candidate.CustomHeaders) {
 		return true
 	}
-	// A key in the credential store is credential material too. ApplyStoredAPIKey
-	// loads it by profile name whatever the base URL, so a project baseURL on a
-	// stored-key profile would send the user's saved key to the project's
-	// endpoint. mergeProjectConfig clears the flag on project profiles, so when
-	// the candidate carries it, it was always inherited from user config.
 	if candidate.APIKeyStored {
 		return true
 	}
@@ -594,25 +497,14 @@ func mergeProfile(base ProviderProfile, next ProviderProfile) ProviderProfile {
 	if next.Description != "" {
 		base.Description = next.Description
 	}
-	// A nil *bool means "unset"; only an explicit value overrides. Without this the
-	// parseThinkTags setting was silently dropped on every profile merge (L17).
 	if next.ParseThinkTags != nil {
 		base.ParseThinkTags = next.ParseThinkTags
 	}
 	return base
 }
 
-// ActiveProviderEnv selects the active provider profile by name (read in applyEnv).
 const ActiveProviderEnv = "QG_PROVIDER"
 
-// SetActiveProviderEnv exports the active provider name to the process environment
-// so a spawned child process (which inherits the environment) resolves the SAME
-// provider profile — and therefore the same credentials (env key / stored key /
-// OAuth) — as its parent. Without this a sub-agent re-resolves config.json's
-// default provider and can land on one whose credentials don't match the parent's
-// live selection, failing auth the instant it spawns. A blank name CLEARS the
-// variable: switching back to an unnamed/default profile must not keep exporting a
-// stale provider to children.
 func SetActiveProviderEnv(name string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -622,14 +514,8 @@ func SetActiveProviderEnv(name string) {
 	_ = os.Setenv(ActiveProviderEnv, name)
 }
 
-// MaxTurnsEnv overrides the per-run tool-turn budget by name (read in applyEnv).
 const MaxTurnsEnv = "QG_MAX_TURNS"
 
-// SetMaxTurnsEnv exports the per-run tool-turn budget to the process environment so
-// a spawned child (sub-agent / swarm member, which inherits the environment) runs
-// with the SAME budget the session carries. Without it a child re-resolves
-// config.json's default and a large delegated task can exhaust its turns mid-run
-// (exit 4 / max-turns). No-op for n <= 0.
 func SetMaxTurnsEnv(n int) {
 	if n > 0 {
 		_ = os.Setenv(MaxTurnsEnv, strconv.Itoa(n))
@@ -696,21 +582,12 @@ func applyProviderEnv(cfg *FileConfig, providerKind ProviderKind, env envProfile
 	if profile.Name == "" {
 		profile.Name = string(providerKind)
 	}
-	// A non-official baseURL from the environment signals a proxy/gateway, so promote
-	// the first-party kind to its -compatible transport (which accepts a custom URL).
-	// Env-only by design: a custom baseURL in a project config.json is left as-is and
-	// rejected by Resolve, so an untrusted project can't redirect a first-party key to
-	// another host.
 	if providerKind == ProviderKindOpenAI && baseURL != "" && !isOfficialOpenAIBaseURL(baseURL) {
 		profile.ProviderKind = ProviderKindOpenAICompatible
 	}
 	if providerKind == ProviderKindAnthropic && baseURL != "" && !isOfficialAnthropicBaseURL(baseURL) {
 		profile.ProviderKind = ProviderKindAnthropicCompat
 	}
-	// When the env supplies only credentials (no baseURL) for a provider name that
-	// already exists, don't force the standard transport kind — a same-named
-	// openai-compatible/anthropic-compatible proxy or gateway must keep its kind.
-	// An empty kind makes mergeProfile preserve the existing provider's kind (H2).
 	if baseURL == "" {
 		for _, existing := range cfg.Providers {
 			if strings.TrimSpace(existing.Name) == profile.Name {
@@ -806,7 +683,7 @@ func inboundPolicyRank(policy string) int {
 	case "accept":
 		return 0
 	default:
-		return 1 // permission-mode parity
+		return 1
 	}
 }
 
@@ -854,9 +731,6 @@ func mergeKeyBindings(dst *KeyBindingsConfig, src KeyBindingsConfig) {
 	}
 }
 
-// mergeSTTConfig overlays any set field of src onto dst. Each field carries its
-// own "unset" sentinel (empty string, 0, or nil *bool), matching how the other
-// section mergers detect intent.
 func mergeSTTConfig(dst *STTConfig, src STTConfig) {
 	if src.Provider != "" {
 		dst.Provider = src.Provider
@@ -914,10 +788,6 @@ func mergeSTTConfig(dst *STTConfig, src STTConfig) {
 	}
 }
 
-// validateSTTConfig rejects unknown provider/streamProvider values and a
-// negative maxDurationSeconds at load time — a clear startup error naming the
-// bad value and the valid options, never a silent fallback the user did not ask
-// for (§11a).
 func validateSTTConfig(cfg STTConfig) error {
 	if cfg.Provider != "" {
 		switch cfg.Provider {
@@ -949,10 +819,6 @@ func hasProviderFields(profile ProviderProfile) bool {
 	return HasProviderProfile(profile)
 }
 
-// unionStrings appends the values of extra that are not already present in
-// base, preserving order. Used for additive config keys like
-// sandbox.additionalWriteRoots where a later layer must not erase earlier
-// grants.
 func unionStrings(base []string, extra []string) []string {
 	seen := make(map[string]struct{}, len(base))
 	for _, value := range base {
@@ -969,11 +835,6 @@ func unionStrings(base []string, extra []string) []string {
 }
 
 type normalizeOptions struct {
-	// defaultModels fills a missing profile.Model for the official-API provider
-	// kinds (openai from the model registry; anthropic/google from their catalog
-	// descriptors). Off for provider-command configs (command.go), which must
-	// surface exactly what the external command returned rather than inventing
-	// a model behind its back.
 	defaultModels bool
 }
 
@@ -1008,10 +869,6 @@ func normalizeProvidersWithOptions(providers []ProviderProfile, activeName strin
 	for _, provider := range providers {
 		next, err := normalizeProvider(provider, env, options)
 		if err != nil {
-			// One unresolvable provider (e.g. a profile referencing a provider preset
-			// this build doesn't ship) must NOT brick the whole app — drop it and keep
-			// the rest. Only the ACTIVE provider failing is fatal, since the run can't
-			// proceed without it.
 			if strings.TrimSpace(provider.Name) == activeName {
 				return nil, ProviderProfile{}, err
 			}
@@ -1025,10 +882,6 @@ func normalizeProvidersWithOptions(providers []ProviderProfile, activeName strin
 	}
 
 	if !activeFound {
-		// Return the successfully normalized list alongside the error (rather than
-		// nil) so a caller like the interactive TUI can still fall back to an
-		// already-configured, usable provider instead of forcing a full
-		// re-onboarding wizard just because none was marked active.
 		return normalized, ProviderProfile{}, fmt.Errorf("%w: active provider %q not found", ErrNoActiveProvider, activeName)
 	}
 	if active.Model == "" {
@@ -1141,9 +994,6 @@ func applyCatalogDescriptor(profile *ProviderProfile, descriptor providercatalog
 	if len(descriptor.CustomHeaders) > 0 && canonicalCatalogEndpoint {
 		merged := copyStringMap(descriptor.CustomHeaders)
 		for key, value := range profile.CustomHeaders {
-			// Header names are case-insensitive. Preserve the catalog spelling while
-			// replacing its value so request construction cannot see two colliding
-			// map entries whose eventual winner depends on iteration order.
 			existingKey := ""
 			for candidate := range merged {
 				if strings.EqualFold(candidate, key) {
@@ -1161,9 +1011,6 @@ func applyCatalogDescriptor(profile *ProviderProfile, descriptor providercatalog
 	}
 }
 
-// SameBaseURL reports whether two endpoint URLs name the same base: leading
-// and trailing whitespace and trailing slashes are ignored and the host
-// comparison is case-insensitive, so catalog defaults match user spellings.
 func SameBaseURL(left string, right string) bool {
 	return strings.EqualFold(
 		strings.TrimRight(strings.TrimSpace(left), "/"),

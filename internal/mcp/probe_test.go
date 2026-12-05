@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// ProbeServers must report a live server with its tool count.
 func TestProbeServersReportsLiveServer(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		message := readHTTPRPCMessage(t, request)
@@ -40,7 +39,6 @@ func TestProbeServersReportsLiveServer(t *testing.T) {
 	}
 }
 
-// ProbeServers must report an unreachable server with the reason, not hang.
 func TestProbeServersReportsFailureReason(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

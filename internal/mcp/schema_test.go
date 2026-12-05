@@ -11,8 +11,6 @@ func intPtr(value int) *int {
 	return &value
 }
 
-// A property describing an array of objects must round-trip its nested element
-// shape (items + nested properties + required) through both MCP directions.
 func TestPropertyToMCPMapsNestedArrayAndObjectShape(t *testing.T) {
 	property := tools.PropertySchema{
 		Type: "array",
@@ -59,7 +57,6 @@ func TestPropertyToMCPMapsNestedArrayAndObjectShape(t *testing.T) {
 	}
 }
 
-// propertyFromMCP must reconstruct the same nested shape propertyToMCP emits.
 func TestPropertyFromMCPMapsNestedArrayAndObjectShape(t *testing.T) {
 	input := map[string]any{
 		"type": "array",
@@ -97,7 +94,6 @@ func TestPropertyFromMCPMapsNestedArrayAndObjectShape(t *testing.T) {
 	}
 }
 
-// A full round-trip (tools -> MCP -> tools) must preserve nested object/array shape.
 func TestSchemaRoundTripPreservesNestedShape(t *testing.T) {
 	original := tools.PropertySchema{
 		Type: "object",

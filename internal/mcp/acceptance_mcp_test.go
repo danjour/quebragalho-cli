@@ -1,8 +1,5 @@
 package mcp
 
-// MCP acceptance tests, written from the behavior users and servers observe,
-// not from an implementation.
-
 import (
 	"context"
 	"encoding/json"
@@ -17,12 +14,6 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
-
-// ---------------------------------------------------------------------------
-// Tool timeout: MCP_TOOL_TIMEOUT (ms) and per-server `timeout` free the turn
-// with a clear error naming tool and server, on all three transports.
-// MCP_TIMEOUT bounds the handshake.
-// ---------------------------------------------------------------------------
 
 const acceptanceTimeoutBound = 5 * time.Second
 
@@ -75,9 +66,6 @@ func TestAcceptanceMCPToolTimeoutEnvStdio(t *testing.T) {
 	assertToolTimedOutForModel(t, result, returned, "slowstdio", "lookup")
 }
 
-// Per-server `timeout` is read from config.json in milliseconds, the same
-// unit as MCP_TOOL_TIMEOUT. The env var is unset, so only the per-server value
-// can free the turn before the 60s default.
 func TestAcceptanceMCPToolTimeoutPerServerConfig(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newAcceptanceHTTPServer(t, func(s *acceptanceHTTPServer, message rpcMessage, w http.ResponseWriter, r *http.Request) bool {
@@ -120,14 +108,6 @@ func TestAcceptanceMCPHandshakeTimeoutEnv(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Reconnection: remote servers get up to 5 attempts with exponential backoff
-// starting at 1s; stdio restarts the process on next use.
-// ---------------------------------------------------------------------------
-
-// The server "restarts": after the drop every request is cut until the client
-// performs a fresh initialize, and the first two initialize attempts are cut
-// too. Recovery therefore requires a real reconnect with at least 3 attempts.
 func TestAcceptanceMCPRemoteReconnectsWithExponentialBackoff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("backoff starts at 1s")
@@ -193,12 +173,7 @@ func TestAcceptanceMCPRemoteReconnectsWithExponentialBackoff(t *testing.T) {
 	}
 }
 
-// The reconnect may start in the call that saw the drop or at the next use,
-// since a call the server may have received is not sent again.
 func TestAcceptanceMCPRemoteReconnectGivesUpAfterFiveAttempts(t *testing.T) {
-	// Shrunk schedule: same doubling shape as production (1,2,4,8,16 units)
-	// at 10ms per unit, so a would-be sixth attempt lands ~160ms after the
-	// fifth instead of 16s after it. Restored for the rest of the package.
 	savedBackoff := connectBackoffFor
 	connectBackoffFor = func(attempt int) time.Duration {
 		return time.Duration(1<<uint(attempt-1)) * 10 * time.Millisecond
@@ -246,9 +221,6 @@ func TestAcceptanceMCPRemoteReconnectGivesUpAfterFiveAttempts(t *testing.T) {
 	if !reached(5, 10*time.Second) {
 		t.Fatalf("reconnect attempts = %d, want 5 before giving up", attempts.Load())
 	}
-	// A sixth attempt would follow the fifth by one more shrunk backoff
-	// (~160ms). Wait well past that: still exactly 5 means the loop stops
-	// where maxConnectAttempts says it stops.
 	time.Sleep(2 * time.Second)
 	if got := attempts.Load(); got != 5 {
 		t.Fatalf("reconnect attempts = %d, want exactly 5 and then stop", got)
@@ -271,17 +243,11 @@ func TestAcceptanceMCPStdioRestartsProcessOnNextUse(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// protocolVersion negotiation: announce the newest version qg implements,
-// accept any known version the server picks, refuse (with the version in the
-// visible reason) a version newer than qg knows.
-// ---------------------------------------------------------------------------
-
 var acceptanceNewerKnownProtocolVersions = []string{"2025-03-26", "2025-06-18", "2025-11-25"}
 
 func TestAcceptanceMCPHTTPAnnouncesNewestKnownProtocolVersion(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	server := newAcceptanceHTTPServer(t, nil) // echoes the client's version
+	server := newAcceptanceHTTPServer(t, nil)
 	client, err := Connect(context.Background(), Server{Name: "ver", Type: ServerTypeHTTP, URL: server.URL})
 	if err != nil {
 		t.Fatalf("Connect() error = %v", err)
@@ -350,10 +316,6 @@ func TestAcceptanceMCPRefusesUnknownNewerServerVersionWithReason(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// list_changed never mutates the catalog mid-turn.
-// ---------------------------------------------------------------------------
-
 func TestAcceptanceMCPListChangedNeverMutatesCatalogMidTurn(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	helper := newAcceptanceStdio(t, "list-changed")
@@ -366,11 +328,6 @@ func TestAcceptanceMCPListChangedNeverMutatesCatalogMidTurn(t *testing.T) {
 		t.Fatal("catalog changed in the middle of the turn; list_changed may only apply on the next turn")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// HTTP->SSE fallback only when type is omitted; explicit sse and explicit http
-// keep their meaning.
-// ---------------------------------------------------------------------------
 
 func TestAcceptanceMCPUntypedURLFallsBackToSSE(t *testing.T) {
 	acceptanceHermeticEnv(t)
@@ -386,8 +343,6 @@ func TestAcceptanceMCPUntypedURLFallsBackToSSE(t *testing.T) {
 	if !server.streamOpened.Load() {
 		t.Fatal("fallback never opened the SSE stream")
 	}
-	// Permissions and OAuth tokens stay anchored to the configured identity;
-	// falling back to SSE must not re-key the server.
 	configured, err := NormalizeConfig(acceptanceConfig(t, `{"auto":{"url":"`+server.URL+`/sse"}}`))
 	if err != nil {
 		t.Fatalf("NormalizeConfig() error = %v", err)
@@ -397,7 +352,6 @@ func TestAcceptanceMCPUntypedURLFallsBackToSSE(t *testing.T) {
 	}
 }
 
-// Explicit sse goes straight to the SSE stream, no Streamable POST probe.
 func TestAcceptanceMCPExplicitSSEDoesNotProbeHTTP(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newAcceptanceSSEServer(t, false)
@@ -410,7 +364,6 @@ func TestAcceptanceMCPExplicitSSEDoesNotProbeHTTP(t *testing.T) {
 	}
 }
 
-// Explicit http never silently degrades to SSE.
 func TestAcceptanceMCPExplicitHTTPDoesNotFallBack(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newAcceptanceSSEServer(t, false)
@@ -423,8 +376,6 @@ func TestAcceptanceMCPExplicitHTTPDoesNotFallBack(t *testing.T) {
 	}
 }
 
-// Server identity anchors stored permissions and OAuth tokens, so untyped-URL
-// configs keep the identity they always had.
 func TestAcceptanceMCPUntypedURLKeepsIdentity(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	untyped, err := NormalizeConfig(acceptanceConfig(t, `{"same":{"url":"https://mcp.example.test/mcp"}}`))
@@ -439,12 +390,6 @@ func TestAcceptanceMCPUntypedURLKeepsIdentity(t *testing.T) {
 		t.Fatal("untyped URL server changed identity; users would lose permissions and OAuth tokens")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Large MCP output: warn above 10k tokens, cap at 25k (MAX_MCP_OUTPUT_TOKENS
-// adjusts), spill the excess to a file the model is pointed to, lose nothing.
-// Token = 4 bytes, the estimator qg already uses.
-// ---------------------------------------------------------------------------
 
 func acceptanceBigOutputRegistry(t *testing.T, payload string) *tools.Registry {
 	t.Helper()
@@ -465,7 +410,7 @@ func acceptancePayload(bytes int) string {
 
 func TestAcceptanceMCPOutputAbove10kTokensWarnsWithoutTruncating(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	payload := acceptancePayload(48_000) // ~12k tokens
+	payload := acceptancePayload(48_000)
 	result, ok := acceptanceRun(t, acceptanceBigOutputRegistry(t, payload), "mcp_big_lookup", acceptanceTimeoutBound)
 	if !ok || result.Status != tools.StatusOK {
 		t.Fatalf("call failed: %#v", result)
@@ -481,7 +426,7 @@ func TestAcceptanceMCPOutputAbove10kTokensWarnsWithoutTruncating(t *testing.T) {
 
 func TestAcceptanceMCPOutputDefaultCapIs25kTokens(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	payload := acceptancePayload(88_000) // ~22k tokens
+	payload := acceptancePayload(88_000)
 	result, ok := acceptanceRun(t, acceptanceBigOutputRegistry(t, payload), "mcp_big_lookup", acceptanceTimeoutBound)
 	if !ok || result.Status != tools.StatusOK {
 		t.Fatalf("call failed: %#v", result)
@@ -515,7 +460,7 @@ func assertSpilledWithoutLoss(t *testing.T, result tools.Result, payload string,
 func TestAcceptanceMCPOutputCapFollowsMaxMCPOutputTokens(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MAX_MCP_OUTPUT_TOKENS", "2000")
-	payload := acceptancePayload(40_000) // ~10k tokens
+	payload := acceptancePayload(40_000)
 	result, ok := acceptanceRun(t, acceptanceBigOutputRegistry(t, payload), "mcp_big_lookup", acceptanceTimeoutBound)
 	if !ok {
 		t.Fatal("call never returned")
@@ -523,10 +468,9 @@ func TestAcceptanceMCPOutputCapFollowsMaxMCPOutputTokens(t *testing.T) {
 	assertSpilledWithoutLoss(t, result, payload, 2000*4)
 }
 
-// Beyond the default 25k cap nothing is lost.
 func TestAcceptanceMCPOutputAboveDefaultCapSpillsWithoutLoss(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	payload := acceptancePayload(120_000) // ~30k tokens
+	payload := acceptancePayload(120_000)
 	result, ok := acceptanceRun(t, acceptanceBigOutputRegistry(t, payload), "mcp_big_lookup", acceptanceTimeoutBound)
 	if !ok {
 		t.Fatal("call never returned")
@@ -534,20 +478,12 @@ func TestAcceptanceMCPOutputAboveDefaultCapSpillsWithoutLoss(t *testing.T) {
 	assertSpilledWithoutLoss(t, result, payload, 25_000*4)
 }
 
-// ---------------------------------------------------------------------------
-// ${VAR} and ${VAR:-default} in command/args/env/url/headers, from the qg
-// process environment only. Asserted on the wire: what the spawned process and
-// the HTTP server actually receive.
-// ---------------------------------------------------------------------------
-
 func TestAcceptanceMCPExpandsVarsForStdio(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	helper := newAcceptanceStdio(t, "basic")
 	t.Setenv("QG_ACCEPT_BIN", helper.binary)
 	t.Setenv("QG_ACCEPT_TOKEN", "from-process-env")
 	_ = os.Unsetenv("QG_ACCEPT_MISSING")
-	// The state dir is JSON-encoded: a raw Windows path would form invalid
-	// escapes (C:\... reads as \U...).
 	stateJSON, err := json.Marshal(helper.state)
 	if err != nil {
 		t.Fatal(err)
@@ -592,13 +528,10 @@ func TestAcceptanceMCPExpandsVarsForHTTPURLAndHeaders(t *testing.T) {
 	}
 }
 
-// Expansion reads the process env, never sibling config values.
 func TestAcceptanceMCPExpansionIgnoresSiblingConfigValues(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	_ = os.Unsetenv("ACCEPT_A")
 	helper := newAcceptanceStdio(t, "basic")
-	// Filesystem paths are JSON-encoded: concatenating a Windows path raw
-	// would form invalid escapes (C:\... reads as \U...).
 	binaryJSON, err := json.Marshal(helper.binary)
 	if err != nil {
 		t.Fatal(err)
@@ -616,10 +549,6 @@ func TestAcceptanceMCPExpansionIgnoresSiblingConfigValues(t *testing.T) {
 		t.Fatal("${ACCEPT_A} resolved from a sibling config value; only the qg process env may be used")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// enabled_tools / disabled_tools per server.
-// ---------------------------------------------------------------------------
 
 func acceptanceThreeToolServer(t *testing.T) *acceptanceHTTPServer {
 	t.Helper()
@@ -655,7 +584,6 @@ func TestAcceptanceMCPEnabledToolsIsAnAllowlist(t *testing.T) {
 	assertCatalog(t, registry, "f", map[string]bool{"alpha": true, "beta": false, "gamma": false})
 }
 
-// Codex parity: disabled_tools applies after enabled_tools.
 func TestAcceptanceMCPDisabledToolsWinsOverEnabledTools(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := acceptanceThreeToolServer(t)
@@ -663,9 +591,6 @@ func TestAcceptanceMCPDisabledToolsWinsOverEnabledTools(t *testing.T) {
 	assertCatalog(t, registry, "f", map[string]bool{"alpha": true, "beta": false, "gamma": false})
 }
 
-// AGENTS.md (redact success and error paths): a secret that reaches the URL
-// through ${VAR} must not come back to the model inside a transport error
-// (net/http errors echo the full URL).
 func TestAcceptanceMCPExpandedSecretNotEchoedToModelOnTransportError(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_SECRET", "ambient-secret-value")

@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestResolveMCPExcludeProjectDropsProjectServers proves that ExcludeProject drops
-// the project config layer from MCP resolution (fail-closed for an untrusted
-// workspace) while keeping the built-in defaults and the user config server.
 func TestResolveMCPExcludeProjectDropsProjectServers(t *testing.T) {
 	userPath := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(userPath, []byte(`{"mcp":{"servers":{"user-srv":{"type":"stdio","command":"user-cmd"}}}}`), 0o600); err != nil {

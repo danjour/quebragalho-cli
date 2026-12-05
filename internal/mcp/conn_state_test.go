@@ -37,13 +37,10 @@ func TestLegalConnTransitionTable(t *testing.T) {
 	}
 }
 
-// genCloseCountingClient tracks Close calls for the no-fd-leak proof.
 type genCloseCountingClient struct {
 	closes  atomic.Int32
 	block   chan struct{}
 	release chan struct{}
-	// entered, when non-nil, is closed on the first CallTool entry so the
-	// test knows the call pinned its generation without polling.
 	entered chan struct{}
 }
 
@@ -85,7 +82,6 @@ func TestConnCloseClosesCurrentAndRetired(t *testing.T) {
 	oldGen := &genCloseCountingClient{}
 	fresh := &genCloseCountingClient{}
 	conn := newMCPServerConn(Server{Name: "s"}, oldGen)
-	// Pin one call on the old generation so swap retires instead of closing.
 	releaseCall := make(chan struct{})
 	callDone := make(chan struct{})
 	pinned := make(chan struct{})
@@ -100,7 +96,6 @@ func TestConnCloseClosesCurrentAndRetired(t *testing.T) {
 		conn.release(client)
 		close(callDone)
 	}()
-	// Handshake: the goroutine signals right after the acquire, no polling.
 	<-pinned
 	conn.swap(fresh)
 	if got := oldGen.closes.Load(); got != 0 {
@@ -117,7 +112,6 @@ func TestConnCloseClosesCurrentAndRetired(t *testing.T) {
 	if got := fresh.closes.Load(); got != 1 {
 		t.Fatalf("current generation closes = %d, want 1 after Close", got)
 	}
-	// Closed is terminal: second Close is a no-op and acquire refuses.
 	if err := conn.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
@@ -136,7 +130,6 @@ func TestConnCloseTerminatesStuckCall(t *testing.T) {
 		_, err := conn.call(ctx, "echo", map[string]any{})
 		callDone <- err
 	}()
-	// Handshake: CallTool signals entry, which happens after the acquire.
 	<-stuck.entered
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- conn.Close() }()
@@ -162,9 +155,6 @@ func TestConnCloseTerminatesStuckCall(t *testing.T) {
 	}
 }
 
-// A Close with a retired generation still in flight must close both the
-// retired and the current generation exactly once, right away; the later
-// release of the pinned call must not close anything again.
 func TestConnCloseWithInflightRetiredClosesOnce(t *testing.T) {
 	oldGen := &genCloseCountingClient{}
 	fresh := &genCloseCountingClient{}

@@ -566,13 +566,8 @@ func TestConnectRejectsUnsupportedTransport(t *testing.T) {
 }
 
 func TestClientRequestWaitsForMatchingResponseID(t *testing.T) {
-	// Pipes, not a pre-filled bytes.Buffer: the fake server responds only AFTER
-	// reading the outgoing request, matching production ordering. With responses
-	// pre-loaded, the client's reader goroutine could consume the matching
-	// response — and hit EOF — before request() registered its pending id,
-	// flaking as "request() error = EOF" on fast runners.
-	serverReader, clientWriter := io.Pipe() // client → server
-	clientReader, serverWriter := io.Pipe() // server → client
+	serverReader, clientWriter := io.Pipe()
+	clientReader, serverWriter := io.Pipe()
 	t.Cleanup(func() {
 		_ = clientWriter.Close()
 		_ = serverWriter.Close()
@@ -833,7 +828,6 @@ func TestStdioClientServerFromConfig(t *testing.T) {
 func TestBoundedBufferCapsRetainedBytes(t *testing.T) {
 	b := &boundedBuffer{cap: 8}
 
-	// Each Write must report the full input length (no short writes), even past cap.
 	if n, err := b.Write([]byte("hello")); n != 5 || err != nil {
 		t.Fatalf("Write 1 = (%d,%v), want (5,nil)", n, err)
 	}
@@ -841,7 +835,6 @@ func TestBoundedBufferCapsRetainedBytes(t *testing.T) {
 		t.Fatalf("Write 2 = (%d,%v), want (8,nil)", n, err)
 	}
 
-	// Only the first cap bytes are retained; the overflow is discarded.
 	if got := b.String(); got != "hellowor" {
 		t.Fatalf("retained %q, want %q (capped at 8 bytes, head kept)", got, "hellowor")
 	}
@@ -863,20 +856,16 @@ func TestStdioClientIgnoresServerInitiatedRequestsInPendingResponses(t *testing.
 
 	client.ensureReader()
 
-	// Register a pending response for ID 1
 	responses := make(chan dispatchResult, 1)
 	client.dispatchMu.Lock()
 	client.pending[1] = responses
 	client.dispatchMu.Unlock()
 
-	// Simulate server sending a request with ID 1 ("roots/list")
 	serverReq := `{"jsonrpc":"2.0","id":1,"method":"roots/list","params":{}}` + "\n"
 	if _, err := inWriter.Write([]byte(serverReq)); err != nil {
 		t.Fatalf("write server request: %v", err)
 	}
 
-	// The server request must take the separate request path: it receives a
-	// method-not-found response and cannot resolve the pending client call.
 	courtesyResult := make(chan dispatchResult, 1)
 	go func() {
 		message, err := newMessageReader(outReader).read()
@@ -899,7 +888,6 @@ func TestStdioClientIgnoresServerInitiatedRequestsInPendingResponses(t *testing.
 	default:
 	}
 
-	// Now send the actual response for ID 1
 	serverResp := `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}` + "\n"
 	if _, err := inWriter.Write([]byte(serverResp)); err != nil {
 		t.Fatalf("write server response: %v", err)
@@ -915,9 +903,6 @@ func TestStdioClientIgnoresServerInitiatedRequestsInPendingResponses(t *testing.
 	}
 }
 
-// TestStdioClientUndrainedServerDoesNotStallReadLoop proves that when a server
-// stops draining its stdin, an asynchronous courtesy -32601 reply does not stall
-// the read loop from servicing legitimate responses.
 func TestStdioClientUndrainedServerDoesNotStallReadLoop(t *testing.T) {
 	inReader, inWriter := io.Pipe()
 	outReader, outWriter := io.Pipe()
@@ -934,22 +919,18 @@ func TestStdioClientUndrainedServerDoesNotStallReadLoop(t *testing.T) {
 
 	client.ensureReader()
 
-	// 1. Register a pending response for call ID 1
 	responses := make(chan dispatchResult, 1)
 	client.dispatchMu.Lock()
 	client.pending[1] = responses
 	client.dispatchMu.Unlock()
 
-	// 2. Server sends request ID 2 (we DO NOT drain outReader so server stdin pipe is blocked)
 	serverReq := `{"jsonrpc":"2.0","id":2,"method":"roots/list","params":{}}` + "\n"
 	go func() {
 		_, _ = inWriter.Write([]byte(serverReq))
-		// 3. Immediately send response for ID 1
 		serverResp := `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}` + "\n"
 		_, _ = inWriter.Write([]byte(serverResp))
 	}()
 
-	// 4. Verify the response for ID 1 is delivered without being stalled by the undrained pipe
 	select {
 	case res := <-responses:
 		if res.message.Method != "" || len(res.message.Result) == 0 {
@@ -976,15 +957,11 @@ func TestStdioClientDropsInvalidServerRequestIDs(t *testing.T) {
 
 	client.ensureReader()
 
-	// Server sends request with boolean ID (invalid JSON-RPC id)
 	serverReq := `{"jsonrpc":"2.0","id":true,"method":"roots/list","params":{}}` + "\n"
 	if _, err := inWriter.Write([]byte(serverReq)); err != nil {
 		t.Fatalf("write invalid server request: %v", err)
 	}
 
-	// A following valid request acts as an ordering barrier: receiving its
-	// response proves readLoop already processed the invalid request. Because the
-	// writer is serial, any incorrect reply to the boolean ID would arrive first.
 	validReq := `{"jsonrpc":"2.0","id":7,"method":"roots/list","params":{}}` + "\n"
 	if _, err := inWriter.Write([]byte(validReq)); err != nil {
 		t.Fatalf("write valid server request: %v", err)
@@ -1168,10 +1145,6 @@ func TestStdioClientDoesNotWriteCanceledQueuedRequest(t *testing.T) {
 	}
 }
 
-// TestStdioClientUndrainedServerDoesNotBlockCallerWithDeadline verifies that
-// when the server's input pipe is completely blocked and courtesy replies are
-// queued/dropped, a caller invoking request() with a deadline aborts cleanly
-// when the context expires rather than hanging indefinitely on a write or mutex.
 func TestStdioClientUndrainedServerDoesNotBlockCallerWithDeadline(t *testing.T) {
 	inReader, inWriter := io.Pipe()
 	outReader, outWriter := io.Pipe()
@@ -1188,7 +1161,6 @@ func TestStdioClientUndrainedServerDoesNotBlockCallerWithDeadline(t *testing.T) 
 
 	client.ensureReader()
 
-	// Flood server requests to saturate write queue while outReader is NOT drained.
 	for i := 1; i <= 50; i++ {
 		serverReq := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"roots/list","params":{}}`+"\n", i+100)
 		_, err := inWriter.Write([]byte(serverReq))
@@ -1197,7 +1169,6 @@ func TestStdioClientUndrainedServerDoesNotBlockCallerWithDeadline(t *testing.T) 
 		}
 	}
 
-	// Caller with short deadline invokes request()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 

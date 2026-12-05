@@ -8,18 +8,8 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// mcpEnvRefPattern matches ${VAR} and ${VAR:-default}. The default cannot
-// contain a closing brace; nested references are not expanded. Bare $VAR,
-// empty ${}, and malformed names stay literal so a typo degrades to a visible
-// literal instead of a silent empty string.
 var mcpEnvRefPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
 
-// ExpandServerEnv expands ${VAR} and ${VAR:-default} in the command, args,
-// env values, URL, and header values from the process environment. OAuth
-// material is intentionally left alone. Names with no value and no default
-// expand to "" and are reported once in missing. Non-empty substituted values
-// are returned in secrets so callers can redact them back out of user-,
-// transcript-, and model-visible text.
 func ExpandServerEnv(raw config.MCPServerConfig) (config.MCPServerConfig, []string, map[string]string) {
 	var missing []string
 	secrets := make(map[string]string)
@@ -71,11 +61,6 @@ func ExpandServerEnv(raw config.MCPServerConfig) (config.MCPServerConfig, []stri
 	return expanded, missing, secrets
 }
 
-// WithExpandedEnv returns a copy of the server with ${VAR}/${VAR:-default}
-// expanded from the process environment (command, args, env values, URL,
-// header values), plus the names that had no value and no default. The
-// identity is untouched: approval and permission grants anchor the configured
-// target, not the ambient environment.
 func (server Server) WithExpandedEnv() (Server, []string) {
 	raw := config.MCPServerConfig{
 		Command: server.Command,
@@ -94,8 +79,6 @@ func (server Server) WithExpandedEnv() (Server, []string) {
 	return server, missing
 }
 
-// MissingEnvError formats the skipped-server reason for a server whose
-// targets referenced undefined environment variables.
 func MissingEnvError(serverName string, names []string) string {
 	return "Servidor MCP " + serverName + " usa variável(is) de ambiente não definida(s): " +
 		strings.Join(names, ", ") + " (defina no ambiente ou use ${VAR:-padrão})"

@@ -1,10 +1,5 @@
 package mcp
 
-// An expanded ${VAR} value never leaves the package: not in a failure reason,
-// a status, or the output the model reads. Redaction by URL shape is not
-// enough, because hosted endpoints often carry the key in the URL path and
-// servers echo their argv on stderr.
-
 import (
 	"context"
 	"net/http"

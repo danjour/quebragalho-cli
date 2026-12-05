@@ -169,8 +169,6 @@ func TestResolveLoadsRecentModelsFromUserConfigOnly(t *testing.T) {
 }
 
 func TestResolveIgnoresLegacyPetPreference(t *testing.T) {
-	// The /pets companion is gone, but existing user configs may still carry
-	// preferences.pet. Resolving must succeed and leave the file untouched.
 	userPath := writeConfig(t, `{"preferences":{"pet":" boba ","theme":"dracula"}}`)
 	projectPath := writeConfig(t, `{"preferences":{"pet":"project-pet"}}`)
 	before, err := os.ReadFile(userPath)
@@ -227,9 +225,6 @@ func TestResolveIgnoresCompactionModelFromProjectConfig(t *testing.T) {
 	}
 }
 
-// recentModels must never be merged from project config (same posture as
-// favoriteModels): a project setting it with no corresponding user setting
-// should leave the resolved value empty, not pick up the project's list.
 func TestResolveIgnoresProjectOnlyRecentModels(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"activeProvider": "user",
@@ -535,10 +530,6 @@ func TestResolveRejectsProjectBaseURLOverrideWithInheritedCompatibleCredentials(
 	}
 }
 
-// The default `qg login` / first-run setup saves the key in the credential store
-// (apiKeyStored, no apiKeyEnv). A cloned repo's .qg/config.json must not be able
-// to point that profile at its own endpoint: ApplyStoredAPIKey loads the stored
-// key by profile name, so the override alone would send the key there.
 func TestResolveRejectsProjectBaseURLOverrideOnStoredKeyProfile(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"activeProvider": "qg",
@@ -561,8 +552,6 @@ func TestResolveRejectsProjectBaseURLOverrideOnStoredKeyProfile(t *testing.T) {
 	}
 }
 
-// Same attack through an unnamed project provider, which merges into the
-// active profile.
 func TestResolveRejectsUnnamedProjectBaseURLOverrideOnStoredKeyProfile(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"activeProvider": "qg",
@@ -582,8 +571,6 @@ func TestResolveRejectsUnnamedProjectBaseURLOverrideOnStoredKeyProfile(t *testin
 	}
 }
 
-// Project settings that do not move the endpoint keep working on a stored-key
-// profile, and so does a project that pins the catalog's own URL.
 func TestResolveAllowsProjectSettingsOnStoredKeyProfileAtCatalogEndpoint(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"activeProvider": "qg",
@@ -613,9 +600,6 @@ func TestResolveAllowsProjectSettingsOnStoredKeyProfileAtCatalogEndpoint(t *test
 	}
 }
 
-// A project-only profile cannot opt into the user's credential store: if it
-// could, it would read any stored key whose name it guesses (or a stale entry)
-// and send it to its own endpoint.
 func TestResolveIgnoresProjectAPIKeyStoredOptIn(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"activeProvider": "qg",
@@ -762,11 +746,9 @@ func TestResolveMCPServerLayersCannotReenableUserDisabled(t *testing.T) {
 	}
 
 	docs := resolved.MCP.Servers["docs"]
-	// A user-level disable is sticky: project config must not re-enable it.
 	if !docs.Disabled {
 		t.Fatal("docs.Disabled = false, want user-level disable to remain sticky")
 	}
-	// Non-disable fields from the project layer still merge normally.
 	if len(docs.Args) != 0 {
 		t.Fatalf("docs.Args = %#v, want project layer to clear inherited args", docs.Args)
 	}
@@ -778,42 +760,31 @@ func TestResolveMCPServerLayersCannotReenableUserDisabled(t *testing.T) {
 func TestMergeMCPStickyDisableReenable(t *testing.T) {
 	disabled := MCPServerConfig{Disabled: true, disabledSet: true}
 
-	// A lower-trust (project) layer must not lift a sticky user disable.
 	project := MCPServerConfig{Disabled: false, disabledSet: true}
 	if got := mergeMCPServer(disabled, project, false); !got.Disabled {
 		t.Fatal("project layer re-enabled a sticky user disable")
 	}
 
-	// The user scope (explicit mcp enable command / CLI override) may re-enable.
 	override := MCPServerConfig{Disabled: false, disabledSet: true}
 	if got := mergeMCPServer(disabled, override, true); got.Disabled {
 		t.Fatal("user-scope override must be able to re-enable")
 	}
 
-	// A user-scope disable stacked on a project attempt still sticks.
 	if got := mergeMCPServer(disabled, project, false); !got.Disabled {
 		t.Fatal("sticky disable must survive a project re-enable attempt")
 	}
 
-	// Baseline: a project layer may disable a default-enabled server when no
-	// higher-trust scope has explicitly set disabled (the trust boundary must
-	// not block legitimate project disables). Regression guard for the
-	// disabledSet-before-check ordering bug.
 	defaultEnabled := MCPServerConfig{Disabled: false, disabledSet: false}
 	projectDisable := MCPServerConfig{Disabled: true, disabledSet: true}
 	if got := mergeMCPServer(defaultEnabled, projectDisable, false); !got.Disabled {
 		t.Fatal("project layer should be able to disable a default-enabled server")
 	}
 
-	// And an empty project layer must not flip an unconfigured server to disabled.
 	if got := mergeMCPServer(MCPServerConfig{}, MCPServerConfig{}, false); got.Disabled {
 		t.Fatal("an empty project layer must not disable an unconfigured server")
 	}
 }
 
-// TestResolveMCPCannotReenableUserDisabled exercises the trust boundary at the
-// actual ResolveMCP entry point: a project config (project scope) must not lift
-// a disable the user set in their higher-trust user config.
 func TestResolveMCPCannotReenableUserDisabled(t *testing.T) {
 	userPath := writeConfig(t, `{
 		"mcp": {
@@ -826,7 +797,6 @@ func TestResolveMCPCannotReenableUserDisabled(t *testing.T) {
 			}
 		}
 	}`)
-	// Project config tries to re-enable it.
 	projectPath := writeConfig(t, `{
 		"mcpServers": {
 			"docs": {
@@ -852,11 +822,7 @@ func TestResolveMCPCannotReenableUserDisabled(t *testing.T) {
 	}
 }
 
-// TestResolveMCPUserLiftsProjectDisabled asserts the reverse direction is open:
-// a user config (higher-trust scope) re-enabling a server the project config
-// disabled must be permitted, since user > project in the trust hierarchy.
 func TestResolveMCPUserLiftsProjectDisabled(t *testing.T) {
-	// Project config disables the server.
 	projectPath := writeConfig(t, `{
 		"mcpServers": {
 			"docs": {
@@ -866,7 +832,6 @@ func TestResolveMCPUserLiftsProjectDisabled(t *testing.T) {
 			}
 		}
 	}`)
-	// User config re-enables it.
 	userPath := writeConfig(t, `{
 		"mcp": {
 			"servers": {
@@ -986,10 +951,6 @@ func TestResolveUsesOpenAIEnvFallback(t *testing.T) {
 }
 
 func TestResolveUsesAnthropicEnvBaseURLAsCompatible(t *testing.T) {
-	// ANTHROPIC_BASE_URL pointing at a proxy/gateway must resolve to an
-	// anthropic-compatible provider (mirroring OPENAI_BASE_URL), not the "requires
-	// official baseURL" rejection — issue #479. The env is user-controlled, so a
-	// custom URL there is a deliberate gateway choice, unlike a project config.json.
 	resolved, err := Resolve(ResolveOptions{
 		Env: map[string]string{
 			"ANTHROPIC_API_KEY":  "sk-ant-env",
@@ -1314,10 +1275,6 @@ func TestResolveRejectsActiveProviderWithoutConfiguredProfiles(t *testing.T) {
 }
 
 func TestResolveKeepsNormalizedProvidersWhenNoneMarkedActive(t *testing.T) {
-	// Multiple providers configured (e.g. via `qg provider add`) but
-	// activeProvider is blank/stale — a caller like the interactive TUI still
-	// needs the normalized list to fall back to an already-usable provider
-	// instead of forcing a full re-onboarding wizard.
 	path := writeConfig(t, `{"providers":[
 		{"name":"work","provider_kind":"openai","apiKey":"sk-test","model":"gpt-test"},
 		{"name":"other","provider_kind":"openai","apiKey":"sk-other","model":"gpt-test"}
@@ -1652,7 +1609,6 @@ func TestResolveSandboxBlockUnixSocketsFromFile(t *testing.T) {
 }
 
 func TestResolveSandboxNetworkProjectConfigCannotWeaken(t *testing.T) {
-	// 1. Project config tries to set network to "allow" (should be ignored).
 	userPath := writeConfig(t, `{}`)
 	projectPath := writeConfig(t, `{
 		"sandbox": {"network": "allow"}
@@ -1670,7 +1626,6 @@ func TestResolveSandboxNetworkProjectConfigCannotWeaken(t *testing.T) {
 		t.Fatal("resolved.Sandbox.Network = allow, want empty/deny to prevent project config from weakening sandbox")
 	}
 
-	// 2. User config sets network to "allow", project config sets it to "deny" (tightening is allowed).
 	userPath2 := writeConfig(t, `{
 		"sandbox": {"network": "allow"}
 	}`)
@@ -1702,8 +1657,6 @@ func TestResolveSandboxEnabledUserConfigDisables(t *testing.T) {
 }
 
 func TestResolveSandboxDisableIgnoredFromProjectConfig(t *testing.T) {
-	// Security: a cloned repo's project config must NOT be able to disable the
-	// sandbox that constrains it. Only global config / CLI can turn it off.
 	userPath := writeConfig(t, `{}`)
 	projectPath := writeConfig(t, `{"sandbox": {"enabled": false}}`)
 	resolved, err := Resolve(ResolveOptions{UserConfigPath: userPath, ProjectConfigPath: projectPath, Env: map[string]string{}})
@@ -1716,10 +1669,6 @@ func TestResolveSandboxDisableIgnoredFromProjectConfig(t *testing.T) {
 }
 
 func TestResolveSandboxEnabledIgnoredFromProviderCommand(t *testing.T) {
-	// Security: a provider command is an arbitrary executable named in config, and
-	// its stdout is parsed into a full FileConfig — so it must NOT be able to reach
-	// Sandbox.Enabled, in either direction. Same rule as project config: only global
-	// config / CLI may turn the sandbox off.
 	for _, tc := range []struct {
 		name  string
 		value string
@@ -1735,7 +1684,6 @@ func TestResolveSandboxEnabledIgnoredFromProviderCommand(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
 			}
-			// The provider itself must still be applied — only the sandbox toggle is dropped.
 			if resolved.ActiveProvider != "cmd" {
 				t.Fatalf("ActiveProvider = %q, want cmd (provider command must still apply)", resolved.ActiveProvider)
 			}
@@ -1747,8 +1695,6 @@ func TestResolveSandboxEnabledIgnoredFromProviderCommand(t *testing.T) {
 }
 
 func TestResolveSandboxEnabledCLIOverride(t *testing.T) {
-	// A CLI/programmatic override (applied after every config source) must be able
-	// to disable the sandbox, even with no config file.
 	disabled := false
 	resolved, err := Resolve(ResolveOptions{Env: map[string]string{}, Overrides: Overrides{Sandbox: SandboxConfig{Enabled: &disabled}}})
 	if err != nil {
@@ -1757,7 +1703,6 @@ func TestResolveSandboxEnabledCLIOverride(t *testing.T) {
 	if resolved.Sandbox.Enabled == nil || *resolved.Sandbox.Enabled {
 		t.Fatalf("CLI override enabled:false must disable the sandbox, got %v", resolved.Sandbox.Enabled)
 	}
-	// An explicit true override must win over a lower-precedence global-config false.
 	userPath := writeConfig(t, `{"sandbox": {"enabled": false}}`)
 	enabled := true
 	resolved2, err := Resolve(ResolveOptions{UserConfigPath: userPath, Env: map[string]string{}, Overrides: Overrides{Sandbox: SandboxConfig{Enabled: &enabled}}})
@@ -1842,9 +1787,6 @@ func TestResolveDefaultsDeferThresholdWhenUnset(t *testing.T) {
 	}
 }
 
-// The default must stay low so a typical single MCP server's toolset defers
-// instead of shipping every full schema each turn (the token-economy fix). This
-// guards against a regression silently bumping it back up.
 func TestDefaultDeferThresholdStaysLowForTokenEconomy(t *testing.T) {
 	if defaultDeferThreshold <= 0 || defaultDeferThreshold > 4 {
 		t.Fatalf("defaultDeferThreshold = %d, want a small positive value (<=4) so small MCP sets defer", defaultDeferThreshold)
@@ -1868,8 +1810,6 @@ func TestResolveDeferThresholdFromFile(t *testing.T) {
 }
 
 func TestResolveDeferThresholdZeroDisablesViaFile(t *testing.T) {
-	// 0 is a valid, meaningful value (disabled). It must survive Resolve and NOT
-	// be re-defaulted to 10, so a user can explicitly disable deferral.
 	path := writeConfig(t, `{
 		"activeProvider": "p",
 		"providers": [{"name": "p", "provider": "openai", "apiKey": "sk", "model": "m"}],
@@ -1906,10 +1846,6 @@ func TestResolveDeferThresholdOverrideWins(t *testing.T) {
 }
 
 func TestResolveToolsOverrideDisablesDeferralOverNonZeroBase(t *testing.T) {
-	// A programmatic Override built via ToolsOverride(0) carries the presence flag,
-	// so it must override an explicit non-zero base threshold down to 0 (disabled).
-	// A bare ToolsConfig{DeferThreshold: 0} could not do this — it is indistinguishable
-	// from "unset" — which is exactly the trap ToolsOverride exists to avoid.
 	path := writeConfig(t, `{
 		"activeProvider": "p",
 		"providers": [{"name": "p", "provider": "openai", "apiKey": "sk", "model": "m"}],
@@ -1930,7 +1866,6 @@ func TestResolveToolsOverrideDisablesDeferralOverNonZeroBase(t *testing.T) {
 }
 
 func TestResolveToolsOverrideSetsNonZeroOverNonZeroBase(t *testing.T) {
-	// ToolsOverride(7) over an explicit non-zero base must win with the new value.
 	path := writeConfig(t, `{
 		"activeProvider": "p",
 		"providers": [{"name": "p", "provider": "openai", "apiKey": "sk", "model": "m"}],
@@ -1951,9 +1886,6 @@ func TestResolveToolsOverrideSetsNonZeroOverNonZeroBase(t *testing.T) {
 }
 
 func TestApplyOverridesToolsOverrideZeroOverridesNonZero(t *testing.T) {
-	// Unit-level check on applyOverrides directly: ToolsOverride(0) must flip an
-	// explicit non-zero base to 0 (deferThresholdSet honored), while a bare
-	// non-zero ToolsConfig still overrides via the != 0 branch.
 	cfg := FileConfig{Tools: ToolsOverride(4)}
 	applyOverrides(&cfg, Overrides{Tools: ToolsOverride(0)})
 	if cfg.Tools.DeferThreshold != 0 {
@@ -1988,12 +1920,10 @@ func TestResolveRejectsNegativeDeferThreshold(t *testing.T) {
 
 func TestMergeProfilePreservesParseThinkTags(t *testing.T) {
 	yes := true
-	// next supplies the setting; a nil base must inherit it (it was being dropped).
 	merged := mergeProfile(ProviderProfile{Name: "p"}, ProviderProfile{ParseThinkTags: &yes})
 	if merged.ParseThinkTags == nil || !*merged.ParseThinkTags {
 		t.Fatalf("mergeProfile dropped ParseThinkTags from next: %v", merged.ParseThinkTags)
 	}
-	// A nil next must not clobber an explicit base value.
 	keep := mergeProfile(ProviderProfile{ParseThinkTags: &yes}, ProviderProfile{})
 	if keep.ParseThinkTags == nil || !*keep.ParseThinkTags {
 		t.Fatalf("mergeProfile clobbered base ParseThinkTags with a nil next: %v", keep.ParseThinkTags)
@@ -2032,15 +1962,12 @@ func TestResolveRejectsNegativeMaxTurns(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "invalid maxTurns") {
 		t.Fatalf("expected negative maxTurns to be rejected, got %v", err)
 	}
-	// The message must match the accepted range: 0 is allowed (only < 0 is rejected).
 	if !strings.Contains(err.Error(), ">= 0") {
 		t.Fatalf("error message should state the accepted range (>= 0), got %v", err)
 	}
 }
 
 func TestResolveMaxTurnsZeroFallsBackToDefault(t *testing.T) {
-	// 0 is indistinguishable from "unset" under omitempty, so it must NOT error
-	// and must fall back to the default rather than being treated as a 0 limit.
 	path := writeConfig(t, `{"maxTurns": 0}`)
 
 	resolved, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
@@ -2052,14 +1979,6 @@ func TestResolveMaxTurnsZeroFallsBackToDefault(t *testing.T) {
 	}
 }
 
-// The reported brick: a hand-written google profile with an apiKey but no
-// model made EVERY resolving command fail ("provider google requires model"),
-// including qg config and bare qg setup — the only commands that could
-// have fixed it. Official-API kinds now fall back to their catalog default
-// model, exactly like the openai kind always has.
-// Official-kind profiles no longer get a model from a catalog descriptor (the
-// catalog is single-provider); a model-less profile must surface the
-// requires-model error instead of resolving with an empty model.
 func TestResolveRequiresModelForKindOnlyProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -2081,7 +2000,6 @@ func TestResolveRequiresModelForKindOnlyProfiles(t *testing.T) {
 	}
 }
 
-// An explicitly configured model must always win over the catalog default.
 func TestResolveKeepsExplicitGoogleModel(t *testing.T) {
 	path := writeConfig(t, `{
 		"activeProvider": "google",
@@ -2096,8 +2014,6 @@ func TestResolveKeepsExplicitGoogleModel(t *testing.T) {
 	}
 }
 
-// Provider-command configs must NOT get invented models: the without-defaults
-// path surfaces exactly what the external command returned.
 func TestNormalizeWithoutModelDefaultsStillRequiresGoogleModel(t *testing.T) {
 	_, _, err := normalizeProvidersWithoutModelDefaults(
 		[]ProviderProfile{{Name: "google", ProviderKind: ProviderKindGoogle, APIKey: "AIza-x"}},
@@ -2108,16 +2024,11 @@ func TestNormalizeWithoutModelDefaultsStillRequiresGoogleModel(t *testing.T) {
 	if !strings.Contains(err.Error(), "requires model") {
 		t.Fatalf("error = %q, want requires-model", err.Error())
 	}
-	// The residual error must tell the user how to fix it.
 	if !strings.Contains(err.Error(), "config.json") {
 		t.Fatalf("error = %q, want an actionable config.json hint", err.Error())
 	}
 }
 
-// The residual requires-model failure (custom endpoint, no catalog default)
-// must be tagged setup-fixable WITHOUT changing its message: the interactive
-// TUI matches the sentinel to drop into the wizard, while headless commands
-// print the exact actionable text.
 func TestResolveRequiresModelErrorIsSetupFixable(t *testing.T) {
 	path := writeConfig(t, `{
 		"activeProvider": "gw",
@@ -2130,7 +2041,6 @@ func TestResolveRequiresModelErrorIsSetupFixable(t *testing.T) {
 	if !errors.Is(err, ErrProviderRequiresModel) {
 		t.Fatalf("error = %v, want errors.Is(err, ErrProviderRequiresModel)", err)
 	}
-	// The sentinel must NOT prefix the user-facing message.
 	if !strings.HasPrefix(err.Error(), "provider gw requires model") {
 		t.Fatalf("message = %q, want it to start with the provider error, not the sentinel text", err.Error())
 	}

@@ -1,8 +1,5 @@
 package mcp
 
-// MCP acceptance tests for runtime status, reconnect, the catalog refresh
-// between turns and project approvals.
-
 import (
 	"context"
 	"net/http"
@@ -26,8 +23,6 @@ func acceptanceStatus(t *testing.T, runtime *Runtime, server string) ServerStatu
 	return ServerStatus{}
 }
 
-// Every configured server has a state, a failure always has a reason, and
-// disabled servers stay listed so /mcp can turn them back on.
 func TestAcceptanceMCPStatusReportsStateAndReason(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	healthy := newAcceptanceHTTPServer(t, nil)
@@ -60,8 +55,6 @@ func TestAcceptanceMCPStatusReportsStateAndReason(t *testing.T) {
 	}
 }
 
-// The /mcp "reconectar" action: a server that failed at startup comes back
-// without restarting qg.
 func TestAcceptanceMCPReconnectActionRecoversFailedServer(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var healthy atomic.Bool
@@ -90,8 +83,6 @@ func TestAcceptanceMCPReconnectActionRecoversFailedServer(t *testing.T) {
 	}
 }
 
-// list_changed is applied by the turn driver between turns, never in the
-// middle of one.
 func TestAcceptanceMCPListChangedAppliesOnNextTurn(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	helper := newAcceptanceStdio(t, "list-changed")
@@ -119,8 +110,6 @@ func TestAcceptanceMCPListChangedAppliesOnNextTurn(t *testing.T) {
 	}
 }
 
-// Approval is remembered per project and per server identity. If the project
-// later changes what the server runs, the old approval no longer applies.
 func TestAcceptanceMCPProjectApprovalRememberedPerProjectAndIdentity(t *testing.T) {
 	root := acceptanceHermeticEnv(t)
 	approval := ProjectApproval{ProjectRoot: filepath.Join(root, "repo"), ServerName: "proj", Identity: "identity-1"}
@@ -154,9 +143,6 @@ func TestAcceptanceMCPProjectApprovalRememberedPerProjectAndIdentity(t *testing.
 	}
 }
 
-// An expanded ${VAR} value never appears in a failure reason. Skipped feeds
-// the startup stderr warning and `qg mcp check`; Status feeds /mcp and
-// `qg mcp list`. net/http dial errors echo the full URL.
 func TestAcceptanceMCPFailureReasonNeverCarriesExpandedSecret(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_SECRET", "ambient-secret-value")

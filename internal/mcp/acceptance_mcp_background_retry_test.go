@@ -1,11 +1,5 @@
 package mcp
 
-// MCP acceptance tests for the background retry of remote servers that were
-// down at startup. A server that comes back is adopted for the rest of the
-// session exactly like one that was up from the start; the retry gives way to
-// a manual reconnect and to Close; a hung attempt costs only that attempt;
-// and only failures that can heal are retried at all.
-
 import (
 	"context"
 	"fmt"
@@ -23,8 +17,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// lateServerBound is how long a server that comes back may take to be
-// adopted: the background retry waits 1s, then 2s, then 4s between attempts.
 const lateServerBound = 10 * time.Second
 
 func waitForLateTool(registry *tools.Registry, name string, bound time.Duration) bool {
@@ -36,9 +28,6 @@ func waitForLateTool(registry *tools.Registry, name string, bound time.Duration)
 	return false
 }
 
-// lateSSEServer is a legacy HTTP+SSE MCP server that answers 503 while down
-// and counts the event streams clients open and close. Every stream gets its
-// own message endpoint, so a reply always reaches the stream that asked.
 type lateSSEServer struct {
 	*httptest.Server
 	down    atomic.Bool
@@ -114,13 +103,10 @@ func newLateSSEServer(t *testing.T) *lateSSEServer {
 		}
 	}))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { close(release) }) // LIFO: runs before Close
+	t.Cleanup(func() { close(release) })
 	return server
 }
 
-// A server adopted by the background retry keeps its SSE stream for the
-// session, like a server that was up at startup: the connect bound
-// (MCP_TIMEOUT) limits the connect, not the life of the stream it opened.
 func TestAcceptanceMCPServerAdoptedInTheBackgroundKeepsItsSSEStream(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")
@@ -145,9 +131,6 @@ func TestAcceptanceMCPServerAdoptedInTheBackgroundKeepsItsSSEStream(t *testing.T
 	}
 }
 
-// A manual reconnect (the /mcp "reconectar" action) makes the server live, so
-// the background retry has nothing left to do: it must not dial again and
-// swap out the client the user just connected.
 func TestAcceptanceMCPManualReconnectEndsTheBackgroundRetry(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var down atomic.Bool
@@ -178,8 +161,6 @@ func TestAcceptanceMCPManualReconnectEndsTheBackgroundRetry(t *testing.T) {
 	}
 }
 
-// A server that takes a background attempt and never answers costs only that
-// attempt: the retry goes on, and the server is adopted once it answers.
 func TestAcceptanceMCPHungAttemptDoesNotEndTheBackgroundRetry(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")
@@ -205,8 +186,6 @@ func TestAcceptanceMCPHungAttemptDoesNotEndTheBackgroundRetry(t *testing.T) {
 	}
 }
 
-// A certificate the client rejects is rejected the same way on every attempt,
-// so the server is not retried in the background either.
 func TestAcceptanceMCPCertificateErrorIsNeverRetriedInTheBackground(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var connections atomic.Int32
@@ -233,9 +212,6 @@ func TestAcceptanceMCPCertificateErrorIsNeverRetriedInTheBackground(t *testing.T
 	}
 }
 
-// A server that was down at startup and then answers with an error that will
-// not heal (a 400) ends the background retry at that answer, and the skipped
-// reason names it.
 func TestAcceptanceMCPBackgroundRetryStopsAtAnErrorThatWillNotHeal(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var initializes atomic.Int32
@@ -251,7 +227,6 @@ func TestAcceptanceMCPBackgroundRetryStopsAtAnErrorThatWillNotHeal(t *testing.T)
 		return true
 	})
 	_, runtime := acceptanceRegister(t, acceptanceConfig(t, `{"s":{"type":"http","url":"`+server.URL+`"}}`))
-	// The first background attempt is due at 1s; another would be due at 3s.
 	const after = 3500 * time.Millisecond
 	time.Sleep(after)
 	if got := initializes.Load(); got != 2 {
@@ -262,8 +237,6 @@ func TestAcceptanceMCPBackgroundRetryStopsAtAnErrorThatWillNotHeal(t *testing.T)
 	}
 }
 
-// While a server stays down, each background attempt refreshes its reason, so
-// /mcp names the server's latest answer instead of the one from startup.
 func TestAcceptanceMCPBackgroundRetryRefreshesTheStatusReason(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var initializes atomic.Int32
@@ -295,7 +268,6 @@ func TestAcceptanceMCPBackgroundRetryRefreshesTheStatusReason(t *testing.T) {
 	}
 }
 
-// closeCountingClient is a connected client that only records Close.
 type closeCountingClient struct {
 	closed atomic.Int32
 }
@@ -313,10 +285,6 @@ func (client *closeCountingClient) Close() error {
 	return nil
 }
 
-// A background connect that finishes after Close is never adopted: its tools
-// stay out of the registry and its client is closed. A real transport aborts
-// on the cancelled runtime context, so only the client factory can hold a
-// connect open across Close; this is the one test here that goes through it.
 func TestAcceptanceMCPConnectFinishingAfterCloseIsNeverAdopted(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var calls atomic.Int32

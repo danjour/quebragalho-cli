@@ -11,10 +11,6 @@ import (
 	"strings"
 )
 
-// mcpKnownProtocolVersions lists the MCP protocol revisions QG implements,
-// oldest first. The client announces the newest; a server answering with a
-// known revision is accepted on that revision, anything else (newer, older,
-// or garbage) is refused with a reason naming what the server asked for.
 var mcpKnownProtocolVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18"}
 
 func latestMCPProtocolVersion() string {
@@ -30,11 +26,6 @@ func knownMCPProtocolVersion(version string) bool {
 	return false
 }
 
-// negotiateMCPProtocolVersion resolves the revision to speak after the
-// server answers initialize. Known answers are used as-is; anything else
-// (newer, older, garbage, or missing) is refused with an error naming what
-// the server asked for, so qg never pretends to speak a revision it does not
-// know — or runs against a server that would not say which one it speaks.
 func negotiateMCPProtocolVersion(serverVersion string) (string, error) {
 	serverVersion = strings.TrimSpace(serverVersion)
 	if serverVersion == "" {
@@ -48,10 +39,6 @@ func negotiateMCPProtocolVersion(serverVersion string) (string, error) {
 		serverVersion, strings.Join(mcpKnownProtocolVersions, ", "))
 }
 
-// maxMessageBytes caps a single framed MCP message so a hostile or buggy peer
-// cannot drive an unbounded allocation with an enormous Content-Length header
-// (Atoi accepts values up to ~9.2e18). 64 MiB is far above any legitimate
-// JSON-RPC payload QG exchanges.
 const maxMessageBytes = 64 * 1024 * 1024
 
 type rpcMessage struct {
@@ -121,16 +108,10 @@ func newMessageWriter(writer io.Writer) *messageWriter {
 	return &messageWriter{writer: bufio.NewWriter(writer)}
 }
 
-// read returns the next JSON-RPC message. The MCP stdio transport frames each
-// message as newline-delimited JSON (one message per line, no embedded
-// newlines); for backward compatibility it also accepts LSP-style
-// `Content-Length` framing. Both paths are bounded by maxMessageBytes so a
-// hostile peer cannot exhaust memory.
 func (reader *messageReader) read() (rpcMessage, error) {
 	for {
 		line, err := reader.readLine()
 		if err != nil {
-			// A final message without a trailing newline still arrives with EOF.
 			if errors.Is(err, io.EOF) {
 				if trimmed := strings.TrimSpace(line); isJSONStart(trimmed) {
 					return decodeMessage([]byte(trimmed))
@@ -140,12 +121,11 @@ func (reader *messageReader) read() (rpcMessage, error) {
 		}
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
-			continue // skip blank separator lines between messages
+			continue
 		}
 		if isJSONStart(trimmed) {
 			return decodeMessage([]byte(trimmed))
 		}
-		// Not JSON — treat this line as the start of an LSP-style header block.
 		return reader.readHeaderFramed(strings.TrimRight(line, "\r\n"))
 	}
 }
@@ -162,8 +142,6 @@ func decodeMessage(body []byte) (rpcMessage, error) {
 	return message, nil
 }
 
-// readLine reads a single line (without the trailing newline), bounded to
-// maxMessageBytes so an unterminated stream cannot drive unbounded allocation.
 func (reader *messageReader) readLine() (string, error) {
 	var buf []byte
 	for {
@@ -182,8 +160,6 @@ func (reader *messageReader) readLine() (string, error) {
 	}
 }
 
-// readHeaderFramed parses an LSP-style header block (starting with firstLine)
-// up to the blank separator, then reads the Content-Length body.
 func (reader *messageReader) readHeaderFramed(firstLine string) (rpcMessage, error) {
 	contentLength := 0
 	line := firstLine
@@ -217,9 +193,6 @@ func (reader *messageReader) readHeaderFramed(firstLine string) (rpcMessage, err
 	return decodeMessage(body)
 }
 
-// write emits a message using MCP stdio newline-delimited JSON framing. json
-// output contains no literal newlines, so the single trailing '\n' is the only
-// delimiter.
 func (writer *messageWriter) write(message rpcMessage) error {
 	if message.JSONRPC == "" {
 		message.JSONRPC = "2.0"

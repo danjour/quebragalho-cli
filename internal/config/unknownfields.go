@@ -8,18 +8,6 @@ import (
 	"strings"
 )
 
-// unknownFieldIssues scans data for JSON object keys that do not correspond to
-// any known config field, recursing into nested objects, arrays, and maps so
-// that typos such as "maxTurn" or "sandbox.network" are surfaced with
-// their full path instead of being silently dropped by json.Unmarshal.
-//
-// The two legacy top-level aliases (mcpServers, mcp_servers) are explicitly
-// allowed because FileConfig.UnmarshalJSON still reads them; nothing else is
-// grandfathered, so a typo in a current or future field name is reported.
-// Detection only inspects the documented JSON schema (struct json tags), so a
-// config written by a newer QG that carries genuinely new fields is still
-// loaded and merged normally — only validate/doctor call this, and they
-// surface the unknown keys as issues rather than rejecting the file.
 func unknownFieldIssues(data []byte) []Issue {
 	var issues []Issue
 	collectUnknownFields(reflect.TypeOf(FileConfig{}), data, "", []string{"mcpServers", "mcp_servers"}, &issues)
@@ -37,17 +25,11 @@ func collectUnknownFields(t reflect.Type, raw json.RawMessage, path string, allo
 		known := knownJSONFields(t)
 		allowSet := toSet(allow)
 		for key, val := range present {
-			// JSON key matching is case-insensitive, so compare against a
-			// lower-cased key. A differently-cased but valid key (e.g.
-			// "MaxTurns") is still parsed by json and must not be flagged.
 			low := strings.ToLower(key)
 			if allowSet[low] {
 				continue
 			}
 			if kf, ok := known[low]; ok {
-				// Alias keys (legacy snake_case forms accepted by a
-				// custom UnmarshalJSON) have no Go type to recurse into;
-				// they are leaves, so skip descent rather than panic.
 				if kf.typ != nil {
 					collectUnknownFields(kf.typ, val, joinPath(path, key), nil, issues)
 				}
@@ -77,12 +59,6 @@ func collectUnknownFields(t reflect.Type, raw json.RawMessage, path string, allo
 	}
 }
 
-// legacyJSONAliases lists JSON keys a struct's custom UnmarshalJSON
-// accepts in addition to its declared (camelCase) json tags. Such keys
-// are local fields inside the UnmarshalJSON raw struct, not on the Go
-// type, so the reflection scan would otherwise flag valid legacy configs
-// (e.g. base_url, api_key) as unknown. Keep this in sync with each
-// UnmarshalJSON's raw struct.
 var legacyJSONAliases = map[string][]string{
 	"config.ProviderProfile": {
 		"providerKind", "catalog_id", "base_url", "api_key", "api_key_env",
@@ -91,13 +67,6 @@ var legacyJSONAliases = map[string][]string{
 	},
 }
 
-// knownJSONFields returns the JSON field names of a struct (and their Go
-// types, for recursion) by reading each field's json tag. JSON key
-// matching is case-insensitive, so keys are stored lower-cased and
-// compared lower-cased; canonical preserves the documented casing for
-// the "did you mean" hint. Fields without a json tag (unexported
-// helpers such as *Set markers) are omitted: they never appear in
-// serialized config and must not be treated as valid keys.
 func knownJSONFields(t reflect.Type) map[string]knownField {
 	t = derefType(t)
 	out := make(map[string]knownField, t.NumField())
@@ -115,16 +84,11 @@ func knownJSONFields(t reflect.Type) map[string]knownField {
 		out[low] = knownField{canonical: name, typ: f.Type}
 	}
 	for _, alias := range legacyJSONAliases[t.String()] {
-		// No Go type to recurse into: legacy aliases are leaf fields.
-		// canonical preserves the documented casing for the hint.
 		out[strings.ToLower(alias)] = knownField{canonical: alias}
 	}
 	return out
 }
 
-// knownField is one entry of the known-key set: canonical is the
-// documented (correct-case) JSON name, typ is the Go field type used
-// for recursion (nil for leaf/alias keys).
 type knownField struct {
 	canonical string
 	typ       reflect.Type
@@ -147,7 +111,6 @@ func joinPath(path, key string) string {
 func toSet(items []string) map[string]bool {
 	s := make(map[string]bool, len(items))
 	for _, it := range items {
-		// JSON key matching is case-insensitive.
 		s[strings.ToLower(it)] = true
 	}
 	return s
@@ -168,8 +131,6 @@ func unknownFieldMessage(fullPath, key string, candidates []string) string {
 	return fmt.Sprintf("unknown config field %q", fullPath)
 }
 
-// suggestPath rewrites only the leaf of fullPath with the suggested key so the
-// hint reads "sandbox.network" rather than just "network".
 func suggestPath(fullPath, suggestedLeaf string) string {
 	if i := strings.LastIndex(fullPath, "."); i >= 0 {
 		return fullPath[:i+1] + suggestedLeaf
@@ -178,8 +139,6 @@ func suggestPath(fullPath, suggestedLeaf string) string {
 }
 
 func nearestKey(key string, candidates []string) string {
-	// Sort so map-range nondeterminism cannot change which candidate
-	// wins a distance tie: the lexically-first winner is stable.
 	sort.Strings(candidates)
 	best := ""
 	bestDist := -1

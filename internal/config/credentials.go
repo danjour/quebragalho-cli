@@ -13,19 +13,10 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 )
 
-// ProviderKeyStoreAt opens the encrypted credential store whose file backend lives
-// in dir. The backend resolves keyring-first, then encrypted-file, with a plaintext
-// opt-out via QG_CRED_STORAGE. The dir parameter exists so tests can point the file
-// backend at a temp directory; production always uses the user config directory
-// (ProviderKeyStore) because provider API keys are user-scoped by design — they are
-// only ever captured under the user config, never project config (a cloned repo must
-// not carry keys), so runtime lookups deliberately use the user store regardless of
-// where a provider profile was resolved from.
 func ProviderKeyStoreAt(dir string) (*credstore.Store, error) {
 	return credstore.New(credstore.Options{Dir: dir})
 }
 
-// ProviderKeyStore opens the credential store beside the default user config.
 func ProviderKeyStore() (*credstore.Store, error) {
 	configPath, err := DefaultUserConfigPath()
 	if err != nil {
@@ -34,25 +25,14 @@ func ProviderKeyStore() (*credstore.Store, error) {
 	return ProviderKeyStoreAt(filepath.Dir(configPath))
 }
 
-// APIKeyGetter is the read surface of the credential store; *credstore.Store
-// satisfies it. Kept here so callers can inject a fake in tests.
 type APIKeyGetter interface {
 	Get(provider string) (string, bool, error)
 }
 
-// APIKeySetter is the write surface of the credential store.
 type APIKeySetter interface {
 	Set(provider, key string) error
 }
 
-// SecureProviderProfile moves an inline APIKey on the profile into the credential
-// store co-located with configPath, returning a profile with APIKeyStored set and
-// APIKey cleared so the secret is never written to config.json. On any store error
-// (e.g. no keyring) it returns the profile unchanged — the inline key persists and
-// the startup migration retries later — so capturing a provider never fails on a
-// flaky credential backend. The second result reports that fail-soft fallback:
-// true means the caller is about to persist the plaintext key itself and must
-// warn the user (config.json will hold the secret in cleartext).
 func SecureProviderProfile(profile ProviderProfile, configPath string) (ProviderProfile, bool) {
 	if strings.TrimSpace(profile.APIKey) == "" || strings.TrimSpace(profile.Name) == "" {
 		return profile, false
@@ -70,8 +50,6 @@ func SecureProviderProfile(profile ProviderProfile, configPath string) (Provider
 	return secured, false
 }
 
-// ForgetProviderKey removes a provider's stored API key from the credential store,
-// reporting whether one existed. Used by the lifecycle "remove key" / auth logout.
 func ForgetProviderKey(provider string) (bool, error) {
 	store, err := ProviderKeyStore()
 	if err != nil {
@@ -80,10 +58,6 @@ func ForgetProviderKey(provider string) (bool, error) {
 	return store.Delete(provider)
 }
 
-// ClearProviderKeyStored unsets the APIKeyStored marker for a provider in the
-// config at path, so credential checks no longer claim a stored key after one is
-// removed. No-op when path/provider is empty, the config is absent, or the marker
-// is already unset.
 func ClearProviderKeyStored(path, provider string) (cleared bool, err error) {
 	return mutateProviderProfile(path, provider, func(p *ProviderProfile) bool {
 		if !p.APIKeyStored {
@@ -94,9 +68,6 @@ func ClearProviderKeyStored(path, provider string) (cleared bool, err error) {
 	})
 }
 
-// ClearProviderInlineKey blanks the inline plaintext apiKey and the stored-key
-// marker of a provider's profile in the config at path in one locked write (the
-// profile itself stays). Same no-op rules as ClearProviderKeyStored.
 func ClearProviderInlineKey(path, provider string) (cleared bool, err error) {
 	return mutateProviderProfile(path, provider, func(p *ProviderProfile) bool {
 		if p.APIKey == "" && !p.APIKeyStored {
@@ -107,8 +78,6 @@ func ClearProviderInlineKey(path, provider string) (cleared bool, err error) {
 	})
 }
 
-// mutateProviderProfile applies mutate to every profile named provider under the
-// config file lock and rewrites the file only when one reported a change.
 func mutateProviderProfile(path, provider string, mutate func(*ProviderProfile) bool) (changed bool, err error) {
 	path = strings.TrimSpace(path)
 	provider = strings.TrimSpace(provider)
@@ -119,10 +88,6 @@ func mutateProviderProfile(path, provider string, mutate func(*ProviderProfile) 
 	if err != nil {
 		return false, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -146,27 +111,15 @@ func mutateProviderProfile(path, provider string, mutate func(*ProviderProfile) 
 	return true, writeConfigFile(path, cfg)
 }
 
-// MigratePlaintextProviderKeys moves any inline plaintext API key in the config at
-// path into the credential store, marking the profile APIKeyStored and stripping
-// the inline secret — but ONLY after the store write succeeds, so a failed Set
-// leaves the plaintext key in place and never strands a credential. Returns how
-// many keys were migrated; a no-op (0, nil) when path is empty/absent or nothing
-// needs migrating. Safe to run on every startup (idempotent).
 func MigratePlaintextProviderKeys(path string, store APIKeySetter) (count int, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" || store == nil {
 		return 0, nil
 	}
-	// This runs on every startup, so it is the most likely writer to be racing
-	// an interactive mutation in another QG process.
 	unlock, err := lockConfigFileFn(path)
 	if err != nil {
 		return 0, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -187,7 +140,6 @@ func MigratePlaintextProviderKeys(path string, store APIKeySetter) (count int, e
 			continue
 		}
 		if err := store.Set(profile.Name, key); err != nil {
-			// Leave the plaintext key untouched; a failed Set must not strand it.
 			continue
 		}
 		profile.APIKey = ""
@@ -203,26 +155,12 @@ func MigratePlaintextProviderKeys(path string, store APIKeySetter) (count int, e
 	return migrated, nil
 }
 
-// HasConfiguredCredential reports whether the profile is set up to authenticate
-// with its own API key (inline, stored, or a raw auth header). It is the single
-// definition of "this profile is key-authed", shared by OAuthLoginCandidates and
-// the cli/tui setup surfaces so they never disagree about whether a profile is
-// keyed. APIKeyEnv is deliberately NOT included: an env var may be unset at
-// runtime while the profile actually relies on an OAuth login, so an
-// env-configured-but-empty profile must still be allowed to resolve a token.
 func (profile ProviderProfile) HasConfiguredCredential() bool {
 	return strings.TrimSpace(profile.APIKey) != "" ||
 		profile.APIKeyStored ||
 		strings.TrimSpace(profile.AuthHeaderValue) != ""
 }
 
-// MissingCredentialEnv reports the environment variable this profile is
-// expected to read an API key from, and whether that expectation is
-// currently unmet. It is the single source of truth for "does this saved
-// provider need a credential it doesn't have" — the CLI (`providers check`,
-// `usableSavedProviders`) and TUI (`/providers` status, provider wizard
-// summary) surfaces all delegate here so they never disagree about a
-// profile's status.
 func (profile ProviderProfile) MissingCredentialEnv() (string, bool) {
 	if profile.HasConfiguredCredential() {
 		return "", false
@@ -257,9 +195,6 @@ func (profile ProviderProfile) MissingCredentialEnv() (string, bool) {
 	}
 }
 
-// normalizedProviderKind resolves this profile's kind, falling back to the
-// legacy Provider string field (lowercased) when ProviderKind is unset —
-// matching how the resolver (resolver.go) treats the two fields as synonyms.
 func (profile ProviderProfile) normalizedProviderKind() ProviderKind {
 	if kind := strings.TrimSpace(string(profile.ProviderKind)); kind != "" {
 		return ProviderKind(strings.ToLower(kind))
@@ -270,28 +205,6 @@ func (profile ProviderProfile) normalizedProviderKind() ProviderKind {
 	return ""
 }
 
-// OAuthLoginCandidates returns the login names to try, in order, when resolving
-// this profile's OAuth token — used by the runtime bearer resolver, the Codex
-// account-header resolver, and the onboarding presence check so all three agree.
-//
-// It returns NO candidates for a profile that carries its own configured
-// credential: attaching an OAuth resolver to such a profile makes withBearer
-// erase the key the instant a token resolves, silently routing/billing the call
-// through the OAuth account instead of the intended key (the cross-profile
-// override the review caught — and, via the profile name, a same-name login
-// overriding an explicit key). A stored-key profile that reaches this keyless
-// (e.g. a transiently unreadable keyring) is likewise treated as key-auth, so it
-// fails with a clear missing-credential error rather than silently borrowing an
-// unrelated OAuth login. APIKeyEnv is intentionally not part of that gate (an
-// env var may be unset while the profile relies on OAuth).
-//
-// For a keyless profile the profile name comes first (a login under your own
-// profile name is unambiguously yours), then the catalog ID as a FALLBACK (so a
-// profile renamed away from its catalog ID — e.g. {name:"codex",
-// catalogID:"chatgpt"} — still finds a `qg auth login chatgpt` token).
-// Candidates are trimmed, blank-skipped, and de-duplicated CASE-SENSITIVELY — the
-// OAuth token store is a case-sensitive map, so "ChatGPT" and "chatgpt" are
-// distinct keys and both must survive.
 func (profile ProviderProfile) OAuthLoginCandidates() []string {
 	if profile.HasConfiguredCredential() {
 		return nil
@@ -303,7 +216,7 @@ func (profile ProviderProfile) OAuthLoginCandidates() []string {
 			return
 		}
 		for _, existing := range names {
-			if existing == s { // case-sensitive: the store lookup is case-sensitive
+			if existing == s {
 				return
 			}
 		}
@@ -314,11 +227,6 @@ func (profile ProviderProfile) OAuthLoginCandidates() []string {
 	return names
 }
 
-// EnvAPIKey resolves this profile's API key from the environment using the
-// documented credential precedence: QG_API_KEY wins for profiles that target
-// the Quebra Galho gateway, then the profile's own APIKeyEnv (QUEBRAGALHO_API_KEY).
-// QG_API_KEY is deliberately gated by targetsQGGateway: exporting it in a shell
-// must never ship the gateway credential to a custom endpoint.
 func (profile ProviderProfile) EnvAPIKey(env func(string) string) string {
 	if profile.targetsQGGateway() {
 		if key := strings.TrimSpace(env("QG_API_KEY")); key != "" {
@@ -331,10 +239,6 @@ func (profile ProviderProfile) EnvAPIKey(env func(string) string) string {
 	return ""
 }
 
-// targetsQGGateway reports whether this profile may authenticate with the
-// shared QG key pair (QG_API_KEY / QUEBRAGALHO_API_KEY): either it points at
-// the catalog QG endpoint, or it was explicitly configured to read one of
-// those env vars.
 func (profile ProviderProfile) targetsQGGateway() bool {
 	if name := strings.TrimSpace(profile.APIKeyEnv); name == "QUEBRAGALHO_API_KEY" || name == "QG_API_KEY" {
 		return true
@@ -345,21 +249,12 @@ func (profile ProviderProfile) targetsQGGateway() bool {
 	}
 	baseURL := strings.TrimSpace(profile.BaseURL)
 	if baseURL == "" {
-		// normalizeProvider fills the gateway default before any request, so an
-		// unset URL on a qg-catalog profile still means the gateway.
 		return true
 	}
 	return SameBaseURL(baseURL, descriptor.DefaultBaseURL)
 }
 
-// ApplyStoredAPIKey fills profile.APIKey from the credential store when it is not
-// already resolved — an inline config key or a resolved APIKeyEnv always wins, so
-// this only supplies a key for providers whose secret lives in the store. A nil
-// store, a miss, or a store error leaves the profile unchanged.
 func ApplyStoredAPIKey(profile ProviderProfile, store APIKeyGetter) ProviderProfile {
-	// Only load for profiles that opted into stored-key auth (APIKeyStored). Without
-	// this gate a stale keyring/file entry could silently reactivate credentials for a
-	// profile that no longer uses the store.
 	if store == nil || !profile.APIKeyStored || strings.TrimSpace(profile.APIKey) != "" {
 		return profile
 	}

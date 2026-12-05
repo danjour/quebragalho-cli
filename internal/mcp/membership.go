@@ -2,25 +2,6 @@ package mcp
 
 import "fmt"
 
-// MCP server membership as an explicit state machine.
-//
-//	stateDiagram-v2
-//	[*] --> disabled: configured with disabled=true (never connected)
-//	[*] --> skipped: connect/list/validate failed at startup
-//	[*] --> live: connected and tools adopted
-//	[*] --> needs_auth: OAuth server without a usable token
-//	skipped --> live: Reconnect ok / background adopt
-//	needs_auth --> needs_auth: Reconnect ok (tools refresh, token still missing)
-//	live --> live: Reconnect ok (re-adopt) / relist ok
-//	skipped --> skipped: background failure refreshes the reason
-//	disabled --> *: refused, never dials (enable with qg mcp enable first)
-//	* --> closed: Runtime.Close latches the runtime
-//
-// Status is a projection of this enum (membershipLocked); adoptRelistLocked
-// is the single writer of the live side and replaceSkippedLocked the single
-// writer of the skipped side. Closed stays what it is in the code: the
-// runtime-wide closed latch, consulted directly by Reconnect and Close, so
-// Status rows stay byte-identical before and after Close.
 type memberState int
 
 const (
@@ -31,7 +12,6 @@ const (
 	memberClosed
 )
 
-// String renders the membership state with its stable /mcp name.
 func (s memberState) String() string {
 	switch s {
 	case memberDisabled:
@@ -58,7 +38,6 @@ const (
 	memberEventClose
 )
 
-// String renders the membership event for tables and errors.
 func (e memberEvent) String() string {
 	switch e {
 	case memberEventReconnect:
@@ -74,10 +53,6 @@ func (e memberEvent) String() string {
 	}
 }
 
-// legalMemberTransition is the single table of legal membership transitions.
-// It returns the projected membership after the event; ok=false refuses and
-// the caller must neither dial nor mutate. Reconnect consults it before
-// dialing, so a disabled server never gains a process.
 func legalMemberTransition(from memberState, event memberEvent) (to memberState, ok bool) {
 	switch from {
 	case memberDisabled:
@@ -114,9 +89,6 @@ func legalMemberTransition(from memberState, event memberEvent) (to memberState,
 	return from, false
 }
 
-// membershipLocked reports the projected membership of one server. Callers
-// hold refreshMu. The precedence (disabled > skipped > needs-auth > live)
-// mirrors the historical Status branches, so Status output is unchanged.
 func (runtime *Runtime) membershipLocked(name string) memberState {
 	if runtime.disabled[name] {
 		return memberDisabled
@@ -138,8 +110,6 @@ func (runtime *Runtime) membershipLocked(name string) memberState {
 	return memberLive
 }
 
-// disabledServerError is the actionable refusal for reconnecting a disabled
-// server, in the style of the neighboring Portuguese errors (MissingEnvError).
 func disabledServerError(serverName string) error {
 	return fmt.Errorf("servidor MCP %s está desabilitado (habilite com `qg mcp enable %s`)", serverName, serverName)
 }

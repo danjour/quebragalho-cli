@@ -1,9 +1,5 @@
 package mcp
 
-// protocolVersion on both sides: `qg serve --mcp` answers a client in the
-// version it asked for when qg knows it, and the qg client refuses, with the
-// version in the reason, any server answer it does not know.
-
 import (
 	"bytes"
 	"context"

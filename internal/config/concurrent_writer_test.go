@@ -34,16 +34,6 @@ func seedTestConfig(t *testing.T, path string) {
 	}
 }
 
-// TestConcurrentMutationsDoNotLoseUpdates is the issue #832 regression. Each
-// mutator loads the whole document, edits one field, and publishes a complete
-// replacement by rename. Without a lock spanning load-through-publish, two
-// writers that loaded the same revision both write a full document and the
-// second rename silently discards the first one's acknowledged update.
-//
-// Every mutation below touches an INDEPENDENT field, so a correct
-// implementation ends with all of them present. A lost update shows up as a
-// zero value in exactly one of the fields, with valid JSON either way — which
-// is what made the bug silent.
 func TestConcurrentMutationsDoNotLoseUpdates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -113,8 +103,6 @@ func TestConcurrentMutationsDoNotLoseUpdates(t *testing.T) {
 		},
 	}
 
-	// Every writer above takes the same config-file lock; a writer that skipped
-	// it would clobber, and be clobbered by, everything else.
 	errs := make([]error, len(mutations))
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -145,9 +133,6 @@ func TestConcurrentMutationsDoNotLoseUpdates(t *testing.T) {
 	}
 }
 
-// TestConcurrentSameFieldMutationsSerialize proves the lock serializes writers
-// that contend on ONE field: every call must succeed and the file must end with
-// exactly one of the written values, never a merged or truncated document.
 func TestConcurrentSameFieldMutationsSerialize(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -178,9 +163,6 @@ func TestConcurrentSameFieldMutationsSerialize(t *testing.T) {
 	}
 }
 
-// TestConcurrentProviderUpsertsAllSurvive is the shape the issue describes most
-// directly: N distinct providers added at once. Each add is an independent
-// successful mutation, so all N must be present afterwards.
 func TestConcurrentProviderUpsertsAllSurvive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -224,16 +206,6 @@ func TestConcurrentProviderUpsertsAllSurvive(t *testing.T) {
 	}
 }
 
-// TestCrossProcessMutationExcludesAndPreserves is the coordinated two-process
-// test the issue asks for. Goroutines share this process's descriptors, so only
-// a second OS process shows the lock is held by the kernel rather than by
-// in-process state.
-//
-// The child announces itself and then mutates; the parent holds the lock across
-// that window and asserts the child's write CANNOT land, then does its own
-// mutation and releases. Both updates must survive. The exclusion window is
-// what makes this deterministic in the passing direction: with the lock held,
-// the child is blocked in its retry loop and the theme provably stays unset.
 func TestCrossProcessMutationExcludesAndPreserves(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -275,8 +247,6 @@ func TestCrossProcessMutationExcludesAndPreserves(t *testing.T) {
 		t.Fatalf("helper never signalled ready: %v", err)
 	}
 
-	// The child is now live and contending for a lock this process holds. Its
-	// write must not appear while we hold it.
 	for range 20 {
 		if theme := readTestConfig(t, path).Preferences.Theme; theme != "" {
 			t.Fatalf("child wrote %q while the lock was held elsewhere; mutations are not excluded", theme)
@@ -308,8 +278,6 @@ func TestCrossProcessMutationExcludesAndPreserves(t *testing.T) {
 	}
 }
 
-// TestConfigConcurrentHelperProcess is the child half of the cross-process
-// test. It is skipped unless the parent selected it through the environment.
 func TestConfigConcurrentHelperProcess(t *testing.T) {
 	if os.Getenv("QG_CONFIG_CONCURRENT_HELPER") == "" {
 		t.Skip("helper process for TestCrossProcessMutationExcludesAndPreserves")
@@ -318,23 +286,12 @@ func TestConfigConcurrentHelperProcess(t *testing.T) {
 	if path == "" {
 		t.Fatal("QG_CONFIG_CONCURRENT_PATH is required")
 	}
-	// Announce BEFORE contending, so the parent's exclusion window starts with
-	// this process already running rather than still being forked.
 	fmt.Println("ready")
 	if _, err := SetTheme(path, "child-theme"); err != nil {
 		t.Fatalf("child mutation: %v", err)
 	}
 }
 
-// TestMutationReportsUnlockFailure pins the AGENTS.md rule that a mutator must
-// never report success when unlock failed. A failed release can leave the lock
-// held for the rest of the process, so returning (cfg, nil) after one would
-// claim a state the next mutation cannot reproduce.
-//
-// lockutil.Release is idempotent and reports nil once released, so a real
-// release failure cannot be provoked through the public API — hence the seam.
-// The mutation itself must still have been published: the release failure
-// annotates the result, it does not undo the write.
 func TestMutationReportsUnlockFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -365,9 +322,6 @@ func TestMutationReportsUnlockFailure(t *testing.T) {
 	}
 }
 
-// TestMutationErrorSurvivesUnlockFailure proves the two errors are joined
-// rather than chosen between: a release failure must not mask the mutation
-// error that actually explains what went wrong.
 func TestMutationErrorSurvivesUnlockFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seedTestConfig(t, path)
@@ -386,8 +340,6 @@ func TestMutationErrorSurvivesUnlockFailure(t *testing.T) {
 		}, nil
 	}
 
-	// An unknown provider is the mutation error; the release failure is joined
-	// onto it, and neither one disappears.
 	_, err := SetActiveProvider(path, "definitely-not-configured")
 	if !errors.Is(err, releaseErr) {
 		t.Fatalf("err = %v, want it to carry the release failure", err)

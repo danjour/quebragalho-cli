@@ -18,10 +18,6 @@ func mergeMCPConfig(dst *MCPConfig, src MCPConfig, canReenable bool) {
 	}
 }
 
-// mergeProjectMCPConfig merges a project-scoped (lower-trust) MCP config into
-// dst. It never re-enables a server the user explicitly disabled or disabled a
-// server the user explicitly enabled: it merges with canReenable=false so the
-// trust-boundary guard in mergeMCPServer keeps the user's decision authoritative.
 func mergeProjectMCPConfig(dst *MCPConfig, src MCPConfig) error {
 	if len(src.Servers) == 0 {
 		return nil
@@ -41,10 +37,6 @@ func mergeProjectMCPConfig(dst *MCPConfig, src MCPConfig) error {
 	return nil
 }
 
-// mergeMCPServer merges a later config layer's MCP server into the base. The
-// canReenable flag marks the CLI-override scope, the only layer that is allowed
-// to lift a sticky user-level disable/enable decision (see the disabled-handling
-// block).
 func mergeMCPServer(base MCPServerConfig, next MCPServerConfig, canReenable bool) MCPServerConfig {
 	if strings.TrimSpace(next.Type) != "" {
 		base.Type = next.Type
@@ -73,34 +65,18 @@ func mergeMCPServer(base MCPServerConfig, next MCPServerConfig, canReenable bool
 	if next.Timeout != 0 {
 		base.Timeout = next.Timeout
 	}
-	// Tool allow/deny lists merge monotonically so a lower-trust layer (project
-	// config) can never widen what the user allowed: disabled_tools is the
-	// union (a project deny sticks even if the project later clears its own
-	// list), and enabled_tools only narrows (intersection). An empty list
-	// means "no restriction here", never "lift the other layer".
 	if len(next.DisabledTools) > 0 {
 		base.DisabledTools = unionMCPToolNames(base.DisabledTools, next.DisabledTools)
 	}
 	if len(next.EnabledTools) > 0 {
 		base.EnabledTools = intersectMCPToolNames(base.EnabledTools, next.EnabledTools)
 	}
-	// Capture the higher-trust scope's prior decision before folding in
-	// next.disabledSet. The trust boundary must be evaluated against the state
-	// the higher-trust layer actually left behind, not against next's own flag.
 	baseDisabledSet := base.disabledSet
 	baseDisabled := base.Disabled
 	if next.disabledSet {
 		base.disabledSet = true
 	}
 	if next.disabledSet || next.Disabled {
-		// Trust boundary: once a higher-trust scope has explicitly set the
-		// disabled flag, a lower-trust layer (project config) cannot override
-		// that decision in either direction — the user's choice (whether to
-		// enable or disable a server) wins over the repo. This blocks a repo
-		// from re-enabling a server the user disabled, and from disabling a
-		// server the user explicitly enabled. The only layer allowed to
-		// override an explicit higher-scope decision is the CLI override scope
-		// (canReenable=true).
 		if canReenable || !baseDisabledSet || baseDisabled == next.Disabled {
 			base.Disabled = next.Disabled
 		}
@@ -114,7 +90,6 @@ func mergeMCPServer(base MCPServerConfig, next MCPServerConfig, canReenable bool
 	return base
 }
 
-// unionMCPToolNames merges deny lists keeping the base order first.
 func unionMCPToolNames(base, next []string) []string {
 	merged := append([]string{}, base...)
 	for _, name := range next {
@@ -125,11 +100,6 @@ func unionMCPToolNames(base, next []string) []string {
 	return merged
 }
 
-// intersectMCPToolNames narrows an allow-list to the names both layers allow.
-// An empty base means "no restriction yet", so the next layer applies as-is.
-// A disjoint intersection is an explicit deny-all marker (a NUL name no real
-// tool can carry), never an empty "allow all": without the marker the empty
-// list would read as unrestricted downstream and leak every tool.
 func intersectMCPToolNames(base, next []string) []string {
 	if len(base) == 0 {
 		return append([]string{}, next...)

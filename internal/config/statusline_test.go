@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Statusline config must parse from user JSON without landing in Extra, so a
-// read-modify-write keeps it and /doctor does not flag it as unknown.
 func TestStatusLineParsesFromUserConfig(t *testing.T) {
 	raw := `{"statusline": {
 		"lines": [{"left": ["mode", "effort"], "right": ["context", "branch"]}],
@@ -39,7 +37,6 @@ func TestStatusLineParsesFromUserConfig(t *testing.T) {
 	}
 }
 
-// An empty statusline means "render like today": no custom layout, no command.
 func TestStatusLineEmptyIsNotCustom(t *testing.T) {
 	var cfg FileConfig
 	if err := json.Unmarshal([]byte(`{}`), &cfg); err != nil {
@@ -56,9 +53,6 @@ func TestStatusLineEmptyIsNotCustom(t *testing.T) {
 	}
 }
 
-// mergeConfig applies the user's full statusline; mergeProjectConfig applies
-// only the layout and drops the command (fail-closed: a cloned repo must not
-// get code execution). Resolve reports the dropped project command.
 func TestStatusLineMergeProjectDropsCommand(t *testing.T) {
 	dir := t.TempDir()
 	userPath := filepath.Join(dir, "user.json")
@@ -90,8 +84,6 @@ func TestStatusLineMergeProjectDropsCommand(t *testing.T) {
 	}
 }
 
-// Valores cosmeticos invalidos nunca impedem o QG de abrir: sao ajustados
-// com aviso, em pt-BR. So a forma (nao o conteudo) e tocada.
 func TestStatusLineAdjustsInvalidShapes(t *testing.T) {
 	cfg := StatusLineConfig{
 		Lines:     []StatusLineLine{{}, {}, {}, {}},
@@ -122,8 +114,6 @@ func TestStatusLineAdjustsInvalidShapes(t *testing.T) {
 	}
 }
 
-// A hostile separator (newlines, escapes, C1) from an untrusted config is
-// stripped and capped instead of breaking the footer into extra lines.
 func TestStatusLineSeparatorSanitized(t *testing.T) {
 	cfg := StatusLineConfig{
 		Lines:     []StatusLineLine{{Left: []string{"mode"}}},
@@ -148,9 +138,6 @@ func TestStatusLineSeparatorSanitized(t *testing.T) {
 	}
 }
 
-// Format, line and paragraph separators (bidi overrides and isolates,
-// U+200B, U+2028/U+2029) never survive the separator, and the 8-cell cap
-// counts render width: four double-width runes fill the budget.
 func TestStatusLineSeparatorStripsInvisibleAndCapsCells(t *testing.T) {
 	cfg := StatusLineConfig{Separator: "a\u202eb\u200bc\u2028d\u2029e\u2066f"}
 	adjusted, warnings := cfg.Adjusted()
@@ -165,8 +152,6 @@ func TestStatusLineSeparatorStripsInvisibleAndCapsCells(t *testing.T) {
 	if got := []rune(adjustedWide.Separator); len(got) != 4 {
 		t.Fatalf("wide separator keeps %d runes, want 4 for the 8-cell cap: %q", len(got), adjustedWide.Separator)
 	}
-	// Combining marks are zero-width, so the 8-cell cap cannot see them:
-	// the 16-rune cap bounds them instead.
 	marks := StatusLineConfig{Separator: "ab" + strings.Repeat("\u0301", 20)}
 	adjustedMarks, _ := marks.Adjusted()
 	if got := []rune(adjustedMarks.Separator); len(got) != 16 {
@@ -192,8 +177,6 @@ func TestStatusLineResolveClampsRefresh(t *testing.T) {
 	}
 }
 
-// SetStatusLine persists and round-trips; the zero value clears the key so
-// /statusline reset removes it instead of leaving an empty object behind.
 func TestSetStatusLineRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	seed := `{"activeProvider": "p", "providers": [{"name": "p", "provider_kind": "openai-compatible", "model": "m", "baseURL": "https://a.example.com/v1"}]}`

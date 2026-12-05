@@ -38,10 +38,6 @@ func TestIsTransientConnectError(t *testing.T) {
 	}
 }
 
-// TestConnectBackoffSchedule pins the production retry schedule: 1s, 2s,
-// 4s, 8s, doubling per attempt. The acceptance tests below shrink the seam
-// for speed, so this is the test that fails if the real values stop
-// doubling.
 func TestConnectBackoffSchedule(t *testing.T) {
 	want := []time.Duration{
 		1 * time.Second,
@@ -129,8 +125,6 @@ func (client *deadThenAliveClient) ListTools(context.Context) ([]RemoteTool, err
 func (client *deadThenAliveClient) CallTool(context.Context, string, map[string]any) (CallToolResult, error) {
 	client.calls++
 	if client.calls == 1 {
-		// The write itself failed: nothing reached the server, so the
-		// call may be re-sent after the redial.
 		return CallToolResult{}, markNotDelivered(errors.New("write: broken pipe"))
 	}
 	return CallToolResult{Content: []Content{{Type: "text", Text: "alive"}}}, nil
@@ -138,8 +132,6 @@ func (client *deadThenAliveClient) CallTool(context.Context, string, map[string]
 
 func (client *deadThenAliveClient) Close() error { return nil }
 
-// A write that never left the dead stdio subprocess restarts it on next use:
-// the first failed call redials once and the re-sent retry succeeds.
 func TestStdioRedialOnTransportFailure(t *testing.T) {
 	server := Server{Name: "local", Type: ServerTypeStdio, Command: "mini"}
 	dead := &deadThenAliveClient{}
@@ -161,9 +153,6 @@ func TestStdioRedialOnTransportFailure(t *testing.T) {
 	}
 }
 
-// A failure after the request was written is never re-sent: the first call
-// reports the error and latches the transport for dead, and the next use
-// heals (redials) before sending.
 func TestRunNeverResendsAfterWrite(t *testing.T) {
 	server := Server{Name: "s", Type: ServerTypeStdio, Command: "mini"}
 	first := &alwaysFailClient{err: errors.New("read: connection reset by peer")}
@@ -199,8 +188,6 @@ func TestRunNeverResendsAfterWrite(t *testing.T) {
 	}
 }
 
-// HTTP 429 says the server did NOT process the call: it is re-sent on the
-// same client after Retry-After, without a redial.
 func TestRunResendsAfter429(t *testing.T) {
 	server := Server{Name: "s", Type: ServerTypeHTTP, URL: "http://127.0.0.1:1/mcp"}
 	client := &scriptedCallClient{script: []error{&MCPHTTPStatusError{Server: "s", Transport: ServerTypeHTTP, Status: 429, RetryAfter: "0"}}}
@@ -223,8 +210,6 @@ func TestRunResendsAfter429(t *testing.T) {
 	}
 }
 
-// An HTTP 500 answer is the server speaking: no resend, and the transport
-// stays unlatched for the next use.
 func TestRunDoesNotResendHTTPStatus(t *testing.T) {
 	server := Server{Name: "s", Type: ServerTypeHTTP, URL: "http://127.0.0.1:1/mcp"}
 	client := &scriptedCallClient{script: []error{&MCPHTTPStatusError{Server: "s", Transport: ServerTypeHTTP, Status: 500}}}
@@ -263,8 +248,6 @@ func (client *scriptedCallClient) CallTool(context.Context, string, map[string]a
 
 func (client *scriptedCallClient) Close() error { return nil }
 
-// alwaysFailClient fails every call with a post-write transport error: the
-// dead client never answers, however often it is (not) asked.
 type alwaysFailClient struct {
 	calls int
 	err   error

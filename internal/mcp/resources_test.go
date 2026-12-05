@@ -38,7 +38,6 @@ func TestServeResourcesListReturnsInScopeFiles(t *testing.T) {
 	workspace := t.TempDir()
 	writeResourceFile(t, workspace, "main.go", "package main\n")
 	writeResourceFile(t, workspace, "docs/readme.md", "# Title\n")
-	// A binary file is still listed (read decides how to encode it).
 	writeResourceFile(t, workspace, "logo.png", "\x89PNG\r\n\x1a\n")
 
 	var input bytes.Buffer
@@ -77,7 +76,6 @@ func TestServeResourcesListExcludesOutOfScope(t *testing.T) {
 	workspace := t.TempDir()
 	writeResourceFile(t, workspace, "inside.txt", "in\n")
 
-	// A sibling directory outside the workspace root must never be enumerated.
 	outside := t.TempDir()
 	writeResourceFile(t, outside, "secret.txt", "leak\n")
 
@@ -171,8 +169,6 @@ func TestServeResourcesReadRejectsTraversal(t *testing.T) {
 func TestServeResourcesReadRejectsInRootSymlinkEscape(t *testing.T) {
 	workspace := t.TempDir()
 	writeResourceFile(t, workspace, "inside.txt", "in\n")
-	// A secret outside the workspace, reachable only via an in-workspace symlink.
-	// Resolving symlinks before the scope check must keep it unreadable.
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(outside, []byte("top secret\n"), 0o600); err != nil {
 		t.Fatal(err)

@@ -277,7 +277,6 @@ func TestTokenStoreDelete(t *testing.T) {
 		t.Fatal("Load() ok = true after delete")
 	}
 
-	// Deleting a missing entry reports false without error.
 	removed, err = store.Delete("missing")
 	if err != nil {
 		t.Fatalf("Delete(missing) error = %v", err)
@@ -339,7 +338,6 @@ func TestTokenStoreStatusReportsPresenceWithoutToken(t *testing.T) {
 	if !status.ExpiresAt.Equal(expiry) {
 		t.Fatalf("expiry = %v, want %v", status.ExpiresAt, expiry)
 	}
-	// The status struct must not carry the secret material at all.
 	if got := FormatTokenStatuses(statuses); contains(got, "secret-access") || contains(got, "secret-refresh") {
 		t.Fatalf("status output leaked token: %s", got)
 	}
@@ -367,7 +365,6 @@ func TestTokenStoreMigratesLegacyFile(t *testing.T) {
 		t.Fatalf("migrated token = %#v", tok)
 	}
 
-	// The unified file keys the token under the mcp: namespace.
 	raw, err := os.ReadFile(unified)
 	if err != nil {
 		t.Fatalf("read unified: %v", err)
@@ -376,7 +373,6 @@ func TestTokenStoreMigratesLegacyFile(t *testing.T) {
 		t.Fatalf("unified file should key under mcp: namespace:\n%s", raw)
 	}
 
-	// The legacy file is renamed to a .migrated backup (non-destructive, one-time).
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Fatalf("legacy file should be renamed away; stat err = %v", err)
 	}
@@ -384,7 +380,6 @@ func TestTokenStoreMigratesLegacyFile(t *testing.T) {
 		t.Fatalf("legacy backup missing: %v", err)
 	}
 
-	// Idempotent: a second construction (legacy now absent) keeps the token.
 	store2, err := NewTokenStore(TokenStoreOptions{FilePath: unified, LegacyPath: legacy})
 	if err != nil {
 		t.Fatalf("NewTokenStore#2: %v", err)
@@ -401,7 +396,6 @@ func TestTokenStoreMigrationPreservesNewerUnified(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte(`{"schemaVersion":1,"tokens":{"demo":{"access_token":"OLD"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Pre-seed the unified store with a newer token (no migration: FilePath set, no LegacyPath).
 	pre, err := NewTokenStore(TokenStoreOptions{FilePath: unified})
 	if err != nil {
 		t.Fatal(err)
@@ -409,7 +403,6 @@ func TestTokenStoreMigrationPreservesNewerUnified(t *testing.T) {
 	if err := pre.Save("demo", StoredToken{AccessToken: "NEW"}); err != nil {
 		t.Fatal(err)
 	}
-	// Migrating must not overwrite the newer unified entry.
 	store, err := NewTokenStore(TokenStoreOptions{FilePath: unified, LegacyPath: legacy})
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +414,6 @@ func TestTokenStoreMigrationPreservesNewerUnified(t *testing.T) {
 }
 
 func TestTokenStoreNamespacedFromProvider(t *testing.T) {
-	// An MCP token and a provider login of the same name coexist in one file.
 	dir := t.TempDir()
 	unified := filepath.Join(dir, "oauth-tokens.json")
 	mcpStore, err := NewTokenStore(TokenStoreOptions{FilePath: unified})
@@ -441,9 +433,6 @@ func TestTokenStoreNamespacedFromProvider(t *testing.T) {
 }
 
 func TestResolveTokenStorePathUsesXDG(t *testing.T) {
-	// Use a real temp dir so the base is absolute on every OS (a literal
-	// "/tmp/..." isn't absolute on Windows, where ResolveTokenStorePath would
-	// then prepend the drive letter and diverge from a hard-coded want).
 	configHome := t.TempDir()
 	path, err := ResolveTokenStorePath(map[string]string{"XDG_CONFIG_HOME": configHome})
 	if err != nil {

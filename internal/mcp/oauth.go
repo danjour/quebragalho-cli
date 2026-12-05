@@ -15,31 +15,18 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 )
 
-// ServerAuthOAuth is the value of an MCP server's auth field that selects the
-// OAuth 2.0 + PKCE authorization-code flow.
 const ServerAuthOAuth = "oauth"
 
 const defaultLoginTimeout = 3 * time.Minute
 
-// MCP OAuth delegates its transport/identity-agnostic engine to internal/oauth
-// (PKCE, RFC 8414 discovery, authorize-URL build, token exchange/refresh) so the
-// two share one implementation. MCP keeps its own LoginOptions/Login
-// orchestration, OAuthConfig/StoredToken types, loopback handling, CLI, and
-// on-disk token format — all behavior-preserving. The shared engine also adds an
-// https-only token-endpoint guard (loopback exempt), a hardening MCP inherits.
-
-// pkceToParams converts the shared PKCE pair to MCP's local type.
 func pkceToParams(p oauth.PKCE) pkceParams {
 	return pkceParams{Verifier: p.Verifier, Challenge: p.Challenge, Method: p.Method}
 }
 
-// pkceToOAuth converts MCP's local PKCE type back to the shared type.
 func pkceToOAuth(p pkceParams) oauth.PKCE {
 	return oauth.PKCE{Verifier: p.Verifier, Challenge: p.Challenge, Method: p.Method}
 }
 
-// configFor builds the shared oauth.Config from MCP's OAuthConfig + resolved
-// endpoints for a flow.
 func configFor(cfg OAuthConfig, metadata authServerMetadata) oauth.Config {
 	return oauth.Config{
 		ClientID:              cfg.ClientID,
@@ -50,8 +37,6 @@ func configFor(cfg OAuthConfig, metadata authServerMetadata) oauth.Config {
 	}
 }
 
-// tokenToStored converts a shared oauth.Token to MCP's StoredToken (MCP does not
-// use the Account field).
 func tokenToStored(t oauth.Token) StoredToken {
 	return StoredToken{
 		AccessToken:  t.AccessToken,
@@ -73,13 +58,9 @@ type OAuthConfig struct {
 	AuthorizationEndpoint string
 	TokenEndpoint         string
 	RegistrationEndpoint  string
-	// IssuerURL overrides the base URL used for metadata discovery. When empty
-	// the MCP server URL is used.
-	IssuerURL string
+	IssuerURL             string
 }
 
-// authServerMetadata is the subset of the OAuth 2.0 authorization server
-// metadata document that the flow consumes.
 type authServerMetadata struct {
 	Issuer                string   `json:"issuer"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
@@ -93,27 +74,22 @@ type authServerMetadata struct {
 	protectRegistrationEndpoint  bool
 }
 
-// pkceParams holds a PKCE verifier/challenge pair.
 type pkceParams struct {
 	Verifier  string
 	Challenge string
 	Method    string
 }
 
-// LoginOptions configures a single interactive authorization-code login.
 type LoginOptions struct {
-	ServerName string
-	ServerURL  string
-	Config     OAuthConfig
-	HTTPClient *http.Client
-	// OpenBrowser is invoked with the authorization URL. The default prints the
-	// URL; tests inject a function that drives the loopback redirect.
+	ServerName  string
+	ServerURL   string
+	Config      OAuthConfig
+	HTTPClient  *http.Client
 	OpenBrowser func(authURL string) error
 	Timeout     time.Duration
 	Now         func() time.Time
 }
 
-// authorizationFlow carries the per-login state shared across helpers.
 type authorizationFlow struct {
 	httpClient *http.Client
 	metadata   authServerMetadata
@@ -139,9 +115,6 @@ func discoverAuthorizationServer(ctx context.Context, client *http.Client, baseU
 	}, nil
 }
 
-// validateResolvedEndpoints applies the shared https/loopback scheme rule to
-// every non-empty endpoint in the resolved metadata. Protected-resource
-// discovery adds its stricter provenance-aware network rule below.
 func validateResolvedEndpoints(metadata authServerMetadata) error {
 	for _, ep := range []struct{ kind, url string }{
 		{"authorization", metadata.AuthorizationEndpoint},
@@ -192,15 +165,7 @@ func validateProtectedDiscoveredEndpoints(ctx context.Context, metadata authServ
 	return nil
 }
 
-// resolveAuthorizationServer follows protected-resource metadata when the MCP
-// endpoint advertises it, falls back to direct authorization-server discovery
-// for legacy providers, then applies explicit config overrides.
 func resolveAuthorizationServer(ctx context.Context, client *http.Client, baseURL string, cfg OAuthConfig) (authServerMetadata, error) {
-	// When the config supplies both the authorization and token endpoints
-	// directly, skip network discovery entirely: there is nothing to discover,
-	// and a hung/blocked discovery call (e.g. offline, or an unreachable issuer
-	// in tests) must not gate an otherwise fully-specified login. Discovery stays
-	// the fallback for any endpoint the config leaves blank.
 	if strings.TrimSpace(cfg.AuthorizationEndpoint) != "" && strings.TrimSpace(cfg.TokenEndpoint) != "" {
 		metadata := authServerMetadata{
 			AuthorizationEndpoint: strings.TrimSpace(cfg.AuthorizationEndpoint),
@@ -235,8 +200,6 @@ func resolveAuthorizationServer(ctx context.Context, client *http.Client, baseUR
 
 	metadata, err := discoverAuthorizationServer(ctx, discoveryClient, discoveryBase)
 	if err != nil {
-		// Discovery failures are non-fatal when the config supplies the endpoints
-		// directly; otherwise surface the discovery error.
 		metadata = authServerMetadata{}
 	}
 	if protectedResourceDiscovery {
@@ -279,8 +242,6 @@ func resolveAuthorizationServer(ctx context.Context, client *http.Client, baseUR
 	return metadata, nil
 }
 
-// newPKCE generates a high-entropy code verifier and its S256 challenge via the
-// shared engine.
 func newPKCE() (pkceParams, error) {
 	p, err := oauth.NewPKCE()
 	if err != nil {
@@ -293,13 +254,10 @@ func newState() (string, error) {
 	return oauth.NewState()
 }
 
-// authorizationURL builds the authorization request URL via the shared engine.
 func (flow *authorizationFlow) authorizationURL(redirectURI string) (string, error) {
 	return oauth.BuildAuthorizationURL(configFor(flow.config, flow.metadata), pkceToOAuth(flow.pkce), flow.state, redirectURI, nil)
 }
 
-// parseCallback validates the redirect query and returns the authorization
-// code. It rejects a mismatched state (CSRF) and surfaces provider errors.
 func (flow *authorizationFlow) parseCallback(values url.Values) (string, error) {
 	if got := values.Get("state"); got != flow.state {
 		return "", errors.New("OAuth callback state mismatch: possible CSRF, login aborted")
@@ -318,8 +276,6 @@ func (flow *authorizationFlow) parseCallback(values url.Values) (string, error) 
 	return code, nil
 }
 
-// exchangeCode swaps an authorization code + PKCE verifier for tokens via the
-// shared engine.
 func (flow *authorizationFlow) exchangeCode(ctx context.Context, code string, redirectURI string) (StoredToken, error) {
 	token, err := oauth.ExchangeCode(ctx, flow.httpClient, configFor(flow.config, flow.metadata), code, flow.pkce.Verifier, redirectURI, flow.now)
 	if err != nil {
@@ -328,9 +284,6 @@ func (flow *authorizationFlow) exchangeCode(ctx context.Context, code string, re
 	return tokenToStored(token), nil
 }
 
-// refreshAccessToken exchanges a refresh token for a fresh access token via the
-// shared engine. A response that omits a new refresh token preserves the
-// previous one.
 func refreshAccessToken(ctx context.Context, client *http.Client, cfg OAuthConfig, current StoredToken, now func() time.Time) (StoredToken, error) {
 	token, err := oauth.Refresh(ctx, client, oauth.Config{
 		ClientID:      cfg.ClientID,
@@ -344,8 +297,6 @@ func refreshAccessToken(ctx context.Context, client *http.Client, cfg OAuthConfi
 	return tokenToStored(token), nil
 }
 
-// registerClient performs dynamic client registration against the registration
-// endpoint and returns the issued client_id and optional client_secret.
 func registerClient(ctx context.Context, client *http.Client, registrationEndpoint string, redirectURI string, scopes []string) (string, string, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -392,11 +343,6 @@ func registerClient(ctx context.Context, client *http.Client, registrationEndpoi
 	return registered.ClientID, registered.ClientSecret, nil
 }
 
-// Login runs the full OAuth 2.0 + PKCE authorization-code flow: it discovers (or
-// falls back to configured) endpoints, optionally registers a client, starts a
-// loopback redirect listener, opens the authorization URL, validates the
-// callback state, and exchanges the code for tokens. Tokens are returned and are
-// never logged.
 func Login(ctx context.Context, options LoginOptions) (StoredToken, error) {
 	if err := ValidateServerName(options.ServerName); err != nil {
 		return StoredToken{}, err
@@ -413,10 +359,6 @@ func Login(ctx context.Context, options LoginOptions) (StoredToken, error) {
 	if timeout <= 0 {
 		timeout = defaultLoginTimeout
 	}
-	// One deadline bounds the WHOLE interactive login — discovery, optional client
-	// registration, the callback wait, and the code exchange — so a hung
-	// metadata/registration/token endpoint can't block the command forever (the
-	// CLI passes a non-cancelable context).
 	loginCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -426,8 +368,6 @@ func Login(ctx context.Context, options LoginOptions) (StoredToken, error) {
 		return StoredToken{}, err
 	}
 
-	// Bind the loopback redirect listener first so the redirect URI is known
-	// before client registration and authorization URL construction.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return StoredToken{}, fmt.Errorf("start loopback redirect listener: %w", err)

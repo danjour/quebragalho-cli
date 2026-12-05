@@ -11,8 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// TestMCPStdioHangHelperProcess is a stdio MCP server that starts but never
-// responds, simulating a non-responsive peer during the handshake.
 func TestMCPStdioHangHelperProcess(t *testing.T) {
 	if os.Getenv("QG_MCP_STDIO_HANG_HELPER") != "1" {
 		return
@@ -20,8 +18,6 @@ func TestMCPStdioHangHelperProcess(t *testing.T) {
 	select {}
 }
 
-// Connect must fail fast (within the connect deadline) when a stdio server
-// starts but never answers the initialize handshake, instead of hanging.
 func TestConnectStdioFailsFastOnNonResponsiveInitialize(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -56,8 +52,6 @@ func TestConnectStdioFailsFastOnNonResponsiveInitialize(t *testing.T) {
 	}
 }
 
-// blockingReader blocks every Read until closed, simulating a hung peer that
-// keeps the connection open but never sends data.
 type blockingReader struct {
 	release chan struct{}
 }
@@ -89,9 +83,6 @@ func (reader *blockingReader) Close() error {
 	return nil
 }
 
-// A hung stdio server must not block Client.request forever: a cancelled
-// per-call context must unblock the wait and surface ctx.Err(), and it must
-// not hold shared client state that prevents a second caller from proceeding.
 func TestClientRequestUnblocksOnContextCancel(t *testing.T) {
 	reader := newBlockingReader()
 	defer reader.Close()
@@ -114,7 +105,6 @@ func TestClientRequestUnblocksOnContextCancel(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("first request did not reach the transport")
 	}
-	// The request is now parked waiting for a response that never comes.
 	cancel()
 
 	select {
@@ -126,8 +116,6 @@ func TestClientRequestUnblocksOnContextCancel(t *testing.T) {
 		t.Fatal("request() hung on a non-responsive server")
 	}
 
-	// The shared state must be free: prove a second live request reaches the
-	// transport, then cancel it and verify cancellation releases the caller.
 	secondCtx, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()
 	second := make(chan error, 1)
@@ -150,8 +138,6 @@ func TestClientRequestUnblocksOnContextCancel(t *testing.T) {
 	}
 }
 
-// Serve must honor context cancellation even when the input reader is parked in
-// a blocking read, so a non-responsive peer cannot hang shutdown.
 func TestServeReturnsOnContextCancelWithBlockingReader(t *testing.T) {
 	reader := newBlockingReader()
 	defer reader.Close()

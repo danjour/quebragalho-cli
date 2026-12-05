@@ -12,8 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// sseOnlyServer is a legacy-SSE MCP server: POST /mcp 404s (it only speaks
-// the old GET-stream + POST-endpoint dialect).
 type sseOnlyServer struct {
 	t         *testing.T
 	responses chan string
@@ -100,7 +98,6 @@ func TestImplicitHTTPFallsBackToSSE(t *testing.T) {
 	}
 }
 
-// An explicit http server that answers 404 stays strict: no silent fallback.
 func TestExplicitHTTPDoesNotFallBackToSSE(t *testing.T) {
 	fake := &sseOnlyServer{t: t, responses: make(chan string, 8)}
 	upstream := httptest.NewServer(fake.handler())

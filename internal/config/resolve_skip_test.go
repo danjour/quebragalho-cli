@@ -2,8 +2,6 @@ package config
 
 import "testing"
 
-// A single unresolvable, NON-active provider (e.g. one whose catalogID preset this
-// build doesn't ship) must not crash resolution — it's dropped, the rest survive.
 func TestNormalizeProvidersSkipsUnresolvableNonActive(t *testing.T) {
 	good := ProviderProfile{Name: "good", ProviderKind: ProviderKindOpenAICompatible, BaseURL: "https://api.example.com/v1", Model: "m"}
 	bad := ProviderProfile{Name: "badcat", CatalogID: "definitely-not-a-real-catalog-xyz", Model: "m"}
@@ -20,7 +18,6 @@ func TestNormalizeProvidersSkipsUnresolvableNonActive(t *testing.T) {
 	}
 }
 
-// But an unresolvable ACTIVE provider IS fatal — the run can't proceed without it.
 func TestNormalizeProvidersFatalWhenActiveUnresolvable(t *testing.T) {
 	bad := ProviderProfile{Name: "badcat", CatalogID: "definitely-not-a-real-catalog-xyz", Model: "m"}
 	if _, _, err := normalizeProviders([]ProviderProfile{bad}, "badcat"); err == nil {

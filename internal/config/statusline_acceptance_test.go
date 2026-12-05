@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// A statusline block written per the documented schema (docs/TUI_TELEMETRY.md)
-// is a known config key: `qg config validate` / doctor report nothing for it.
 func TestStatusLineAcceptance_ValidateKnowsStatusLineBlock(t *testing.T) {
 	doc := []byte(`{
   "statusline": {

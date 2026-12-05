@@ -9,13 +9,8 @@ import (
 	"time"
 )
 
-// defaultToolTimeout bounds one MCP tool call (any transport). A hanging
-// server releases the agent turn with a clear error instead of hanging it.
 const defaultToolTimeout = 60 * time.Second
 
-// ToolTimeoutError reports a tool call that exceeded its wall-clock budget.
-// The message is Portuguese on purpose: it is shown to the model and the
-// user as the turn-continuation error.
 type ToolTimeoutError struct {
 	Server  string
 	Tool    string
@@ -34,9 +29,6 @@ func formatTimeoutDuration(duration time.Duration) string {
 	return duration.Round(time.Millisecond).String()
 }
 
-// maxMCPTimeoutMillis caps every MCP timeout (a runaway value would overflow
-// time.Duration or pin a turn for hours). One hour is generous: the point is
-// a bound, not a schedule.
 const maxMCPTimeoutMillis = 3600000
 
 func clampMCPTimeoutMillis(millis int) int {
@@ -49,8 +41,6 @@ func clampMCPTimeoutMillis(millis int) int {
 	return millis
 }
 
-// toolTimeoutFor resolves the wall-clock budget for one tool call: the
-// per-server config wins, then MCP_TOOL_TIMEOUT (milliseconds), then 60s.
 func toolTimeoutFor(server Server) time.Duration {
 	if server.Timeout > 0 {
 		return time.Duration(clampMCPTimeoutMillis(server.Timeout)) * time.Millisecond
@@ -73,13 +63,10 @@ func toolTimeoutFromEnv(key string) time.Duration {
 	return time.Duration(clampMCPTimeoutMillis(millis)) * time.Millisecond
 }
 
-// withToolTimeout bounds the call clock. The caller must cancel.
 func withToolTimeout(parent context.Context, server Server) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(parent, toolTimeoutFor(server))
 }
 
-// mapTimeoutError converts a deadline hit on the bounded call context into a
-// ToolTimeoutError. A parent cancellation keeps its original error.
 func mapTimeoutError(parent, bounded context.Context, server Server, tool string, err error) error {
 	if err == nil {
 		return nil
@@ -90,8 +77,6 @@ func mapTimeoutError(parent, bounded context.Context, server Server, tool string
 	return err
 }
 
-// connectTimeout bounds the per-server connect+list budget at startup.
-// MCP_TIMEOUT (milliseconds) overrides the 8s default.
 func connectTimeout() time.Duration {
 	if env := toolTimeoutFromEnv("MCP_TIMEOUT"); env > 0 {
 		return env
@@ -99,8 +84,6 @@ func connectTimeout() time.Duration {
 	return defaultConnectTimeout
 }
 
-// initializeTimeoutValue bounds the MCP handshake. MCP_TIMEOUT
-// (milliseconds) overrides the 30s default.
 func initializeTimeoutValue() time.Duration {
 	if env := toolTimeoutFromEnv("MCP_TIMEOUT"); env > 0 {
 		return env

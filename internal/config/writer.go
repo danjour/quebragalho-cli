@@ -21,17 +21,10 @@ func UpsertProvider(path string, profile ProviderProfile, setActive bool) (resul
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	return upsertProviderLocked(path, profile, setActive)
 }
 
-// upsertProviderLocked is UpsertProvider's body for callers that already hold
-// the config lock. The lock is not reentrant, so they must reach the work this
-// way rather than through the exported function.
 func upsertProviderLocked(path string, profile ProviderProfile, setActive bool) (FileConfig, error) {
 	profile.Name = strings.TrimSpace(profile.Name)
 	if profile.Name == "" {
@@ -48,23 +41,10 @@ func upsertProviderLocked(path string, profile ProviderProfile, setActive bool) 
 	}
 
 	mergeProvider(&cfg, profile)
-	// mergeProfile deliberately ignores APIKeyStored — during resolve-time
-	// layering a project config must not be able to claim the user's stored
-	// keys. This user-config WRITE path re-applies the marker: capturing a key
-	// via SecureProviderProfile onto a previously env/no-key profile must
-	// persist apiKeyStored, or the secret sits in the credential store while
-	// every ApplyStoredAPIKey gate skips it (PR #560 review).
 	if profile.APIKeyStored {
 		for index := range cfg.Providers {
 			if cfg.Providers[index].Name == profile.Name {
 				cfg.Providers[index].APIKeyStored = true
-				// A stored-key save supersedes any inline secret left by an
-				// earlier plaintext-fallback login: mergeProfile's "only
-				// overwrite when non-empty" rule would otherwise keep the stale
-				// inline key on disk, where it wins over env and store at
-				// resolve time. APIKeyEnv is preserved: an env pointer is an
-				// explicit user choice, and env outranks the stored key by
-				// design — only the stale inline secret is dropped.
 				cfg.Providers[index].APIKey = ""
 				break
 			}
@@ -89,10 +69,6 @@ func SetActiveProvider(path string, name string) (result FileConfig, err error) 
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -122,15 +98,6 @@ func SetActiveProvider(path string, name string) (result FileConfig, err error) 
 	return FileConfig{}, fmt.Errorf("provider %q not found", name)
 }
 
-// ProviderPersisted reports whether a provider profile named name actually has
-// a row in the config file at path. A provider can appear in the resolved/
-// in-memory provider list without ever being written to config.json — e.g.
-// applyProviderEnv synthesizes an "openai" profile purely from an ambient
-// OPENAI_API_KEY environment variable on every Resolve() call, without ever
-// persisting it. RemoveProvider/SetActiveProvider/SetProviderModel only ever
-// look at what's on disk, so a caller offering to mutate a provider by name
-// should check this first: "not on disk" needs different handling (nothing to
-// persist/remove there) than a name that doesn't exist anywhere at all.
 func ProviderPersisted(path string, name string) (bool, error) {
 	path = strings.TrimSpace(path)
 	name = strings.TrimSpace(name)
@@ -149,12 +116,6 @@ func ProviderPersisted(path string, name string) (bool, error) {
 	return false, nil
 }
 
-// RemoveProvider deletes the named provider profile from the config at path.
-// When the removed profile was active, activeProvider hands off to the first
-// remaining provider (or clears when none remain) so the config never points at
-// a profile that no longer exists. The caller owns cleaning up the credential
-// store entry — config stays pure of secret I/O on the read path, and remove
-// keeps that symmetry by only touching config.json.
 func RemoveProvider(path string, name string) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -164,10 +125,6 @@ func RemoveProvider(path string, name string) (result FileConfig, err error) {
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -207,14 +164,6 @@ func RemoveProvider(path string, name string) (result FileConfig, err error) {
 	return cfg, nil
 }
 
-// RenameProvider renames a provider profile, keeping everything keyed by the
-// profile name consistent: the activeProvider pointer follows the rename, and a
-// key in the encrypted credential store (APIKeyStored) is migrated to the new
-// name BEFORE the config is rewritten — the store write must succeed first so a
-// failed migration never strands the config pointing at a key that no longer
-// resolves. OAuth tokens are deliberately not migrated: the runtime's login
-// candidates fall back to the profile's CatalogID, which every OAuth-capable
-// catalog profile carries, so a rename keeps the login reachable.
 func RenameProvider(path string, oldName string, newName string) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -224,10 +173,6 @@ func RenameProvider(path string, oldName string, newName string) (result FileCon
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
@@ -276,9 +221,6 @@ func RenameProvider(path string, oldName string, newName string) (result FileCon
 	cfg.Providers[index].Name = newName
 	if err := writeConfigFile(path, cfg); err != nil {
 		if keyMigrated {
-			// Compensate best-effort: config.json still names the OLD profile, so
-			// move the key back where that config can find it — otherwise a failed
-			// rewrite strands the key under a name no profile carries.
 			_ = migrateStoredProviderKey(path, newName, previousName)
 		}
 		return FileConfig{}, err
@@ -286,15 +228,7 @@ func RenameProvider(path string, oldName string, newName string) (result FileCon
 	return cfg, nil
 }
 
-// migrateStoredProviderKey moves a credential-store entry to a new provider
-// name: write-new-then-delete-old, so an interruption can leave a duplicate but
-// never a missing key. A missing source entry is a no-op (the marker may be
-// stale); only a failed WRITE aborts the rename.
 func migrateStoredProviderKey(configPath string, oldName string, newName string) error {
-	// The store normalizes names case-insensitively, so a case-only rename
-	// (groq -> Groq) targets ONE entry: Set(new) rewrites it in place and
-	// Delete(old) would then remove the key that was just "moved". Nothing to
-	// migrate — the existing entry already serves the new name.
 	if strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(newName)) {
 		return nil
 	}
@@ -325,10 +259,6 @@ func SetProviderModel(path string, name string, model string) (result FileConfig
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -371,10 +301,6 @@ func SetFavoriteModels(path string, models []string) (result FileConfig, err err
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 
 	cfg := FileConfig{}
@@ -393,10 +319,6 @@ func SetFavoriteModels(path string, models []string) (result FileConfig, err err
 	return cfg, nil
 }
 
-// SetRecentModels persists the automatic recent-model-switch history,
-// mirroring SetFavoriteModels (read-modify-atomic-write). Unlike favorites,
-// order is preserved (newest first) rather than sorted, since it reflects
-// switch recency, not an alphabetical preference list.
 func SetRecentModels(path string, entries []RecentModelEntry) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -406,10 +328,6 @@ func SetRecentModels(path string, entries []RecentModelEntry) (result FileConfig
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 
 	cfg := FileConfig{}
@@ -428,8 +346,6 @@ func SetRecentModels(path string, entries []RecentModelEntry) (result FileConfig
 	return cfg, nil
 }
 
-// SetRecapsEnabled persists the idle recap preference, mirroring
-// SetFavoriteModels (read-modify-atomic-write).
 func SetRecapsEnabled(path string, enabled bool) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -439,10 +355,6 @@ func SetRecapsEnabled(path string, enabled bool) (result FileConfig, err error) 
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -460,8 +372,6 @@ func SetRecapsEnabled(path string, enabled bool) (result FileConfig, err error) 
 	return cfg, nil
 }
 
-// SetDesktopControlEnabled persists localControl.desktop.enabled in the user
-// config file (read-modify-atomic-write).
 func SetDesktopControlEnabled(path string, enabled bool) (FileConfig, error) {
 	return setLocalControlToggle(path, func(lc *LocalControlConfig) {
 		lc.Desktop.Enabled = enabled
@@ -469,8 +379,6 @@ func SetDesktopControlEnabled(path string, enabled bool) (FileConfig, error) {
 	})
 }
 
-// SetBrowserControlEnabled persists localControl.browser.enabled in the user
-// config file (read-modify-atomic-write).
 func SetBrowserControlEnabled(path string, enabled bool) (FileConfig, error) {
 	return setLocalControlToggle(path, func(lc *LocalControlConfig) {
 		lc.Browser.Enabled = enabled
@@ -503,9 +411,6 @@ func setLocalControlToggle(path string, update func(*LocalControlConfig)) (resul
 	return cfg, nil
 }
 
-// SetAutoCompactLimit persists the /autocompact limit preference, mirroring
-// SetFavoriteModels (read-modify-atomic-write). The stored value is
-// normalized (see NormalizeAutoCompactLimit); 0 clears the key.
 func SetAutoCompactLimit(path string, limit int) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -515,10 +420,6 @@ func SetAutoCompactLimit(path string, limit int) (result FileConfig, err error) 
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -535,8 +436,6 @@ func SetAutoCompactLimit(path string, limit int) (result FileConfig, err error) 
 	return cfg, nil
 }
 
-// SetTheme persists the TUI theme preference, mirroring SetFavoriteModels
-// (read-modify-atomic-write). A blank theme clears the stored preference.
 func SetTheme(path string, theme string) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -546,10 +445,6 @@ func SetTheme(path string, theme string) (result FileConfig, err error) {
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -566,9 +461,6 @@ func SetTheme(path string, theme string) (result FileConfig, err error) {
 	return cfg, nil
 }
 
-// SetResponseStyle persists the TUI response-style preference (/style),
-// mirroring SetTheme (read-modify-atomic-write). A blank style clears the
-// stored preference.
 func SetResponseStyle(path string, style string) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -578,10 +470,6 @@ func SetResponseStyle(path string, style string) (result FileConfig, err error) 
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -598,10 +486,6 @@ func SetResponseStyle(path string, style string) (result FileConfig, err error) 
 	return cfg, nil
 }
 
-// SetStatusLine persists the TUI statusline customization, mirroring SetTheme
-// (read-modify-atomic-write with the config lock). Cosmetic values are
-// adjusted the same way Resolve adjusts them, so what the preview accepts
-// the file also accepts.
 func SetStatusLine(path string, statusline StatusLineConfig) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -612,10 +496,6 @@ func SetStatusLine(path string, statusline StatusLineConfig) (result FileConfig,
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -632,10 +512,6 @@ func SetStatusLine(path string, statusline StatusLineConfig) (result FileConfig,
 	return cfg, nil
 }
 
-// SetSTTModel persists the dictation model and its provider, mirroring
-// SetTheme (read-modify-atomic-write). provider must be one of the known STT
-// provider kinds; a local provider stores the model as stt.localModelPath,
-// otherwise as stt.model. A blank model clears the stored value for that slot.
 func SetSTTModel(path string, provider STTProviderKind, model string) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -645,10 +521,6 @@ func SetSTTModel(path string, provider STTProviderKind, model string) (result Fi
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -676,10 +548,6 @@ func SetSTTModel(path string, provider STTProviderKind, model string) (result Fi
 	return cfg, nil
 }
 
-// SetSTTLocalEngine persists the paths of an auto-downloaded local engine +
-// model and switches dictation to the local provider, mirroring SetTheme
-// (read-modify-atomic-write). streaming selects the pipeline matching the
-// downloaded model. Called after a download completes.
 func SetSTTLocalEngine(path, binary, onlineBinary, modelPath string, streaming bool) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -689,10 +557,6 @@ func SetSTTLocalEngine(path, binary, onlineBinary, modelPath string, streaming b
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -703,17 +567,11 @@ func SetSTTLocalEngine(path, binary, onlineBinary, modelPath string, streaming b
 		return FileConfig{}, fmt.Errorf("read config %s: %w", path, err)
 	}
 	cfg.STT.Provider = STTProviderLocal
-	// Point BOTH pipelines at the local engine. Without resetting StreamProvider, a
-	// previously-chosen cloud value (deepgram/openai) would still win in
-	// buildStreamingTranscriber, so the live transcript would keep hitting the cloud
-	// after the user switched to a downloaded local model.
 	cfg.STT.StreamProvider = STTProviderLocal
 	cfg.STT.LocalBinary = strings.TrimSpace(binary)
 	cfg.STT.LocalOnlineBinary = strings.TrimSpace(onlineBinary)
 	cfg.STT.LocalServerBinary = ""
 	cfg.STT.LocalModelPath = strings.TrimSpace(modelPath)
-	// Match the pipeline to the downloaded model: every installed model uses
-	// file-based transcription wrapped in the rolling live transcriber.
 	s := streaming
 	cfg.STT.Streaming = &s
 	if err := validateSTTConfig(cfg.STT); err != nil {
@@ -725,7 +583,6 @@ func SetSTTLocalEngine(path, binary, onlineBinary, modelPath string, streaming b
 	return cfg, nil
 }
 
-// SetSTTProvider persists just the dictation batch provider, mirroring SetTheme.
 func SetSTTProvider(path string, provider STTProviderKind) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -735,10 +592,6 @@ func SetSTTProvider(path string, provider STTProviderKind) (result FileConfig, e
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -758,8 +611,6 @@ func SetSTTProvider(path string, provider STTProviderKind) (result FileConfig, e
 	return cfg, nil
 }
 
-// SetSTTVoiceMode persists the /voice dictation-mode flag, mirroring
-// SetRecapsEnabled (read-modify-atomic-write). false clears the key.
 func SetSTTVoiceMode(path string, enabled bool) (result FileConfig, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -769,10 +620,6 @@ func SetSTTVoiceMode(path string, enabled bool) (result FileConfig, err error) {
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -804,13 +651,6 @@ func normalizeFavoriteModels(models []string) []string {
 	return favorites
 }
 
-// NormalizeRecentModels trims, drops entries with no model id, de-duplicates
-// by provider+model pair (keeping the first/newest occurrence), and caps the
-// result to MaxRecentModels. Order is preserved — the caller is responsible
-// for passing entries newest-first. Exported so callers outside this package
-// (e.g. the TUI, which keeps its own in-memory copy of recent history) apply
-// the exact same normalization rules as the persisted config, instead of
-// maintaining a second, independently-drifting copy of this logic.
 func NormalizeRecentModels(entries []RecentModelEntry) []RecentModelEntry {
 	seen := map[string]bool{}
 	recent := make([]RecentModelEntry, 0, len(entries))
@@ -851,11 +691,6 @@ func writeConfigData(path string, data []byte) error {
 	if len(data) == 0 || data[len(data)-1] != '\n' {
 		data = append(data, '\n')
 	}
-	// Write-to-temp + rename: an in-place write interrupted mid-way (crash,
-	// disk full) would leave the user's only config truncated or corrupt.
-	// The temp file is fsynced before the atomic rename (RenameWithRetry for
-	// transient Windows sharing violations) so a power loss cannot leave an
-	// empty file.
 	if err := fsutil.WriteFileAtomically(path, data, 0o600); err != nil {
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
@@ -871,10 +706,6 @@ func SetReasoningEffort(path, key, effort string) (result FileConfig, err error)
 	if err != nil {
 		return FileConfig{}, err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	cfg := FileConfig{}
 	if data, err := os.ReadFile(path); err == nil {

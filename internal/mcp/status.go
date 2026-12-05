@@ -6,24 +6,15 @@ import (
 	"strings"
 )
 
-// ServerState is the lifecycle state of one configured MCP server, in
-// the style the /mcp manager renders.
 type ServerState string
 
 const (
-	// ServerStateConnected serves tools normally.
 	ServerStateConnected ServerState = "connected"
-	// ServerStateNeedsAuth requires an OAuth login before it can connect.
 	ServerStateNeedsAuth ServerState = "needs_auth"
-	// ServerStateFailed did not connect or list; Reason says why.
-	ServerStateFailed ServerState = "failed"
-	// ServerStateDisabled is configured but switched off; it stays listed so
-	// /mcp can turn it back on.
-	ServerStateDisabled ServerState = "disabled"
+	ServerStateFailed    ServerState = "failed"
+	ServerStateDisabled  ServerState = "disabled"
 )
 
-// ServerStatus is one row of the /mcp panel: the server's state, the failure
-// reason when it failed, and how many tools it serves when connected.
 type ServerStatus struct {
 	Name      string
 	State     ServerState
@@ -31,8 +22,6 @@ type ServerStatus struct {
 	ToolCount int
 }
 
-// UnknownServerError reports a Reconnect for a server the runtime never
-// registered. The caller can try another runtime (critical vs optional).
 type UnknownServerError struct {
 	Name string
 }
@@ -41,9 +30,6 @@ func (err *UnknownServerError) Error() string {
 	return fmt.Sprintf("unknown MCP server %q", err.Name)
 }
 
-// Status reports every known server: connected with its tool count, failed
-// with its reason, needs-auth for OAuth servers without a usable token, and
-// disabled servers still listed so they can be re-enabled.
 func (runtime *Runtime) Status() []ServerStatus {
 	if runtime == nil {
 		return nil
@@ -107,12 +93,6 @@ func hasUsableOAuthToken(server Server) bool {
 	return strings.TrimSpace(token.AccessToken) != ""
 }
 
-// Reconnect forces one server to reconnect now (new initialize) and rebuilds
-// its tools, so the /mcp "reconectar" action recovers a failed server without
-// restarting qg. Only the snapshot and the commit take the catalog lock; the
-// connect itself runs unlocked so a slow dial never freezes the panel.
-// On failure the previous state is kept and the error — with the fresh
-// reason — is returned.
 func (runtime *Runtime) Reconnect(ctx context.Context, serverName string) error {
 	if runtime == nil {
 		return nil
@@ -138,8 +118,6 @@ func (runtime *Runtime) Reconnect(ctx context.Context, serverName string) error 
 		}
 		return &UnknownServerError{Name: serverName}
 	}
-	// The membership table owns the reconnect policy: a disabled server
-	// never dials, everything else reachable here may.
 	if _, ok := legalMemberTransition(runtime.membershipLocked(serverName), memberEventReconnect); !ok {
 		runtime.refreshMu.Unlock()
 		return disabledServerError(serverName)

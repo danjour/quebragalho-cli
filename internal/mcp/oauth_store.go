@@ -13,17 +13,11 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 )
 
-// tokenStoreSchemaVersion is the schema of the legacy mcp-oauth-tokens.json file,
-// retained so migration can recognize a file it understands.
 const tokenStoreSchemaVersion = 1
 const mcpServerIdentityLength = 32
 const maxOAuthTokenKeySegmentLength = 128
 const maxMCPServerNameForIdentityToken = maxOAuthTokenKeySegmentLength - 1 - mcpServerIdentityLength
 
-// StoredToken holds the credentials issued by an OAuth 2.0 authorization server
-// for a single MCP server. The token fields are sensitive: they are tagged so
-// the repo's redaction layer masks them, and they must never be written to logs
-// or stream output.
 type StoredToken struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
@@ -32,8 +26,6 @@ type StoredToken struct {
 	ExpiresAt    time.Time `json:"expires_at,omitempty"`
 }
 
-// TokenStatus is a redaction-safe summary of a stored token. It deliberately
-// omits the access and refresh token material so it can be printed by the CLI.
 type TokenStatus struct {
 	ServerName      string    `json:"serverName"`
 	ServerIdentity  string    `json:"serverIdentity,omitempty"`
@@ -45,12 +37,6 @@ type TokenStatus struct {
 	Expired         bool      `json:"expired"`
 }
 
-// TokenStoreOptions configures the unified token store backing MCP OAuth tokens.
-// FilePath overrides the store path (default: the shared oauth store path).
-// LegacyPath overrides the pre-unification file migrated on construction; when
-// empty it defaults to the conventional mcp-oauth-tokens.json only for the
-// default (FilePath-unset) store, so an explicit FilePath never triggers an
-// unexpected migration from the real user config.
 type TokenStoreOptions struct {
 	FilePath   string
 	LegacyPath string
@@ -58,24 +44,15 @@ type TokenStoreOptions struct {
 	Now        func() time.Time
 }
 
-// TokenStore persists MCP OAuth tokens in the unified oauth store
-// (internal/oauth) under the "mcp:" namespace, sharing one file with provider
-// logins. On construction it transparently and non-destructively migrates a
-// legacy mcp-oauth-tokens.json into the unified store.
 type TokenStore struct {
 	store *oauth.Store
 }
 
-// tokenFile is the legacy on-disk format, retained only to read a
-// pre-unification mcp-oauth-tokens.json during migration.
 type tokenFile struct {
 	SchemaVersion int                    `json:"schemaVersion"`
 	Tokens        map[string]StoredToken `json:"tokens"`
 }
 
-// ResolveTokenStorePath determines the on-disk location of the LEGACY OAuth token
-// file, honoring an explicit override, XDG_CONFIG_HOME, then the user home dir.
-// It is used to locate a pre-unification file for migration.
 func ResolveTokenStorePath(env map[string]string) (string, error) {
 	override := strings.TrimSpace(envstr.Value(env, "QG_MCP_OAUTH_TOKENS_PATH"))
 	if override != "" {
@@ -106,8 +83,6 @@ func ResolveTokenStorePath(env map[string]string) (string, error) {
 	return filepath.Join(configHome, "qg", "mcp-oauth-tokens.json"), nil
 }
 
-// NewTokenStore builds the unified-store-backed token store and runs a one-time
-// migration from a legacy file when applicable.
 func NewTokenStore(options TokenStoreOptions) (*TokenStore, error) {
 	now := options.Now
 	if now == nil {
@@ -125,7 +100,6 @@ func NewTokenStore(options TokenStoreOptions) (*TokenStore, error) {
 
 	legacyPath := strings.TrimSpace(options.LegacyPath)
 	if legacyPath == "" && strings.TrimSpace(options.FilePath) == "" {
-		// Default (production) construction: migrate from the conventional path.
 		legacyPath, err = ResolveTokenStorePath(options.Env)
 		if err != nil {
 			return nil, err
@@ -139,12 +113,10 @@ func NewTokenStore(options TokenStoreOptions) (*TokenStore, error) {
 	return store, nil
 }
 
-// FilePath returns the resolved unified store path.
 func (store *TokenStore) FilePath() string {
 	return store.store.FilePath()
 }
 
-// Save persists the token for a server, replacing any existing entry.
 func (store *TokenStore) Save(serverName string, token StoredToken) error {
 	key, err := mcpKey(serverName)
 	if err != nil {
@@ -153,9 +125,6 @@ func (store *TokenStore) Save(serverName string, token StoredToken) error {
 	return store.store.Save(key, storedToOAuth(token))
 }
 
-// SaveForServer persists a token under the server's target identity. Identity
-// binding prevents a project config with the same server name from reusing a
-// token issued for a different MCP endpoint.
 func (store *TokenStore) SaveForServer(server Server, token StoredToken) error {
 	key, err := mcpIdentityKey(server)
 	if err != nil {
@@ -164,8 +133,6 @@ func (store *TokenStore) SaveForServer(server Server, token StoredToken) error {
 	return store.store.Save(key, storedToOAuth(token))
 }
 
-// Load returns the stored token for a server. The second return value is false
-// when no token has been stored for the server.
 func (store *TokenStore) Load(serverName string) (StoredToken, bool, error) {
 	key, err := mcpKey(serverName)
 	if err != nil {
@@ -178,8 +145,6 @@ func (store *TokenStore) Load(serverName string) (StoredToken, bool, error) {
 	return tokenToStored(token), true, nil
 }
 
-// LoadForServer returns the token matching the server's target identity. Legacy
-// name-only tokens are migrated only for servers untouched by project config.
 func (store *TokenStore) LoadForServer(server Server) (StoredToken, bool, error) {
 	key, err := mcpIdentityKey(server)
 	if err != nil {
@@ -202,8 +167,6 @@ func (store *TokenStore) LoadForServer(server Server) (StoredToken, bool, error)
 	return legacy, true, nil
 }
 
-// Delete removes the stored token for a server. It reports whether an entry was
-// present before deletion.
 func (store *TokenStore) Delete(serverName string) (bool, error) {
 	key, err := mcpKey(serverName)
 	if err != nil {
@@ -212,8 +175,6 @@ func (store *TokenStore) Delete(serverName string) (bool, error) {
 	return store.store.Delete(key)
 }
 
-// DeleteForServerName removes both legacy name-only and identity-bound tokens
-// for a server name.
 func (store *TokenStore) DeleteForServerName(serverName string) (bool, error) {
 	name := strings.TrimSpace(serverName)
 	if err := ValidateServerName(name); err != nil {
@@ -242,8 +203,6 @@ func (store *TokenStore) DeleteForServerName(serverName string) (bool, error) {
 	return removed, nil
 }
 
-// Status returns a redaction-safe summary of every stored MCP token, sorted by
-// server name. It never includes the token material.
 func (store *TokenStore) Status() ([]TokenStatus, error) {
 	statuses, err := store.store.Status(oauth.KeyPrefixMCP)
 	if err != nil {
@@ -266,15 +225,8 @@ func (store *TokenStore) Status() ([]TokenStatus, error) {
 	return out, nil
 }
 
-// migrateLegacy imports tokens from a legacy mcp-oauth-tokens.json into the
-// unified store (under "mcp:" keys), then renames the legacy file to a
-// ".migrated" backup. It is non-destructive and idempotent: a newer unified
-// entry is never overwritten, a missing/unreadable/foreign-schema legacy file is
-// left untouched, and the rename ensures it is imported at most once.
 func (store *TokenStore) migrateLegacy(legacyPath string) error {
 	legacyPath = filepath.Clean(legacyPath)
-	// FilePath() is an absolute path; resolve a relative LegacyPath so the
-	// same-file guard can't be bypassed by a relative spelling of the same file.
 	if !filepath.IsAbs(legacyPath) {
 		abs, err := filepath.Abs(legacyPath)
 		if err != nil {
@@ -283,7 +235,7 @@ func (store *TokenStore) migrateLegacy(legacyPath string) error {
 		legacyPath = filepath.Clean(abs)
 	}
 	if legacyPath == store.store.FilePath() {
-		return nil // legacy and unified resolve to the same file; nothing to migrate
+		return nil
 	}
 	data, err := os.ReadFile(legacyPath)
 	if err != nil {
@@ -294,33 +246,29 @@ func (store *TokenStore) migrateLegacy(legacyPath string) error {
 	}
 	var legacy tokenFile
 	if err := json.Unmarshal(data, &legacy); err != nil {
-		return nil // unreadable legacy file: leave it in place, don't block startup
+		return nil
 	}
 	if legacy.SchemaVersion != tokenStoreSchemaVersion {
-		return nil // unknown legacy schema: leave it untouched
+		return nil
 	}
 	for serverName, token := range legacy.Tokens {
 		key, err := mcpKey(serverName)
 		if err != nil {
-			continue // a name that cannot form a valid unified key is skipped
+			continue
 		}
 		if _, ok, loadErr := store.store.Load(key); loadErr == nil && ok {
-			continue // a unified entry already exists; never overwrite
+			continue
 		}
 		if err := store.store.Save(key, storedToOAuth(token)); err != nil {
 			return err
 		}
 	}
-	// A concurrent migrator may have already renamed the legacy file; treat a
-	// "source is gone" rename as success so the server isn't wrongly dropped on
-	// startup just because it lost the cleanup race (the tokens migrated fine) (M8).
 	if err := os.Rename(legacyPath, legacyPath+".migrated"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
-// mcpKey builds and validates the unified store key for an MCP server token.
 func mcpKey(serverName string) (string, error) {
 	name := strings.TrimSpace(serverName)
 	if err := ValidateServerName(name); err != nil {
@@ -385,8 +333,6 @@ func isMCPServerIdentity(value string) bool {
 	return value != ""
 }
 
-// storedToOAuth converts an MCP StoredToken to the shared oauth.Token (the
-// inverse of tokenToStored). MCP never sets the oauth Account field.
 func storedToOAuth(s StoredToken) oauth.Token {
 	return oauth.Token{
 		AccessToken:  s.AccessToken,
@@ -397,8 +343,6 @@ func storedToOAuth(s StoredToken) oauth.Token {
 	}
 }
 
-// FormatTokenStatuses renders a human-readable status table without leaking any
-// token material.
 func FormatTokenStatuses(statuses []TokenStatus) string {
 	if len(statuses) == 0 {
 		return "No MCP OAuth tokens are stored."

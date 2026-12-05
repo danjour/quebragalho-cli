@@ -1,15 +1,5 @@
 package mcp
 
-// A tools/call that a server may already have received is never sent again;
-// the model gets the failure. A 429 says the server did not process it, so
-// that call is sent again after Retry-After, within the attempt limit.
-// Esc stops a redial, /mcp never waits for a reconnect, and expanded ${VAR}
-// values of 8 or more characters are redacted from error and status text,
-// never from a successful result. A server must name its protocolVersion, a
-// reason shows a ${VAR} reference as written, a closed runtime starts
-// nothing, Skipped can be read while /mcp reconnects, and a deleted approval
-// stays deleted.
-
 import (
 	"bufio"
 	"context"
@@ -32,8 +22,6 @@ func acceptanceStateLines(state, name string) int {
 	return strings.Count(string(data), "\n")
 }
 
-// The server fails the first tools/call after reading it; every later call
-// gets "ok".
 func TestAcceptanceMCPCallDeliveredToAnHTTPServerIsNeverResent(t *testing.T) {
 	failures := []struct {
 		name string
@@ -140,7 +128,6 @@ func TestAcceptanceMCPCallAlwaysRefusedWith429StopsAtTheAttemptLimit(t *testing.
 	}
 }
 
-// The /mcp panel reads Status while a reconnect dials; it never waits for it.
 func TestAcceptanceMCPStatusNeverWaitsForAReconnect(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "10000")
@@ -192,8 +179,6 @@ func TestAcceptanceMCPStatusNeverWaitsForAReconnect(t *testing.T) {
 	}
 }
 
-// acceptanceCallWithEsc runs a tool the way a turn does and presses Esc
-// (cancels the turn's context) after esc; it returns how long the call took.
 func acceptanceCallWithEsc(t *testing.T, registry *tools.Registry, name string, esc time.Duration) (tools.Result, time.Duration) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -214,12 +199,6 @@ func acceptanceCallWithEsc(t *testing.T, registry *tools.Registry, name string, 
 	}
 }
 
-// Esc stops a redial inside a call: the wait between attempts, a dial that
-// hangs, and a Retry-After wait. The redial may start in the call that saw
-// the failure or at the next use, so the first two cases press Esc on two
-// calls; a 429 is sent again inside the same call. Esc comes at 1.5s for the
-// wait between attempts so it lands inside a wait of seconds: a wait that
-// ignores Esc then overruns the slack.
 func TestAcceptanceMCPEscStopsTheRedial(t *testing.T) {
 	const slack = time.Second
 	for _, redial := range []struct {
@@ -310,8 +289,6 @@ func TestAcceptanceMCPCallDeliveredToAStdioServerIsNeverResent(t *testing.T) {
 	}
 }
 
-// The server echoes the header it got in its initialize error, so each
-// reason carries the expanded value unless qg redacts it.
 func TestAcceptanceMCPRedactionStartsAtEightCharacters(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_SEVEN", "q7q7q7q")
@@ -433,7 +410,6 @@ func TestAcceptanceMCPReconnectAfterCloseStartsNothing(t *testing.T) {
 	}
 }
 
-// Fails under -race when Skipped reads the list Reconnect rewrites.
 func TestAcceptanceMCPSkippedIsSafeWhileReconnecting(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newAcceptanceHTTPServer(t, func(_ *acceptanceHTTPServer, message rpcMessage, w http.ResponseWriter, _ *http.Request) bool {
@@ -468,8 +444,6 @@ func TestAcceptanceMCPSkippedIsSafeWhileReconnecting(t *testing.T) {
 	}
 }
 
-// Deleting the approvals file revokes every approval, even while a session
-// holds the store open and approves another server.
 func TestAcceptanceMCPDeletedApprovalStaysDeleted(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	first := ProjectApproval{ProjectRoot: "/work/repo", ServerName: "a", Identity: "identity-a"}
@@ -481,9 +455,6 @@ func TestAcceptanceMCPDeletedApprovalStaysDeleted(t *testing.T) {
 	if err := session.Approve(first); err != nil {
 		t.Fatalf("Approve(a) error = %v", err)
 	}
-	// The path comes from the same product function the store uses, so the
-	// test deletes the live file on every platform (LOCALAPPDATA on Windows,
-	// XDG_STATE_HOME elsewhere) instead of assuming the XDG layout.
 	approvalsPath, err := projectApprovalsPath()
 	if err != nil {
 		t.Fatalf("projectApprovalsPath() error = %v", err)
@@ -507,11 +478,6 @@ func TestAcceptanceMCPDeletedApprovalStaysDeleted(t *testing.T) {
 	}
 }
 
-// TestAcceptanceExitingHelperProcess is not a test: it is a stdio MCP server
-// and returns at once unless spawned with QG_ACCEPT_HELPER_MODE. Each start
-// appends to <state>/starts and each tools/call it reads to
-// <state>/executions. The first process exits right after reading a
-// tools/call, without answering; later processes answer "ok".
 func TestAcceptanceExitingHelperProcess(t *testing.T) {
 	if os.Getenv(acceptanceHelperModeEnv) == "" {
 		return
