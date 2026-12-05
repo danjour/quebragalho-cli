@@ -7,7 +7,7 @@ DEADCODE_VERSION := v0.46.0
 GOLANGCI_LINT_VERSION := v2.12.2
 GOVULNCHECK_VERSION := v1.3.0
 
-.PHONY: build release test vet fmt fmt-check lint lint-static deadcode vulncheck vulncheck-windows help
+.PHONY: build release test vet fmt fmt-check lint lint-static deadcode vulncheck vulncheck-windows diff-check help
 
 # Build the main CLI binary into ./qg plus its real on-disk alias ./quebragalho
 # (same bytes; the CLI is argv0-agnostic, so the alias needs no wrapper).
@@ -53,6 +53,18 @@ fmt-check:
 # Lint = formatting check + vet (no extra tooling required).
 lint: fmt-check vet
 
+# Diff hygiene: fail on whitespace errors. Plain `make diff-check` covers the
+# working tree (staged and unstaged), the AGENTS.md hard requirement. With
+# BASE set it covers the stacked diff against the base instead, so a clean
+# checkout still validates PR/push content: make diff-check BASE=origin/main.
+# CI passes the PR base (or the pre-push commit on push) the same way.
+diff-check:
+ifdef BASE
+	git diff --check $(BASE) HEAD
+else
+	git diff --check
+endif
+
 # Versioned tools select the toolchain from their own modules when invoked with
 # package@version. Read this module's go directive directly, without invoking
 # the possibly stale Go toolchain or consulting a multi-module GOWORK. git grep
@@ -76,4 +88,4 @@ vulncheck-windows:
 	GOOS=windows "$(CURDIR)/.cache/gobin/govulncheck" ./...
 
 help:
-	@echo "Targets: build (default; qg + quebragalho), release (cross archives + checksums), test, vet, fmt, fmt-check, lint, lint-static, deadcode, vulncheck, vulncheck-windows"
+	@echo "Targets: build (default; qg + quebragalho), release (cross archives + checksums), test, vet, fmt, fmt-check, lint, lint-static, deadcode, vulncheck, vulncheck-windows, diff-check"
