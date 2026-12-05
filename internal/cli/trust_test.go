@@ -11,13 +11,10 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
-// trustDeps builds a test appDeps whose getwd returns a fixed directory, so the
-// trust command can be exercised without touching the real cwd.
 func trustDeps(cwd string) appDeps {
 	return appDeps{getwd: func() (string, error) { return cwd, nil }}
 }
 
-// TestRunTrustAddThenList proves `trust` trusts the cwd and `trust list` shows it.
 func TestRunTrustAddThenList(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -39,10 +36,6 @@ func TestRunTrustAddThenList(t *testing.T) {
 		t.Fatalf("cwd should be trusted after `trust`")
 	}
 
-	// The store canonicalizes with filepath.EvalSymlinks, so `list` prints the
-	// resolved path. On platforms where the temp dir is a symlink (macOS /var) or a
-	// Windows 8.3 short name (RUNNER~1 -> runneradmin), that differs from the raw
-	// cwd; compare against the same canonical form the store records.
 	wantListed := cwd
 	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 		wantListed = resolved
@@ -58,11 +51,6 @@ func TestRunTrustAddThenList(t *testing.T) {
 	}
 }
 
-// TestRunTrustListShowsCanonicalPath executes the canonical-path behavior that broke
-// TestRunTrustAddThenList on the Windows runner (an 8.3 short name expanded by
-// EvalSymlinks). It uses a symlinked cwd -- the portable, Linux-runnable analogue of
-// that divergence -- and proves `trust list` prints the resolved path the store
-// records, never the raw pre-resolution path.
 func TestRunTrustListShowsCanonicalPath(t *testing.T) {
 	setTrustConfigRoot(t)
 	realDir := t.TempDir()
@@ -95,8 +83,6 @@ func TestRunTrustListShowsCanonicalPath(t *testing.T) {
 	}
 }
 
-// TestRunTrustRemoveCurrentDir proves `trust remove` (no arg) untrusts the cwd and
-// `trust list` then reports none.
 func TestRunTrustRemoveCurrentDir(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -132,13 +118,8 @@ func TestRunTrustRemoveCurrentDir(t *testing.T) {
 	}
 }
 
-// TestRunTrustRemoveNamedPathNonCanonical proves `trust remove <path>` untrusts a
-// specific path, and that a non-canonical argument (a trailing slash) still matches
-// the stored normalized entry.
 func TestRunTrustRemoveNamedPathNonCanonical(t *testing.T) {
 	setTrustConfigRoot(t)
-	// The cwd is a different directory than the one we trust-and-remove, so this
-	// exercises the named-path branch, not the bare-cwd branch.
 	cwd := t.TempDir()
 	target := t.TempDir()
 	deps := trustDeps(cwd)
@@ -151,8 +132,6 @@ func TestRunTrustRemoveNamedPathNonCanonical(t *testing.T) {
 		t.Fatalf("target should be trusted before remove (trusted=%v err=%v)", trusted, err)
 	}
 
-	// Pass the target with a trailing slash: normalization must still match the
-	// stored canonical entry.
 	var out, errBuf bytes.Buffer
 	if code := runTrust([]string{"remove", target + "/"}, &out, &errBuf, deps); code != exitSuccess {
 		t.Fatalf("trust remove <path> returned %d, want %d; stderr=%q", code, exitSuccess, errBuf.String())
@@ -167,8 +146,6 @@ func TestRunTrustRemoveNamedPathNonCanonical(t *testing.T) {
 	}
 }
 
-// TestRunTrustUnknownSubcommand proves an unknown subcommand returns exit code 2 and
-// writes usage to stderr (not stdout).
 func TestRunTrustUnknownSubcommand(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := trustDeps(t.TempDir())
@@ -188,8 +165,6 @@ func TestRunTrustUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// TestRunTrustRemoveTooManyArgs proves `trust remove a b` (more than one path) is a
-// usage error: exit code 2, usage on stderr, nothing on stdout, and no store change.
 func TestRunTrustRemoveTooManyArgs(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := trustDeps(t.TempDir())
@@ -206,9 +181,6 @@ func TestRunTrustRemoveTooManyArgs(t *testing.T) {
 	}
 }
 
-// TestTrustListJSON proves `trust list --json` emits {"roots": [...]} and
-// {"roots": []} for an empty store. Unknown positionals and flags are usage
-// errors that write nothing to stdout.
 func TestTrustListJSON(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -270,10 +242,6 @@ func TestTrustListJSON(t *testing.T) {
 	}
 }
 
-// TestTrustRemoveJSONFlagPosition proves `trust remove --json` accepts the flag
-// both before and after the path, echoes the normalized path (the same entry
-// `trust list` shows), and reports whether the path was actually listed
-// (removed false for a never-trusted path, and "." resolves to the cwd).
 func TestTrustRemoveJSONFlagPosition(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -327,8 +295,6 @@ func TestTrustRemoveJSONFlagPosition(t *testing.T) {
 		})
 	}
 
-	// "." resolves against the process cwd like any other relative path; the
-	// payload still echoes the normalized form.
 	t.Run("dot echoes normalized", func(t *testing.T) {
 		want := normalize(".")
 		var out, errBuf bytes.Buffer
@@ -371,9 +337,6 @@ func TestTrustRemoveJSONFlagPosition(t *testing.T) {
 	}
 }
 
-// TestRunTrustHelp proves the -h / --help / help subcommands print usage to stdout,
-// nothing to stderr, and return success, matching the other CLI help entrypoints
-// (unknown subcommands, by contrast, write to stderr with the usage exit code).
 func TestRunTrustHelp(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := trustDeps(t.TempDir())

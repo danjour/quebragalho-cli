@@ -12,9 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-// presenceHeldExecChild holds the session presence lease from a separate
-// process until it is killed. Returns a cancel function for defer and the
-// child's pid (read from the readiness file the child writes).
 func presenceHeldExecChild(t *testing.T, root, sessionID string) (cancel func(), pid int) {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "child-ready")
@@ -52,9 +49,6 @@ func presenceHeldExecChild(t *testing.T, root, sessionID string) (cancel func(),
 	}, pid
 }
 
-// TestExecResumePresenceChildHelper is the child half of the presence tests:
-// it holds the lease until killed. It is never run directly by the test suite
-// (guarded by the env gate).
 func TestExecResumePresenceChildHelper(t *testing.T) {
 	if os.Getenv("QG_TEST_EXEC_LOCK_CHILD") != "1" {
 		t.Skip("child helper")
@@ -71,14 +65,9 @@ func TestExecResumePresenceChildHelper(t *testing.T) {
 	if err := os.WriteFile(ready, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		t.Fatalf("child ready: %v", err)
 	}
-	time.Sleep(60 * time.Second) // hold until killed
+	time.Sleep(60 * time.Second)
 }
 
-// TestExecResumePresenceHeldRefuses spawns a child holding the session
-// presence lease and proves `qg exec --resume` refuses that session in pt-BR,
-// whether the id was passed explicitly or resolved as the latest resumable.
-// The holder is a child process: an in-process acquire would share the lease
-// registry by design (same process, same owner).
 func TestExecResumePresenceHeldRefuses(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)

@@ -1,11 +1,5 @@
 package cli
 
-// Distribution command handlers: `qg skill {add,info,remove}`,
-// `qg plugin {add,remove}`, and `qg tools {make,list}`. These wire the
-// install/scaffold logic in internal/skills, internal/plugins, and
-// internal/tools into the CLI. List for skills/plugins reuses the existing
-// listing handlers (runSkillsList / runPlugins list).
-
 import (
 	"context"
 	"errors"
@@ -21,13 +15,11 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// distributionAddOptions are the flags shared by `skill add` / `plugin add`.
 type distributionAddOptions struct {
 	force bool
 	json  bool
 }
 
-// parseDistributionAddArgs splits a positional source from the add flags.
 func parseDistributionAddArgs(args []string, label string) (string, distributionAddOptions, bool, error) {
 	options := distributionAddOptions{}
 	source := ""
@@ -51,8 +43,6 @@ func parseDistributionAddArgs(args []string, label string) (string, distribution
 	}
 	return source, options, false, nil
 }
-
-// --- skill add / info / remove ---
 
 func runSkillAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) int {
 	source, options, help, err := parseDistributionAddArgs(args, "skill")
@@ -119,7 +109,6 @@ func runSkillInfo(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	if name == "" {
 		return writeExecUsageError(stderr, "usage: qg skill info <name> [--json]")
 	}
-	// Resolve across primary + ~/.agents/skills; lock metadata only from primary.
 	info, ok := skills.InfoFromRoots(dir, skills.GlobalRoots(dir), name)
 	if !ok {
 		return writeAppError(stderr, fmt.Sprintf("skill %q não encontrada", name), exitUsage)
@@ -177,8 +166,6 @@ func runSkillRemove(args []string, dir string, stdout io.Writer, stderr io.Write
 	}
 	return exitSuccess
 }
-
-// --- plugin add / remove ---
 
 func runPluginAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) int {
 	source, options, help, err := parseDistributionAddArgs(args, "plugin")
@@ -371,8 +358,6 @@ func pluginLoadOptions(deps appDeps, cwd string, userOnly bool) plugins.LoadOpti
 	return opts
 }
 
-// --- tools make / list ---
-
 func runTools(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
 		return writeExecUsageError(stderr, "subcomando tools obrigatório. Use `qg tools make <name>` ou `qg tools list`.")
@@ -493,8 +478,6 @@ func runToolsList(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return writeAppError(stderr, "não foi possível localizar a pasta de ferramentas", exitCrash)
 	}
 
-	// Scaffolded tools are plugins, so list them through the plugin loader scoped
-	// to the toolbox dir, then surface their tool extensions.
 	result, err := plugins.Load(plugins.LoadOptions{Roots: []plugins.Root{{Source: plugins.SourceUser, Path: dir}}})
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -516,7 +499,6 @@ func runToolsList(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	return exitSuccess
 }
 
-// toolboxItem is a flattened view of a plugin tool for `tools list`.
 type toolboxItem struct {
 	Plugin      string `json:"plugin"`
 	Name        string `json:"name"`
@@ -570,9 +552,6 @@ func formatToolboxList(items []toolboxItem, diagnostics []plugins.Diagnostic, di
 	return strings.Join(lines, "\n")
 }
 
-// formatToolboxDiagnostics renders loader diagnostics the same way the plugins
-// listing does, so a broken toolbox plugin surfaces a warning instead of
-// silently vanishing from the listing.
 func formatToolboxDiagnostics(diagnostics []plugins.Diagnostic) []string {
 	if len(diagnostics) == 0 {
 		return nil
@@ -585,8 +564,6 @@ func formatToolboxDiagnostics(diagnostics []plugins.Diagnostic) []string {
 	return lines
 }
 
-// parseNameCommandArgs parses a single positional name plus an optional --json
-// flag for the info/remove style commands.
 func parseNameCommandArgs(args []string, label string) (string, bool, bool, error) {
 	name := ""
 	asJSON := false
@@ -609,8 +586,6 @@ func parseNameCommandArgs(args []string, label string) (string, bool, bool, erro
 	return name, asJSON, false, nil
 }
 
-// shortHash trims a "sha256:<hex>" fingerprint to a readable prefix for status
-// lines while leaving the algorithm tag intact.
 func shortHash(hash string) string {
 	if hash == "" {
 		return "(none)"

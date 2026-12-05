@@ -34,12 +34,6 @@ type mcpWritableConfig struct {
 
 var lockMCPConfigFile = config.LockFile
 
-// projectMCPConfigExists reports whether the workspace's project ./.qg/config.json
-// declares any MCP servers, so the trust notice fires only when project MCP config was
-// actually skipped (mirroring projectHooksFileExists / projectPluginsDirExists). A
-// missing or unparseable file, or one that declares no servers, returns false: there
-// is nothing to notice about. This only reads the file; it never spawns a server, so
-// it is safe to call on an untrusted workspace.
 func projectMCPConfigExists(workspaceRoot string) bool {
 	if workspaceRoot == "" {
 		return false
@@ -71,10 +65,6 @@ func runMCPAdd(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
 	}
-	// This edits the same user config document the config package mutates, with
-	// the same read-modify-write + rename shape, so it takes the same
-	// cross-process lock. Without it, an MCP config edit racing a provider or
-	// preference write would silently drop whichever landed first (issue #832).
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -84,9 +74,6 @@ func runMCPAdd(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		if released {
 			return
 		}
-		// A failed release leaves the lock held for the rest of the process, so
-		// exiting success here would claim a state the next config write cannot
-		// reproduce. It must not mask a failure this command already reported.
 		if releaseErr := unlock(); releaseErr != nil && exitCode == exitSuccess {
 			exitCode = writeAppError(stderr, redaction.ErrorMessage(releaseErr, redaction.Options{}), exitCrash)
 		}
@@ -161,10 +148,6 @@ func runMCPRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
 	}
-	// This edits the same user config document the config package mutates, with
-	// the same read-modify-write + rename shape, so it takes the same
-	// cross-process lock. Without it, an MCP config edit racing a provider or
-	// preference write would silently drop whichever landed first (issue #832).
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -174,9 +157,6 @@ func runMCPRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		if released {
 			return
 		}
-		// A failed release leaves the lock held for the rest of the process, so
-		// exiting success here would claim a state the next config write cannot
-		// reproduce. It must not mask a failure this command already reported.
 		if releaseErr := unlock(); releaseErr != nil && exitCode == exitSuccess {
 			exitCode = writeAppError(stderr, redaction.ErrorMessage(releaseErr, redaction.Options{}), exitCrash)
 		}
@@ -247,10 +227,6 @@ func runMCPToggle(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
 	}
-	// This edits the same user config document the config package mutates, with
-	// the same read-modify-write + rename shape, so it takes the same
-	// cross-process lock. Without it, an MCP config edit racing a provider or
-	// preference write would silently drop whichever landed first (issue #832).
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -260,9 +236,6 @@ func runMCPToggle(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		if released {
 			return
 		}
-		// A failed release leaves the lock held for the rest of the process, so
-		// exiting success here would claim a state the next config write cannot
-		// reproduce. It must not mask a failure this command already reported.
 		if releaseErr := unlock(); releaseErr != nil && exitCode == exitSuccess {
 			exitCode = writeAppError(stderr, redaction.ErrorMessage(releaseErr, redaction.Options{}), exitCrash)
 		}
@@ -341,10 +314,6 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
 	}
-	// `mcp check` connects to (spawns) the named server below to enumerate its tools,
-	// so it is a spawn site: gate the project layer behind the trust check (fail-closed)
-	// so a cloned repo cannot have `qg mcp check <its-server>` run its command. No
-	// --worktree reassignment on this command path, so trustRoot == cwd.
 	mcpExcludeProject, trustCheckErrored := resolveTrust(cwd)
 	cfg, err := deps.resolveMCPConfig(cwd, mcpExcludeProject)
 	if err != nil {
@@ -352,10 +321,6 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	}
 	raw, ok := cfg.Servers[serverName]
 	if !ok {
-		// The server may be missing because the project layer was gated out in an
-		// untrusted workspace; emit the same one-line notice the other spawn sites use so
-		// a dropped project server reads as "run qg trust", not a bare miss. The notice
-		// self-gates: it stays silent unless a project MCP config was actually excluded.
 		emitTrustNotice(stderr, trustSkip{
 			excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(cwd),
 			trustCheckErrored:     trustCheckErrored,
@@ -365,8 +330,6 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	if raw.Disabled {
 		return writeAppError(stderr, fmt.Sprintf("Servidor MCP %q está desativado", serverName), exitCrash)
 	}
-	// The approval gate lives in RegisterTools below: an unapproved project
-	// server is refused there with the approve command as the reason.
 	if _, missing, _ := mcp.ExpandServerEnv(raw); len(missing) > 0 {
 		message := fmt.Sprintf("Servidor MCP %s não está acessível: %s", serverName, mcp.MissingEnvError(serverName, missing))
 		if options.json {
@@ -395,10 +358,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	mcpRuntime, err := deps.registerMCPTools(ctx, registry, scoped, mcp.RegisterOptions{
 		PermissionStore: store,
 		Autonomy:        mcp.AutonomyLow,
-		// The check spawns the named server, so it goes through the same
-		// trust + project-approval gate as every other spawn site: an
-		// unapproved project server is refused here, not connected.
-		ProjectRoot: cwd,
+		ProjectRoot:     cwd,
 	})
 	if err != nil {
 		closeMCPRuntime(stderr, mcpRuntime)
@@ -406,12 +366,6 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	}
 	defer closeMCPRuntime(stderr, mcpRuntime)
 
-	// A connect failure does not come back as err. RegisterTools is deliberately
-	// best-effort so one unreachable server cannot stop QG launching: it records
-	// the failure on the runtime and returns nil. That is right for startup and
-	// wrong to ignore here, because this is the command a user runs precisely when
-	// a server is misbehaving, and reporting "acessível" for a server that never
-	// started sends them looking somewhere else.
 	for _, skipped := range mcpRuntime.Skipped() {
 		if skipped.Name != serverName {
 			continue
@@ -457,12 +411,6 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 	return exitSuccess
 }
 
-// runMCPApprove records the one-time user approval of a project-layer MCP
-// server for the current project. The approval binds the approved server
-// target (identity): editing the target requires approving again. Approving
-// is an explicit user gesture, so it works in untrusted workspaces too — the
-// trust gate still excludes the project layer until the workspace is trusted,
-// approval is necessary but not sufficient.
 func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	confirmYes := false
 	positional := []string{}
@@ -495,8 +443,6 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
 	}
-	// Include the project layer: approval is about a project server, and the
-	// workspace may be untrusted (the trust gate still applies at use time).
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -514,9 +460,6 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		}
 		return exitSuccess
 	}
-	// The gate approves the configured target, so approve the same literal
-	// values: identities are computed on the unexpanded config, keeping
-	// approvals stable across environment rotation.
 	scoped := config.MCPConfig{Servers: map[string]config.MCPServerConfig{serverName: raw}}
 	servers, err := mcp.NormalizeConfig(scoped)
 	if err != nil {
@@ -561,12 +504,6 @@ Sem --yes, pede confirmação no terminal.
 	return exitSuccess
 }
 
-// mcpApprovePromptDetails renders the exact target being approved: command
-// and args, URL, env with names and values, header names, and the timeout and
-// tool filters the project sets. Only values that look like secrets are
-// masked: names carrying KEY, TOKEN, SECRET, PASSWORD, AUTH or CREDENTIAL,
-// for env vars and --flag=value args alike. Everything else shows literally,
-// so the approver sees what they are binding.
 func mcpApprovePromptDetails(server config.MCPServerConfig) string {
 	var lines []string
 	if strings.TrimSpace(server.Command) != "" {
@@ -619,8 +556,6 @@ func mcpApprovePromptDetails(server config.MCPServerConfig) string {
 	return "\n" + strings.Join(lines, "\n")
 }
 
-// looksLikeMCPSecretName reports whether an env var name carries a secret by
-// naming: KEY, TOKEN, SECRET, PASSWORD, AUTH or CREDENTIAL.
 func looksLikeMCPSecretName(name string) bool {
 	upper := strings.ToUpper(name)
 	for _, marker := range []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH", "CREDENTIAL"} {
@@ -631,8 +566,6 @@ func looksLikeMCPSecretName(name string) bool {
 	return false
 }
 
-// maskMCPApproveArg masks the value of --flag=value args whose flag looks
-// like a secret, keeping the flag name visible. The markers match env names.
 func maskMCPApproveArg(arg string) string {
 	name, _, ok := strings.Cut(arg, "=")
 	if !ok || !strings.HasPrefix(name, "--") {
@@ -644,13 +577,10 @@ func maskMCPApproveArg(arg string) string {
 	return arg
 }
 
-// formatApproveTimeout renders a millisecond timeout for the approval prompt.
 func formatApproveTimeout(millis int) string {
 	return fmt.Sprintf("%dms", millis)
 }
 
-// stdinIsTTY reports whether input reads from an interactive terminal.
-// Anything else (pipes, test buffers, closed stdin) is not confirmable.
 func stdinIsTTY(stdin io.Reader) bool {
 	file, ok := stdin.(*os.File)
 	if !ok {
@@ -659,8 +589,6 @@ func stdinIsTTY(stdin io.Reader) bool {
 	return term.IsTerminal(int(file.Fd()))
 }
 
-// readMCPApproveAnswer reads one confirmation line, tolerating a closed or
-// failing stdin as a refusal.
 func readMCPApproveAnswer(stdin io.Reader) (string, error) {
 	if stdin == nil {
 		return "", fmt.Errorf("no stdin")
@@ -1089,10 +1017,6 @@ func (cfg *mcpWritableConfig) setServerDisabled(name string, disabled bool) (boo
 		case legacyFound:
 			raw = legacyRaw
 		case config.IsDefaultMCPServer(name):
-			// A built-in default server isn't written to the file until the user
-			// overrides it. Treat it as present with an empty base so disabling it
-			// writes a minimal {"disabled":true} entry that merges over the default —
-			// letting `qg mcp disable <default>` work even though it lives in code.
 			raw = nil
 		default:
 			return false, false, nil

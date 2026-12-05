@@ -10,7 +10,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-// Erros de flags do TUI raiz falam português sem perder a flag literal.
 func TestPTBRRootFlagErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -43,7 +42,6 @@ func TestPTBRRootFlagErrors(t *testing.T) {
 	}
 }
 
-// Erros de flags do qg search falam português sem perder a flag literal.
 func TestPTBRSearchFlagErrors(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

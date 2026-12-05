@@ -54,13 +54,6 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	// SetActiveProvider only ever matches profiles persisted in config.json
-	// (see config.ProviderPersisted), but a provider can be visible in
-	// `qg providers list`/the TUI picker purely because Resolve()
-	// synthesized it in-memory from an ambient env var (e.g. OPENAI_API_KEY)
-	// without ever writing a row to disk. Without this check, switching to
-	// that provider by name always fails with a confusing "not found" even
-	// though it is genuinely usable this session (issue #707).
 	persisted, err := config.ProviderPersisted(configPath, options.name)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
@@ -82,7 +75,6 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 			"configPath":     configPath,
 		}
 		if override != "" {
-			// A JSON consumer must not read this as an effective switch either.
 			payload["effectiveProvider"] = override
 			payload["overriddenByEnv"] = config.ActiveProviderEnv
 		}
@@ -102,13 +94,6 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 	return exitSuccess
 }
 
-// activeProviderEnvOverride returns the QG_PROVIDER value when it is set and
-// names a DIFFERENT provider than the one just selected, meaning the saved
-// `providers use` selection will NOT be the effective active provider until the
-// env var is unset. applyEnv (resolver.go) makes QG_PROVIDER win over
-// config.json unconditionally, so reporting the write as a plain success reads as
-// a switch that silently has no effect (issue #721). Empty when nothing overrides
-// (including when getenv is nil, e.g. a test that did not inject the environment).
 func activeProviderEnvOverride(getenv func(string) string, selected string) string {
 	if getenv == nil {
 		return ""
@@ -380,9 +365,6 @@ func parseProviderNamesArgs(args []string, want int, usage string) (providerName
 	return options, false, nil
 }
 
-// runProvidersRemove deletes a saved provider profile and its stored API key.
-// The OAuth token (if any) is kept — logins outlive profiles so re-adding the
-// provider needs no new browser round-trip; `qg auth logout <name>` removes it.
 func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseProviderNamesArgs(args, 1, "usage: qg providers remove <name>")
 	if err != nil {
@@ -399,13 +381,6 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 	name := options.names[0]
-	// RemoveProvider only ever matches profiles persisted in config.json (see
-	// config.ProviderPersisted), but a provider can be visible in
-	// `qg providers list`/the TUI picker purely because Resolve()
-	// synthesized it in-memory from an ambient env var (e.g. OPENAI_API_KEY)
-	// without ever writing a row to disk. Without this check, deleting that
-	// provider by name always fails with a confusing "not found" even though
-	// it is genuinely visible/usable this session (issue #707).
 	persisted, err := config.ProviderPersisted(configPath, name)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
@@ -419,9 +394,6 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	// Delete the key from the store BESIDE the config being edited — the same
-	// store setup/rename write to — not the default-path store, so a
-	// non-default config path cannot leave the encrypted key behind.
 	keyRemoved, keyErr := removeStoredProviderKeyAt(configPath, name)
 	if options.json {
 		payload := map[string]any{
@@ -431,7 +403,6 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 			"configPath":     configPath,
 		}
 		if keyErr != nil {
-			// A lingering secret must not read as a clean removal.
 			payload["keyError"] = keyErr.Error()
 		}
 		if err := writePrettyJSON(stdout, payload); err != nil {
@@ -463,9 +434,6 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 	return exitSuccess
 }
 
-// removeStoredProviderKeyAt deletes a provider's API key from the credential
-// store co-located with configPath (the store SecureProviderProfile captured
-// it into and RenameProvider migrates within).
 func removeStoredProviderKeyAt(configPath string, provider string) (bool, error) {
 	store, err := config.ProviderKeyStoreAt(filepath.Dir(configPath))
 	if err != nil {
@@ -474,8 +442,6 @@ func removeStoredProviderKeyAt(configPath string, provider string) (bool, error)
 	return store.Delete(provider)
 }
 
-// runProvidersRename renames a saved provider profile, migrating its stored
-// API key and the activeProvider pointer along with it (config.RenameProvider).
 func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseProviderNamesArgs(args, 2, "usage: qg providers rename <old> <new>")
 	if err != nil {
@@ -521,9 +487,6 @@ func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps 
 	return exitSuccess
 }
 
-// providerResolvedByName reports whether name matches a provider in a
-// resolved provider list — used to tell a genuinely unknown name (a typo)
-// apart from a real, env-derived provider that just has no config.json row.
 func providerResolvedByName(providers []config.ProviderProfile, name string) bool {
 	name = strings.TrimSpace(name)
 	for _, provider := range providers {
@@ -534,19 +497,9 @@ func providerResolvedByName(providers []config.ProviderProfile, name string) boo
 	return false
 }
 
-// reportUnpersistedProviderUse handles `qg providers use <name>` for a
-// provider that is not persisted in config.json. If it's not resolvable at
-// all (an unknown/misspelled name), it returns handled=false so the caller
-// falls through to SetActiveProvider's real "not found" error. If it IS
-// resolvable — an env-derived profile (e.g. ambient OPENAI_API_KEY) —
-// SetActiveProvider would only ever fail "not found" against it, so this
-// reports the situation plainly instead of that confusing error (issue
-// #707).
 func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, options providerUseOptions, configPath string) (int, bool) {
 	resolved, exitCode := resolveCommandCenterConfig(stderr, deps)
 	if exitCode != exitSuccess {
-		// resolveCommandCenterConfig already wrote its own error to stderr;
-		// stop here instead of letting the caller try SetActiveProvider too.
 		return exitCode, true
 	}
 	if !providerResolvedByName(resolved.Providers, options.name) {
@@ -573,11 +526,6 @@ func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, option
 	return exitSuccess, true
 }
 
-// reportUnpersistedProviderRemove handles `qg providers remove <name>` for
-// a provider that is not persisted in config.json, mirroring the TUI
-// provider manager's delete handling (internal/tui/provider_manager.go). If
-// name isn't resolvable at all, it returns handled=false so the caller falls
-// through to RemoveProvider's real "not found" error.
 func reportUnpersistedProviderRemove(stdout, stderr io.Writer, deps appDeps, name string, jsonOutput bool, configPath string) (int, bool) {
 	resolved, exitCode := resolveCommandCenterConfig(stderr, deps)
 	if exitCode != exitSuccess {

@@ -13,8 +13,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
 )
 
-// namedModelDir creates a model directory whose base name carries the family
-// signature (how sherpa-onnx distributes models), holding the given files.
 func namedModelDir(t *testing.T, base string, files ...string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), base)
@@ -30,9 +28,6 @@ func namedModelDir(t *testing.T, base string, files ...string) string {
 }
 
 func TestFactoryRollingForBatchModelDir(t *testing.T) {
-	// A batch model directory (no "streaming" in its installed name) with
-	// preferStreaming gets live text through the rolling transcriber — even
-	// with no server manager (the rolling path needs no server).
 	modelDir := namedModelDir(t, "model-nemo-parakeet-tdt-0.6b-v3-int8",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	stt := config.STTConfig{Provider: config.STTProviderLocal, LocalModelPath: modelDir}
@@ -49,8 +44,6 @@ func TestFactoryRollingForBatchModelDir(t *testing.T) {
 	if tr == nil {
 		t.Fatal("expected a rolling transcriber")
 	}
-	// The rolling transcriber streams (an empty stream yields no text and no
-	// error), unlike the batch transcriber's ErrStreamingUnsupported.
 	chunks := make(chan []byte)
 	close(chunks)
 	text, err := tr.StreamTranscribe(context.Background(), chunks, func(string, bool) {})
@@ -66,8 +59,6 @@ func TestFactoryRollingForBatchModelDir(t *testing.T) {
 }
 
 func TestFactoryRollingFileForStreamingModelDir(t *testing.T) {
-	// A streaming model directory must use the rolling file transcriber
-	// (wrapping sherpa-onnx), never a websocket server.
 	modelDir := namedModelDir(t, "model-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	missingBin := filepath.Join(t.TempDir(), "no-such-sherpa-onnx")
@@ -89,8 +80,6 @@ func TestFactoryRollingFileForStreamingModelDir(t *testing.T) {
 	if tr == nil {
 		t.Fatal("expected a rolling transcriber")
 	}
-	// An empty stream proves this is rollingTranscriber ("", nil), NOT a
-	// websocket server transcriber (which dials the server even on empty chunks).
 	chunks := make(chan []byte)
 	close(chunks)
 	text, err := tr.StreamTranscribe(context.Background(), chunks, func(string, bool) {})
@@ -100,8 +89,6 @@ func TestFactoryRollingFileForStreamingModelDir(t *testing.T) {
 	if text != "" {
 		t.Errorf("empty stream text = %q, want \"\"", text)
 	}
-	// Transcribing real audio bytes exercises the underlying sherpa-onnx file
-	// binary (and must fail naming LocalOnlineBinary, not online-websocket-server).
 	_, err = tr.Transcribe(context.Background(), []byte("RIFF\x00\x00\x00\x00WAVE"))
 	if err == nil {
 		t.Fatal("expected missing sherpa-onnx binary to fail Transcribe")
@@ -119,7 +106,6 @@ func TestFactoryRollingFileForStreamingModelDir(t *testing.T) {
 }
 
 func TestFactoryBatchWhenStreamingNotPreferred(t *testing.T) {
-	// preferStreaming false keeps the batch transcriber, even for a local model.
 	modelDir := namedModelDir(t, "model-nemo-parakeet-tdt-0.6b-v3-int8",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	stt := config.STTConfig{Provider: config.STTProviderLocal, LocalModelPath: modelDir}
@@ -143,12 +129,11 @@ func TestFactoryBatchWhenStreamingNotPreferred(t *testing.T) {
 func TestFactoryFallsBackToBatchWhenLocalStreamingNotConfigured(t *testing.T) {
 	t.Setenv("GROQ_API_KEY", "gsk-test")
 	resolved := config.ResolvedConfig{STT: config.STTConfig{
-		Provider: config.STTProviderGroq, // cloud batch
-		// StreamProvider unset → defaults to local, which has no model configured.
+		Provider: config.STTProviderGroq,
 	}}
 	factory := newDictationTranscriberFactory(resolved, "")
 
-	tr, streaming, err := factory(resolved.STT, true) // prefer streaming
+	tr, streaming, err := factory(resolved.STT, true)
 	if err != nil {
 		t.Fatalf("expected batch fallback, got error: %v", err)
 	}
@@ -161,19 +146,15 @@ func TestFactoryFallsBackToBatchWhenLocalStreamingNotConfigured(t *testing.T) {
 }
 
 func TestFactoryCloudProviderIgnoresLeftoverLocalModel(t *testing.T) {
-	// Regression: pick local once (LocalModelPath gets set), then switch to a
-	// cloud batch provider. streamProvider stays unset (defaults to "local"), so
-	// the streaming factory must NOT fire up local rolling on the leftover
-	// path — it should fall back to the cloud batch pipeline the user chose.
 	t.Setenv("GROQ_API_KEY", "gsk-test")
 	stt := config.STTConfig{
-		Provider:       config.STTProviderGroq, // cloud batch, chosen now
-		LocalModelPath: "/leftover/model/dir",  // set by an earlier local selection
+		Provider:       config.STTProviderGroq,
+		LocalModelPath: "/leftover/model/dir",
 	}
 	resolved := config.ResolvedConfig{STT: stt}
 	factory := newDictationTranscriberFactory(resolved, "")
 
-	tr, streaming, err := factory(stt, true) // prefer streaming
+	tr, streaming, err := factory(stt, true)
 	if err != nil {
 		t.Fatalf("expected cloud batch fallback, got error: %v", err)
 	}
@@ -186,7 +167,6 @@ func TestFactoryCloudProviderIgnoresLeftoverLocalModel(t *testing.T) {
 }
 
 func TestFactorySurfacesExplicitCloudStreamingError(t *testing.T) {
-	// Deepgram chosen explicitly but no key resolvable → surface the setup error.
 	resolved := config.ResolvedConfig{STT: config.STTConfig{
 		StreamProvider: config.STTProviderDeepgram,
 	}}
@@ -217,8 +197,6 @@ func TestFactoryLocalBatchSetupErrorWhenNoModel(t *testing.T) {
 }
 
 func TestFactoryBatchModeWithStreamingModelUsesOnlineBinary(t *testing.T) {
-	// Even with preferStreaming=false (e.g. stt.streaming:false or Termux), a
-	// streaming model directory must invoke the online binary, not offline.
 	modelDir := namedModelDir(t, "model-streaming-zipformer-en-kroko-2025-08-06",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	missingOnline := filepath.Join(t.TempDir(), "custom-sherpa-onnx")
@@ -247,8 +225,6 @@ func TestFactoryBatchModeWithStreamingModelUsesOnlineBinary(t *testing.T) {
 }
 
 func TestFactoryRefreshesOnlineBinaryMidSession(t *testing.T) {
-	// Simulates a mid-session /stt-model download updating stt.localOnlineBinary:
-	// the next factory call uses the newly configured binary.
 	modelDir := namedModelDir(t, "model-streaming-zipformer-en-kroko-2025-08-06",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	firstBin := filepath.Join(t.TempDir(), "first-sherpa-onnx")
@@ -274,12 +250,9 @@ func TestFactoryRefreshesOnlineBinaryMidSession(t *testing.T) {
 }
 
 func TestResolveLocalOnlineBinaryCases(t *testing.T) {
-	// Explicit localOnlineBinary wins.
 	if got := resolveLocalOnlineBinary(config.STTConfig{LocalOnlineBinary: "/opt/sherpa-onnx", LocalBinary: "/other/sherpa-onnx-offline"}); got != "/opt/sherpa-onnx" {
 		t.Errorf("explicit = %q, want /opt/sherpa-onnx", got)
 	}
-	// Sibling sherpa-onnx next to an installed sherpa-onnx-offline is discovered
-	// automatically (handles configs written before localOnlineBinary existed).
 	unixDir := t.TempDir()
 	unixOnline := filepath.Join(unixDir, "sherpa-onnx")
 	if err := os.WriteFile(unixOnline, []byte("x"), 0o755); err != nil {
@@ -288,7 +261,6 @@ func TestResolveLocalOnlineBinaryCases(t *testing.T) {
 	if got := resolveLocalOnlineBinary(config.STTConfig{LocalBinary: filepath.Join(unixDir, "sherpa-onnx-offline")}); got != unixOnline {
 		t.Errorf("unix sibling = %q, want %q", got, unixOnline)
 	}
-	// Windows .exe sibling case.
 	winDir := t.TempDir()
 	winOnline := filepath.Join(winDir, "sherpa-onnx.exe")
 	if err := os.WriteFile(winOnline, []byte("x"), 0o755); err != nil {
@@ -297,7 +269,6 @@ func TestResolveLocalOnlineBinaryCases(t *testing.T) {
 	if got := resolveLocalOnlineBinary(config.STTConfig{LocalBinary: filepath.Join(winDir, "sherpa-onnx-offline.exe")}); got != winOnline {
 		t.Errorf("windows sibling = %q, want %q", got, winOnline)
 	}
-	// Empty falls back to PATH default ("sherpa-onnx" via LocalConfig.Online).
 	if got := resolveLocalOnlineBinary(config.STTConfig{}); got != "" {
 		t.Errorf("empty = %q, want \"\"", got)
 	}
@@ -343,7 +314,6 @@ func TestFactoryUsesSherpaCAPIForStreamingAndKeepsRollingForBatch(t *testing.T) 
 		}
 	}
 
-	// Streaming model selects the in-process C API transcriber.
 	streamModel := namedModelDir(t, "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	streamSTT := config.STTConfig{
@@ -359,9 +329,6 @@ func TestFactoryUsesSherpaCAPIForStreamingAndKeepsRollingForBatch(t *testing.T) 
 	chunks := make(chan []byte, 1)
 	chunks <- make([]byte, 1600)
 	close(chunks)
-	// Stub shared library fails dlopen, so StreamTranscribe falls back to the
-	// rolling file path (executing the stub onlineBin, which fails to exec
-	// rather than surfacing a C API error) and remembers the failure in-process.
 	_, serr := tr.StreamTranscribe(context.Background(), chunks, nil)
 	if serr == nil || strings.Contains(serr.Error(), "sherpa-onnx C API") {
 		t.Fatalf("expected fallback file execution error (not C API error), got %v", serr)
@@ -370,8 +337,6 @@ func TestFactoryUsesSherpaCAPIForStreamingAndKeepsRollingForBatch(t *testing.T) 
 		t.Fatalf("CanUseSherpaCAPI after C API failure = %q, want empty (remembered)", got)
 	}
 
-	// Batch model (Parakeet v3) in the exact same environment must keep the
-	// rolling + sherpa-onnx-offline path untouched.
 	batchModel := namedModelDir(t, "model-nemo-parakeet-tdt-0.6b-v3-int8",
 		"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 	batchSTT := config.STTConfig{

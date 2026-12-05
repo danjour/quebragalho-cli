@@ -25,10 +25,7 @@ type setupOptions struct {
 	apiKeyEnv string
 	apiKey    string
 	json      bool
-	// verify runs a live connectivity probe after saving the provider and reports
-	// a specific, fixable error on failure (wrong base URL, bad key, model not
-	// found) — the first-run "paste key -> working" confirmation.
-	verify bool
+	verify    bool
 }
 
 func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -46,11 +43,6 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return writeAppError(stderr, setupUnavailableMessage(), exitUsage)
 	}
 
-	// A QG API key is validated exactly like qg login does (same validator,
-	// same GET /v1/models probe) BEFORE anything is persisted: saving a
-	// rejected key would leave a dead credential in the store and a marker
-	// claiming the provider works. Other providers keep their existing
-	// behavior — their keys have no shared validator.
 	if strings.EqualFold(strings.TrimSpace(options.catalogID), providercatalog.QGID) {
 		if key := strings.TrimSpace(options.apiKey); key != "" {
 			if deps.validateLoginKey == nil {
@@ -86,9 +78,6 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		verified, probeErr := verifySetupProvider(deps, result.Provider)
 		verification = &verified
 		if probeErr != nil {
-			// A failed probe is reported as a specific, fixable provider error — the
-			// profile is already saved, so the message tells the user the one thing to
-			// change and re-run, never a stack trace.
 			if options.json {
 				if err := writePrettyJSON(stdout, setupJSONPayload(result, verification)); err != nil {
 					return exitCrash
@@ -118,30 +107,16 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	return exitSuccess
 }
 
-// setupVerification is the outcome of the optional first-run connectivity probe.
-// Ran distinguishes "the probe ran and passed" (OK) from "no probe was wired so
-// nothing was verified", so a skipped probe is never reported as verified.
 type setupVerification struct {
 	Ran     bool
 	OK      bool
 	Summary string
 }
 
-// verifySetupProvider runs a live connectivity probe against the just-saved
-// provider and classifies any failure into a specific, fixable message. When no
-// probe is wired it reports a skipped (not-run) state rather than success, so it
-// never blocks setup in a context that cannot probe and never claims a provider
-// is verified when nothing was checked.
 func verifySetupProvider(deps appDeps, profile config.ProviderProfile) (setupVerification, error) {
 	if deps.probeProviderHealth == nil {
 		return setupVerification{Ran: false, Summary: "probe unavailable; skipped"}, nil
 	}
-	// Distinguish "no key configured" from "key rejected": probing a remote provider
-	// with no credential yields a generic "the provider rejected the API key", which
-	// misleads a user who simply hasn't exported a key yet. Keyless local providers
-	// (loopback base_url) legitimately need no key, so they still probe. A profile may
-	// carry its key indirectly via APIKeyEnv (the setup result isn't env-resolved yet),
-	// so treat a populated env var as having a credential. (AUDIT-M1)
 	if !profileHasCredential(profile) && !baseURLIsLoopback(profile.BaseURL) {
 		name := strings.TrimSpace(profile.Name)
 		if name == "" {
@@ -175,8 +150,6 @@ func setupJSONPayload(result tui.SetupResult, verification *setupVerification) m
 		"catalogID":  result.Provider.CatalogID,
 	}
 	if verification != nil {
-		// Only emit the machine-readable verified flag when a probe actually ran, so
-		// a skipped probe is never reported as a passing verification.
 		if verification.Ran {
 			payload["verified"] = verification.OK
 		}
@@ -301,10 +274,6 @@ func saveSetupProvider(deps appDeps, selection tui.SetupSelection, options setup
 	if err != nil {
 		return tui.SetupResult{}, err
 	}
-	// Persist with the key moved into the encrypted credential store (capture flip);
-	// the returned profile keeps the key for this run's immediate use. When the
-	// store is unavailable the key stays inline and KeyStoreFallback tells the
-	// caller to warn that config.json now holds it in plaintext.
 	secured, fellBack := config.SecureProviderProfile(profile, configPath)
 	if _, err := config.UpsertProvider(configPath, secured, true); err != nil {
 		return tui.SetupResult{}, err
@@ -312,10 +281,6 @@ func saveSetupProvider(deps appDeps, selection tui.SetupSelection, options setup
 	return tui.SetupResult{ConfigPath: configPath, Provider: profile, KeyStoreFallback: fellBack}, nil
 }
 
-// warnKeyStoreFallback reports that the credential store was unavailable, so
-// the API key was persisted inline in config.json (plaintext). Every surface
-// that persists a key must print this on a fallback — a silent downgrade of
-// where the secret rests is the defect, not the fail-soft itself.
 func warnKeyStoreFallback(stderr io.Writer, configPath string) {
 	_, _ = fmt.Fprintf(stderr, "warning: credential store unavailable — API key saved in plaintext in %s\n", configPath)
 }
@@ -349,20 +314,14 @@ func setupProviderEnvVar(descriptor providercatalog.Descriptor) string {
 	return ""
 }
 
-// setupUnavailableMessage answers bare `qg setup` now that the interactive
-// setup UI is removed (Etapa 4): the provider argument is the only form left.
 func setupUnavailableMessage() string {
 	return "interactive setup is not available: configure the provider with `qg setup qg` (see `qg setup --help`)"
 }
 
-// isQGProfile is the one definition of "a Quebra Galho profile", shared by the
-// login gate and logout so they always agree on which profiles count.
 func isQGProfile(p config.ProviderProfile) bool {
 	return providercatalog.NormalizeID(p.CatalogID) == providercatalog.QGID || providercatalog.NormalizeID(p.Name) == providercatalog.QGID
 }
 
-// qgCredentialProfile returns the QG profile (the active one or any saved) that
-// holds a credential: inline/stored/env key or a legacy OAuth login.
 func qgCredentialProfile(resolved config.ResolvedConfig) (config.ProviderProfile, bool) {
 	for _, profile := range append([]config.ProviderProfile{resolved.Provider}, resolved.Providers...) {
 		if isQGProfile(profile) && !setupRequired(config.ResolvedConfig{Provider: profile}) {
@@ -384,23 +343,11 @@ func setupRequired(resolved config.ResolvedConfig) bool {
 	if _, missing := setupMissingCredentialEnv(resolved.Provider); !missing {
 		return false
 	}
-	// A stored OAuth login from an earlier version (login commands were removed
-	// in Etapa 4; the tokens remain readable) is a credential too, even though
-	// the profile has no inline key / env var — so such a provider must not
-	// trigger onboarding.
 	return !providerHasOAuthLogin(resolved.Provider, oauthLoggedInProviders())
 }
 
-// providerHasOAuthLogin reports whether a stored OAuth login exists for the
-// provider. It uses the same ProviderProfile.OAuthLoginCandidates the runtime
-// resolver does, so the "authenticated in the UI" gate and the "authenticated at
-// runtime" resolver can never diverge. This is only consulted for a profile with
-// no usable API-key credential (setupRequired returns early otherwise), where
-// the candidate set is permissive (profile name + catalog ID).
 func providerHasOAuthLogin(profile config.ProviderProfile, oauthLogins map[string]bool) bool {
 	for _, name := range profile.OAuthLoginCandidates() {
-		// Store keys are normalized to lower case (oauth.ProviderKey), so the
-		// presence check must compare the same way.
 		if oauthLogins[strings.ToLower(strings.TrimSpace(name))] {
 			return true
 		}
@@ -408,9 +355,6 @@ func providerHasOAuthLogin(profile config.ProviderProfile, oauthLogins map[strin
 	return false
 }
 
-// oauthLoggedInProviders returns the set of provider names that have a stored
-// OAuth token, so credential checks recognize an OAuth login (not just inline
-// keys / env vars). Errors degrade to an empty set (no logins).
 func oauthLoggedInProviders() map[string]bool {
 	out := map[string]bool{}
 	store, err := oauth.NewStore(oauth.StoreOptions{})
@@ -429,10 +373,6 @@ func oauthLoggedInProviders() map[string]bool {
 	return out
 }
 
-// usableSavedProviders filters configured providers to those the user can actually
-// use: an inline/stored/env key, an auth header, a stored OAuth login, or a no-auth
-// local provider. This keeps /model from listing providers that are merely present
-// in config.json but never authenticated (e.g. a default openai entry with no key).
 func usableSavedProviders(providers []config.ProviderProfile) []config.ProviderProfile {
 	logins := oauthLoggedInProviders()
 	store, storeErr := config.ProviderKeyStore()
@@ -441,9 +381,6 @@ func usableSavedProviders(providers []config.ProviderProfile) []config.ProviderP
 		if !config.HasProviderProfile(profile) {
 			continue
 		}
-		// A provider whose only credential is the APIKeyStored marker counts as usable
-		// only when the key is actually retrievable — the keyring/file entry may have
-		// been deleted, leaving a stale marker that would otherwise list it in /model.
 		if profile.APIKeyStored && strings.TrimSpace(profile.APIKey) == "" {
 			if storeErr == nil {
 				if key, ok, err := store.Get(profile.Name); err == nil && ok && strings.TrimSpace(key) != "" {
@@ -451,8 +388,6 @@ func usableSavedProviders(providers []config.ProviderProfile) []config.ProviderP
 					continue
 				}
 			}
-			// Marker present but key missing/unreadable: fall through and judge the
-			// profile on its other signals (env var, OAuth, local) with the marker off.
 			withoutMarker := profile
 			withoutMarker.APIKeyStored = false
 			if _, missing := setupMissingCredentialEnv(withoutMarker); !missing {
@@ -496,9 +431,6 @@ func formatSetupComplete(result tui.SetupResult) string {
 	return strings.Join(lines, "\n")
 }
 
-// setupTryThisExample returns a concrete one-line headless run the user can paste
-// to confirm a real completion, parameterized by the model just configured. This
-// is the "end the wizard in a working state" example from the first-run spec.
 func setupTryThisExample(profile config.ProviderProfile) string {
 	example := `qg exec "say hello in one short sentence"`
 	if model := strings.TrimSpace(profile.Model); model != "" {
@@ -507,12 +439,6 @@ func setupTryThisExample(profile config.ProviderProfile) string {
 	return example
 }
 
-// setupMissingCredentialEnv reports the environment variable a saved profile
-// is expected to read an API key from, and whether that expectation is
-// unmet. It delegates to config.ProviderProfile.MissingCredentialEnv, the
-// single source of truth shared with the TUI's provider status/wizard
-// surfaces and the CLI's `providers check` readiness gate, so all three never
-// disagree about whether a saved provider is missing a credential.
 func setupMissingCredentialEnv(profile config.ProviderProfile) (string, bool) {
 	return profile.MissingCredentialEnv()
 }

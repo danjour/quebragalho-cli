@@ -22,8 +22,6 @@ func TestRunProvidersDetectSurfacesLocalRuntimeAndProviderActions(t *testing.T) 
 		}}
 	}
 	deps.resolveConfig = func(string, config.Overrides) (config.ResolvedConfig, error) {
-		// Configured-but-inactive provider with no credential: should yield the full
-		// "Use provider" / "Check provider" / "Set API key" action set.
 		profile := config.ProviderProfile{
 			Name:         "openai",
 			ProviderKind: config.ProviderKindOpenAI,
@@ -42,7 +40,7 @@ func TestRunProvidersDetectSurfacesLocalRuntimeAndProviderActions(t *testing.T) 
 		"Runtimes locais detectados:",
 		"Ollama Local — http://localhost:11434/v1",
 		"modelos: llama3.1",
-		"qg providers add ollama", // SetupAction's no-key adopt command
+		"qg providers add ollama",
 		"Provedores configurados:",
 		"openai",
 		"Use provider",
@@ -59,10 +57,9 @@ func TestRunProvidersDetectJSONNoRuntimesActiveProvider(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	deps := commandCenterDeps(t)
 	deps.detectLocalRuntimes = func(context.Context, provideronboarding.LocalDetectOptions) []provideronboarding.DetectedLocalRuntime {
-		return nil // nothing running locally
+		return nil
 	}
 	deps.resolveConfig = func(string, config.Overrides) (config.ResolvedConfig, error) {
-		// Active provider with an inline key: only "Check provider" remains.
 		profile := config.ProviderProfile{
 			Name:         "local",
 			ProviderKind: config.ProviderKindOpenAICompatible,

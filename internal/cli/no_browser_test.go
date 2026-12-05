@@ -71,10 +71,6 @@ func TestNoBrowserFlagRejectedOutsideInteractiveLaunch(t *testing.T) {
 	}
 }
 
-// TestTUILaunchNoBrowserUnifiesBooleanParsing locks the shared boolean
-// vocabulary for QG_NO_BROWSER: the legacy "1" still suppresses the browser,
-// the new true words (true/yes/on, any case) suppress it too, and false
-// words, empty, and unrecognized values keep opening it.
 func TestTUILaunchNoBrowserUnifiesBooleanParsing(t *testing.T) {
 	cases := []struct {
 		name     string

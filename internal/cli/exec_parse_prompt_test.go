@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestParseExecArgsInlinePromptKeepsLeadingDash guards the M19 fix: the top-level
-// `qg -p "<prompt>"` path forwards the prompt as the inline `--prompt=<value>`
-// form precisely so a prompt whose first character is a dash is taken verbatim
-// instead of being mistaken for a flag and rejected.
 func TestParseExecArgsInlinePromptKeepsLeadingDash(t *testing.T) {
 	opts, early, err := parseExecArgs([]string{"--prompt=-foo bar"})
 	if err != nil {

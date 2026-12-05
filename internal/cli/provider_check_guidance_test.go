@@ -163,9 +163,6 @@ func providerCheckGuidanceProfile() config.ProviderProfile {
 	}
 }
 
-// A keyless profile that still reaches the connectivity probe (e.g. right
-// after `qg auth logout qg`) must get the credential guidance — both gateway
-// env vars plus `qg login` — not the generic "verify the API key" advice.
 func TestRunProvidersCheckConnectivityKeylessCitesCredentialEnv(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer

@@ -9,45 +9,23 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// userStateEnvNames is every per-user base directory the root command can
-// resolve against, across platforms. One throwaway root behind all of them
-// lands the resolution inside it whichever branch it takes.
 var userStateEnvNames = []string{
 	"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
 }
 
-// isolateCLIUserState points every user-scoped path the root command touches at
-// throwaway directories, and keeps credential work off the host keyring.
-//
-// A TEMPORARY WORKING DIRECTORY IS NOT ISOLATION. runWithDeps fills the
-// dependencies a test leaves out with the production ones, and the launch paths
-// read user config, open stores and, for an interactive run, migrate any
-// inline plaintext API key into the credential store before they ever reach
-// an injected callback. Without this, running these
-// tests on a developer machine rewrites that developer's config.json and moves
-// their key into their keychain, makes a real network call, and reports results
-// that depend on whatever providers, MCP servers and plugins that machine has.
 func isolateCLIUserState(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
 	for _, name := range userStateEnvNames {
 		t.Setenv(name, root)
 	}
-	// Credentials resolve keyring-first. This keeps a migrated key in a file
-	// under the fixture root rather than in the developer's OS keychain.
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
-	// Provider credentials in the host environment become env-derived profiles
-	// (an ANTHROPIC_BASE_URL alone is enough), and with the setup wizard removed
-	// (Etapa 4) that leaked profile is what the launch resolves against — so
-	// every provider env var is blanked the same way the other user state is.
 	for _, name := range providerEnvNames {
 		t.Setenv(name, "")
 	}
 }
 
-// providerEnvNames is every env var config.Resolve turns into provider profile
-// state (applyEnv / applyProviderEnv), plus the active-provider override.
 var providerEnvNames = []string{
 	"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
 	"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
@@ -56,15 +34,6 @@ var providerEnvNames = []string{
 	"QUEBRAGALHO_API_KEY", "QG_PROVIDER",
 }
 
-// AND THE ISOLATION IS ITSELF PINNED, ONE HELPER AT A TIME. A seeded config
-// outside the helper fixture roots stands in for a developer's real one: the
-// launch helper must leave it exactly as it found it, inline API key included,
-// must not write a credential file beside it, and must have moved the per-user
-// paths off that root before running anything.
-//
-// EACH HELPER GETS ITS OWN SUBTEST because t.Setenv restores at the end of the
-// test, not when the helper returns: exercising both in one test would let the
-// first helper isolation cover for a second helper that had none.
 func TestCLILaunchHelpersLeaveUserStateAlone(t *testing.T) {
 	for _, testCase := range []struct {
 		name     string
@@ -99,9 +68,6 @@ func TestCLILaunchHelpersLeaveUserStateAlone(t *testing.T) {
 				t.Errorf("the user config directory gained entries: %v", names)
 			}
 
-			// The checks above catch what this platform happens to write. This
-			// one catches the missing isolation itself, so a startup path that
-			// writes somewhere else, or only sometimes, is covered too.
 			resolved, err := config.DefaultUserConfigPath()
 			if err != nil {
 				t.Fatal(err)
@@ -116,10 +82,6 @@ func TestCLILaunchHelpersLeaveUserStateAlone(t *testing.T) {
 	}
 }
 
-// seedEmulatedUserConfig points the per-user base directories at a throwaway
-// root and writes a config carrying an inline plaintext API key there, which is
-// what the startup migration rewrites. It returns that root, the config path,
-// its bytes, and the directory listing to compare against.
 func seedEmulatedUserConfig(t *testing.T) (string, string, []byte, []os.DirEntry) {
 	t.Helper()
 	seedRoot := t.TempDir()

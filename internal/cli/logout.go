@@ -16,27 +16,17 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-// LogoutResult reports which QG credentials a logout removed. The profile stays
-// in config.json; only credentials go away.
 type LogoutResult struct {
-	// Provider and Removed keep the legacy `auth logout --json` shape.
-	Provider      string `json:"provider"`
-	Removed       bool   `json:"removed"`
-	KeyRemoved    bool   `json:"keyRemoved"`
-	InlineCleared bool   `json:"inlineCleared"`
-	OAuthRemoved  bool   `json:"oauthRemoved"`
-	// EnvStillActive names the API-key variable still set in the environment, which
-	// logout cannot unset.
+	Provider       string `json:"provider"`
+	Removed        bool   `json:"removed"`
+	KeyRemoved     bool   `json:"keyRemoved"`
+	InlineCleared  bool   `json:"inlineCleared"`
+	OAuthRemoved   bool   `json:"oauthRemoved"`
 	EnvStillActive string `json:"envStillActive,omitempty"`
 }
 
-// logoutQG clears every saved QG credential: OAuth token, vault key and marker,
-// and the inline apiKey. Removal errors surface instead of reporting success
-// while a credential remains.
 func logoutQG(deps appDeps, stdout io.Writer) (LogoutResult, error) {
 	result := LogoutResult{Provider: providercatalog.QGID}
-	// The config path locates the credential store, so resolve it before
-	// deleting anything: a failure here must leave every credential in place.
 	configPath, err := deps.userConfigPath()
 	if err != nil {
 		return result, err
@@ -45,9 +35,6 @@ func logoutQG(deps appDeps, stdout io.Writer) (LogoutResult, error) {
 	if err != nil {
 		return result, err
 	}
-	// Raw read, not config.Resolve: semantic validation errors must never block
-	// removing credentials. Only unreadable or unparseable JSON aborts, since the
-	// inline key could not be cleared then anyway.
 	var saved config.FileConfig
 	data, err := os.ReadFile(configPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -62,7 +49,6 @@ func logoutQG(deps appDeps, stdout io.Writer) (LogoutResult, error) {
 	if err != nil {
 		return result, err
 	}
-	// Every profile the login gate treats as QG, plus the legacy "qg" OAuth name.
 	names := []string{providercatalog.QGID}
 	for _, profile := range saved.Providers {
 		if isQGProfile(profile) && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, profile.Name) }) {
@@ -96,7 +82,6 @@ func logoutQG(deps appDeps, stdout io.Writer) (LogoutResult, error) {
 	return result, nil
 }
 
-// runLogout implements `qg logout [--json]`, shared with `qg auth logout qg`.
 func runLogout(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	parsed, err := parseAuthArgs("logout", args)
 	if err != nil {
@@ -143,7 +128,6 @@ Opções:
 	return err
 }
 
-// logoutMessage is the human summary shared by `qg logout` and the TUI /logout.
 func logoutMessage(result LogoutResult) string {
 	msg := "Já desconectado: nenhuma credencial Quebra Galho guardada."
 	if result.Removed {

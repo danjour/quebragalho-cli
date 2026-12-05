@@ -11,10 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 )
 
-// Machine output must stay in canonical English. These tests pin the JSON
-// payloads of providers check and mcp check to the base strings, so a
-// Portuguese-only change to the human branch cannot leak into --json.
-
 func decodeProvidersCheckJSON(t *testing.T, out string) map[string]any {
 	t.Helper()
 	var payload map[string]any

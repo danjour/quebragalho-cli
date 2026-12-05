@@ -7,8 +7,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 )
 
-// The human exec text branch translates canonical messages; JSON and
-// stream-json keep them byte-identical. These tests pin both sides.
 func TestHumanExecMessageTable(t *testing.T) {
 	cases := []struct {
 		name string

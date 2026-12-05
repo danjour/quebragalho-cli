@@ -1,10 +1,5 @@
 package cli
 
-// `qg mcp approve` asks on the terminal before approving a project server,
-// and the question shows everything the approval covers: command and args,
-// env with values, header names, and the timeout and tool filters the
-// project sets. Only what looks like a secret is masked.
-
 import (
 	"bytes"
 	"strings"
@@ -13,9 +8,6 @@ import (
 	"time"
 )
 
-// acceptanceApprovePrompt runs `qg mcp approve <server>` with a terminal as
-// stdin, types answer, and returns everything the command printed, on its
-// outputs or on the terminal.
 func acceptanceApprovePrompt(t *testing.T, repo, server, answer string) string {
 	t.Helper()
 	keyboard, tty, err := openAcceptancePTY()

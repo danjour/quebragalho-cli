@@ -33,7 +33,6 @@ func TestResolveInteractiveSetupSkipsWhenStoredKeyExists(t *testing.T) {
 	}
 }
 
-// resolveSetupGate resolves a real user config file and returns the gate's verdict.
 func resolveSetupGate(t *testing.T, configJSON string, env map[string]string) bool {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")

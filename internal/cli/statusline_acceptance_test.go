@@ -38,10 +38,6 @@ func slAcceptWriteJSON(t *testing.T, path string, doc any) {
 	}
 }
 
-// The real launch path (config discovery, Resolve, TUI options) drops a
-// project statusline command, keeps the project layout, keeps the user's own
-// command, and hands the TUI a warning to show (stderr before the alt screen
-// is never seen).
 func TestStatusLineAcceptance_LaunchDropsProjectCommandAndWarnsInTUI(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

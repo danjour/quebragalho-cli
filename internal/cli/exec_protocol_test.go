@@ -705,8 +705,6 @@ func TestRunExecJSONInterruptedEmitsTerminalEvents(t *testing.T) {
 	if exitCode != exitInterrupted {
 		t.Fatalf("expected interrupted exit %d, got %d: %s", exitInterrupted, exitCode, stderr.String())
 	}
-	// -o json must end the stream with a terminal error+done, not just print
-	// "Interrupted." to stderr (which the stream-json path already avoided).
 	events := decodeJSONLines(t, stdout.String())
 	if len(events) < 2 {
 		t.Fatalf("expected a terminal error+done on -o json interruption, got %#v", events)

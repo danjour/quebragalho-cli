@@ -22,16 +22,6 @@ type mcpToolListItem struct {
 	Permission  string `json:"permission"`
 }
 
-// registerMCPToolsForWorkspace resolves and registers the workspace's MCP servers.
-// This spawns stdio servers, so it gates the project config layer behind the
-// workspace-trust check: trustRoot is the ORIGINAL launch directory (resolved before
-// any --worktree reassignment) so a worktree of a trusted repo inherits that trust.
-// resolveTrust fails closed, so an empty trustRoot or a store-read error excludes the
-// project layer and a cloned repo cannot spawn its ./.qg/config.json MCP servers.
-//
-// It returns a trustSkip alongside the runtime so the caller can fold the MCP gate
-// into the one-line trust notice (mirroring the hooks and plugins chokepoints);
-// otherwise a workspace whose only project config is MCP would be gated silently.
 func registerMCPToolsForWorkspace(ctx context.Context, workspaceRoot string, registry *tools.Registry, deps appDeps, autonomy mcp.PermissionAutonomy, trustRoot string, runners ...*execution.Runner) (mcpToolRuntime, trustSkip, error) {
 	options := mcp.RegisterOptions{}
 	if len(runners) > 0 {
@@ -60,17 +50,11 @@ func registerMCPToolsForWorkspaceWithOptions(ctx context.Context, workspaceRoot 
 	options.PermissionStore = store
 	options.Autonomy = autonomy
 	options.WorkspaceRoot = workspaceRoot
-	// The project root keys the one-time project approval gate inside
-	// RegisterTools: unapproved project servers are skipped with the approve
-	// command as the reason.
 	options.ProjectRoot = workspaceRoot
 	runtime, err := deps.registerMCPTools(ctx, registry, cfg, options)
 	return runtime, skip, err
 }
 
-// mcpBetweenTurns adapts an MCP registration runtime to the agent loop's
-// turn-boundary hook: pending list_changed catalogs apply between turns. A
-// runtime that cannot refresh (test doubles) is skipped silently.
 func mcpBetweenTurns(runtime mcpToolRuntime) func(context.Context) {
 	return func(ctx context.Context) {
 		refresher, ok := runtime.(interface {
@@ -93,9 +77,6 @@ func execMCPAutonomy(options execOptions) mcp.PermissionAutonomy {
 	return mcp.AutonomyLow
 }
 
-// mcpSkippedIncludingOptional merges the critical runtime's skipped reasons
-// with the optional runtime's settled ones, so /mcp shows every failure
-// with its reason — including optional defaults like keyless Exa.
 func mcpSkippedIncludingOptional(critical mcpToolRuntime, optional *optionalMCPStartup) map[string]string {
 	merged := mcpSkippedReasons(critical)
 	for _, skipped := range optional.Skipped() {
@@ -107,8 +88,6 @@ func mcpSkippedIncludingOptional(critical mcpToolRuntime, optional *optionalMCPS
 	return merged
 }
 
-// mcpStatusFunc reports the live states of the critical runtime plus the
-// optional one once it settled. Nil runtimes contribute nothing.
 func mcpStatusFunc(critical mcpToolRuntime, optional *optionalMCPStartup) func() []mcp.ServerStatus {
 	return func() []mcp.ServerStatus {
 		var status []mcp.ServerStatus
@@ -120,7 +99,6 @@ func mcpStatusFunc(critical mcpToolRuntime, optional *optionalMCPStartup) func()
 	}
 }
 
-// mcpReconnectFunc reconnects one server on whichever runtime owns the name.
 func mcpReconnectFunc(critical mcpToolRuntime, optional *optionalMCPStartup) func(context.Context, string) error {
 	return func(ctx context.Context, serverName string) error {
 		if runtime, ok := critical.(*mcp.Runtime); ok && runtime != nil {
@@ -140,8 +118,6 @@ func mcpReconnectFunc(critical mcpToolRuntime, optional *optionalMCPStartup) fun
 	}
 }
 
-// mcpSkippedReasons maps each skipped server to its redacted startup failure
-// reason, so the TUI manager shows why a configured server has no tools.
 func mcpSkippedReasons(runtime mcpToolRuntime) map[string]string {
 	reasons := make(map[string]string)
 	if runtime == nil {
@@ -231,8 +207,6 @@ func formatMCPServerList(servers map[string]config.MCPServerConfig, probe map[st
 	return strings.Join(lines, "\n")
 }
 
-// shortMCPProbeReason condenses a probe failure to its first line so one dead
-// server cannot flood the server list.
 func shortMCPProbeReason(err error) string {
 	reason := strings.TrimSpace(err.Error())
 	if index := strings.Index(reason, "\n"); index >= 0 {
@@ -251,9 +225,6 @@ func redactMCPURL(raw string, marker string) string {
 	if raw == "" {
 		return ""
 	}
-	// A literal ${VAR} must stay literal: url.Parse would percent-encode it
-	// to %7B...%7D, hiding which variable the user must set. Redact textually
-	// instead, without touching the ${} references.
 	if strings.Contains(raw, "${") {
 		return redactMCPURLTextual(raw, marker)
 	}
@@ -277,12 +248,6 @@ func redactMCPURL(raw string, marker string) string {
 	return out
 }
 
-// redactMCPURLTextual redacts a URL that carries literal ${VAR} references
-// without parsing it (parsing would escape the references). userinfo is
-// dropped, sensitive query/fragment values become the marker — except values
-// that are themselves ${VAR} references, which are display-safe by
-// construction and must stay literal so the user knows what to set.
-// Everything else stays byte-for-byte.
 func redactMCPURLTextual(raw string, marker string) string {
 	rest := raw
 	out := ""
@@ -301,8 +266,6 @@ func redactMCPURLTextual(raw string, marker string) string {
 	return out + "?" + redactMCPEnvAwareQuery(rest, marker)
 }
 
-// redactMCPUserinfoPrefix drops a userinfo@ prefix from the authority part of
-// a URL string without parsing it.
 func redactMCPUserinfoPrefix(raw string) string {
 	schemeSplit := strings.Index(raw, "://")
 	authority := raw
@@ -324,9 +287,6 @@ func redactMCPUserinfoPrefix(raw string) string {
 	return prefix + host + suffix
 }
 
-// redactMCPEnvAwareQuery redacts sensitive query values like
-// redactMCPRawQuery, but leaves any pair containing a ${VAR} reference
-// untouched: the reference is display-safe and must stay literal.
 func redactMCPEnvAwareQuery(rawQuery string, marker string) string {
 	parts := strings.Split(rawQuery, "&")
 	for index, part := range parts {

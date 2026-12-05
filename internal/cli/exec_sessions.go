@@ -34,9 +34,6 @@ func execSessionStore(deps appDeps) *sessions.Store {
 	return sessions.NewStore(sessions.StoreOptions{})
 }
 
-// captureCheckpoint snapshots the before-state of files a tool call will mutate.
-// Best-effort: failures never affect the run. Returns the checkpoint event and
-// true when one was recorded.
 func (recorder *execSessionRecorder) captureCheckpoint(workspaceRoot string, call agent.ToolCall) (sessions.Event, bool) {
 	if recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return sessions.Event{}, false
@@ -117,8 +114,6 @@ func preflightExecSessionWithStore(options execOptions, store *sessions.Store) e
 func createSessionTitle(prompt string) string {
 	title := strings.Join(strings.Fields(prompt), " ")
 	if len(title) > 80 {
-		// Cut on a rune boundary so a multi-byte rune at the limit can't
-		// persist invalid UTF-8 into the session metadata.
 		title = cutRuneBoundary(title, 80)
 	}
 	if title == "" {
@@ -188,10 +183,6 @@ func (recorder *execSessionRecorder) invalidateContinuation() {
 	_ = recorder.prepared.Store.InvalidateContinuation(recorder.prepared.Session.SessionID)
 }
 
-// warnIfRecordingFailed surfaces a latched session-append failure to stderr.
-// Recording is best-effort (it never fails the run), but a silent drop would let
-// a user believe a session was persisted when it was not — so the first failure
-// is reported once at run end. No-op when recording succeeded.
 func (recorder *execSessionRecorder) warnIfRecordingFailed(stderr io.Writer, format execOutputFormat) {
 	if recorder.err != nil {
 		if format == execOutputJSON || format == execOutputStreamJSON {

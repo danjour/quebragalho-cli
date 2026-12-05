@@ -866,9 +866,6 @@ func TestProviderCredentialStateShowsOAuthLogin(t *testing.T) {
 	}
 }
 
-// TestProvidersListMarksOAuthLoginProviders: a keyless profile whose credential
-// is a stored OAuth login (the shape `qg auth chatgpt` now writes) must render
-// as "oauth login", not as a broken "api key: not set" entry.
 func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "oauth-tokens.json")
 	t.Setenv("QG_OAUTH_TOKENS_PATH", tokensPath)

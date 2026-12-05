@@ -16,8 +16,6 @@ func TestFireJobClaimPreventsDoubleFire(t *testing.T) {
 	due, _ := store.Add(cron.Job{Expr: "0 9 * * *", Prompt: "fire me", Status: cron.StatusActive, NextRunAt: now.Add(-time.Minute)})
 
 	fx := &fakeExec{}
-	// Two schedulers fire the same due job concurrently; the atomic claim must let
-	// exactly one through, so the job never double-fires (M9).
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
@@ -33,7 +31,6 @@ func TestFireJobClaimPreventsDoubleFire(t *testing.T) {
 	if len(fx.calls) != 1 {
 		t.Fatalf("claim must let exactly one scheduler fire the due job, got %d", len(fx.calls))
 	}
-	// And NextRunAt is advanced to the next slot (tomorrow 09:00), not left due.
 	d, _ := store.Get(due.ID)
 	if !d.NextRunAt.After(now) {
 		t.Fatalf("NextRunAt must advance past now, got %s", d.NextRunAt)

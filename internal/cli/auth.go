@@ -15,15 +15,8 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-// authLoginRemovedMessage replaces the removed OAuth login flows (Etapa 4):
-// QG authenticates with a plain API key, so browser/device login has no path
-// left. logout / status / refresh / reset keep working on pre-existing token
-// stores.
 var authLoginRemovedMessage = "Login via OAuth não é suportado: rode `qg login` para salvar uma chave de API (" + humanKeyEnvHint() + " também valem no ambiente), depois rode `qg setup qg` (veja `qg setup --help`)"
 
-// runAuth dispatches `qg auth <command>`. The login subcommands are removed
-// (Etapa 4) and report authLoginRemovedMessage; what remains is maintenance of
-// pre-existing token stores. MCP server auth (`qg mcp oauth`) is unchanged.
 func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
 		return writeExecUsageError(stderr, "auth subcommand required. Use `qg auth status`.")
@@ -36,9 +29,6 @@ func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	switch args[0] {
 	case "login":
-		// Keep `--help` answering so a user following stale docs still lands on
-		// the current command list instead of a dead end. Removed vendor names
-		// (openrouter, chatgpt, …) fall through to the unknown-subcommand path.
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" {
 				if err := writeAuthHelp(stdout); err != nil {
@@ -61,7 +51,6 @@ func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 }
 
-// authArgs is the parsed form of an auth subcommand's arguments.
 type authArgs struct {
 	positional []string
 	json       bool
@@ -111,7 +100,7 @@ func parseAuthArgs(sub string, args []string) (authArgs, error) {
 		}
 	}
 	if parsed.help {
-		return parsed, nil // help short-circuits flag validation
+		return parsed, nil
 	}
 	if err := validateAuthFlags(sub, parsed); err != nil {
 		return authArgs{}, err
@@ -119,8 +108,6 @@ func parseAuthArgs(sub string, args []string) (authArgs, error) {
 	return parsed, nil
 }
 
-// validateAuthFlags rejects flags a subcommand does not accept, so an ambiguous
-// invocation fails fast instead of silently ignoring a flag.
 func validateAuthFlags(sub string, a authArgs) error {
 	allowed := map[string]map[string]bool{
 		"logout":  {"json": true},
@@ -144,14 +131,7 @@ func validateAuthFlags(sub string, a authArgs) error {
 	return nil
 }
 
-// newAuthManager builds an oauth.Manager backed by the file store.
-// The store path honors QG_OAUTH_TOKENS_PATH (env), so callers/tests can
-// redirect it. Setting QG_OAUTH_STORAGE=encrypted-file selects the AES-256-GCM
-// encrypted-at-rest backend (a per-user secret is created beside the token file).
 func newAuthManager(deps appDeps) (*oauth.Manager, error) {
-	// Validate QG_OAUTH_STORAGE up front: a mistyped value must fail fast rather
-	// than silently change the backend. Empty = default (plaintext 0600 file);
-	// "encrypted-file" = AES-256-GCM; "keyring" = the OS keyring.
 	storage := strings.ToLower(strings.TrimSpace(os.Getenv("QG_OAUTH_STORAGE")))
 	switch storage {
 	case "", "file", "encrypted-file", "keyring":
@@ -199,9 +179,6 @@ func runAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	// Also drop any stored API key and its marker so `auth logout` clears the whole
-	// credential (OAuth token AND key), not just the OAuth side. Surface deletion
-	// failures rather than reporting success while a credential remains.
 	keyRemoved, keyErr := config.ForgetProviderKey(provider)
 	if keyErr != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(keyErr, redaction.Options{}), exitCrash)
@@ -300,15 +277,9 @@ func runAuthRefresh(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	return exitSuccess
 }
 
-// runAuthRefreshWatch keeps a provider's token fresh in the foreground until
-// interrupted. This is the opt-in proactive-refresh scheduler surface (for a
-// long-running external process that reads the token file). It validates a
-// refreshable token exists first, then schedules refreshes before each expiry.
 func runAuthRefreshWatch(manager *oauth.Manager, key, provider string, stdout io.Writer, stderr io.Writer) int {
 	ctx, stop := signalContext()
 	defer stop()
-	// Validate (and refresh-if-needed) once up front so a missing/non-refreshable
-	// token fails fast instead of silently watching nothing.
 	if _, err := manager.GetFresh(ctx, key); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}

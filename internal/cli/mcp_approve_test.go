@@ -35,9 +35,6 @@ func approveTestDeps(cwd string, servers map[string]config.MCPServerConfig, spaw
 			return config.MCPConfig{Servers: servers}, nil
 		},
 		newMCPStore: func() (*mcp.PermissionStore, error) { return nil, nil },
-		// Real RegisterTools with a fake transport: the factory only fires
-		// when a server is actually connected, so `spawned` proves the gate
-		// let the server through. No subprocess ever starts.
 		registerMCPTools: func(_ context.Context, registry *tools.Registry, cfg config.MCPConfig, options mcp.RegisterOptions) (mcpToolRuntime, error) {
 			options.ClientFactory = func(context.Context, mcp.Server) (mcp.ToolClient, error) {
 				*spawned = true
@@ -48,9 +45,6 @@ func approveTestDeps(cwd string, servers map[string]config.MCPServerConfig, spaw
 	}
 }
 
-// isolateMCPApprovalsState points the approvals store at a throwaway dir on
-// every platform: on Windows it resolves under LOCALAPPDATA (falling back to
-// USERPROFILE), so XDG-only isolation leaves the real approvals file in play.
 func isolateMCPApprovalsState(t *testing.T) {
 	t.Helper()
 	stateHome := t.TempDir()
@@ -59,8 +53,6 @@ func isolateMCPApprovalsState(t *testing.T) {
 	t.Setenv("USERPROFILE", stateHome)
 }
 
-// `mcp approve` records the approval; a second registration then runs the
-// project server instead of skipping it.
 func TestRunMCPApproveGrantsProjectServer(t *testing.T) {
 	isolateMCPApprovalsState(t)
 	cwd := t.TempDir()
@@ -90,8 +82,6 @@ func TestRunMCPApproveGrantsProjectServer(t *testing.T) {
 	}
 }
 
-// Without approval, the project server never connects: it is skipped with
-// the approve command as the reason.
 func TestRegisterSkipsUnapprovedProjectServer(t *testing.T) {
 	isolateMCPApprovalsState(t)
 	cwd := t.TempDir()
@@ -118,9 +108,6 @@ func TestRegisterSkipsUnapprovedProjectServer(t *testing.T) {
 	}
 }
 
-// Without --yes and without an interactive terminal, approval is refused:
-// nobody confirmed the exact target being approved. Nothing is dialed and
-// the approvals file is left intact.
 func TestRunMCPApproveRequiresConfirmation(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
@@ -146,8 +133,6 @@ func TestRunMCPApproveRequiresConfirmation(t *testing.T) {
 	}
 }
 
-// Every secret-looking flag value stays out of the approve prompt: the flag
-// name is shown, the value is masked.
 func TestMaskMCPApproveArgMasksAllSecretMarkers(t *testing.T) {
 	for _, arg := range []string{
 		"--api-key=k3y-val-123",

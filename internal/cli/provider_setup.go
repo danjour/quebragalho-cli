@@ -53,8 +53,6 @@ func runProvidersAdd(args []string, stdout io.Writer, stderr io.Writer, deps app
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	// Persist with the key moved into the encrypted credential store (capture flip);
-	// the local profile keeps the key for the verification build below.
 	secured, fellBack := config.SecureProviderProfile(profile, configPath)
 	cfg, err := config.UpsertProvider(configPath, secured, options.setActive)
 	if err != nil {
@@ -190,8 +188,6 @@ func providerCheckNextActions(profile config.ProviderProfile, connectivity bool,
 	}
 	switch health.Status {
 	case providerhealth.StatusFail:
-		// A keyless profile failing the probe needs the credential recipe, not
-		// the generic verify advice: name both gateway env vars and `qg login`.
 		if _, missing := profile.MissingCredentialEnv(); missing && !providerProfileHasCredential(profile) {
 			return []string{fmt.Sprintf("set %s in your environment or run `qg login`, then rerun qg providers check %s --connectivity", providercatalog.KeyEnvHint, name)}
 		}
@@ -207,8 +203,6 @@ func providerCheckNextActions(profile config.ProviderProfile, connectivity bool,
 	}
 }
 
-// humanKeyEnvHint renders KeyEnvHint with the conjunction translated for
-// Portuguese human text. Machine output keeps the canonical constant.
 func humanKeyEnvHint() string {
 	return strings.Replace(providercatalog.KeyEnvHint, "(or ", "(ou ", 1)
 }
@@ -478,10 +472,8 @@ func providerProfileForAdd(options providerAddOptions) (config.ProviderProfile, 
 		AuthHeader:      strings.TrimSpace(options.authHeader),
 		AuthScheme:      normalizeAuthScheme(options.authScheme),
 		AuthHeaderValue: strings.TrimSpace(options.authHeaderValue),
-		// Catalog attribution belongs only to the catalog endpoint. Explicit
-		// user headers still apply to an override/staging/proxy endpoint.
-		CustomHeaders: mergeProviderHeaders(catalogHeaders, options.customHeaders),
-		Model:         envstr.FirstNonEmpty(options.model, descriptor.DefaultModel),
+		CustomHeaders:   mergeProviderHeaders(catalogHeaders, options.customHeaders),
+		Model:           envstr.FirstNonEmpty(options.model, descriptor.DefaultModel),
 	}
 	return profile, nil
 }
@@ -510,9 +502,6 @@ func selectProviderForCheck(resolved config.ResolvedConfig, name string) (config
 }
 
 func validateProviderRuntimeReady(profile config.ProviderProfile) error {
-	// A stored OAuth login from an earlier version is a credential too: a
-	// keyless token-login profile must pass the readiness check instead of being
-	// told to set an API key it will never have.
 	if profile.CatalogID != "" {
 		descriptor, err := providercatalog.Require(profile.CatalogID)
 		if err != nil {
@@ -525,10 +514,6 @@ func validateProviderRuntimeReady(profile config.ProviderProfile) error {
 	if providerHasOAuthLogin(profile, oauthLoggedInProviders()) {
 		return nil
 	}
-	// Delegates to the single source of truth shared with the TUI and the
-	// setup wizard, so `providers check` never disagrees with them about
-	// whether a saved provider (including a no-auth custom endpoint) is
-	// actually missing a credential.
 	if envVar, missing := profile.MissingCredentialEnv(); missing {
 		if envVar != "" {
 			return fmt.Errorf("o provedor %s precisa de chave de API; defina %s", profile.Name, providercatalog.DisplayKeyEnv(envVar))
@@ -591,12 +576,6 @@ func mergeProviderHeaders(base map[string]string, overrides map[string]string) m
 		merged = map[string]string{}
 	}
 	for key, value := range overrides {
-		// HTTP header names are case-insensitive and request construction
-		// canonicalizes them (http.Header.Set), so an override that differs from a
-		// base key only in case must replace that key's value in place — otherwise
-		// both survive as distinct map entries and race non-deterministically at
-		// build time. Keep the existing spelling (the catalog's, which the resolver
-		// re-merges verbatim); only a genuinely new header is added as typed.
 		if existing, ok := headerKeyFold(merged, key); ok {
 			merged[existing] = value
 			continue
@@ -606,9 +585,6 @@ func mergeProviderHeaders(base map[string]string, overrides map[string]string) m
 	return merged
 }
 
-// headerKeyFold returns the key in headers whose canonical HTTP form matches key,
-// so a case-insensitive override lands on the existing entry instead of adding a
-// colliding duplicate.
 func headerKeyFold(headers map[string]string, key string) (string, bool) {
 	if _, ok := headers[key]; ok {
 		return key, true

@@ -6,8 +6,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
 )
 
-// TestSpecialistSummariesIncludesBuiltins confirms the orchestrator delegation
-// prompt is fed the built-in specialists (the wiring behind auto-delegation).
 func TestSpecialistSummariesIncludesBuiltins(t *testing.T) {
 	paths, err := specialist.DefaultPaths(t.TempDir())
 	if err != nil {

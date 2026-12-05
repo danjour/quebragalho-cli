@@ -8,14 +8,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
-// The optimized OpenAI turn session (and its prewarm probe) was removed in
-// Etapa 2: OptimizedTurnSessions always reports ineligible, which
-// TestOptimizedTurnSessionsAlwaysOffSingleProvider pins at the unit level.
-// The end-to-end prewarm test went with the feature.
-
-// TestRunExecGateOnFallsBackForFakeProvider proves fallback safety: with the
-// gate on but a provider that is not the concrete *openai.Provider, the run
-// proceeds on the default path exactly as today.
 func TestRunExecGateOnFallsBackForFakeProvider(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("QG_OPENAI_TURN_SESSION", "1")

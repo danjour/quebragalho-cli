@@ -13,7 +13,6 @@ type providerDetectOptions struct {
 	json bool
 }
 
-// providerDetectAction is the JSON/text shape of a single suggested next step.
 type providerDetectAction struct {
 	Label   string `json:"label"`
 	Command string `json:"command"`
@@ -39,12 +38,6 @@ type providerDetectReport struct {
 	Providers        []providerDetectProvider `json:"providers"`
 }
 
-// runProvidersDetect probes the machine for running local, OpenAI-compatible
-// model runtimes (Ollama, LM Studio) and prints a no-key adopt command for each
-// one it finds, followed by the next-step actions for every already-configured
-// provider. It is the onboarding-advice surface — "what can I do right now?" —
-// and never errors on a machine with nothing running locally (it just reports an
-// empty detected list).
 func runProvidersDetect(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseProviderDetectArgs(args)
 	if err != nil {

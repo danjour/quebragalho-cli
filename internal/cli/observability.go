@@ -38,9 +38,6 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return writeExecUsageError(stderr, err.Error())
 	}
 
-	// Resolve config paths for the validation check even if resolution itself
-	// fails on malformed JSON — that failure is exactly what config.validation
-	// is meant to report, so it must not abort the run.
 	var userConfig, projectConfig string
 	if resolveOptions, optErr := config.DefaultResolveOptions(workspaceRoot); optErr == nil {
 		userConfig = resolveOptions.UserConfigPath
@@ -95,18 +92,12 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	return exitSuccess
 }
 
-// detectAmbientSkills resolves installed skills and reports which ones the
-// current environment elects as ambient orchestrators (see
-// agent.DetectOrchestrators), covering plugin skill roots exactly like exec.
 func detectAmbientSkills(deps appDeps, workspaceRoot string) []agent.DetectedOrchestrator {
 	if deps.skillsDir == nil {
 		return nil
 	}
 	var roots []string
 	if deps.loadPlugins != nil {
-		// Load with the same trust gate as exec: in an untrusted workspace
-		// project plugins are excluded here too, so doctor can never report
-		// skills exec would refuse to load.
 		excludeProject, _ := resolveTrust(workspaceRoot)
 		if loaded, err := deps.loadPlugins(plugins.LoadOptions{Cwd: workspaceRoot, ExcludeProject: excludeProject}); err == nil {
 			roots = plugins.SkillRoots(loaded.Plugins)

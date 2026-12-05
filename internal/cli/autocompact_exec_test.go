@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// setOrqAutoCompactLimit adds preferences.autoCompactLimit to the hermetic
-// user config the orchestrator harness wrote.
 func setOrqAutoCompactLimit(t *testing.T, limit int) {
 	t.Helper()
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "qg", "config.json")
@@ -33,10 +31,6 @@ func setOrqAutoCompactLimit(t *testing.T, limit int) {
 	}
 }
 
-// orqAutoCompactReplies answers tool-bearing requests with update_plan calls
-// carrying large padding arguments so the conversation outgrows a 20k session
-// limit while staying far below the automatic threshold of the fallback
-// window; tool-less requests are the compaction summarizer and get the marker.
 func orqAutoCompactReplies(summaryMarker string, toolTurns int) func(orqRequest, int) orqReply {
 	return func(req orqRequest, mainIndex int) orqReply {
 		switch {
@@ -51,9 +45,6 @@ func orqAutoCompactReplies(summaryMarker string, toolTurns int) func(orqRequest,
 	}
 }
 
-// preferences.autoCompactLimit reaches the real `qg exec` agent loop: with a
-// 20k limit a ~30k-token conversation triggers the summarizer mid-run, while
-// the same conversation without the key never calls it.
 func TestExecAutoCompactLimitProactive(t *testing.T) {
 	const summaryMarker = "ORQ-AUTOCOMPACT-SUMMARY-9d2f"
 	const toolTurns = 8

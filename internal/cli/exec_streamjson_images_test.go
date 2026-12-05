@@ -12,9 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
-// capturingImageProvider records the images carried on the last user turn of the
-// request it receives, so a test can assert what reached agent.Options.Images
-// end-to-end (the agent seeds Options.Images onto the initial user message).
 type capturingImageProvider struct {
 	mu     sync.Mutex
 	images []qgruntime.ImageBlock
@@ -37,15 +34,9 @@ func (provider *capturingImageProvider) StreamCompletion(ctx context.Context, re
 	return ch, nil
 }
 
-// TestRunExecStreamJSONImageReachesAgent locks the end-to-end wiring: a base64
-// image carried on a stream-json `message` event, fed via stdin on a vision
-// model, must reach agent.Options.Images (and therefore the provider request's
-// user turn). Before the fix, stream-json images were parsed and validated but
-// silently dropped — never threaded into the agent run.
 func TestRunExecStreamJSONImageReachesAgent(t *testing.T) {
 	cwd := t.TempDir()
 
-	// A minimal PNG, base64-encoded for the stream-json image payload.
 	png := []byte{
 		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
 		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -61,7 +52,6 @@ func TestRunExecStreamJSONImageReachesAgent(t *testing.T) {
 		"exec",
 		"--cwd", cwd,
 		"--input-format", "stream-json",
-		// gpt-4.1 is a registry-known vision model, so the gate keeps the image.
 		"--model", "gpt-4.1",
 	}, &stdout, &stderr, appDeps{
 		stdin: strings.NewReader(input),
@@ -106,11 +96,6 @@ func TestRunExecStreamJSONImageReachesAgent(t *testing.T) {
 	}
 }
 
-// TestRunExecStreamJSONImageOnlyMessageProceeds locks that an IMAGE-ONLY turn
-// (a message event with EMPTY content but at least one image) is accepted: the
-// run proceeds with an empty prompt and the image still reaches the agent. Before
-// the fix, ResolvePrompt's "must include at least one prompt or user message
-// event" error was returned before images were considered, rejecting the turn.
 func TestRunExecStreamJSONImageOnlyMessageProceeds(t *testing.T) {
 	cwd := t.TempDir()
 
@@ -119,7 +104,6 @@ func TestRunExecStreamJSONImageOnlyMessageProceeds(t *testing.T) {
 		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
 	}
 	encoded := base64.StdEncoding.EncodeToString(png)
-	// Empty content, one image: the image-only turn.
 	input := `{"schemaVersion":2,"type":"message","role":"user","content":"","images":[{"mediaType":"image/png","data":"` + encoded + `"}]}` + "\n"
 
 	provider := &capturingImageProvider{}

@@ -25,15 +25,13 @@ func TestFormatSetupCompleteIncludesTryThisExample(t *testing.T) {
 	if !strings.Contains(out, "QG setup complete") {
 		t.Fatalf("missing completion header: %q", out)
 	}
-	// The working-state confirmation must include a concrete one-line "try this"
-	// example so the user can immediately verify a real run.
 	if !strings.Contains(out, `qg exec "`) || !strings.Contains(out, "--model gpt-4.1") {
 		t.Fatalf("missing try-this exec example: %q", out)
 	}
 }
 
 func TestRunSetupVerifyReportsClassifiedProbeFailure(t *testing.T) {
-	t.Setenv("QUEBRAGALHO_API_KEY", "sk-test") // a key is present, so --verify reaches the probe (not the no-key short-circuit)
+	t.Setenv("QUEBRAGALHO_API_KEY", "sk-test")
 	var stdout, stderr bytes.Buffer
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	probed := false
@@ -62,14 +60,13 @@ func TestRunSetupVerifyReportsClassifiedProbeFailure(t *testing.T) {
 		t.Fatalf("exit code = %d, want %d (a failed probe is a provider error)", exitCode, exitProvider)
 	}
 	output := stderr.String()
-	// The failure must be specific and fixable, not a stack trace.
 	if !strings.Contains(strings.ToLower(output), "api key") {
 		t.Fatalf("expected a fixable auth remedy on stderr, got %q", output)
 	}
 }
 
 func TestRunSetupVerifySucceedsAndConfirmsWorking(t *testing.T) {
-	t.Setenv("QUEBRAGALHO_API_KEY", "sk-test") // a key is present, so --verify reaches the probe (not the no-key short-circuit)
+	t.Setenv("QUEBRAGALHO_API_KEY", "sk-test")
 	var stdout, stderr bytes.Buffer
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	deps := appDeps{
@@ -99,8 +96,6 @@ func TestRunSetupVerifySucceedsAndConfirmsWorking(t *testing.T) {
 }
 
 func TestVerifySetupProviderWithoutProbeIsNotVerified(t *testing.T) {
-	// When no probe is wired, the verification did not run. It must report Ran=false
-	// (and not OK=true), so the caller never claims the provider is verified.
 	verification, err := verifySetupProvider(appDeps{probeProviderHealth: nil}, config.ProviderProfile{Name: "openai"})
 	if err != nil {
 		t.Fatalf("verifySetupProvider returned error: %v", err)
@@ -114,8 +109,6 @@ func TestVerifySetupProviderWithoutProbeIsNotVerified(t *testing.T) {
 }
 
 func TestSetupJSONPayloadGatesVerifiedOnRan(t *testing.T) {
-	// A verification that did not run must not emit a "verified" flag at all, so a
-	// machine consumer never reads a skipped probe as a passing verification.
 	payload := setupJSONPayload(tui.SetupResult{Provider: config.ProviderProfile{Name: "openai", Model: "gpt-4.1"}}, &setupVerification{Ran: false, OK: false, Summary: "probe unavailable; skipped"})
 	if _, present := payload["verified"]; present {
 		t.Fatalf("a probe that did not run must not emit a verified flag, got %#v", payload["verified"])

@@ -9,10 +9,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/update"
 )
 
-// TestRunUpgradeHandoffPendingTextAndJSON pins the `qg upgrade` handoff
-// contract: without --json the pending line goes to stdout; with --json
-// stdout stays empty for the reopened process's single final JSON while the
-// pending line goes to stderr.
 func TestRunUpgradeHandoffPendingTextAndJSON(t *testing.T) {
 	pending := update.ApplyResult{
 		Result: update.Result{

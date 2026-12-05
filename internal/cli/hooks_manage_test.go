@@ -123,7 +123,6 @@ func TestRunHooksToggleAndRemove(t *testing.T) {
 		t.Fatalf("add exit = %d; stderr=%q", code, errBuf.String())
 	}
 
-	// disable
 	out.Reset()
 	errBuf.Reset()
 	if code := runHooksToggle([]string{"h1"}, &out, &errBuf, deps, true); code != exitSuccess {
@@ -133,7 +132,6 @@ func TestRunHooksToggleAndRemove(t *testing.T) {
 		t.Fatalf("hook should be disabled after disable")
 	}
 
-	// enable
 	if code := runHooksToggle([]string{"h1"}, &out, &errBuf, deps, false); code != exitSuccess {
 		t.Fatalf("enable exit = %d; stderr=%q", code, errBuf.String())
 	}
@@ -141,12 +139,10 @@ func TestRunHooksToggleAndRemove(t *testing.T) {
 		t.Fatalf("hook should be enabled after enable")
 	}
 
-	// toggle of an unknown id is a usage error
 	if code := runHooksToggle([]string{"missing"}, &out, &errBuf, deps, true); code == exitSuccess {
 		t.Fatalf("disabling an unknown hook should fail")
 	}
 
-	// remove
 	if code := runHooksRemove([]string{"h1"}, &out, &errBuf, deps); code != exitSuccess {
 		t.Fatalf("remove exit = %d; stderr=%q", code, errBuf.String())
 	}
@@ -154,7 +150,6 @@ func TestRunHooksToggleAndRemove(t *testing.T) {
 		t.Fatalf("hook should be gone after remove")
 	}
 
-	// removing again is a no-op success
 	if code := runHooksRemove([]string{"h1"}, &out, &errBuf, deps); code != exitSuccess {
 		t.Fatalf("removing a missing hook should succeed as a no-op, got %d", code)
 	}

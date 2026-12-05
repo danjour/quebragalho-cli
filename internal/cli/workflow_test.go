@@ -22,9 +22,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
 )
 
-// featureBranchInspect returns an inspectChanges stub for ensureFeatureBranch:
-// a clean working tree when BaseRef is empty, and the given committed range
-// summary when BaseRef is set (the remote/branch naming path).
 func featureBranchInspect(files []qggit.FileChange, diff string) func(context.Context, qggit.InspectOptions) (qggit.ChangeSummary, error) {
 	return func(ctx context.Context, options qggit.InspectOptions) (qggit.ChangeSummary, error) {
 		if strings.TrimSpace(options.BaseRef) == "" {
@@ -192,11 +189,6 @@ func TestRunWorktreesRelease(t *testing.T) {
 }
 
 func TestRunWorktreesReleaseNormalizesRelativePath(t *testing.T) {
-	// git worktree unlock matches against the path git recorded when the
-	// worktree was created, so a relative argument (resolved against
-	// whatever directory the caller happens to be running `qg` from) can
-	// fail to match. Chdir into a known directory and pass a relative
-	// argument to confirm it reaches releaseWorktree as an absolute path.
 	origWd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -215,10 +207,6 @@ func TestRunWorktreesReleaseNormalizesRelativePath(t *testing.T) {
 		}
 	}()
 
-	// filepath.Abs resolves against os.Getwd, whose spelling of the temp dir
-	// can differ from t.TempDir()'s (macOS reports /private/var for /var), so
-	// derive the expected value through the same resolution instead of
-	// joining onto the lexical parent path.
 	expectedPath, err := filepath.Abs("task-a")
 	if err != nil {
 		t.Fatal(err)
@@ -260,12 +248,6 @@ func TestRunWorktreesReleaseRequiresPath(t *testing.T) {
 }
 
 func TestRunWorktreesReleaseWiresWorkspaceCwd(t *testing.T) {
-	// Release only consults Options.Cwd when the worktree directory itself is
-	// already gone (deleted by hand instead of released); git then has to run
-	// from the source repository to clear the orphaned lock. The CLI must
-	// wire the resolved workspace root through, or that advertised recovery
-	// path runs git from a possibly non-repository directory and the lock is
-	// never cleared (Clean skips locked entries).
 	root := t.TempDir()
 	var gotCwd string
 
@@ -287,10 +269,6 @@ func TestRunWorktreesReleaseWiresWorkspaceCwd(t *testing.T) {
 }
 
 func TestRunWorktreesReleaseHonorsExplicitCwd(t *testing.T) {
-	// The deleted-path recovery cannot derive the source repository from the
-	// worktree path (the directory is gone and its name is a one-way hash),
-	// so -C names it explicitly; the resolved root must reach Release as
-	// Options.Cwd regardless of where the command was launched.
 	launchDir := t.TempDir()
 	repoDir := t.TempDir()
 	var gotCwd string
@@ -330,11 +308,6 @@ func TestRunWorktreesReleaseReportsErrors(t *testing.T) {
 }
 
 func TestRunWorktreesReleaseRedactsErrorText(t *testing.T) {
-	// Release errors interpolate the caller-supplied path (see
-	// verifyZeroOwnedWorktree's "refusing to release %s" messages); unlike the
-	// success path, which redacts before printing, the error was previously
-	// forwarded to stderr verbatim, so a rejected path containing a key-shaped
-	// segment would reach terminal/model-visible output unredacted.
 	secret := "sk-proj-abcDEF123_ghiJKL456-mnoPQR789stu"
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -852,11 +825,6 @@ func TestRunExecWorktreeReleasesLockAfterRun(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("expected exit code %d, got %d: %s", exitSuccess, exitCode, stderr.String())
 	}
-	// A `qg exec --worktree` run is the only user of the worktree it prepares:
-	// its own process created it and is now exiting, so it must release the
-	// Prepare lock itself rather than leaving it locked forever (unlike `qg
-	// worktrees prepare`, which hands the path to a longer-lived external
-	// caller and has no such end-of-life signal to act on).
 	if releaseCalls != 1 {
 		t.Fatalf("releaseWorktree call count = %d, want 1", releaseCalls)
 	}
@@ -866,11 +834,6 @@ func TestRunExecWorktreeReleasesLockAfterRun(t *testing.T) {
 }
 
 func TestRunExecWorktreeKeepsLockItDidNotAcquire(t *testing.T) {
-	// Defense in depth: Prepare now rejects an in-use lease outright, so a
-	// successful result always reports LockAcquired=true. Should that ever
-	// change, exec must still only release the ownership its own invocation
-	// established; releasing a lock it did not acquire would clear another
-	// caller's lease and let a later Clean force-delete a live workspace.
 	root := t.TempDir()
 	worktreeDir := t.TempDir()
 	releaseCalls := 0
@@ -903,9 +866,6 @@ func TestRunExecWorktreeKeepsLockItDidNotAcquire(t *testing.T) {
 }
 
 func TestRunExecWorktreeSurfacesReleaseFailure(t *testing.T) {
-	// A failed unlock leaves a lock Clean permanently skips, recreating the
-	// disk leak silently; the failure must reach the user with the affected
-	// path so the leaked lock can be cleared by hand.
 	root := t.TempDir()
 	worktreeDir := t.TempDir()
 
@@ -936,11 +896,6 @@ func TestRunExecWorktreeSurfacesReleaseFailure(t *testing.T) {
 }
 
 func TestRunExecWorktreeRedactsReleaseFailureText(t *testing.T) {
-	// The release path argument was already redacted before this diagnostic
-	// was added, but the error's own text was forwarded verbatim; Release's
-	// ownership errors interpolate the caller-supplied path (see
-	// verifyZeroOwnedWorktree), so a key-shaped path reaching this message
-	// leaked unredacted onto stderr.
 	root := t.TempDir()
 	worktreeDir := t.TempDir()
 	secret := "sk-proj-abcDEF123_ghiJKL456-mnoPQR789stu"
@@ -1017,7 +972,6 @@ func TestRunExecRejectsWorktreeDirWithoutWorktree(t *testing.T) {
 }
 
 func TestParseChangesArgsAuto(t *testing.T) {
-	// 1. Correct parsing of auto on commit, push, and pr
 	for _, cmd := range []string{"commit", "push", "pr"} {
 		for _, args := range [][]string{
 			{"--auto"},
@@ -1036,25 +990,21 @@ func TestParseChangesArgsAuto(t *testing.T) {
 		}
 	}
 
-	// 2. Reject --auto on inspect
 	_, _, err := parseChangesArgs([]string{"--auto"}, "inspect")
 	if err == nil || !strings.Contains(err.Error(), "--auto só vale para commit, push ou pr") {
 		t.Fatalf("expected --auto rejection on inspect, got %v", err)
 	}
 
-	// 3. Reject both --message and --auto on commit
 	_, _, err = parseChangesArgs([]string{"--message", "foo", "--auto"}, "commit")
 	if err == nil || !strings.Contains(err.Error(), "não dá para usar --message e --auto juntos") {
 		t.Fatalf("expected --message and --auto conflict error, got %v", err)
 	}
 
-	// 4. Reject both empty message and --auto on commit
 	_, _, err = parseChangesArgs([]string{"--message=", "--auto"}, "commit")
 	if err == nil || !strings.Contains(err.Error(), "não dá para usar --message e --auto juntos") {
 		t.Fatalf("expected empty --message and --auto conflict error, got %v", err)
 	}
 
-	// 5. Dry-run allowed on commit and push, rejected on pr and inspect
 	for _, cmd := range []string{"commit", "push"} {
 		opts, _, err := parseChangesArgs([]string{"--dry-run"}, cmd)
 		if err != nil || !opts.dryRun {
@@ -1139,7 +1089,6 @@ func TestRunChangesCommitAuto(t *testing.T) {
 	if !commitCalled {
 		t.Fatal("expected commitChanges to be called")
 	}
-	// Verify that secret in the diff was redacted
 	promptContent := mockProv.req.Messages[0].Content
 	if strings.Contains(promptContent, "ghp_1234567890abcdefghijklmnopqrstuvwxyz") {
 		t.Fatal("expected secret in diff to be redacted, but it was found in the prompt")
@@ -1238,10 +1187,6 @@ func TestEnsureFeatureBranchUsesLLMSlugWhenProviderConfigured(t *testing.T) {
 
 func TestEnsureFeatureBranchNormalizesMessyLLMSlugResponse(t *testing.T) {
 	cwd := t.TempDir()
-	// The prompt asks the model for "ONLY the raw slug text," but models don't
-	// always comply: this response wraps the actual slug in quotes with a
-	// blank line first. Slugifying the whole response verbatim would fold that
-	// noise into the branch name instead of just "add-login-page".
 	mockProv := &mockCommitMsgProvider{response: "\n\"add login page\"\n"}
 	var createdName string
 
@@ -1272,11 +1217,6 @@ func TestEnsureFeatureBranchNormalizesMessyLLMSlugResponse(t *testing.T) {
 }
 
 func TestExtractBranchSlug(t *testing.T) {
-	// The prompt asks for "ONLY the raw slug", but models add a preamble line,
-	// wrap the answer in a code fence, or quote a multi-word phrase. The real
-	// slug must be recovered rather than slugified whole (which would turn a
-	// preamble into the branch name) or dropped (a bare fence line slugifies to
-	// nothing).
 	for _, tc := range []struct {
 		name string
 		in   string
@@ -1287,14 +1227,11 @@ func TestExtractBranchSlug(t *testing.T) {
 		{"PreambleWithMultiWord", "Here is a suggested branch name:\nadd login page", "add login page"},
 		{"PreambleInlineWithColon", "Here is a suggested branch name: add login page", "add login page"},
 		{"InlineLabeledSlug", "Branch name: add-login-page", "add-login-page"},
-		// One-word acknowledgements match the slug regex; preamble filter must
-		// run before the early return so the real suggestion on the next line wins.
 		{"OneWordAckThenSpaced", "Sure\nadd login page", "add login page"},
 		{"OneWordAckThenKebab", "Certainly\nadd-login-page", "add-login-page"},
 		{"CodeFence", "```\nadd-login-page\n```", "add-login-page"},
 		{"FencedWithLanguage", "```text\nadd-login-page\n```", "add-login-page"},
 		{"QuotedPhrase", "\n\"add login page\"\n", "add login page"},
-		// Trailing sentence punctuation must not discard the suggestion as preamble.
 		{"TrailingPeriodSpaced", "add login page.", "add login page"},
 		{"TrailingPeriodKebab", "add-login-page.", "add-login-page"},
 		{"EmptyResponse", "   \n\n  ", ""},
@@ -1308,8 +1245,6 @@ func TestExtractBranchSlug(t *testing.T) {
 }
 
 func TestFallbackBranchSlug(t *testing.T) {
-	// Git paths are slash-separated on every platform; the filename must be
-	// extracted with path.Base semantics so Windows cannot mangle a path.
 	for _, tc := range []struct {
 		name  string
 		files []qggit.FileChange
@@ -1330,9 +1265,6 @@ func TestFallbackBranchSlug(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchExtractsSlugFromMessyLLMReplies(t *testing.T) {
-	// End-to-end: a preamble line or a code fence around the slug must still
-	// yield the intended branch name, not one derived from the preamble or a
-	// silent fallback when the fence line slugifies to nothing.
 	for _, tc := range []struct {
 		name     string
 		response string
@@ -1376,9 +1308,6 @@ func TestEnsureFeatureBranchExtractsSlugFromMessyLLMReplies(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchFallsBackWhenLLMNamingFails pins the silent-to-notice
-// path: provider errors and empty generated slugs keep the deterministic name
-// and print a short notice (unless JSON mode).
 func TestEnsureFeatureBranchFallsBackWhenLLMNamingFails(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -1468,7 +1397,6 @@ func TestEnsureFeatureBranchSkipsWhenNotOnDefault(t *testing.T) {
 			return false, "feat/existing", "origin", nil
 		},
 		remoteHasBranch: func(ctx context.Context, cwd, remote, branch string) (bool, error) {
-			// An ordinary, already-published feature branch: no lease needed.
 			return true, nil
 		},
 		createBranch: func(ctx context.Context, options qggit.BranchOptions) (qggit.BranchResult, error) {
@@ -1518,10 +1446,6 @@ func TestEnsureFeatureBranchSkipsWhenAllowDefaultOrDryRun(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchNamesFromHeadCommitAfterCommit(t *testing.T) {
-	// The ordinary sequence is `changes commit` then `changes push`: the
-	// working tree is clean by the time the branch is named, so the
-	// diff-derived fallback would always be the meaningless "changes". The
-	// name must come from the commit being pushed instead.
 	cwd := t.TempDir()
 	var createdName string
 
@@ -1530,7 +1454,7 @@ func TestEnsureFeatureBranchNamesFromHeadCommitAfterCommit(t *testing.T) {
 			return true, "main", "origin", nil
 		},
 		commitsAhead:   func(ctx context.Context, cwd, remote, branch string) (int, error) { return 1, nil },
-		inspectChanges: featureBranchInspect(nil, ""), // clean tree + empty committed range: name from HEAD
+		inspectChanges: featureBranchInspect(nil, ""),
 		headCommitSubject: func(ctx context.Context, cwd string) string {
 			return "fix(parser): handle empty input"
 		},
@@ -1552,8 +1476,6 @@ func TestEnsureFeatureBranchNamesFromHeadCommitAfterCommit(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchDoesNotCallProviderWithoutAuto(t *testing.T) {
-	// changes push/pr were git-only commands: a configured provider must not
-	// cause the change diff to be uploaded for naming unless --auto opts in.
 	cwd := t.TempDir()
 
 	branch, _, _, err := ensureFeatureBranch(context.Background(), &bytes.Buffer{}, cwd, "", featureBranchOptions{}, appDeps{
@@ -1563,7 +1485,7 @@ func TestEnsureFeatureBranchDoesNotCallProviderWithoutAuto(t *testing.T) {
 		commitsAhead:   func(ctx context.Context, cwd, remote, branch string) (int, error) { return 1, nil },
 		inspectChanges: featureBranchInspect([]qggit.FileChange{{Path: "login.go", Status: "added"}}, "+func Login() {}"),
 		resolveConfig: func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			return execResolvedConfig(), nil // provider IS configured
+			return execResolvedConfig(), nil
 		},
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			t.Fatal("provider must not be constructed without --auto")
@@ -1583,10 +1505,6 @@ func TestEnsureFeatureBranchDoesNotCallProviderWithoutAuto(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchThreadsDiffBytesToInspect(t *testing.T) {
-	// --diff-bytes caps how much of the diff Inspect returns; with --auto that
-	// diff is embedded in the provider request, so the cap must reach Inspect
-	// or a user bounding the proprietary source sent for LLM naming would still
-	// upload the complete diff.
 	cwd := t.TempDir()
 	var gotMaxDiffBytes int
 	mockProv := &mockCommitMsgProvider{
@@ -1631,9 +1549,6 @@ func TestEnsureFeatureBranchThreadsDiffBytesToInspect(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchRefusesWhenNothingToPublish(t *testing.T) {
-	// On a clean, up-to-date default branch HEAD is not ahead of the remote
-	// default, so a push would publish nothing. ensureFeatureBranch must refuse
-	// instead of creating and pushing an empty feature branch.
 	cwd := t.TempDir()
 	createBranchCalled := false
 
@@ -1664,9 +1579,6 @@ func TestEnsureFeatureBranchRefusesWhenNothingToPublish(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchRefusesDirtyWorkingTree(t *testing.T) {
-	// CreateBranch/Push publish commits only. With an ahead commit plus
-	// uncommitted edits, naming and pushing would leave those edits behind
-	// under a branch/PR that does not include them.
 	cwd := t.TempDir()
 	createBranchCalled := false
 
@@ -1701,9 +1613,6 @@ func TestEnsureFeatureBranchRefusesDirtyWorkingTree(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchFailsWhenAheadCountUnknown(t *testing.T) {
-	// A missing remote-tracking ref (never fetched) means the ahead count
-	// cannot be determined. Fail closed rather than guessing that there is
-	// something to publish (or naming a branch from a working-tree snapshot).
 	cwd := t.TempDir()
 	createBranchCalled := false
 
@@ -1715,8 +1624,6 @@ func TestEnsureFeatureBranchFailsWhenAheadCountUnknown(t *testing.T) {
 			return 0, errors.New("unknown revision origin/main")
 		},
 		isUnbornRemote: func(ctx context.Context, cwd, remote string) (bool, error) {
-			// Not unborn: the remote exists and has branches, it just was
-			// never fetched locally. This must still fail closed.
 			return false, nil
 		},
 		inspectChanges: func(ctx context.Context, options qggit.InspectOptions) (qggit.ChangeSummary, error) {
@@ -1739,9 +1646,6 @@ func TestEnsureFeatureBranchFailsWhenAheadCountUnknown(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchFailsWhenUnbornCheckErrors(t *testing.T) {
-	// The ahead count is unknown AND the unborn probe itself fails (remote
-	// unreachable): this must still fail closed exactly like the plain
-	// unknown-ahead-count case, not be treated as a confirmed-unborn remote.
 	cwd := t.TempDir()
 	createBranchCalled := false
 
@@ -1774,11 +1678,6 @@ func TestEnsureFeatureBranchFailsWhenUnbornCheckErrors(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchRefusesUnbornRemote covers jatmn's P1: auto-creating
-// only a feature branch on a brand-new empty remote leaves remote HEAD
-// dangling (no default branch), so the next `changes pr` fails closed and a
-// later `push --yes` of main publishes the same tip with no PR diff. Refuse
-// auto-branching until the initial default branch is established with --yes.
 func TestEnsureFeatureBranchRefusesUnbornRemote(t *testing.T) {
 	cwd := t.TempDir()
 	createBranchCalled := false
@@ -1816,11 +1715,6 @@ func TestEnsureFeatureBranchRefusesUnbornRemote(t *testing.T) {
 }
 
 func TestEnsureFeatureBranchInspectsAgainstResolvedRemoteBranch(t *testing.T) {
-	// Push and CreateBranch only publish commits, so the branch (and, with
-	// --auto, the diff sent to a provider) must be named from what HEAD is
-	// actually ahead of the resolved remote branch by, not from the working
-	// tree: Inspect must be asked to diff against "<remote>/<branch>", the
-	// same ref commitsAhead just checked.
 	cwd := t.TempDir()
 	var gotBaseRef string
 
@@ -1853,10 +1747,6 @@ func TestEnsureFeatureBranchInspectsAgainstResolvedRemoteBranch(t *testing.T) {
 }
 
 func TestRunChangesPushUsesResolvedRemoteForNewBranch(t *testing.T) {
-	// In a fork setup the original branch tracks a non-origin remote. The
-	// freshly created feature branch has no tracking configuration, so the
-	// resolved remote must be threaded into Push explicitly or it would
-	// silently fall back to origin.
 	cwd := t.TempDir()
 	var pushedRemote string
 
@@ -1927,9 +1817,6 @@ func TestRunChangesPushCreatesFeatureBranchWhenOnDefault(t *testing.T) {
 	if !strings.Contains(stdout.String(), "Branch someone/readme-md criada") {
 		t.Fatalf("expected branch-creation message in stdout, got %q", stdout.String())
 	}
-	// CreateBranch's own remote-collision probe runs before this push, so the
-	// push itself must assert the destination is still new, closing the
-	// window for a concurrent creator of the same name.
 	if !requiredNewRemoteBranch {
 		t.Fatal("expected Push to require the destination not already exist on the remote")
 	}
@@ -1967,9 +1854,6 @@ func TestRunChangesPRCreatesFeatureBranchWhenOnDefault(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("expected exit code %d, got %d: %s", exitSuccess, exitCode, stderr.String())
 	}
-	// runChangesPR hardcodes dryRun=false into ensureFeatureBranch (unlike push,
-	// which forwards options.dryRun), so it always creates and forwards the
-	// branch on the default branch, with no --dry-run bypass to verify here.
 	if pushedBranch != "someone/readme-md" {
 		t.Fatalf("expected pushChanges to target the newly created branch, got %q", pushedBranch)
 	}
@@ -2043,12 +1927,6 @@ func TestRunChangesPRRejectsUnbornRemoteEvenWithYes(t *testing.T) {
 	}
 }
 
-// TestRunChangesPushRequiresLeaseWhenBranchMissingOnRemote covers the retry
-// case: HEAD is already on a previously-generated branch (whether from a
-// lost force-with-lease race or any other reason it never landed), and the
-// live remote check finds no branch of that name yet. The nonexistence lease
-// must stay so a concurrent creator of the same name cannot be silently
-// fast-forwarded over.
 func TestRunChangesPushRequiresLeaseWhenBranchMissingOnRemote(t *testing.T) {
 	cwd := t.TempDir()
 	var requireNewRemoteBranch bool
@@ -2097,10 +1975,6 @@ func TestRunChangesPushRequiresLeaseWhenBranchMissingOnRemote(t *testing.T) {
 	}
 }
 
-// TestRunChangesPushDropsLeaseWhenBranchExistsOnRemote is the companion case:
-// the live remote check finds the branch already exists, so the push must go
-// through as a plain (non-leased) push. Git's own fast-forward check is the
-// safety net if that existing branch is not actually ours.
 func TestRunChangesPushDropsLeaseWhenBranchExistsOnRemote(t *testing.T) {
 	cwd := t.TempDir()
 	var requireNewRemoteBranch bool
@@ -2136,10 +2010,6 @@ func TestRunChangesPushDropsLeaseWhenBranchExistsOnRemote(t *testing.T) {
 	}
 }
 
-// TestRunChangesPushChecksSelectedRemoteNotConfiguredUpstream covers a
-// generated branch published to origin while this invocation targets a
-// different remote (--remote upstream): the live check must probe the
-// selected remote, not whatever the branch happens to track locally.
 func TestRunChangesPushChecksSelectedRemoteNotConfiguredUpstream(t *testing.T) {
 	cwd := t.TempDir()
 	var probedRemote string
@@ -2156,8 +2026,6 @@ func TestRunChangesPushChecksSelectedRemoteNotConfiguredUpstream(t *testing.T) {
 		},
 		remoteHasBranch: func(ctx context.Context, cwd, remote, branch string) (bool, error) {
 			probedRemote = remote
-			// Exists on origin (this invocation's default), but this push
-			// targets upstream, where it has never been published.
 			return false, nil
 		},
 		pushChanges: func(ctx context.Context, options qggit.PushOptions) (qggit.PushResult, error) {
@@ -2177,14 +2045,6 @@ func TestRunChangesPushChecksSelectedRemoteNotConfiguredUpstream(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchRefreshesTrackingRefBeforeCheckingAhead covers
-// jatmn's P2 finding: validate publishability against the live default, not a
-// stale local tracking ref. IsDefaultBranch already contacted the remote for
-// its symref check, but a merely-cached origin/main (last fetched earlier)
-// can sit behind the remote's live tip. Before the fix, commitsAhead ran
-// straight against that stale ref: this simulates the stale ref reporting
-// qg commits ahead until the tracking ref is refreshed, matching the
-// scenario where the remote has already advanced past what was last fetched.
 func TestEnsureFeatureBranchRefreshesTrackingRefBeforeCheckingAhead(t *testing.T) {
 	cwd := t.TempDir()
 	refreshed := false
@@ -2203,9 +2063,6 @@ func TestEnsureFeatureBranchRefreshesTrackingRefBeforeCheckingAhead(t *testing.T
 		},
 		commitsAhead: func(ctx context.Context, cwd, remote, branch string) (int, error) {
 			if !refreshed {
-				// The stale, unrefreshed local origin/main is behind and
-				// would report qg commits ahead even though HEAD carries
-				// real, unpublished work relative to the remote's live tip.
 				return 0, nil
 			}
 			return 2, nil
@@ -2231,12 +2088,6 @@ func TestEnsureFeatureBranchRefreshesTrackingRefBeforeCheckingAhead(t *testing.T
 	}
 }
 
-// TestEnsureFeatureBranchFailsClosedWhenTrackingRefCannotBeRefreshed asserts
-// that a failed refresh is never silently ignored in favor of trusting
-// whatever commitsAhead reports against the (potentially stale, unrefreshed)
-// local ref: the command must fail closed instead of risking a false "no
-// changes to publish" from comparing against a tracking ref that could not be
-// confirmed fresh.
 func TestEnsureFeatureBranchFailsClosedWhenTrackingRefCannotBeRefreshed(t *testing.T) {
 	cwd := t.TempDir()
 	createBranchCalled := false
@@ -2270,9 +2121,6 @@ func TestEnsureFeatureBranchFailsClosedWhenTrackingRefCannotBeRefreshed(t *testi
 	}
 }
 
-// TestEnsureFeatureBranchErrorsWhenRemoteCheckFails covers the surfaced-error
-// path: when the live remote check itself fails, ensureFeatureBranch must
-// fail closed with a clear error rather than guessing a lease value.
 func TestEnsureFeatureBranchErrorsWhenRemoteCheckFails(t *testing.T) {
 	cwd := t.TempDir()
 	_, _, _, err := ensureFeatureBranch(context.Background(), &bytes.Buffer{}, cwd, "", featureBranchOptions{}, appDeps{
@@ -2308,11 +2156,6 @@ func TestRunChangesPRYesBypassesDefaultBranchCheck(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchRestoresDefaultBranchAfterCreate covers jatmn's P2
-// finding: after committing on main and auto-creating user/slug at the same
-// HEAD, the local default branch must be moved back to its remote-tracking
-// tip so it does not keep the new commit (which would diverge after a
-// squash-merge).
 func TestEnsureFeatureBranchRestoresDefaultBranchAfterCreate(t *testing.T) {
 	cwd := t.TempDir()
 	var resetBranch, resetTip, resetExpectedOld string
@@ -2347,18 +2190,11 @@ func TestEnsureFeatureBranchRestoresDefaultBranchAfterCreate(t *testing.T) {
 	if resetBranch != "main" || resetTip != "origin/main" {
 		t.Fatalf("expected reset of main to origin/main, got branch=%q tip=%q", resetBranch, resetTip)
 	}
-	// The pre-create HEAD tip must reach ResetBranchRef as the compare-and-swap
-	// old value, or a concurrent advance of the default branch is silently
-	// overwritten instead of refused.
 	if resetExpectedOld != "abc123" {
 		t.Fatalf("expected compare-and-swap old value abc123, got %q", resetExpectedOld)
 	}
 }
 
-// TestEnsureFeatureBranchRollsBackWhenDefaultRestoreFails covers the
-// failure-safe path: if restoring the default branch ref fails after the
-// feature branch was created, delete the feature branch and surface the error
-// rather than leaving a half-moved tree.
 func TestEnsureFeatureBranchRollsBackWhenDefaultRestoreFails(t *testing.T) {
 	cwd := t.TempDir()
 	deletedBranch := ""
@@ -2392,9 +2228,6 @@ func TestEnsureFeatureBranchRollsBackWhenDefaultRestoreFails(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchReportsRollbackFailureWhenDeleteAlsoFails covers the
-// dual-failure path: restore fails and feature-branch deletion also fails, so
-// the error must mention both so the user knows manual repair is required.
 func TestEnsureFeatureBranchReportsRollbackFailureWhenDeleteAlsoFails(t *testing.T) {
 	cwd := t.TempDir()
 
@@ -2427,12 +2260,6 @@ func TestEnsureFeatureBranchReportsRollbackFailureWhenDeleteAlsoFails(t *testing
 	}
 }
 
-// TestEnsureFeatureBranchPreservesBranchOnCompareAndSwapConflict covers the
-// concurrent-modification case: the default branch moved while we were
-// branching, so the compare-and-swap restore refuses. The generic restore
-// failure above rolls back by deleting the feature branch, but that branch now
-// exclusively owns the user's commits, so deleting it here would destroy work
-// to "recover" from a race. The branch must survive and the error must say so.
 func TestEnsureFeatureBranchPreservesBranchOnCompareAndSwapConflict(t *testing.T) {
 	cwd := t.TempDir()
 	deleteCalled := false
@@ -2467,16 +2294,11 @@ func TestEnsureFeatureBranchPreservesBranchOnCompareAndSwapConflict(t *testing.T
 	if !strings.Contains(err.Error(), "user/readme-md") {
 		t.Fatalf("expected the error to name the preserved branch, got %v", err)
 	}
-	// The call still fails, so the caller must not proceed to push.
 	if created || branch != "" {
 		t.Fatalf("expected no usable branch result, got branch=%q created=%v", branch, created)
 	}
 }
 
-// TestEnsureFeatureBranchRestoresSourceUpstreamOnForkRemote covers jatmn's P2:
-// --remote selects the push destination only. When local main tracks
-// origin/main and the user passes --remote upstream, restore must leave main
-// at origin/main, not rewrite it to upstream/main.
 func TestEnsureFeatureBranchRestoresSourceUpstreamOnForkRemote(t *testing.T) {
 	cwd := t.TempDir()
 	var resetBranch, resetTip string
@@ -2506,7 +2328,6 @@ func TestEnsureFeatureBranchRestoresSourceUpstreamOnForkRemote(t *testing.T) {
 			if branch != "main" {
 				t.Fatalf("expected upstream query for main, got %q", branch)
 			}
-			// Fork: main tracks origin, not the push destination.
 			return "origin", "main"
 		},
 		createBranch: func(ctx context.Context, options qggit.BranchOptions) (qggit.BranchResult, error) {
@@ -2535,9 +2356,6 @@ func TestEnsureFeatureBranchRestoresSourceUpstreamOnForkRemote(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchHandlesSlashContainingRemoteName covers configured
-// remote names with slashes (e.g. "team/upstream"). It must not split the
-// remote name on '/' or fail tracking ref refresh.
 func TestEnsureFeatureBranchHandlesSlashContainingRemoteName(t *testing.T) {
 	cwd := t.TempDir()
 	var resetBranch, resetTip string
@@ -2586,12 +2404,6 @@ func TestEnsureFeatureBranchHandlesSlashContainingRemoteName(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchResolvesRestoreTipToCommit covers jatmn's P2: when the
-// source upstream is a direct URL or path (branch.main.remote is a transport
-// locator, not a named remote), restore must resolve a concrete commit, never
-// fall back to the bare branch name. Resolving "main" yields the very commit
-// the feature branch was just created from, making the restore a silent no-op
-// and leaving the publishable commits on the default branch.
 func TestEnsureFeatureBranchResolvesRestoreTipToCommit(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -2698,8 +2510,6 @@ func TestEnsureFeatureBranchResolvesRestoreTipToCommit(t *testing.T) {
 	}
 }
 
-// TestEnsureFeatureBranchUnbornDestinationMatrix covers jatmn's P2: unborn
-// remote policy must gate the push destination as well as the source upstream.
 func TestEnsureFeatureBranchUnbornDestinationMatrix(t *testing.T) {
 	matrix := []struct {
 		name               string
@@ -2816,8 +2626,6 @@ func TestEnsureFeatureBranchUnbornDestinationMatrix(t *testing.T) {
 	}
 }
 
-// TestResolveBranchPushPlan covers the pure plan resolution function directly
-// without mutating repository state.
 func TestResolveBranchPushPlan(t *testing.T) {
 	cwd := t.TempDir()
 
@@ -2898,10 +2706,6 @@ func TestResolveBranchPushPlan(t *testing.T) {
 	})
 }
 
-// TestRunChangesPushRestoresDefaultBranchOnAutoBranchPath exercises the
-// commit-then-push auto-branch path end-to-end through runChangesPush and
-// asserts the default branch is restored to its remote tip after the feature
-// branch is created.
 func TestRunChangesPushRestoresDefaultBranchOnAutoBranchPath(t *testing.T) {
 	cwd := t.TempDir()
 	var resetBranch, resetTip string
@@ -2941,11 +2745,6 @@ func TestRunChangesPushRestoresDefaultBranchOnAutoBranchPath(t *testing.T) {
 	}
 }
 
-// TestRunChangesPRYesUsesActualUpstreamForUnbornCheck covers jatmn's P2
-// finding: with changes pr --yes and no --remote, the unborn-remote preflight
-// must resolve the current branch's configured upstream (e.g. a fork's
-// "upstream") rather than calling branchUpstreamRemote with an empty branch
-// name and falling back to origin.
 func TestRunChangesPRYesUsesActualUpstreamForUnbornCheck(t *testing.T) {
 	cwd := t.TempDir()
 	var unbornRemoteChecked string
@@ -2994,8 +2793,6 @@ func TestRunChangesPRYesUsesActualUpstreamForUnbornCheck(t *testing.T) {
 	}
 }
 
-// TestRunChangesPRYesRejectsUnbornNonOriginUpstream: when the resolved
-// upstream is unborn, the preflight must still block even under --yes.
 func TestRunChangesPRYesRejectsUnbornNonOriginUpstream(t *testing.T) {
 	cwd := t.TempDir()
 	var stdout, stderr bytes.Buffer
@@ -3026,18 +2823,10 @@ func TestRunChangesPRYesRejectsUnbornNonOriginUpstream(t *testing.T) {
 	}
 }
 
-// TestRunChangesBareRemotePushThenPRUsable is the end-to-end bare-remote
-// regression for jatmn's unborn P1: auto-branch must not be the first remote
-// ref. Establish main with --yes, then auto-branch a second commit and show
-// that changes pr remains usable (push + createPR succeed against a remote
-// that has a real default branch).
 func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
-	// The fixture relies on `git init --bare -b main` to point the bare
-	// remote's HEAD at main; older git (before 2.28) lacks -b on init and
-	// would leave the remote on master, failing the test for the wrong reason.
 	requireGitAtLeast(t, 2, 28)
 
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -3047,9 +2836,6 @@ func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 	tmp := t.TempDir()
 	bare := filepath.Join(tmp, "remote.git")
 	repo := filepath.Join(tmp, "repo")
-	// -b main so remote HEAD points at the default branch GitHub/new repos use;
-	// otherwise a bare repo's HEAD stays on master and IsDefaultBranch fails
-	// closed after the first main push (dangling HEAD + existing heads).
 	runWorkflowGit(t, tmp, "init", "--bare", "-b", "main", bare)
 	runWorkflowGit(t, tmp, "init", repo)
 	runWorkflowGit(t, repo, "config", "user.name", "QG")
@@ -3060,7 +2846,6 @@ func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 	runWorkflowGit(t, repo, "commit", "-m", "Initial commit")
 	runWorkflowGit(t, repo, "remote", "add", "origin", bare)
 
-	// Auto-branch on an unborn remote must refuse (not publish only a feature branch).
 	var stdout, stderr bytes.Buffer
 	exitCode := runWithDeps([]string{"changes", "push"}, &stdout, &stderr, appDeps{
 		getwd: func() (string, error) { return repo, nil },
@@ -3072,7 +2857,6 @@ func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 		t.Fatalf("expected unborn refuse message, got stderr=%q", stderr.String())
 	}
 
-	// Establish the default branch.
 	stdout.Reset()
 	stderr.Reset()
 	exitCode = runWithDeps([]string{"changes", "push", "--yes"}, &stdout, &stderr, appDeps{
@@ -3086,7 +2870,6 @@ func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 		t.Fatalf("expected bare remote to have main after --yes, got %q", heads)
 	}
 
-	// Second commit: auto-branch + push, then pr against an established remote.
 	writeWorkflowFile(t, filepath.Join(repo, "feature.txt"), "work\n")
 	runWorkflowGit(t, repo, "add", "feature.txt")
 	runWorkflowGit(t, repo, "commit", "-m", "add feature")
@@ -3122,8 +2905,6 @@ func TestRunChangesBareRemotePushThenPRUsable(t *testing.T) {
 	if !strings.Contains(heads, "refs/heads/"+pushedBranch) {
 		t.Fatalf("expected feature branch %q on bare remote, got %q", pushedBranch, heads)
 	}
-	// The feature branch must exclusively own the new commit: local main goes
-	// back to its upstream tip so it does not diverge after a squash-merge.
 	localMain := strings.TrimSpace(runWorkflowGit(t, repo, "rev-parse", "refs/heads/main"))
 	remoteMain := strings.TrimSpace(runWorkflowGit(t, repo, "rev-parse", "refs/remotes/origin/main"))
 	if localMain != remoteMain {
@@ -3158,9 +2939,6 @@ func runWorkflowGit(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-// requireGitAtLeast skips the test when the installed Git predates the given
-// version, for tests that rely on newer git features (for example
-// `git init --bare -b main`, added in 2.28).
 func requireGitAtLeast(t *testing.T, wantMajor, wantMinor int) {
 	t.Helper()
 	out, err := exec.Command("git", "--version").Output()

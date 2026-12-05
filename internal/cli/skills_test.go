@@ -53,8 +53,6 @@ func TestRunSkillsListText(t *testing.T) {
 func TestRunSkillsListWarnsOnDuplicateNames(t *testing.T) {
 	isolateCLIAgentsHome(t)
 	dir := t.TempDir()
-	// Two directories declare the same frontmatter name; List keeps one and the
-	// other is shadowed. The command must warn instead of silently dropping it.
 	writeSkillFixture(t, dir, "alpha", "---\nname: shared\ndescription: First.\n---\nbody")
 	writeSkillFixture(t, dir, "beta", "---\nname: shared\ndescription: Second.\n---\nbody")
 

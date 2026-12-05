@@ -12,7 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-// runCron is the dispatch entry for `qg cron`.
 func runCron(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	now := time.Now
 	if deps.now != nil {
@@ -22,8 +21,6 @@ func runCron(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	return runCronWith(store, now, args, stdout, stderr)
 }
 
-// runCronWith is the testable core (store + clock injected). `run` is handled in
-// cron_run.go (Task 6).
 func runCronWith(store *cron.Store, now func() time.Time, args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "Uso: qg cron <add|list|rm|pause|resume|run> ...")
@@ -108,9 +105,6 @@ func cronAdd(store *cron.Store, now func() time.Time, args []string, stdout io.W
 		fmt.Fprintf(stderr, "Argumentos extras inesperados: %s\n", strings.Join(positional[1:], " "))
 		return exitUsage
 	}
-	// Consume an explicit positional expression BEFORE applying recipe defaults,
-	// so `cron add "0 9 * * *" --recipe X` keeps the user's schedule instead of
-	// silently dropping it in favor of the recipe's expr.
 	if len(positional) == 1 && expr == "" {
 		expr = positional[0]
 	}
@@ -148,9 +142,6 @@ func cronAdd(store *cron.Store, now func() time.Time, args []string, stdout io.W
 			return exitCrash
 		}
 	}
-	// Reject an impossible schedule (e.g. "0 0 30 2 *") regardless of --run-now,
-	// so a job that can never advance is never persisted (it would otherwise
-	// re-fire every tick under `cron run`).
 	next := schedule.Next(now())
 	if next.IsZero() {
 		fmt.Fprintln(stderr, "Esse agendamento nunca dispara.")
@@ -187,7 +178,6 @@ func cronList(store *cron.Store, now func() time.Time, args []string, stdout io.
 	}
 	jobs, err := store.List()
 	if err != nil {
-		// A corrupt job is surfaced as a warning; the listable jobs are still shown.
 		fmt.Fprintln(stderr, "warning:", err.Error())
 	}
 	if asJSON {
@@ -206,7 +196,7 @@ func cronList(store *cron.Store, now func() time.Time, args []string, stdout io.
 	sort.Slice(jobs, func(i, j int) bool {
 		ai, aj := jobs[i].Status == cron.StatusActive, jobs[j].Status == cron.StatusActive
 		if ai != aj {
-			return ai // active first
+			return ai
 		}
 		if !jobs[i].NextRunAt.Equal(jobs[j].NextRunAt) {
 			return jobs[i].NextRunAt.Before(jobs[j].NextRunAt)
@@ -266,8 +256,6 @@ func cronSetStatus(store *cron.Store, args []string, stdout io.Writer, stderr io
 	return exitSuccess
 }
 
-// cronStatusDisplay maps the persisted machine status to its human label.
-// The stored JSON keeps the raw "active"/"paused" values.
 func cronStatusDisplay(status string) string {
 	switch status {
 	case cron.StatusActive:
@@ -279,7 +267,6 @@ func cronStatusDisplay(status string) string {
 	}
 }
 
-// cronResume sets a job active and recomputes NextRunAt.
 func cronResume(store *cron.Store, now func() time.Time, args []string, stdout io.Writer, stderr io.Writer) int {
 	if cronWantsHelp(args) {
 		writeCronHelp(stdout)
@@ -298,8 +285,6 @@ func cronResume(store *cron.Store, now func() time.Time, args []string, stdout i
 		return exitUsage
 	}
 	job.Status = cron.StatusActive
-	// Don't reactivate a job whose schedule can't advance (corrupt expr or an
-	// impossible spec) — it would leave a stale/qg NextRunAt for the runner.
 	sched, perr := cron.Parse(job.Expr)
 	if perr != nil {
 		fmt.Fprintln(stderr, perr.Error())
@@ -319,9 +304,6 @@ func cronResume(store *cron.Store, now func() time.Time, args []string, stdout i
 	return exitSuccess
 }
 
-// cronWantsHelp reports whether -h/--help is present, so id-taking cron
-// subcommands (rm, pause, resume) print help before the flag guard rejects
-// dash-led arguments.
 func cronWantsHelp(args []string) bool {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
@@ -331,10 +313,6 @@ func cronWantsHelp(args []string) bool {
 	return false
 }
 
-// rejectCronFlags fails closed on dash-led arguments to id-taking cron
-// subcommands (rm, pause, resume): generated ids never start with "-", so such
-// an argument is always a misplaced flag (e.g. a trailing --json), which must
-// error loudly instead of being silently swallowed as an id.
 func rejectCronFlags(args []string, command string, stderr io.Writer) bool {
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
@@ -345,10 +323,6 @@ func rejectCronFlags(args []string, command string, stderr io.Writer) bool {
 	return false
 }
 
-// redactCronJobs copies jobs for machine output: prompts may carry pasted
-// secrets (the store keeps them in plain text), so they are redacted, and
-// timestamps are normalized to UTC like the human rendering. The stored jobs
-// are left untouched.
 func redactCronJobs(jobs []cron.Job) []cron.Job {
 	out := make([]cron.Job, 0, len(jobs))
 	for _, j := range jobs {

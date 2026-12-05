@@ -131,8 +131,6 @@ func TestRunSessionsPlansRewindAndCompaction(t *testing.T) {
 	}
 }
 
-// Regression: `sessions rewind` must be reachable (the parser whitelist), and the
-// destructive path must honor --exclude-target (apply BEFORE the target event).
 func TestRunSessionsRewindIsReachableAndHonorsExcludeTarget(t *testing.T) {
 	makeStore := func() (*sessions.Store, string) {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedCLITime("2026-06-04T19:30:00Z")})
@@ -163,8 +161,8 @@ func TestRunSessionsRewindIsReachableAndHonorsExcludeTarget(t *testing.T) {
 		return len(events)
 	}
 
-	keepTarget := remainingAfterRewind()                      // keep through seq 2
-	excludeTarget := remainingAfterRewind("--exclude-target") // keep through seq 1
+	keepTarget := remainingAfterRewind()
+	excludeTarget := remainingAfterRewind("--exclude-target")
 	if excludeTarget >= keepTarget {
 		t.Fatalf("--exclude-target should keep fewer events than keep-target: keep=%d exclude=%d", keepTarget, excludeTarget)
 	}

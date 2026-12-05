@@ -1,10 +1,5 @@
 package cli
 
-// MCP acceptance tests at the CLI boundary. Real default deps are used
-// wherever possible; only the working directory is injected. No test reaches a
-// non-loopback address: the built-in exa default is disabled in the hermetic
-// user config.
-
 import (
 	"bufio"
 	"bytes"
@@ -37,9 +32,6 @@ func acceptanceHermeticEnv(t *testing.T) string {
 		}
 	}
 	t.Setenv("HOME", root)
-	// Windows resolves the user config and state under APPDATA/LOCALAPPDATA
-	// (os.UserConfigDir, mcp/userStateDir), ignoring HOME and XDG_*, so those
-	// point at the fixture root too; on other platforms they are inert.
 	t.Setenv("USERPROFILE", root)
 	t.Setenv("APPDATA", root)
 	t.Setenv("LOCALAPPDATA", root)
@@ -72,7 +64,6 @@ func writeAcceptanceJSON(t *testing.T, path string, body string) {
 	}
 }
 
-// acceptanceRepo creates a workspace with a project .qg/config.json.
 func acceptanceRepo(t *testing.T, mcpServers string, trusted bool) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -93,10 +84,6 @@ func acceptanceRunCLI(t *testing.T, cwd string, args ...string) (string, string,
 	return stdout.String(), stderr.String(), code
 }
 
-// acceptanceStdioServerJSON is a project/user stdio server entry that runs
-// this test binary as a minimal MCP server and records each start in marker.
-// Filesystem paths are JSON-encoded: concatenating a Windows path raw would
-// form invalid escapes (C:\... reads as \U...).
 func acceptanceStdioServerJSON(t *testing.T, marker string, extraEnv string) string {
 	t.Helper()
 	binary, err := os.Executable()
@@ -123,9 +110,6 @@ func acceptanceSpawned(marker string) bool {
 	return err == nil
 }
 
-// TestAcceptanceCLIStdioHelperProcess is not a test: it is a minimal stdio MCP
-// server (one tool "lookup") that appends its env value ACCEPT_TOKEN to the
-// marker file on start. It returns at once unless QG_ACCEPT_CLI_HELPER is set.
 func TestAcceptanceCLIStdioHelperProcess(t *testing.T) {
 	marker := os.Getenv("QG_ACCEPT_CLI_HELPER")
 	if marker == "" {
@@ -133,8 +117,6 @@ func TestAcceptanceCLIStdioHelperProcess(t *testing.T) {
 	}
 	file, err := os.OpenFile(marker, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		// Never swallow this: the parent only sees initialize fail, so a
-		// silent denial here surfaces as a misleading EOF or a missing file.
 		_, _ = fmt.Fprintf(os.Stderr, "accept-cli helper: open marker: %v\n", err)
 	} else {
 		_, _ = file.WriteString("token=" + os.Getenv("ACCEPT_TOKEN") + "\n")
@@ -197,11 +179,6 @@ func newAcceptanceCLIHTTPServer(t *testing.T, status int) (*httptest.Server, *at
 	return server, &hits
 }
 
-// ---------------------------------------------------------------------------
-// `qg mcp list` shows each server's live state, and a failure always carries
-// its reason.
-// ---------------------------------------------------------------------------
-
 func TestAcceptanceMCPListShowsLiveStateAndFailureReason(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	healthy, _ := newAcceptanceCLIHTTPServer(t, http.StatusOK)
@@ -226,10 +203,6 @@ func TestAcceptanceMCPListShowsLiveStateAndFailureReason(t *testing.T) {
 	}
 }
 
-// `qg mcp list` loads the project layer even in an untrusted workspace and
-// connects to servers to show their state, so it must never connect to or
-// spawn an untrusted project's servers, and never print a ${VAR} expanded from
-// the qg environment.
 func TestAcceptanceMCPListNeverConnectsUntrustedProjectServers(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_SECRET", "ambient-secret-value")
@@ -254,10 +227,6 @@ func TestAcceptanceMCPListNeverConnectsUntrustedProjectServers(t *testing.T) {
 	}
 }
 
-// AGENTS.md (redact success and error paths): when a user server's URL
-// carries a secret through ${VAR} and the connection fails, neither `qg mcp
-// check` nor `qg mcp list` may print the expanded value (net/http dial errors
-// echo the URL).
 func TestAcceptanceMCPExpandedSecretNeverPrintedInFailureReason(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_SECRET", "ambient-secret-value")
@@ -275,10 +244,6 @@ func TestAcceptanceMCPExpandedSecretNeverPrintedInFailureReason(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// `qg mcp check` warns about a ${VAR} that is not set.
-// ---------------------------------------------------------------------------
-
 func TestAcceptanceMCPCheckWarnsOnMissingEnvVar(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	_ = os.Unsetenv("QG_ACCEPT_ABSENT")
@@ -292,17 +257,6 @@ func TestAcceptanceMCPCheckWarnsOnMissingEnvVar(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// A project server needs a one-time user approval before qg runs it, even in a
-// trusted workspace, at every spawn site. The interactive start (app.go) and
-// `mcp check` resolve and register MCP on their own paths, so each site is
-// exercised here: workspace registration (exec/acp), the interactive start,
-// `mcp check`, `mcp tools list` and `mcp list`.
-// ---------------------------------------------------------------------------
-
-// acceptanceStartInteractiveSession runs the real interactive startup up to
-// the point where the TUI would take over, and returns the registry the TUI
-// would receive. The provider is never contacted: runTUI is replaced.
 func acceptanceStartInteractiveSession(t *testing.T, repo string) *tools.Registry {
 	t.Helper()
 	var registry *tools.Registry

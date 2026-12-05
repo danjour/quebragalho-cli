@@ -111,14 +111,10 @@ func TestExecResumeSmallSessionReplaysHistoryAndPreservesCachePrefix(t *testing.
 	}
 	origLast := decodeCapturedWire(t, origRequests[1].raw)
 
-	// Drift the workspace between runs by adding a new file so a fresh system
-	// prompt would differ from the original session's frozen system prompt.
 	if err := os.WriteFile(filepath.Join(h.workdir, "extra.txt"), []byte("novo\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Explicit --resume <id>: 1st call must carry full structured history and
-	// preserve the exact prefix (tools + messages) of the original last call.
 	runOrqExec(t, h, "--resume", "sess_small_1", "qual era o número na nota?")
 	afterExplicit := h.snapshot()
 	if len(afterExplicit) != 3 {
@@ -151,8 +147,6 @@ func TestExecResumeSmallSessionReplaysHistoryAndPreservesCachePrefix(t *testing.
 		t.Fatalf("resumed trailing user message = (%q, %q)", lastUser.Role, orqContentText(lastUser.Content))
 	}
 
-	// Bare --resume (resumeLatest): must also replay the accumulated history
-	// with prefix matching the previous run's call.
 	runOrqExec(t, h, "--resume", "--prompt", "e agora?")
 	afterLatest := h.snapshot()
 	if len(afterLatest) != 4 {
@@ -166,8 +160,6 @@ func TestExecResumeSmallSessionReplaysHistoryAndPreservesCachePrefix(t *testing.
 		t.Fatal("bare --resume 1st call prefix differs from previous resumed call")
 	}
 
-	// Older session without continuation.json: drop the snapshot and verify
-	// event-log reconstruction still replays structured messages + tool call/result.
 	store := sessions.NewStore(sessions.StoreOptions{})
 	if err := store.InvalidateContinuation("sess_small_1"); err != nil {
 		t.Fatal(err)
@@ -259,8 +251,6 @@ func TestExecResumeOversizedSessionFallsBackToSummary(t *testing.T) {
 			return mediumOutput
 		}
 
-		// With autoCompactLimit = 20000 tokens, ~28k tokens of history exceeds
-		// the limit and falls back to the textual session summary.
 		limited := newOrqHarness(t, nil)
 		setOrqAutoCompactLimit(t, 20_000)
 		mediumOutput := seedMediumSession(t, limited, "sess_autolimit_exceeded")
@@ -276,8 +266,6 @@ func TestExecResumeOversizedSessionFallsBackToSummary(t *testing.T) {
 			t.Fatal("history exceeding autoCompactLimit must fall back to summary instead of sending raw output")
 		}
 
-		// Without autoCompactLimit, the exact same ~28k-token session fits the
-		// 200k model window and replays the full history verbatim.
 		unlimited := newOrqHarness(t, nil)
 		mediumOutputFit := seedMediumSession(t, unlimited, "sess_autolimit_fits")
 		runOrqExec(t, unlimited, "--resume", "sess_autolimit_fits", "próximo passo")
@@ -322,8 +310,6 @@ func TestExecResumeCompactedSessionStartsFromRecordedSummary(t *testing.T) {
 		}
 	}
 
-	// Write a pre-compaction snapshot so resume must also detect that the
-	// later EventCompaction invalidated it and start from the recorded summary.
 	metaBefore, err := store.Get(sess.SessionID)
 	if err != nil || metaBefore == nil {
 		t.Fatalf("Get before compaction: %v", err)
@@ -374,14 +360,6 @@ func TestExecResumeCompactedSessionStartsFromRecordedSummary(t *testing.T) {
 		}
 	}
 
-	// Expected structured messages:
-	// [0] system
-	// [1] user ("[Summary of earlier conversation]\n" + recordedSummary)
-	// [2] user ("pergunta preservada após compactação")
-	// [3] assistant (tool_calls: c_recent)
-	// [4] tool (c_recent: "SAIDA-FERRAMENTA-POS-COMPACTACAO")
-	// [5] assistant ("resposta preservada após compactação")
-	// [6] user ("nova pergunta depois de compactar")
 	if len(wire.Messages) != 7 {
 		t.Fatalf("compacted resume wire messages = %d, want 7", len(wire.Messages))
 	}

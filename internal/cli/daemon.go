@@ -16,10 +16,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon/remote"
 )
 
-// runDaemon dispatches the `qg daemon ...` subcommands. The daemon supervises a
-// pool of headless `qg exec` workers and routes sessions to them over an
-// owner-only local control socket. It is an ADDITIVE surface — interactive and
-// one-shot exec are unchanged.
 func runDaemon(args []string, stdout io.Writer, stderr io.Writer, _ appDeps) int {
 	if len(args) == 0 {
 		return writeDaemonUsage(stderr, exitUsage)
@@ -82,8 +78,6 @@ contra um repo linkado.
 	return code
 }
 
-// runDaemonStart starts the daemon. Without --foreground it spawns a detached
-// background process running the foreground daemon and returns once it is up.
 func runDaemonStart(args []string, stdout io.Writer, stderr io.Writer) int {
 	foreground := false
 	for _, a := range args {
@@ -106,9 +100,6 @@ func runDaemonStart(args []string, stdout io.Writer, stderr io.Writer) int {
 	return runDaemonStartDetached(paths, stdout, stderr)
 }
 
-// runDaemonForeground runs the daemon in this process until SIGINT/SIGTERM. Each
-// worker is a headless `qg exec` child with the sandbox re-entrancy markers
-// scrubbed (NewExecLauncher) so it establishes its own sandbox.
 func runDaemonForeground(paths daemon.Paths, stdout io.Writer, stderr io.Writer) int {
 	launcher, err := daemon.NewExecLauncher(daemon.ExecLauncherConfig{})
 	if err != nil {
@@ -141,8 +132,6 @@ func runDaemonForeground(paths daemon.Paths, stdout io.Writer, stderr io.Writer)
 	return exitSuccess
 }
 
-// runDaemonStartDetached spawns the foreground daemon as a detached background
-// process (its own process group, output to a log file) and waits for it to bind.
 func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writer) int {
 	if daemonReachable(paths) {
 		fmt.Fprintln(stdout, "o qg daemon já está em execução")
@@ -161,7 +150,7 @@ func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writ
 	cmd := exec.Command(exe, "daemon", "start", "--foreground")
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	background.ConfigureChildProcessGroup(cmd) // own process group: outlives this shell
+	background.ConfigureChildProcessGroup(cmd)
 	if err := startAndAwaitDaemonProcess(cmd, func() bool { return daemonReachable(paths) }, 5*time.Second, 25*time.Millisecond); err != nil {
 		if errors.Is(err, errDaemonStartTimeout) {
 			return writeAppError(stderr, err.Error()+"; veja "+logPath, exitCrash)
@@ -206,12 +195,6 @@ func waitForDaemonReadiness(reachable func() bool, timeout time.Duration, pollIn
 		}
 		time.Sleep(min(pollInterval, remaining))
 	}
-	// The loop's last reachable() call already ran immediately before this one
-	// (right after the final Sleep, with the same deadline check separating
-	// them), so this adds no extra waiting time and is not a grace window for a
-	// slow-starting daemon — it only re-checks the same instant in case
-	// reachable() itself is non-deterministic. To tolerate a genuinely slow
-	// start, raise the timeout passed to startAndAwaitDaemonProcess instead.
 	return reachable()
 }
 
@@ -345,8 +328,6 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case strings.HasPrefix(a, "--prompt="):
 			prompt = strings.TrimPrefix(a, "--prompt=")
 		default:
-			// Forwarded verbatim to the worker `qg exec` (reuses exec's own flag
-			// parsing for per-session run options).
 			forward = append(forward, a)
 		}
 	}
@@ -438,7 +419,6 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// daemonDialError tailors the connect-failure message for local vs remote.
 func daemonDialError(flags remoteDialFlags, err error) string {
 	if strings.TrimSpace(flags.Addr) != "" {
 		return "falha ao alcançar o daemon remoto em " + flags.Addr + ": " + err.Error()
@@ -446,9 +426,6 @@ func daemonDialError(flags remoteDialFlags, err error) string {
 	return "o qg daemon não está em execução (inicie com `qg daemon start`)"
 }
 
-// runDaemonServeRemote starts the local daemon plus an opt-in, TLS-only network
-// bridge. TLS and a bearer token are mandatory (fail closed): it refuses to
-// start without a cert/key pair and a token from the environment.
 func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int {
 	addr, certFile, keyFile, bundleDir := "", "", "", ""
 	minVersion, maxConns := 0, 0
@@ -515,7 +492,6 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 	if strings.TrimSpace(addr) == "" {
 		return writeExecUsageError(stderr, "daemon serve-remote exige --addr <host:port>")
 	}
-	// Fail closed: TLS cert/key + a bearer token are mandatory.
 	tlsConfig, err := remote.ServerTLSConfig(certFile, keyFile)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
@@ -556,7 +532,6 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 
-	// Serve the local control socket too, so local clients keep working.
 	go func() {
 		if serveErr := srv.Serve(); serveErr != nil {
 			logf("local serve error: " + serveErr.Error())
@@ -574,21 +549,16 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 	case <-sigCh:
 		srv.Shutdown()
 		_ = bridge.Close()
-		<-serveErr // wait for the accept loop to unwind
+		<-serveErr
 		return exitSuccess
 	case err := <-serveErr:
-		// Bind/serve failed before any signal (e.g. address in use).
 		srv.Shutdown()
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 }
 
-// runDaemonLink uploads a repo's git history to a remote bridge as a bundle
-// (link without --show), or prints a saved session link (--show <file>).
 func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 	var addr, repo, id, token, caCert, serverName, out, show string
-	// flags maps each "--name" to the string it sets; both "--name v" and
-	// "--name=v" forms are accepted.
 	flags := map[string]*string{
 		"--remote": &addr, "--repo": &repo, "--id": &id, "--token": &token,
 		"--ca-cert": &caCert, "--server-name": &serverName, "--out": &out, "--show": &show,
@@ -630,7 +600,7 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 		return writeExecUsageError(stderr, "daemon link exige --remote, --repo e --id (ou --show <file>)")
 	}
 	if strings.TrimSpace(token) == "" {
-		token, _ = remote.TokenFromEnv() // best effort; UploadRepoBundle rejects an empty token
+		token, _ = remote.TokenFromEnv()
 	}
 	link, err := remote.UploadRepoBundle(remote.RemoteConfig{
 		Address:    addr,
@@ -652,8 +622,6 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// remoteDialFlags holds the optional flags that redirect run/attach to a remote
-// daemon. When Addr is empty the local control socket is used.
 type remoteDialFlags struct {
 	Addr       string
 	Token      string
@@ -661,8 +629,6 @@ type remoteDialFlags struct {
 	ServerName string
 }
 
-// dialForCLI returns a daemon.Client for either the local socket (Addr empty) or
-// a remote bridge (Addr set). For remote, the token falls back to the env.
 func dialForCLI(flags remoteDialFlags) (*daemon.Client, error) {
 	if strings.TrimSpace(flags.Addr) == "" {
 		paths, err := daemon.DefaultPaths()
@@ -673,7 +639,7 @@ func dialForCLI(flags remoteDialFlags) (*daemon.Client, error) {
 	}
 	token := strings.TrimSpace(flags.Token)
 	if token == "" {
-		token, _ = remote.TokenFromEnv() // best effort; DialRemote rejects an empty token
+		token, _ = remote.TokenFromEnv()
 	}
 	return remote.DialRemote(remote.RemoteConfig{
 		Address:    flags.Addr,
@@ -694,8 +660,6 @@ func atoiOrZero(s string) int {
 	return n
 }
 
-// daemonReachable reports whether a daemon is accepting connections (a successful
-// handshake). Used for the single-instance check and start-up wait.
 func daemonReachable(paths daemon.Paths) bool {
 	client, err := daemon.Dial(paths.Socket)
 	if err != nil {

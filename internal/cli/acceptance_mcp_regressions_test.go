@@ -1,9 +1,5 @@
 package cli
 
-// Contracts the re-audit of project trust found broken: a project allow-list
-// only narrows the user's, and `qg mcp approve` never approves what nobody
-// confirmed.
-
 import (
 	"bytes"
 	"path/filepath"
@@ -11,8 +7,6 @@ import (
 	"testing"
 )
 
-// When the project's enabled_tools shares no tool with the user's, the server
-// exposes none of them, never all.
 func TestAcceptanceMCPProjectAllowListNeverWidensTheUsers(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	marker := filepath.Join(t.TempDir(), "spawned")
@@ -26,8 +20,6 @@ func TestAcceptanceMCPProjectAllowListNeverWidensTheUsers(t *testing.T) {
 	}
 }
 
-// Without --yes, approval needs a terminal to confirm on. With no terminal it
-// is refused and the server stays unapproved.
 func TestAcceptanceMCPApproveWithoutTerminalOrYesIsRefused(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	marker := filepath.Join(t.TempDir(), "spawned")

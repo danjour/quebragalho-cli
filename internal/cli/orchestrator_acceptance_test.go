@@ -19,12 +19,6 @@ import (
 	"testing"
 )
 
-// Acceptance tests for QG recognizing, on its own, the orchestrator it runs in. They
-// drive the real `qg exec` / `qg doctor` entry points against a loopback stub
-// provider and assert on the exact bytes QG would send to a model. Skill
-// fixtures and environment signals use invented names so no real orchestrator
-// is ever named here.
-
 var orqSessionSuffixes = []string{"SOCKET", "SESSION", "SESSION_ID", "TERMINAL_ID", "WORKSPACE", "WORKSPACE_ID", "CLI"}
 
 const (
@@ -36,8 +30,7 @@ type orqSkill struct {
 	name        string
 	description string
 	environment []string
-	// extra is raw frontmatter appended after the description line.
-	extra string
+	extra       string
 }
 
 type orqMessage struct {
@@ -121,9 +114,6 @@ func newOrqHarness(t *testing.T, skills []orqSkill) *orqHarness {
 	return h
 }
 
-// clearOrchestratorSignals removes every inherited variable that could act as
-// a detection signal, so the developer's own terminal (which may itself be an
-// orchestrator) never leaks into these tests.
 func clearOrchestratorSignals(t *testing.T) {
 	t.Helper()
 	for _, entry := range os.Environ() {
@@ -147,9 +137,6 @@ func clearOrchestratorSignals(t *testing.T) {
 	}
 }
 
-// writeOrqPlugin installs a plugin whose only extension is one skill that
-// declares <SKILL>_SOCKET. The plugin id differs from the skill name, so the
-// skill name can only reach doctor output through skill detection.
 func writeOrqPlugin(t *testing.T, pluginDir, id, skill string, enabled bool) {
 	t.Helper()
 	manifest, err := json.Marshal(map[string]any{
@@ -266,8 +253,6 @@ func (h *orqHarness) snapshot() []orqRequest {
 	return slices.Clone(h.requests)
 }
 
-// exec runs `qg exec` once and returns the system prompt of the first request it
-// sent to the provider.
 func (h *orqHarness) exec(extraArgs ...string) string {
 	h.t.Helper()
 	before := len(h.snapshot())
@@ -313,9 +298,6 @@ func orqOutsideSkillList(system string) string {
 	return system[:start] + system[end+len(orqSkillsClose):]
 }
 
-// assertOrqDetected checks the system prompt carries an environment block that
-// names the skill and the signal that matched it. The block lives outside the
-// skills list, so a mention inside <available_skills> does not count.
 func assertOrqDetected(t *testing.T, system, skill, signal string) {
 	t.Helper()
 	outside := orqOutsideSkillList(system)
@@ -335,8 +317,6 @@ func orqTail(text string) string {
 	return "…" + text[len(text)-max:]
 }
 
-// orqDiff shows both prompts around their first differing byte. Their tails
-// are usually identical, so a tail alone hides why byte identity failed.
 func orqDiff(want, got string) string {
 	at := 0
 	for at < len(want) && at < len(got) && want[at] == got[at] {
@@ -435,9 +415,6 @@ func TestOrchestratorDetectedByTermProgram(t *testing.T) {
 	assertOrqDetected(t, system, "vortexterm", "TERM_PROGRAM")
 }
 
-// TERM_PROGRAM names the terminal or multiplexer far more often than an
-// orchestrator. A common terminal value never elects the skill of the same
-// name. Any other value still elects its skill, declared or not.
 func TestOrchestratorCommonTerminalProgramIsNotASignal(t *testing.T) {
 	terminals := []string{
 		"tmux", "screen", "Apple_Terminal", "iTerm.app", "vscode", "WezTerm", "ghostty",
@@ -467,9 +444,6 @@ func TestOrchestratorCommonTerminalProgramIsNotASignal(t *testing.T) {
 	assertOrqDetected(t, h.exec(), "orqdesk", "TERM_PROGRAM")
 }
 
-// Each case pairs a near-miss that must leave the prompt byte-identical to a
-// run without the variable with the signal that does match the same skill, so
-// the case fails both when nothing is detected and when the guard is loose.
 func TestOrchestratorNearMissesDetectNothing(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -564,13 +538,6 @@ func TestOrchestratorNearMissesDetectNothing(t *testing.T) {
 	}
 }
 
-// A declaration naming a variable that a shell, terminal, editor, desktop or CI
-// sets would match everywhere and let any installed skill pin itself. Each skill here is named
-// after the variable it declares, so the name rule accepts it and only the
-// ubiquitous filter can reject it. The prompt must stay byte-identical to a run
-// where the same skills declare only an absent variable of their own, which
-// keeps the name heuristic out of the comparison. A skill that also declares
-// its own variable still matches through it.
 func TestOrchestratorDeclarationIgnoresUbiquitousVariables(t *testing.T) {
 	ubiquitous := []string{
 		"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TERM_PROGRAM", "COLORTERM",
@@ -629,10 +596,6 @@ func TestOrchestratorDeclarationIgnoresUbiquitousVariables(t *testing.T) {
 	h.assertNoValueLeak("/tmp/orq-secret-zebra-8e")
 }
 
-// A declared name counts only when it ends in a session suffix or starts with
-// the skill's normalized name. Otherwise any skill could pin itself into every
-// prompt. Rejected names sort after "filler-skill-", so listing one above the
-// fillers means a pin.
 func TestOrchestratorDeclarationMustBelongToTheSkill(t *testing.T) {
 	rejected := []orqSkill{
 		{name: "lvl-desk", description: "Declares SHLVL.", environment: []string{"SHLVL"}},
@@ -689,9 +652,6 @@ func TestOrchestratorDeclarationMustBelongToTheSkill(t *testing.T) {
 	h.assertNoValueLeak("orq-secret-bare-0c", "orq-secret-kestrel-1f", "orq-secret-relay-2e")
 }
 
-// Only top-level frontmatter keys declare markers. An `environment:` nested in
-// another mapping or inside a folded description is not a declaration, so the
-// name heuristic still applies to these skills.
 func TestOrchestratorNestedEnvironmentKeyIsNotADeclaration(t *testing.T) {
 	h := newOrqHarness(t, append(orqFillers(3),
 		orqSkill{name: "nestorq", description: "Nested metadata.", extra: "metadata:\n  environment: production\n"},
@@ -707,8 +667,6 @@ func TestOrchestratorNestedEnvironmentKeyIsNotADeclaration(t *testing.T) {
 	h.assertNoValueLeak("/tmp/orq-nested.sock", "/tmp/orq-folded-cli")
 }
 
-// KITE_RELAY_SOCKET is "KITE_RELAY_" + SOCKET, so it belongs to kite-relay. For
-// kite it would be "KITE_" + "RELAY_SOCKET", which is not a session suffix.
 func TestOrchestratorSignalMatchesWholeSkillName(t *testing.T) {
 	h := newOrqHarness(t, append(orqFillers(3),
 		orqSkill{name: "kite", description: "Kite helpers."},
@@ -774,10 +732,6 @@ func TestOrchestratorSkillPinnedAndEveryNameListed(t *testing.T) {
 	h.assertNoValueLeak("/tmp/orq-secret-pin-31c0")
 }
 
-// Several detected skills plus 249 more must assemble to the same bytes every
-// time; the request prefix is cached. Go randomizes map iteration only among a
-// few rotations for small maps, so one comparison is not enough to catch an
-// unordered pin; twelve assemblies make a lucky pass negligible.
 func TestOrchestratorPromptStableAcrossAssemblies(t *testing.T) {
 	detected := []struct {
 		skill  orqSkill
@@ -823,10 +777,6 @@ func TestOrchestratorPromptStableAcrossAssemblies(t *testing.T) {
 	h.assertNoValueLeak("orq-secret-stable-a1", "orq-secret-stable-b2", "orq-secret-stable-c3", "orq-secret-stable-d4")
 }
 
-// The run builds tool-call history, then the provider rejects a request as too
-// long. QG must summarize (the stub answers every tool-less request with a
-// marker) and retry; the retried request must still open with the same system
-// prompt, environment block included.
 func TestOrchestratorBlockSurvivesCompaction(t *testing.T) {
 	const summaryMarker = "ORQ-SUMMARY-MARKER-4c7d"
 	const historyTurns = 10
@@ -897,8 +847,6 @@ func TestDoctorReportsDetectedOrchestrator(t *testing.T) {
 	}
 }
 
-// A variable that is set but empty or blank is not a signal, by declaration or
-// by heuristic; the same names with a value are.
 func TestOrchestratorEmptyValueIsNotASignal(t *testing.T) {
 	h := newOrqHarness(t, append(orqFillers(3),
 		orqSkill{name: "tern-desk", description: "Declares its own marker.", environment: []string{"TERN_DESK_MARK"}},
@@ -920,9 +868,6 @@ func TestOrchestratorEmptyValueIsNotASignal(t *testing.T) {
 	h.assertNoValueLeak("orq-secret-tern-6a", "orq-secret-plover-7b")
 }
 
-// qg doctor reports the ambient skills exec detects, no more and no fewer. Exec
-// loads no skill from a disabled plugin, and loads a project plugin only once
-// the workspace is trusted; an enabled user plugin counts either way.
 func TestDoctorReportsTheSameOrchestratorsAsExec(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -985,11 +930,6 @@ func TestDoctorReportsTheSameOrchestratorsAsExec(t *testing.T) {
 	}
 }
 
-// Outside Windows variable names are case-sensitive. A variable that differs
-// from a declared or heuristic name only in letter case is another variable,
-// and a declaration that matches the skill name only when case is ignored does
-// not belong to the skill. The Windows mode, which ignores letter case, is
-// decided and proven where the comparison lives, not through the CLI.
 func TestOrchestratorLetterCaseCountsOutsideWindows(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows variable names ignore letter case")
@@ -1020,9 +960,6 @@ func TestOrchestratorLetterCaseCountsOutsideWindows(t *testing.T) {
 	h.assertNoValueLeak(append(values, "orq-secret-case-kestrel-4g", "orq-secret-case-plover-5g")...)
 }
 
-// The detection must come from installed skills, never from a table of app
-// names compiled into the binary. Scans every non-test file under internal/ and
-// cmd/, embedded prompt files included.
 func TestBinarySourcesNameNoOrchestratorApp(t *testing.T) {
 	appNames := []string{"maestri", "elyra"}
 	for _, root := range []string{"..", filepath.Join("..", "..", "cmd")} {

@@ -19,8 +19,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-// defaultValidateLoginKey builds the production key validator: the key must
-// answer GET <gateway>/models.
 func defaultValidateLoginKey(ctx context.Context, key string) error {
 	descriptor, err := providercatalog.Require(providercatalog.QGID)
 	if err != nil {
@@ -30,10 +28,6 @@ func defaultValidateLoginKey(ctx context.Context, key string) error {
 	return validateQuebraGalhoKey(ctx, descriptor.DefaultBaseURL, key, client)
 }
 
-// validateQuebraGalhoKey checks the key against GET <baseURL>/models with a
-// Bearer header. 2xx accepts; 401/403 means the gateway rejected the key;
-// anything else (transport, 5xx) is reported as an unexpected response. The
-// key never appears in the returned messages.
 func validateQuebraGalhoKey(ctx context.Context, baseURL, key string, client *http.Client) error {
 	if strings.TrimSpace(key) == "" {
 		return errors.New("API key is empty")
@@ -58,10 +52,6 @@ func validateQuebraGalhoKey(ctx context.Context, baseURL, key string, client *ht
 	return fmt.Errorf("unexpected gateway response (HTTP %d)", resp.StatusCode)
 }
 
-// runLogin implements `qg login [--api-key <key>]`: read the key (flag or
-// prompt), validate it against GET /v1/models, then persist it through the
-// same setup path (`saveSetupProvider`) so the secret lands in the credential
-// store with config.json keeping only the apiKeyStored marker.
 func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	parsed, err := parseLoginArgs(args)
 	if err != nil {
@@ -112,8 +102,6 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	return exitSuccess
 }
 
-// qgDeviceAPI is the device-flow surface runLoginDevice consumes; tests inject
-// a fake, production uses *qgaccount.Client.
 type qgDeviceAPI interface {
 	RequestDeviceCode(ctx context.Context) (qgaccount.DeviceAuth, error)
 	PollDeviceToken(ctx context.Context, auth qgaccount.DeviceAuth, opts qgaccount.DevicePollOptions) (string, error)
@@ -121,8 +109,6 @@ type qgDeviceAPI interface {
 
 var _ qgDeviceAPI = (*qgaccount.Client)(nil)
 
-// qgDeviceClient returns the injected device-flow client, or the production
-// one against the default endpoints.
 func qgDeviceClient(deps appDeps) (qgDeviceAPI, error) {
 	if deps.newQGDeviceClient != nil {
 		return deps.newQGDeviceClient()
@@ -130,10 +116,6 @@ func qgDeviceClient(deps appDeps) (qgDeviceAPI, error) {
 	return qgaccount.NewClient(""), nil
 }
 
-// runLoginDevice performs the QG device-flow login: the app issues a short
-// code, the user approves it at /connect/cli, and the account API key comes
-// back on the poll. The key is then validated and stored through the exact
-// same path as a pasted key (credstore + apiKeyStored marker).
 func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser bool) int {
 	client, err := qgDeviceClient(deps)
 	if err != nil {
@@ -154,8 +136,6 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 		return exitCrash
 	}
 	if !noBrowser && deps.openBrowser != nil {
-		// Bounded so a stuck opener cannot stall the login; failure only
-		// warns, the printed link still works.
 		openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := deps.openBrowser(openCtx, uri); err != nil {
 			_, _ = fmt.Fprintf(stderr, "não foi possível abrir o navegador (%v); abra o link acima manualmente\n", err)
@@ -196,8 +176,6 @@ type loginArgs struct {
 	device, noBrowser, help bool
 }
 
-// parseLoginArgs accepts -h/--help/help, --api-key in both forms, --device and
-// --no-browser; every other flag or positional argument is a usage error.
 func parseLoginArgs(args []string) (loginArgs, error) {
 	var parsed loginArgs
 	for i := 0; i < len(args); i++ {
@@ -237,11 +215,6 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 	return parsed, nil
 }
 
-// readLoginKeyPrompt writes the prompt to stdout and reads one line from
-// stdin. On a TTY the input is hidden with term.ReadPassword so the key never
-// reaches the screen (the terminal driver must stop echoing it); piped or
-// injected readers keep the plain line read, where EOF with a partial line
-// still yields that line (input without a trailing newline).
 func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader) (string, error) {
 	if stdin == nil {
 		return "", nil
@@ -251,8 +224,6 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader) (string, error) {
 			return "", err
 		}
 		hidden, err := term.ReadPassword(int(file.Fd()))
-		// ReadPassword swallows the typed newline; emit one so the next output
-		// does not continue on the prompt line.
 		_, _ = fmt.Fprintln(stdout)
 		if err != nil {
 			return "", fmt.Errorf("read API key: %w", err)

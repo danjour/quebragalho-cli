@@ -21,9 +21,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 )
 
-// newSleepingUpdateServer blocks every request until release is closed, so the
-// never-blocks test can prove the startup path returns while a check is still
-// in flight.
 func newSleepingUpdateServer(t *testing.T, release <-chan struct{}) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -43,9 +40,6 @@ func writeUpdateState(t *testing.T, state updatenotice.State) string {
 	return path
 }
 
-// updateStartupTestNow is the fake clock every startup test shares: states
-// stamped with it are fresh (no network), states older than CheckInterval
-// are due.
 var updateStartupTestNow = time.Date(2026, time.November, 2, 12, 0, 0, 0, time.UTC)
 
 func updateStartupTestDeps(stateFile string, env map[string]string, prompt func(context.Context, string, string, string, func(string) error, func(context.Context) error) (tui.UpdateChoice, error)) (updateStartupDeps, *bytes.Buffer) {
@@ -115,8 +109,6 @@ func TestUpdateStartupSkipsWhenDisabled(t *testing.T) {
 }
 
 func TestUpdateStartupSkipsWhenStdinIsNotTTY(t *testing.T) {
-	// Armed state (a newer version is known) but no terminal: the prompt
-	// must never show, silently proceeding to the current version.
 	deps, stderr := updateStartupTestDeps(
 		writeUpdateState(t, updatenotice.State{LastCheck: updateStartupTestNow, LatestVersion: "0.0.11"}),
 		nil,
@@ -149,8 +141,6 @@ func TestUpdateStartupSkipRecordsVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "qg", "update.json")
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
-	// Fresh check: the prompt decision must not depend on a refresh, and no
-	// background check may leak into this test's cleanup.
 	if err := updatenotice.Save(path, updatenotice.State{LastCheck: now, LatestVersion: "0.0.11"}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,9 +301,6 @@ func TestUpdateStartupJustInstalledMismatchDoesNotPrompt(t *testing.T) {
 }
 
 func TestUpdateStartupSlowNetworkReturnsWithinBudget(t *testing.T) {
-	// A hung release endpoint must delay opening by at most the startup
-	// budget: the prompt is skipped and nothing is recorded, so the TUI
-	// still refreshes in the background right after opening.
 	release := make(chan struct{})
 	server := newSleepingUpdateServer(t, release)
 	defer server.Close()
@@ -344,8 +331,6 @@ func TestExecNeverPrompts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	// updatenotice.StatePath resolves under LOCALAPPDATA on Windows, ignoring
-	// XDG_*; keep the state lookup off the real profile too.
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	state := updatenotice.State{LastCheck: updateStartupTestNow, LatestVersion: "0.0.11"}
@@ -361,8 +346,6 @@ func TestExecNeverPrompts(t *testing.T) {
 		}
 	}
 
-	// Prove the staged state really would prompt an interactive run: the same
-	// state file through runUpdateStartup must reach the prompt.
 	called := false
 	deps, _ := updateStartupTestDeps(stateFile, nil,
 		func(context.Context, string, string, string, func(string) error, func(context.Context) error) (tui.UpdateChoice, error) {
@@ -379,10 +362,6 @@ func TestExecNeverPrompts(t *testing.T) {
 }
 
 func TestUpdateStartupSkipSurvivesLateRefresh(t *testing.T) {
-	// The startup screen records the refusal without touching the network
-	// (the stored check is fresh); the TUI footer refresh lands after (same
-	// merge the running TUI uses) and must keep the recorded skip instead of
-	// blanking it.
 	release := make(chan struct{})
 	server := newSleepingUpdateServer(t, release)
 	defer server.Close()
@@ -399,9 +378,6 @@ func TestUpdateStartupSkipSurvivesLateRefresh(t *testing.T) {
 	if got := updatenotice.Load(stateFile); got.SkippedVersion != "0.0.11" {
 		t.Fatalf("refusal not recorded: %#v", got)
 	}
-	// The startup prompt used the fresh stored check without touching the
-	// network: now let the TUI-side check land through the same merge path
-	// refreshUpdateNotice uses.
 	close(release)
 	refreshed := updatenotice.Refresh(context.Background(), updatenotice.Config{
 		CurrentVersion: "0.0.10",
@@ -416,8 +392,6 @@ func TestUpdateStartupSkipSurvivesLateRefresh(t *testing.T) {
 	if got.SkippedVersion != "0.0.11" {
 		t.Fatalf("late refresh clobbered the skip: %#v", got)
 	}
-	// The sleeping fake answers 0.0.99 once released: the point is the
-	// refresh landed at all without touching the recorded skip.
 	if got.LatestVersion != "0.0.99" {
 		t.Fatalf("late refresh did not record its version: %#v", got)
 	}
@@ -432,8 +406,6 @@ func TestUpdateStartupJustInstalledDoesNotLeak(t *testing.T) {
 		func(context.Context, string, string, string, func(string) error, func(context.Context) error) (tui.UpdateChoice, error) {
 			return tui.UpdateSkip, nil
 		})
-	// Real process env (not the test map) so the test proves the unset hits
-	// the same variable the production lookup reads.
 	deps.env = nil
 	deps.currentVersion = "0.0.9"
 	deps.stdinIsTTY = true
@@ -445,8 +417,6 @@ func TestUpdateStartupJustInstalledDoesNotLeak(t *testing.T) {
 	}
 }
 
-// npmUpdateServer answers the npm .../latest document with version, counting
-// requests when hits is non-nil.
 func npmUpdateServer(t *testing.T, version string, hits *atomic.Int64) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -458,8 +428,6 @@ func npmUpdateServer(t *testing.T, version string, hits *atomic.Int64) *httptest
 	}))
 }
 
-// githubUpdateServer answers the GitHub latest-release API with version and
-// the release assets for the test platform, which standalone checks verify.
 func githubUpdateServer(t *testing.T, version string) *httptest.Server {
 	t.Helper()
 	platform := map[string]string{"linux": "linux", "darwin": "macos", "windows": "windows"}[runtime.GOOS]
@@ -480,9 +448,6 @@ func githubUpdateServer(t *testing.T, version string) *httptest.Server {
 }
 
 func TestUpdateStartupStaleCheckPromptsOnFirstOpening(t *testing.T) {
-	// No stored check yet and the registry answers fast: the screen shows in
-	// this opening with the fresh version, and the check is recorded so the
-	// footer does not check again right after opening.
 	var hits atomic.Int64
 	server := npmUpdateServer(t, "0.0.99", &hits)
 	defer server.Close()
@@ -527,8 +492,6 @@ func TestUpdateStartupStaleCheckPromptsOnFirstOpening(t *testing.T) {
 }
 
 func TestUpdateStartupGitHubCheckPromptsOnFirstOpening(t *testing.T) {
-	// Standalone installs read GitHub releases: a stale check refreshes from
-	// QG_UPDATE_RELEASE_URL and prompts in this opening.
 	server := githubUpdateServer(t, "0.0.99")
 	defer server.Close()
 	statePath := writeUpdateState(t, updatenotice.State{})
@@ -551,8 +514,6 @@ func TestUpdateStartupGitHubCheckPromptsOnFirstOpening(t *testing.T) {
 }
 
 func TestUpdateStartupFailedCheckRecordsNothing(t *testing.T) {
-	// Port 1 refuses connections: the check fails fast, opening carries on
-	// with the stored result, and nothing is recorded.
 	statePath := writeUpdateState(t, updatenotice.State{})
 	deps, _ := updateStartupTestDeps(statePath,
 		map[string]string{"QG_UPDATE_NPM_ENDPOINT": "http://127.0.0.1:1/"},
@@ -624,8 +585,6 @@ func TestUpdateStartupGatedPathsMakeNoRequest(t *testing.T) {
 }
 
 func TestUpdateStartupSkippedVersionStaysSilentWithNetwork(t *testing.T) {
-	// The registry answers with the declined version: the check succeeds and
-	// is recorded, but no screen shows.
 	var hits atomic.Int64
 	server := npmUpdateServer(t, "0.0.99", &hits)
 	defer server.Close()

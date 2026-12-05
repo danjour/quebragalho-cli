@@ -8,8 +8,6 @@ import (
 	"unsafe"
 )
 
-// openAcceptancePTY opens a pseudo-terminal pair: what the test writes to
-// keyboard is what a program reading tty receives, and tty is a terminal.
 func openAcceptancePTY() (keyboard *os.File, tty *os.File, err error) {
 	keyboard, err = os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {

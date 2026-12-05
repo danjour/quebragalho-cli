@@ -8,10 +8,6 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// TestHelpTreeFits80Cells walks the real command tree — top-level help plus
-// every subcommand listed under a "Comandos:" section — and requires each
-// --help output to fit in 80 cells. A new command appears here automatically
-// because the walk discovers it from its parent's "Comandos:" section.
 func TestHelpTreeFits80Cells(t *testing.T) {
 	seen := map[string]bool{}
 	var walk func(path []string, parent string)
@@ -41,7 +37,6 @@ func TestHelpTreeFits80Cells(t *testing.T) {
 		}
 	}
 	walk(nil, "")
-	// `qg cron` without arguments prints usage to stderr and exits non-zero.
 	var cronOut, cronErr bytes.Buffer
 	if code := runWithDeps([]string{"cron"}, &cronOut, &cronErr, appDeps{}); code == exitSuccess {
 		t.Fatalf("qg cron without args should print usage and fail")
@@ -54,9 +49,6 @@ func TestHelpTreeFits80Cells(t *testing.T) {
 	t.Logf("checked %d help outputs", len(seen))
 }
 
-// helpSubcommands lists the subcommands of a help text from its "Comandos:"
-// section. Only rows starting with exactly two spaces count, so wrapped
-// description continuations never parse as commands.
 func helpSubcommands(out string) []string {
 	var subs []string
 	inSection := false

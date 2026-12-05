@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// TestRunExecDropsImagesOnNonVisionModelWithWarning drives a full exec run with
-// an --image attachment against a custom (catalog-unknown) model id. The vision
-// gate cannot confirm vision support for an unknown id, so it must warn on
-// stderr and proceed text-only (exit 0), never erroring the run.
 func TestRunExecDropsImagesOnNonVisionModelWithWarning(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "shot.png"), pngBytes, 0o600); err != nil {
@@ -32,8 +28,6 @@ func TestRunExecDropsImagesOnNonVisionModelWithWarning(t *testing.T) {
 	}
 }
 
-// TestRunExecRejectsUnsupportedImageType confirms the usage-error path is wired
-// into the run (a .txt sniffs as text -> unsupported, exit 2).
 func TestRunExecRejectsUnsupportedImageType(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("not an image at all"), 0o600); err != nil {

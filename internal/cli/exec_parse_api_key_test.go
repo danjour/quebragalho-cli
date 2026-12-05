@@ -12,10 +12,6 @@ import (
 	"testing"
 )
 
-// isolateExecUserConfig points every per-user config root at dir. On Windows
-// the user config resolves under APPDATA (os.UserConfigDir), so XDG-only
-// isolation leaves the real profile in play and a foreign config decides the
-// test; on other platforms the extra variables are inert.
 func isolateExecUserConfig(t *testing.T, dir string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -56,8 +52,6 @@ func TestWriteExecHelpMentionsAPIKey(t *testing.T) {
 	}
 }
 
-// The --api-key flag outranks every stored source, including an inline key in
-// the project config.
 func TestRunExecAPIKeyFlagBeatsConfigKey(t *testing.T) {
 	clearProviderEnv(t)
 	root := t.TempDir()
@@ -99,9 +93,6 @@ func TestRunExecAPIKeyFlagBeatsConfigKey(t *testing.T) {
 	}
 }
 
-// With no profile configured at all, --api-key must NOT synthesize a provider
-// (an unnamed merge would default to the official OpenAI endpoint and ship the
-// key there); the run stops on the existing no-provider guidance instead.
 func TestRunExecAPIKeyFlagWithoutProfileReportsNoProvider(t *testing.T) {
 	clearProviderEnv(t)
 	isolateExecUserConfig(t, t.TempDir())
@@ -128,8 +119,6 @@ func TestRunExecAPIKeyFlagWithoutProfileReportsNoProvider(t *testing.T) {
 	}
 }
 
-// Guard against regressions in exec wiring: the parse result must reach the
-// resolved provider profile.
 func TestExecAPIKeyFlagReachesResolvedProvider(t *testing.T) {
 	clearProviderEnv(t)
 	isolateExecUserConfig(t, t.TempDir())
@@ -144,7 +133,6 @@ func TestExecAPIKeyFlagReachesResolvedProvider(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// A profile exists via the user config; only the KEY comes from the flag.
 	configHome := t.TempDir()
 	isolateExecUserConfig(t, configHome)
 	qgDir := filepath.Join(configHome, "qg")

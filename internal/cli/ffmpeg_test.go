@@ -20,7 +20,6 @@ func TestFFmpegStatusWithoutBinary(t *testing.T) {
 	if code := runFFmpegCommand([]string{"status"}, &stdout, &stderr); code == exitSuccess {
 		t.Fatal("status sem ffmpeg deveria falhar")
 	}
-	// A orientação é só a do sistema atual (a do host), não a lista dos três.
 	for _, want := range []string{"ffmpeg não encontrado", media.FFmpegMissingHint(runtime.GOOS, runtime.GOARCH)} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("stderr deveria conter %q, foi: %q", want, stderr.String())
@@ -30,9 +29,6 @@ func TestFFmpegStatusWithoutBinary(t *testing.T) {
 
 func TestFFmpegStatusShowsSystemBinary(t *testing.T) {
 	dir := t.TempDir()
-	// O LookPath do Windows só enxerga executáveis (PATHEXT): sem o sufixo
-	// o falso nunca é encontrado. O conteúdo continua shell — o status só
-	// precisa localizar; a versão vira "(versão desconhecida)".
 	fakeName := "ffmpeg"
 	if runtime.GOOS == "windows" {
 		fakeName = "ffmpeg.exe"
@@ -53,9 +49,6 @@ func TestFFmpegStatusShowsSystemBinary(t *testing.T) {
 }
 
 func TestFFmpegBaixarRejectsTamperedBundle(t *testing.T) {
-	// Fixa uma plataforma com pacote (linux/amd64) para o teste não depender
-	// do host: no darwin/arm64 não há build fixado e o comando falharia com
-	// "sem suporte" antes de chegar à verificação SHA-256.
 	ffmpegPlatformSeam.goos, ffmpegPlatformSeam.goarch = "linux", "amd64"
 	t.Cleanup(func() { ffmpegPlatformSeam.goos, ffmpegPlatformSeam.goarch = "", "" })
 
@@ -76,8 +69,6 @@ func TestFFmpegBaixarRejectsTamperedBundle(t *testing.T) {
 }
 
 func TestFFmpegBaixarUnsupportedPlatformPointsToManualInstall(t *testing.T) {
-	// O outro lado do seam: numa plataforma sem pacote fixado (darwin),
-	// o comando continua recusando com a orientação de instalação manual.
 	ffmpegPlatformSeam.goos, ffmpegPlatformSeam.goarch = "darwin", "arm64"
 	t.Cleanup(func() { ffmpegPlatformSeam.goos, ffmpegPlatformSeam.goarch = "", "" })
 

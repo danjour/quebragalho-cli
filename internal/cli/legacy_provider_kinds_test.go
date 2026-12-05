@@ -7,9 +7,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 )
 
-// Characterization: building a profile from the (single) catalog descriptor
-// yields an openai-compatible profile with the chat-completions format.
-// Deleting dead transports must not change this.
 func TestLegacyCatalogDescriptorBuildsOpenAICompatibleProfile(t *testing.T) {
 	descriptor, err := providercatalog.Require(providercatalog.QGID)
 	if err != nil {
@@ -23,10 +20,6 @@ func TestLegacyCatalogDescriptorBuildsOpenAICompatibleProfile(t *testing.T) {
 	}
 }
 
-// Characterization: ad-hoc descriptors (Transport "") keep the original
-// fallback — "" without formats, the first format otherwise. setupProviderDescriptor
-// (tui/onboarding.go) builds these when the option ID is not in the catalog,
-// and the result is written into profile.APIFormat.
 func TestLegacyAdHocDescriptorAPIFormatFallback(t *testing.T) {
 	empty := providercatalog.Descriptor{ID: "custom-x"}
 	if got := firstAPIFormat(empty); got != "" {
@@ -49,8 +42,6 @@ func TestLegacyAdHocDescriptorAPIFormatFallback(t *testing.T) {
 	}
 }
 
-// Characterization: the default arm maps an empty/unknown transport to the
-// lowercased transport string ("" for ad-hoc descriptors), exactly as before.
 func TestLegacyAdHocDescriptorKindDefault(t *testing.T) {
 	if got := providerKindForDescriptor(providercatalog.Descriptor{ID: "custom-x"}); got != "" {
 		t.Fatalf("providerKindForDescriptor(empty transport) = %q, want empty", got)

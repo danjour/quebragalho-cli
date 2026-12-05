@@ -210,8 +210,6 @@ func runMCPLegacyList(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	if err != nil {
 		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
 	}
-	// Enumeration for the extensions listing, never spawns a server, so it is left
-	// ungated (excludeProject=false) like the other doctor/status report sites.
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -219,19 +217,9 @@ func runMCPLegacyList(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	if cfg.Servers == nil {
 		cfg.Servers = map[string]config.MCPServerConfig{}
 	}
-	// Status probe: connect each configured server once and list its tools so
-	// the list shows live state with the failure reason, not just config.
-	// Probing spawns stdio servers and needs the same gates as every other
-	// spawn site: project-layer servers are only probed in a trusted workspace
-	// with a recorded approval; elsewhere they are reported as unverified or
-	// pending approval, never connected.
 	excludeProject, _ := resolveTrust(cwd)
 	probe, missing, pending := probeEligibleMCPServers(cfg, cwd, !excludeProject, deps.probeMCPServers)
 	if options.json {
-		// Env and header VALUES are credentials by construction (API keys,
-		// bearer tokens) and must never reach stdout: pattern-based redaction
-		// only catches recognizable token shapes, so the values are replaced
-		// structurally — keys stay visible for triage.
 		payload := struct {
 			Servers map[string]config.MCPServerConfig `json:"servers"`
 			Status  map[string]mcpServerProbeStatus   `json:"status"`
@@ -247,8 +235,6 @@ func runMCPLegacyList(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	return exitSuccess
 }
 
-// emitMCPApprovalNotice lists project servers skipped for missing one-time
-// approval, so `mcp tools list` explains the gap instead of hiding it.
 func emitMCPApprovalNotice(stderr io.Writer, runtime mcpToolRuntime) {
 	if stderr == nil || runtime == nil {
 		return
@@ -262,20 +248,12 @@ func emitMCPApprovalNotice(stderr io.Writer, runtime mcpToolRuntime) {
 	}
 }
 
-// mcpServerProbeStatus is the JSON status entry for one server.
 type mcpServerProbeStatus struct {
 	State string `json:"state"`
 	Tools int    `json:"tools,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
-// probeEligibleMCPServers probes every configured server the trust and
-// approval gates allow (user/default servers always; project servers only
-// when trusted and approved). Like RegisterTools, it normalizes the literal
-// config — so the approval gate compares literal identities — and expands
-// ${VAR}/${VAR:-default} per server only for dialing. Servers with undefined
-// variables are returned in missing, unapproved project servers in pending,
-// instead of probed with emptied targets. probe dials; tests inject a fake.
 func probeEligibleMCPServers(cfg config.MCPConfig, projectRoot string, trusted bool, probe func(context.Context, []mcp.Server) map[string]mcp.ProbeResult) (map[string]mcp.ProbeResult, map[string][]string, map[string]bool) {
 	servers, err := mcp.NormalizeConfig(cfg)
 	if err != nil {
@@ -333,8 +311,6 @@ func mcpProbeStatusMap(servers map[string]config.MCPServerConfig, probe map[stri
 	return status
 }
 
-// redactMCPServerConfigs deep-copies the server map with every env and header
-// value replaced by a redaction marker.
 func redactMCPServerConfigs(servers map[string]config.MCPServerConfig) map[string]config.MCPServerConfig {
 	redacted := make(map[string]config.MCPServerConfig, len(servers))
 	for name, server := range servers {
@@ -388,22 +364,13 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
 		}
 		registry := tools.NewRegistry()
-		// `mcp tools list` connects to (spawns) each server to enumerate its live tools,
-		// so it is a spawn site and gates the project layer behind the trust check. No
-		// --worktree reassignment on this command path, so trustRoot == cwd.
 		mcpRuntime, mcpSkip, err := registerMCPToolsForWorkspace(ctx, cwd, registry, deps, mcp.AutonomyLow, cwd)
 		if err != nil {
 			return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 		}
 		defer closeMCPRuntime(stderr, mcpRuntime)
-		// Surface the trust skip on stderr so an empty (or short) list in an untrusted
-		// workspace is explained rather than read as "nothing configured". The notice
-		// goes to stderr, leaving the list (text or --json) on stdout intact.
 		emitTrustNotice(stderr, mcpSkip)
 		emitMCPApprovalNotice(stderr, mcpRuntime)
-		// Surface the trust skip on stderr so an empty (or short) list in an untrusted
-		// workspace is explained rather than read as "nothing configured". The notice
-		// goes to stderr, leaving the list (text or --json) on stdout intact.
 		items := mcpToolList(registry)
 		if options.json {
 			payload := struct {

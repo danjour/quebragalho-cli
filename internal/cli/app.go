@@ -52,49 +52,33 @@ import (
 var version = "dev"
 
 type appDeps struct {
-	getwd            func() (string, error)
-	stdin            io.Reader
-	userConfigPath   func() (string, error)
-	resolveConfig    func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error)
-	resolveMCPConfig func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error)
-	newProvider      func(config.ProviderProfile) (qgruntime.Provider, error)
-	// exportActiveProvider pins spawned children to the run's provider (production:
-	// config.SetActiveProviderEnv, set in defaultAppDeps — deliberately NOT filled
-	// by fillAppDeps, so tests never mutate the process environment unless they
-	// inject it). nil ⇒ no export.
-	exportActiveProvider func(providerName string)
-	// getenv reads a process environment variable (production: os.Getenv, set in
-	// defaultAppDeps — deliberately NOT filled by fillAppDeps, so tests are hermetic
-	// against ambient vars like QG_PROVIDER unless they inject it). nil ⇒ empty.
-	getenv                 func(string) string
-	probeProviderHealth    func(context.Context, providerhealth.Options) providerhealth.Result
-	validateLoginKey       func(context.Context, string) error
-	discoverProviderModels func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
-	// newQGAccountClient builds the QG account API (balance/key/usage/models);
-	// nil resolves the active profile's key at call time. Tests inject a fake.
-	newQGAccountClient func() (qgAccountAPI, error)
-	// newQGDeviceClient builds the unauthenticated device-flow client for
-	// `qg login --device`; nil uses the production endpoints. Tests inject a
-	// fake, the same way newQGAccountClient is injected.
-	newQGDeviceClient func() (qgDeviceAPI, error)
-	// openBrowser opens the device-flow approval link (production:
-	// browser.Open); tests inject a fake so no real browser launches.
-	openBrowser           func(ctx context.Context, url string) error
-	detectLocalRuntimes   func(context.Context, provideronboarding.LocalDetectOptions) []provideronboarding.DetectedLocalRuntime
-	newSessionStore       func() *sessions.Store
-	loadPlugins           func(plugins.LoadOptions) (plugins.LoadResult, error)
-	loadHooks             func(hooks.LoadOptions) (hooks.LoadResult, error)
-	skillsDir             func() string
-	pluginsDir            func() string
-	toolsDir              func() string
-	newMCPStore           func() (*mcp.PermissionStore, error)
-	newMCPTokenStore      func() (*mcp.TokenStore, error)
-	newSandboxStore       func() (*sandbox.GrantStore, error)
-	selectSandboxBackend  func(sandbox.BackendOptions) sandbox.Backend
-	runSandboxSetupHelper func(path string, args []string, stdout io.Writer, stderr io.Writer) error
-	registerMCPTools      func(context.Context, *tools.Registry, config.MCPConfig, mcp.RegisterOptions) (mcpToolRuntime, error)
-	// probeMCPServers dials MCP servers for `mcp list` status. It is a field
-	// so tests inject a fake instead of opening real connections.
+	getwd                        func() (string, error)
+	stdin                        io.Reader
+	userConfigPath               func() (string, error)
+	resolveConfig                func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error)
+	resolveMCPConfig             func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error)
+	newProvider                  func(config.ProviderProfile) (qgruntime.Provider, error)
+	exportActiveProvider         func(providerName string)
+	getenv                       func(string) string
+	probeProviderHealth          func(context.Context, providerhealth.Options) providerhealth.Result
+	validateLoginKey             func(context.Context, string) error
+	discoverProviderModels       func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
+	newQGAccountClient           func() (qgAccountAPI, error)
+	newQGDeviceClient            func() (qgDeviceAPI, error)
+	openBrowser                  func(ctx context.Context, url string) error
+	detectLocalRuntimes          func(context.Context, provideronboarding.LocalDetectOptions) []provideronboarding.DetectedLocalRuntime
+	newSessionStore              func() *sessions.Store
+	loadPlugins                  func(plugins.LoadOptions) (plugins.LoadResult, error)
+	loadHooks                    func(hooks.LoadOptions) (hooks.LoadResult, error)
+	skillsDir                    func() string
+	pluginsDir                   func() string
+	toolsDir                     func() string
+	newMCPStore                  func() (*mcp.PermissionStore, error)
+	newMCPTokenStore             func() (*mcp.TokenStore, error)
+	newSandboxStore              func() (*sandbox.GrantStore, error)
+	selectSandboxBackend         func(sandbox.BackendOptions) sandbox.Backend
+	runSandboxSetupHelper        func(path string, args []string, stdout io.Writer, stderr io.Writer) error
+	registerMCPTools             func(context.Context, *tools.Registry, config.MCPConfig, mcp.RegisterOptions) (mcpToolRuntime, error)
 	probeMCPServers              func(context.Context, []mcp.Server) map[string]mcp.ProbeResult
 	prepareWorktree              func(context.Context, worktrees.Options) (worktrees.Result, error)
 	releaseWorktree              func(context.Context, worktrees.Options, string) error
@@ -143,8 +127,6 @@ func (noopMCPRuntime) Skipped() []mcp.SkippedServer {
 	return nil
 }
 
-// Run executes the minimal Go CLI surface. It returns an exit code so tests can
-// exercise command behavior without terminating the test process.
 func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 	return runWithDeps(args, stdout, stderr, defaultAppDeps())
 }
@@ -190,9 +172,7 @@ func defaultAppDeps() appDeps {
 			return skills.DefaultDir(nil)
 		},
 		pluginsDir: defaultUserPluginsDir,
-		// Scaffolded tools are plugins, so the toolbox dir is the user plugins root:
-		// after activation a `tools make` skeleton is discovered like any plugin.
-		toolsDir: defaultUserPluginsDir,
+		toolsDir:   defaultUserPluginsDir,
 		newMCPStore: func() (*mcp.PermissionStore, error) {
 			return mcp.NewPermissionStore(mcp.StoreOptions{})
 		},
@@ -275,11 +255,6 @@ func userAgent() string {
 	return "qg/" + version
 }
 
-// defaultUserPluginsDir resolves the user-scoped plugins root
-// ($XDG_CONFIG_HOME/qg/plugins) used as the install target for `plugin add`
-// and the toolbox for `tools make`. It is the SourceUser root from
-// plugins.ResolveRoots; an empty string is returned only if it cannot be
-// resolved, which the command layer surfaces as an error.
 func defaultUserPluginsDir() string {
 	roots, err := plugins.ResolveRoots(plugins.ResolveRootOptions{})
 	if err != nil {
@@ -294,12 +269,6 @@ func defaultUserPluginsDir() string {
 }
 
 func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) (exitCode int) {
-	// Self-dispatch as the Windows sandbox helper. When no standalone helper .exe
-	// is shipped (dev / plain `go build`), the sandbox launches the running qg
-	// binary with one of these hidden subcommands instead of a separate
-	// executable (see resolveWindowsSandboxHelper). Routed before crash-recover,
-	// dep-fill, and --add-dir splitting so it can never collide with a real
-	// subcommand; the "__" prefix is unreachable by normal invocation.
 	if len(args) > 0 {
 		switch args[0] {
 		case sandbox.WindowsCommandRunnerSubcommand:
@@ -309,22 +278,15 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 	}
 
-	// Convert an unexpected panic anywhere in the CLI into a saved crash report and
-	// a brief notice, rather than a raw stack trace dumped at the user.
 	defer observability.Recover(observability.DefaultCrashDir(), "cli", stderr, &exitCode)
 	deps = fillAppDeps(deps)
 
-	// --add-dir, --theme and --allow-escalation may be written in any order;
-	// see splitLeadingRootFlags for why they are split together.
 	root, args, err := splitLeadingRootFlags(args)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
 	addDirs, theme, allowEscalation := root.addDirs, root.theme, root.allowEscalation
 
-	// --no-browser (or QG_NO_BROWSER=1/true/yes/on) keeps the first-run device login from
-	// opening a browser; the approval link and code still show. Only the
-	// interactive launch consumes it.
 	noBrowser := root.noBrowser || envbool.Parse(os.Getenv("QG_NO_BROWSER"), false)
 	if len(args) == 0 {
 		if noBrowser {
@@ -340,13 +302,6 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, allowEscalation, "", false)
 	}
 
-	// --add-dir grants an extra write root and --allow-escalation opts a run
-	// into mid-run model escalation; only the interactive TUI and exec consume
-	// either. Both are forwarded to exec below and rejected loudly everywhere
-	// else rather than silently discarded, including help/version, which run
-	// no agent and could only ignore them. The allowlist names exactly the
-	// cases below that forward; a future subcommand is rejected by default
-	// until it opts in here.
 	forwardsRootFlags := false
 	switch args[0] {
 	case "--dangerously-skip-permissions", "--skip-permissions-unsafe", "-p", "--prompt", "exec":
@@ -367,24 +322,11 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 
 	switch args[0] {
 	case "--dangerously-skip-permissions", "--skip-permissions-unsafe":
-		// Launch the interactive TUI directly in unsafe mode. Without this, the
-		// flag fell through to the unknown-command path, so a user could never
-		// reach unsafe mode in the shell — and the "!" shell escape (which is
-		// gated behind unsafe) was therefore unreachable.
-		//
-		// The root flags may legally appear on either side of this flag, so
-		// split them again from what follows it and merge with what the root
-		// already took. Any trailing non-flag args were ignored on this path
-		// before --add-dir existed and still are, but an --add-dir hidden
-		// BEHIND one would be silently dropped with them, so reject that
-		// misplacement loudly below.
 		more, rest, err := splitLeadingRootFlags(args[1:])
 		if err != nil {
 			return writeAppError(stderr, err.Error(), 1)
 		}
 		moreDirs := more.addDirs
-		// A --theme written before the flag was taken at the root and used to be
-		// dropped here; one written after it wins, as the last occurrence does.
 		skipTheme := theme
 		if more.theme != "" {
 			skipTheme = more.theme
@@ -396,9 +338,6 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		mergedResume := root
 		if more.continueSet || more.resumeSet {
 			if (mergedResume.continueSet || mergedResume.resumeSet) && (more.continueSet || more.resumeSet) {
-				// splitLeadingRootFlags already rejects --continue+--resume
-				// within one split; reaching here means one side set
-				// --continue and the other --resume.
 				return writeAppError(stderr, "use --continue ou --resume, não ambos", 1)
 			}
 			mergedResume.continueSet = mergedResume.continueSet || more.continueSet
@@ -410,16 +349,11 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 				mergedResume.resumeID = more.resumeID
 			}
 		}
-		// A misplaced --add-dir anywhere in the remainder is the more specific error,
-		// so check for it across all of rest before rejecting stray args.
 		for _, arg := range rest {
 			if arg == "--add-dir" || strings.HasPrefix(arg, "--add-dir=") {
 				return writeAppError(stderr, "--add-dir must come before any other arguments (it may precede or follow --dangerously-skip-permissions)", 1)
 			}
 		}
-		// An id may trail --dangerously-skip-permissions when the resume flag
-		// came first (`qg --continue --dsp <id>`): a single valid id is the
-		// session, anything else is the same stray-arg error as before.
 		if (mergedResume.continueSet && mergedResume.continueID == "") || (mergedResume.resumeSet && mergedResume.resumeID == "") {
 			if len(rest) == 1 && strings.TrimSpace(rest[0]) != "" && !strings.HasPrefix(strings.TrimSpace(rest[0]), "-") && sessions.ValidSessionID(strings.TrimSpace(rest[0])) {
 				if mergedResume.continueSet {
@@ -430,10 +364,6 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 				rest = nil
 			}
 		}
-		// This path launches the interactive TUI, which takes no positional prompt or
-		// subcommand. Reject any remaining trailing arg loudly instead of silently
-		// dropping it, so `qg --dangerously-skip-permissions "fix bug"` doesn't appear to
-		// hang in the TUI with the prompt discarded. (AUDIT-L3)
 		for _, arg := range rest {
 			if strings.TrimSpace(arg) != "" {
 				return writeAppError(stderr, "--dangerously-skip-permissions launches the interactive TUI and takes no prompt or subcommand; for a one-shot unsafe run use `qg exec --dangerously-skip-permissions -p \"...\"`", 1)
@@ -461,10 +391,6 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 				return 0
 			}
 		}
-		// Pipes and redirects keep the machine-readable contract exactly as it
-		// was: a single "qg <version>" line. Scripts, command substitutions,
-		// and the NPM wrapper smoke check all parse that record, so the banner
-		// is strictly a TTY affordance.
 		if !stdoutIsTerminal(stdout) {
 			if _, err := fmt.Fprintf(stdout, "qg %s\n", version); err != nil {
 				return 1
@@ -479,15 +405,10 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		if len(args) < 2 {
 			return writePromptRequired(stderr)
 		}
-		// Forward the root flags exec consumes so its own parser collects them.
-		// Use the inline --prompt=<value> form so a prompt whose first character is a
-		// dash (e.g. `qg -p "-foo"`) is taken verbatim instead of being mistaken for
-		// a flag and rejected with "--prompt requires a value" (matches the cron path).
 		execArgs := append(rootFlagArgs(addDirs, allowEscalation), "--prompt="+args[1])
 		execArgs = append(execArgs, args[2:]...)
 		return runExec(execArgs, stdout, stderr, deps)
 	case "exec":
-		// Forward the root flags exec consumes so its own parser collects them.
 		return runExec(append(rootFlagArgs(addDirs, allowEscalation), args[1:]...), stdout, stderr, deps)
 	case "completions":
 		return runCompletions(args[1:], stdout, stderr)
@@ -714,9 +635,6 @@ func fillAppDeps(deps appDeps) appDeps {
 	if deps.currentBranchTip == nil {
 		deps.currentBranchTip = defaults.currentBranchTip
 	}
-	// resolveRemoteBranchTip, deleteBranch, and resetBranchRef stay nil when
-	// unset so unit tests that mock createBranch without a real git tree do not
-	// hit real git restore/delete commands.
 	if deps.runTUI == nil {
 		deps.runTUI = defaults.runTUI
 	}
@@ -732,11 +650,6 @@ func fillAppDeps(deps appDeps) appDeps {
 	if deps.now == nil {
 		deps.now = defaults.now
 	}
-	// Wrap newProvider ONCE, after all defaults are filled, so every surface that
-	// builds the runtime provider gets the credential-store key applied.
-	// config.ApplyStoredAPIKey is a no-op when the key is already set or the
-	// profile isn't stored-key, so this is safe and idempotent for every profile
-	// kind and every injected newProvider.
 	baseNewProvider := deps.newProvider
 	userConfigPath := deps.userConfigPath
 	deps.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
@@ -760,11 +673,6 @@ func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.Perm
 	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, allowEscalation, resumeSessionID, resumePicker)
 }
 
-// resolveRootResume validates qg --continue/--resume before the TUI opens so
-// an unknown id or a non-resumable kind exits non-zero without opening an
-// empty session. Bare --continue passes "latest" through for the TUI to
-// resolve workspace-scoped (same helper as /resume latest); bare --resume
-// opens the picker (same list as /resume).
 func resolveRootResume(root rootFlags, deps appDeps) (string, bool, error) {
 	store := deps.newSessionStore()
 	if root.continueSet && root.continueID != "" {
@@ -812,23 +720,11 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 
 	resolved, err := deps.resolveConfig(workspaceRoot, config.Overrides{})
 	if err != nil {
-		// Resolver failures stay terminal (requires-model, malformed JSON, …)
-		// except a missing active provider, which may open the 3-screen
-		// first-run onboarding below instead of exiting.
 		if errors.Is(err, config.ErrProviderRequiresModel) || !errors.Is(err, config.ErrNoActiveProvider) {
 			return writeAppError(stderr, err.Error(), 1)
 		}
-		// ErrNoActiveProvider: resolved keeps the normalized providers; the login
-		// gate below picks the QG profile or opens the onboarding.
 	}
 
-	// Update check after config resolution (the saved theme lives there) but
-	// before any heavy setup (providers, LSP, sandbox): a known newer release
-	// gets the startup prompt in the same theme the TUI itself would use. It
-	// waits at most 1.5s on the network, and only when the stored check is
-	// older than the notice interval — and it stays out of exec, subcommands,
-	// and pipes: only this interactive entry point calls it, and stdin must
-	// be a terminal.
 	tui.ApplyUpdatePromptTheme(theme, resolved.Preferences.Theme, os.Getenv("QG_THEME"))
 	if code, proceed := runUpdateStartup(context.Background(), stderr, updateStartupDeps{
 		currentVersion: version,
@@ -860,10 +756,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	if err != nil {
 		return writeAppError(stderr, "failed to resolve user config path: "+err.Error(), 1)
 	}
-	// Fail-soft, one-time: move any inline plaintext API keys in config.json into
-	// the encrypted credential store (interactive runs only; headless exec keeps
-	// its existing behavior). Non-fatal — a missing keyring or write error leaves
-	// the inline key in place and this run still uses the already-resolved key.
 	if store, storeErr := config.ProviderKeyStoreAt(filepath.Dir(userConfigPath)); storeErr == nil {
 		_, _ = config.MigratePlaintextProviderKeys(userConfigPath, store)
 	}
@@ -889,26 +781,11 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 
 	registry := newCoreRegistryScoped(workspaceRoot, scope)
 	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	// Mid-run model escalation is opt-in on this surface too. The tool is present
-	// only when the operator asked for it with --allow-escalation, and the
-	// switchers that make it do anything ride on the same flag through
-	// Options.AllowEscalation below. Registering one without the other ships a
-	// tool the loop will never act on, which looks like a feature and is not.
 	if allowEscalation {
 		registry.Register(tools.NewEscalateModelTool())
 	}
-	// Media generation is QG-account only, and the catalog arrives in the
-	// background: startMediaSetup returns immediately, so a slow or
-	// unreachable gateway never stalls startup. The tool joins the registry
-	// and the catalog publishes when (and if) the fetch lands; until then
-	// the gate fails closed. See agent.MediaCatalog.
 	mediaCatalog := agent.NewMediaCatalog()
 	startMediaSetup(context.Background(), resolved.Provider, workspaceRoot, registry, mediaCatalog)
-	// One video tracker for the whole TUI session: the generate_video tool
-	// registers jobs on it and the TUI surfaces progress from it (VideoJobs
-	// below). The TUI owns shutdown (CancelAll + Close on quit, nil-safe).
-	// Without an account there is no tracker, and setupVideoTool keeps the
-	// tool fail-closed; ACP and exec pass nil for the same refusal.
 	var videoJobs *mediajobs.Tracker
 	if videoAccount := mediaAccountFor(resolved.Provider); videoAccount != nil {
 		videoJobs = mediajobs.New(newMediagenVideoGateway(videoAccount), workspaceRoot)
@@ -941,11 +818,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 		return writeAppError(stderr, "failed to initialize specialist tools: "+err.Error(), 1)
 	}
 	defer closeSpecialistRuntime(stderr, specialistRuntime)
-	// The TUI has no --worktree reassignment, so trustRoot == workspaceRoot here.
-	// Gate the project MCP layer behind the workspace-trust check (fail-closed): an
-	// untrusted workspace must not spawn its ./.qg/config.json stdio MCP servers.
-	// Keep the store-read error so the notice below can distinguish a fail-closed
-	// store error from a clean untrusted verdict.
 	mcpExcludeProject, mcpTrustErrored := resolveTrust(workspaceRoot)
 	mcpSkip := trustSkip{
 		excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(workspaceRoot),
@@ -973,9 +845,7 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			Autonomy:        mcp.AutonomyLow,
 			Execution:       executionRunner,
 			WorkspaceRoot:   workspaceRoot,
-			// The interactive start spawns project servers, so it goes
-			// through the same approval gate as every other spawn site.
-			ProjectRoot: workspaceRoot,
+			ProjectRoot:     workspaceRoot,
 		})
 		if registerErr != nil {
 			closeMCPRuntime(stderr, runtime)
@@ -984,37 +854,14 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 		mcpRuntime = runtime
 	}
 	defer closeMCPRuntime(stderr, mcpRuntime)
-	// A server that could not be reached or validated is skipped, not fatal (one
-	// bad MCP server must not abort startup) — surface each so a missing tool set is
-	// explained rather than silently absent. A built-in default the user never
-	// configured (e.g. keyless Exa with no credentials) is the exception: it
-	// was never asked for, so its failure is not worth a startup warning — only
-	// servers the user actually configured warn on failure (issue #552).
 	for _, skipped := range mcpRuntime.Skipped() {
 		if skipped.UnconfiguredDefault {
 			continue
 		}
 		fmt.Fprintf(stderr, "warning: MCP server %s unavailable, skipped: %s\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
 	}
-	// Make local plugins live: register their declared tools into the registry and
-	// collect their hooks + skill roots for the dispatcher and skill tool below.
-	// Done after specialist + MCP registration so plugin tools are part of the
-	// deferral count, and it fails OPEN — a malformed plugin is warned and skipped.
-	// The interactive TUI is not worktree-reassigned, so the trust root is the
-	// launch directory itself.
 	trustRoot := workspaceRoot
 	pluginActivation := activatePlugins(workspaceRoot, registry, deps, stderr, execOutputText, trustRoot, executionRunner)
-	// Ask (not Auto) is the interactive default: in Auto, ToolAdvertised exposes
-	// only PermissionAllow tools, so prompt-gated tools (write_file/edit_file/bash/
-	// apply_patch) would never be offered to the model — the TUI could neither edit
-	// files nor run shell. Ask advertises them and routes each through the existing
-	// OnPermissionRequest flow; shift+tab lets the user switch modes live. An
-	// explicit --dangerously-skip-permissions launch overrides this to unsafe (the only
-	// way to reach unsafe, since shift+tab deliberately cycles auto↔ask only).
-	//
-	// Resolve the effective mode BEFORE the deferral gate below so the registration
-	// count uses the SAME permission mode the agent loop's partition will use; an
-	// empty mode here would mis-gate prompt-advertised deferred tools.
 	if permissionMode == "" {
 		permissionMode = agent.PermissionModeAsk
 	}
@@ -1038,13 +885,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			registry.Register(tool)
 		}
 	}
-	// Activate deferred MCP-tool loading for the interactive run only when the
-	// VISIBLE deferred-eligible count meets the resolved threshold, matching exec.
-	// This first pass covers every prompt-critical tool. Optional built-in MCP
-	// defaults re-run the same gate after publishing their atomic batch, so a
-	// later catalog generation cannot miss its loader. The interactive surface
-	// applies no operator tool filters, so enabled/disabled are nil — matching the
-	// AgentOptions below.
 	registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, permissionMode, nil, nil)
 	var optionalMCPRuntime *optionalMCPStartup
 	var awaitToolReadiness func(context.Context)
@@ -1072,18 +912,10 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	lastKnownMCPConfig := mcpConfig
 	fileTracker := tools.NewFileTracker()
 	var scratchBaseline scratchFileBaseline
-	// Keep STT downloads in the SAME config tree the rest of the TUI uses. Deriving
-	// from userConfigPath (rather than config.UserConfigDir()) matters when the config
-	// root is overridden — e.g. in tests or a custom QG config dir — so the two
-	// don't diverge. userConfigPath points at .../qg/config.json, so its dir is the
-	// qg config dir.
 	sttDownloadRoot := ""
 	if userConfigPath != "" {
 		sttDownloadRoot = filepath.Join(filepath.Dir(userConfigPath), "stt")
 	}
-	// Build the hooks dispatcher out of the AgentOptions literal so its trust skip
-	// report can be combined with the plugin activation's, and emit at most one
-	// notice when project hooks/plugins were dropped for an untrusted workspace.
 	hookDispatcher, hookSkip := newHookDispatcherWithExtra(workspaceRoot, pluginActivation.hooks, trustRoot, executionRunner)
 	emitTrustNotice(stderr, hookSkip, pluginActivation.trustSkip, mcpSkip)
 	updateNotice, updateNoticeState := buildUpdateNoticeOptions(deps.getenv)
@@ -1117,10 +949,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			notes = append(notes, resolved.StatusLineWarnings...)
 			return strings.Join(notes, "\n")
 		}(),
-		// One-time system warning, shown once at startup when the sandbox is
-		// enabled but the native backend is unavailable — or, on Windows, when
-		// the backend is installed but `qg sandbox setup` never ran. The TUI
-		// owns the screen, so a stderr line would scroll away unseen.
 		SandboxWarning: firstSandboxSessionWarning(
 			resolved.Sandbox.Enabled == nil || *resolved.Sandbox.Enabled,
 			sandboxBackend,
@@ -1190,10 +1018,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			Skills:         pluginActivation.skillInfos(deps.skillsDir()),
 		},
 		AllowEscalation: allowEscalation,
-		// LoadSkills backs /skills and direct /<skill-name> invocation in the TUI.
-		// It resolves against the same merged set (default dir + plugin skill
-		// roots) as the skill tool and the system-prompt list, re-read per use so
-		// newly installed skills work without a restart.
 		LoadSkills: cachedSkillsLoader(func() []skills.Skill {
 			merged, _ := plugins.MergedSkillsLoaded(deps.skillsDir(), pluginActivation.skillRoots)
 			return skills.MergeBuiltins(merged)
@@ -1216,10 +1040,6 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			return tui.LogoutSummary{Message: logoutMessage(result)}, nil
 		},
 		Setup: tui.SetupOptions{
-			// The launch gate opens this overlay whenever the config resolves
-			// without a usable credential; the pasted key is checked against
-			// GET /v1/models (same validator as `qg login`) before the wizard
-			// leaves the credential screen.
 			Visible:        onboarding,
 			Required:       onboarding,
 			ConfigPath:     userConfigPath,
@@ -1272,18 +1092,10 @@ func tuiSandboxSetupCommand(backend sandbox.Backend, deps appDeps) func(context.
 	}
 }
 
-// buildProvider constructs the run's provider at STARTUP — it is called only from
-// the two launch paths (interactive TUI and headless exec), never from mid-run
-// rebuilds (escalation, wizard, ACP go through deps.newProvider directly).
-// resolveInteractiveSetup reports whether the TUI must open the first-run login:
-// only a QG credential skips it, so other saved providers never keep the user
-// out of the login after a QG logout.
 func resolveInteractiveSetup(resolved config.ResolvedConfig) (config.ResolvedConfig, bool) {
 	if resolved.ActiveProvider == "" && resolved.Provider.Name != "" {
 		resolved.ActiveProvider = resolved.Provider.Name
 	}
-	// An active provider without a credential never boots: switch to the QG
-	// profile when it has one, otherwise the login opens.
 	if setupRequired(resolved) {
 		if qg, ok := qgCredentialProfile(resolved); ok {
 			resolved.Provider = qg
@@ -1297,33 +1109,16 @@ func buildProvider(resolved config.ResolvedConfig, deps appDeps) (qgruntime.Prov
 	if !config.HasProviderProfile(resolved.Provider) {
 		return nil, nil
 	}
-	// deps.newProvider is wrapped in fillAppDeps to apply the stored key, so this
-	// (and every other newProvider caller) needs no per-site key handling.
 	provider, err := deps.newProvider(resolved.Provider)
 	if err != nil {
 		return nil, err
 	}
-	// Pin spawned children (sub-agents / swarm members inherit the environment) to
-	// THIS run's provider from launch, not only after an in-session switch. Without
-	// the launch-time export a child re-resolves config.json at spawn time, so a
-	// provider switch persisted by ANOTHER qg process mid-session would silently
-	// move new children onto a different provider (and different credentials) than
-	// the parent is running. Runtime switches (/model, /provider, wizard,
-	// onboarding) re-export on commit, keeping the pin current. Injected via deps
-	// (nil in tests) because it mutates the process environment.
 	if deps.exportActiveProvider != nil {
 		deps.exportActiveProvider(resolved.Provider.Name)
 	}
 	return provider, nil
 }
 
-// applyStoredProviderKeyAt loads the API key from the encrypted credential store
-// when the resolver left it empty (the resolver is pure — no I/O — so an
-// apiKeyStored profile reaches this layer keyless). No-op for inline/env-key
-// providers and when nothing is stored. This is applied once, centrally, by the
-// deps.newProvider wrapper in fillAppDeps so EVERY surface that builds a runtime
-// provider (headless exec, the ACP builder, exec's mid-run escalation switcher,
-// and any future caller) is covered without a per-site invariant to forget.
 func applyStoredProviderKeyAt(profile config.ProviderProfile, userConfigPath func() (string, error)) config.ProviderProfile {
 	if userConfigPath == nil {
 		return profile
@@ -1391,20 +1186,12 @@ func localArtifactsDirFromConfig(workspaceRoot string, cfg config.LocalControlCo
 	return localcontrol.ArtifactsDirFromConfig(workspaceRoot, cfg)
 }
 
-// agentToolRuntime bundles the specialist runtime with the swarm it backs so
-// their lifetimes (and shutdown) stay paired: registerSpecialistTools brings up
-// both, closeSpecialistRuntime tears down both.
 type agentToolRuntime struct {
-	specialist *specialist.Runtime
-	swarm      *swarm.Swarm
-	// specialists summarizes the registered specialists (name + description) for
-	// the orchestrator's system-prompt delegation section. Populated alongside the
-	// tools, so it is present exactly when the Task tool is.
+	specialist  *specialist.Runtime
+	swarm       *swarm.Swarm
 	specialists []agent.SpecialistInfo
 }
 
-// specialistInfos returns the runtime's specialist summaries, nil-safe so the
-// exec path can call it whether or not specialist tools were registered.
 func (r *agentToolRuntime) specialistInfos() []agent.SpecialistInfo {
 	if r == nil {
 		return nil
@@ -1422,10 +1209,6 @@ func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, max
 	if err != nil {
 		return nil, err
 	}
-	// The swarm reuses the same specialist executor to launch each member, so
-	// every member runs under the orchestrator's sandbox + policy. Mailbox state
-	// lives under the workspace so its files fall within the sandbox write rules.
-	// MaxTeamSize (0 => the swarm's default of 8) caps concurrent members per team.
 	sw, err := swarm.New(swarm.Options{
 		BaseDir:     filepath.Join(workspaceRoot, ".qg", "swarm"),
 		Launcher:    swarm.NewSpecialistLauncher(executor),
@@ -1439,10 +1222,6 @@ func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, max
 	return &agentToolRuntime{specialist: runtime, swarm: sw, specialists: specialistSummaries(paths)}, nil
 }
 
-// specialistSummaries loads the available specialists (built-ins + user/project
-// profiles) and returns their name + description for the orchestrator's
-// delegation prompt. A load error yields no summaries (the prompt simply omits
-// the delegation section) rather than failing the run.
 func specialistSummaries(paths specialist.Paths) []agent.SpecialistInfo {
 	result, err := specialist.Load(specialist.LoadOptions{Paths: paths})
 	if err != nil {
@@ -1469,11 +1248,6 @@ func shouldRegisterExecSpecialistTools(options execOptions) bool {
 	if strings.EqualFold(strings.TrimSpace(options.tag), specialist.SessionTagSpecialist) {
 		return false
 	}
-	// Register at medium/high (and unsafe). The Task tool's permission gate
-	// auto-approves only read-only specialist spawns and prompts for write-capable
-	// ones, so a non-trivial exec can auto-delegate exploration safely (a headless
-	// write spawn still gets denied at the prompt). Default "low" stays clean — no
-	// specialist tooling or swarm runtime for trivial/CI one-shots.
 	autonomy := strings.ToLower(strings.TrimSpace(options.autonomy))
 	return options.skipPermissionsUnsafe || autonomy == "high" || autonomy == "medium"
 }
@@ -1501,9 +1275,6 @@ func closeSpecialistRuntime(stderr io.Writer, runtime *agentToolRuntime) {
 	}
 }
 
-// stdoutIsTerminal reports whether w is an interactive terminal. Tests pass
-// bytes.Buffer writers and pipes/redirects fail term.IsTerminal, so both take
-// the machine-readable path.
 func stdoutIsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
@@ -1512,9 +1283,6 @@ func stdoutIsTerminal(w io.Writer) bool {
 	return term.IsTerminal(f.Fd())
 }
 
-// stdoutTerminalWidth returns the terminal width in cells, or 0 when unknown:
-// non-files, GetSize errors and non-positive widths all keep the current
-// version banner instead of guessing a narrower layout.
 func stdoutTerminalWidth(w io.Writer) int {
 	f, ok := w.(*os.File)
 	if !ok {
@@ -1611,9 +1379,6 @@ Opções:
 	return err
 }
 
-// addDirFlagArgs rebuilds "--add-dir <dir>" flag pairs so dirs collected by
-// splitLeadingAddDirFlags can be forwarded into exec's own argument parser
-// (which accepts --add-dir anywhere) instead of being silently dropped.
 func addDirFlagArgs(addDirs []string) []string {
 	flags := make([]string, 0, 2*len(addDirs))
 	for _, dir := range addDirs {
@@ -1622,9 +1387,6 @@ func addDirFlagArgs(addDirs []string) []string {
 	return flags
 }
 
-// rootFlagArgs re-synthesises the root flags exec consumes, in the spelling
-// its own parser accepts, so a flag written before the subcommand reaches
-// the run exactly as one written after it would.
 func rootFlagArgs(addDirs []string, allowEscalation bool) []string {
 	flags := addDirFlagArgs(addDirs)
 	if allowEscalation {
@@ -1633,9 +1395,6 @@ func rootFlagArgs(addDirs []string, allowEscalation bool) []string {
 	return flags
 }
 
-// splitLeadingAddDirFlags strips leading --add-dir flags from the root
-// argument list (qg --add-dir <path> [--add-dir <path>] [subcommand …]).
-// Subcommands like exec parse their own --add-dir occurrences.
 func splitLeadingAddDirFlags(args []string) ([]string, []string, error) {
 	addDirs := []string{}
 	for len(args) > 0 {
@@ -1658,9 +1417,6 @@ func splitLeadingAddDirFlags(args []string) ([]string, []string, error) {
 			if value == "" {
 				return nil, nil, errors.New("--add-dir requires a directory path")
 			}
-			// Match the space form: a flag-like value is almost certainly a
-			// mistyped option, not a directory. A directory literally named
-			// "-foo" is still reachable as --add-dir=./-foo.
 			if strings.HasPrefix(value, "-") {
 				return nil, nil, errors.New("--add-dir requires a directory path")
 			}
@@ -1673,32 +1429,17 @@ func splitLeadingAddDirFlags(args []string) ([]string, []string, error) {
 	return addDirs, args, nil
 }
 
-// rootFlags is what the leading root flags amount to once every one of them
-// has been stripped from the front of the argument list.
 type rootFlags struct {
 	addDirs         []string
 	theme           string
 	allowEscalation bool
 	noBrowser       bool
-	// continueSet/resumeSet request opening the TUI on a session
-	// (qg --continue/--resume). IDs are empty when the flag was passed bare.
-	continueSet bool
-	continueID  string
-	resumeSet   bool
-	resumeID    string
+	continueSet     bool
+	continueID      string
+	resumeSet       bool
+	resumeID        string
 }
 
-// splitLeadingRootFlags strips --add-dir, --theme and --allow-escalation from
-// the front of args in whatever order they were written, stopping at the
-// first token none of them claims.
-//
-// EACH SPLITTER STOPS AT THE FIRST TOKEN IT DOES NOT OWN, so running them once
-// in a fixed sequence made the order the operator wrote them in load-bearing:
-// a flag handled late in the sequence stranded every flag written after it as
-// an unknown command, and `qg --allow-escalation --theme auto` exited with
-// an argument error instead of launching. Running the sequence until it makes
-// no progress accepts every ordering, including a flag repeated on both sides
-// of another.
 func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 	var flags rootFlags
 	for {
@@ -1713,7 +1454,6 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 			return rootFlags{}, nil, err
 		}
 		if theme != "" {
-			// The last occurrence wins across passes, as it does within one.
 			flags.theme = theme
 		}
 		allowEscalation, rest, err := splitLeadingAllowEscalationFlag(rest)
@@ -1749,9 +1489,6 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 				flags.resumeID = resume.resumeID
 			}
 		}
-		// An id token may trail its flag after other root flags
-		// (`qg --continue --theme auto <id>`): absorb it here, where the
-		// flag from an earlier pass is known. Anything else stays put.
 		if (flags.continueSet && flags.continueID == "") || (flags.resumeSet && flags.resumeID == "") {
 			if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") && !isRootSubcommand(rest[0]) {
 				id := strings.TrimSpace(rest[0])
@@ -1777,14 +1514,6 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 	}
 }
 
-// splitLeadingResumeFlags strips a leading --continue/-c or --resume (each
-// with an optional session id) from the root argument list. The id is the
-// next token only when it directly follows its flag and it does not look
-// like a flag or a qg subcommand; an id after other root flags is absorbed
-// by the outer splitter loop instead. The interactive TUI takes no positional
-// prompt, so a non-id token after --continue is a loud error at validation,
-// never a silent prompt. Bare --continue resumes the workspace's latest
-// session; bare --resume opens the session picker.
 func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 	var flags rootFlags
 	consumeID := func() (string, []string, error) {
@@ -1876,11 +1605,6 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 	return flags, args, nil
 }
 
-// isRootSubcommand reports whether token is a qg subcommand or a root-level
-// flag that takes over dispatch, so --continue/--resume never swallow it as a
-// session id. The subcommand set is derived from the completion tree (the
-// same source completions are generated from) so a new subcommand cannot
-// silently become an id.
 func isRootSubcommand(token string) bool {
 	switch token {
 	case "-h", "--help", "-v", "--version", "-p", "--prompt",
@@ -1897,19 +1621,6 @@ func isRootSubcommand(token string) bool {
 	return false
 }
 
-// splitLeadingAllowEscalationFlag strips a leading --allow-escalation from the
-// root argument list, opting the interactive session into mid-run model
-// escalation.
-//
-// OPT-IN, THE SAME WAY exec IS. Escalation moves a run onto a different model,
-// which changes what the run costs and which provider sees the conversation, so
-// it is a decision the operator makes rather than a default. The exec flag
-// already answers this conservatively and the interactive surface should not
-// answer it differently.
-//
-// Bare flag only: repeating it is harmless, and an =value form is rejected so a
-// mistyped --allow-escalation=false is a loud error instead of silently enabling
-// the thing it was trying to turn off.
 func splitLeadingAllowEscalationFlag(args []string) (bool, []string, error) {
 	allow := false
 	for len(args) > 0 {
@@ -1926,10 +1637,6 @@ func splitLeadingAllowEscalationFlag(args []string) (bool, []string, error) {
 	return allow, args, nil
 }
 
-// splitLeadingThemeFlag strips a leading --theme <auto|theme-name> (space or =form)
-// from the root argument list and validates it against the registered themes. The
-// last occurrence wins. A value outside the allowed set is a loud error rather than
-// a silent fallback.
 func splitLeadingThemeFlag(args []string) (string, []string, error) {
 	theme := ""
 	for len(args) > 0 {
@@ -1955,10 +1662,6 @@ func splitLeadingThemeFlag(args []string) (string, []string, error) {
 	return theme, args, nil
 }
 
-// profileHasCredential reports whether the profile can authenticate: a direct API
-// key, an auth-header value, or an APIKeyEnv whose environment variable is set. The
-// setup result is not env-resolved, so checking APIKey alone would wrongly flag every
-// env-var-based provider as keyless.
 func profileHasCredential(profile config.ProviderProfile) bool {
 	if strings.TrimSpace(profile.APIKey) != "" || profile.APIKeyStored || strings.TrimSpace(profile.AuthHeaderValue) != "" {
 		return true
@@ -1969,9 +1672,6 @@ func profileHasCredential(profile config.ProviderProfile) bool {
 	return false
 }
 
-// baseURLIsLoopback reports whether a provider base_url points at a loopback host
-// or a private-network host (192.168.x.y / 10.x.y.z / 172.16.x.y) — a local
-// provider like Ollama/LM Studio that needs no API key.
 func baseURLIsLoopback(baseURL string) bool {
 	u := strings.TrimSpace(baseURL)
 	if u == "" {
@@ -2072,10 +1772,6 @@ Opções:
 	return err
 }
 
-// cachedSkillsLoader memoizes a skills loader for a short interval. The TUI
-// calls the loader from autocomplete on every "/x" keystroke; without a cache
-// each keystroke would re-read every SKILL.md body. Two seconds is fresh enough
-// that a newly installed skill still shows up "immediately" while typing.
 func cachedSkillsLoader(load func() []skills.Skill) func() []skills.Skill {
 	var (
 		mu     sync.Mutex

@@ -9,21 +9,12 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentinit"
 )
 
-// runInit implements `qg init`: investigate the repo and generate an
-// AGENTS.md. It builds a bootstrap prompt seeded with repo facts and forwards
-// it to the normal `exec` machinery (provider, tools, sandbox, AGENTS.md write
-// path are all the standard ones). Any flags the user passes (--model, -w,
-// --add-dir, …) are forwarded to exec unchanged; the built prompt is appended
-// as the trailing positional, so a user-supplied prompt is not expected.
 func runInit(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if wantsHelp(args) {
 		_, _ = io.WriteString(stdout, initHelp)
 		return exitSuccess
 	}
 
-	// Resolve the workspace the same way exec will, so the seeded facts describe
-	// the right repo. A failure here is non-fatal — BuildPrompt degrades to
-	// "investigate yourself".
 	cwd := initCwdFromArgs(args)
 	workspaceRoot, err := resolveWorkspaceRoot(cwd, deps)
 	if err != nil {
@@ -31,13 +22,10 @@ func runInit(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	prompt := agentinit.BuildPrompt(context.Background(), workspaceRoot, time.Now())
 
-	// Forward the user's flags, then the built prompt as the trailing positional.
 	execArgs := append(append([]string{}, args...), prompt)
 	return runExec(execArgs, stdout, stderr, deps)
 }
 
-// initCwdFromArgs extracts a -C/--cwd value if present, else "" (exec defaults
-// to the process cwd). Kept minimal — exec owns the real flag parsing.
 func initCwdFromArgs(args []string) string {
 	for i, a := range args {
 		switch {

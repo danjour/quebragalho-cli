@@ -62,8 +62,6 @@ func runSandboxPolicy(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	// Surface config resolution failures instead of silently falling back to
-	// DefaultPolicy(), which would otherwise misreport the active sandbox posture.
 	resolved, err := deps.resolveConfig(workspaceRoot, config.Overrides{})
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitProvider)
@@ -72,18 +70,10 @@ func runSandboxPolicy(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	backend := deps.selectSandboxBackend(qgSandbox.BackendOptions{})
 	plan := backend.BuildPlan(workspaceRoot, policy)
 	if options.effective {
-		// Compute the effective write roots exactly the way the engine does:
-		// workspace root first, then the user-granted extras from the global
-		// config. A stale config entry (e.g. a directory that no longer
-		// exists) must not crash `qg sandbox policy --effective` — fall
-		// back to the workspace root and surface the error visibly instead.
 		writeRoots := []string{workspaceRoot}
 		var writeRootsErr error
 		if scope, scopeErr := qgSandbox.NewScope(workspaceRoot, resolved.Sandbox.AdditionalWriteRoots); scopeErr != nil {
 			writeRootsErr = scopeErr
-			// NewScope only fails on extras, so a workspace-only scope cannot
-			// fail; use it so the fallback renders the same symlink-resolved
-			// workspace root as the success path.
 			if fallback, fallbackErr := qgSandbox.NewScope(workspaceRoot, nil); fallbackErr == nil {
 				writeRoots = fallback.Roots()
 			}
@@ -93,13 +83,6 @@ func runSandboxPolicy(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return runSandboxPolicyEffective(options, workspaceRoot, policy, backend, plan, store.FilePath(), writeRoots, writeRootsErr, stdout)
 	}
 	if options.json {
-		// The profile here is built from QG's own environment and working
-		// directory, because that is all this command has: no command has been
-		// chosen yet. A nested command carries its own cwd and env, and the
-		// credential baseline resolves relative token overrides against those, so
-		// an executed command can carry MORE denyReadIfExists entries than this
-		// view lists. Say so in the payload rather than leaving a consumer to
-		// assume it is the whole picture (see PermissionProfileFromPolicy).
 		payload := struct {
 			Policy                qgSandbox.Policy      `json:"policy"`
 			Backend               qgSandbox.Backend     `json:"backend"`
@@ -166,10 +149,6 @@ func runSandboxSetup(args []string, stdout io.Writer, stderr io.Writer, deps app
 		return writeExecUsageError(stderr, err.Error())
 	}
 	profile := qgSandbox.PermissionProfileFromPolicyForGOOS(workspaceRoot, policy, scope, backend.Platform)
-	// Resolve the setup helper the same way the runner is resolved: a standalone
-	// .exe when shipped (release), else self-dispatch via the running qg binary
-	// (dev / plain build). This mirrors the backend's command-runner resolution
-	// so `qg sandbox setup` works in every layout, not just release.
 	setupHelper := qgSandbox.ResolveWindowsSandboxSetupHelper(nil)
 	if !setupHelper.Available() {
 		return writeAppError(stderr, "Windows sandbox setup helper is not available", exitProvider)
@@ -228,10 +207,6 @@ func displayPlatform(platform string) string {
 	return platform
 }
 
-// sandboxGuards is the resolved set of pre-execution safety guards the engine
-// applies for the effective policy. There is no layered/merged config today, so
-// the "effective" view is the fully-resolved DefaultPolicy plus the platform
-// backend and the always-on static guards.
 type sandboxGuards struct {
 	InteractiveCommand bool `json:"interactiveCommand"`
 	Network            bool `json:"network"`
@@ -240,8 +215,6 @@ type sandboxGuards struct {
 
 func resolveSandboxGuards(policy qgSandbox.Policy) sandboxGuards {
 	return sandboxGuards{
-		// Interactive-command detection is a static pre-exec guard that always
-		// runs in the bash tool regardless of policy toggles.
 		InteractiveCommand: true,
 		Network:            policy.Network == qgSandbox.NetworkDeny,
 		Workspace:          policy.EnforceWorkspace,
@@ -252,12 +225,8 @@ func runSandboxPolicyEffective(options sandboxCommandOptions, workspaceRoot stri
 	guards := resolveSandboxGuards(policy)
 	if options.json {
 		payload := struct {
-			WorkspaceRoot string   `json:"workspaceRoot"`
-			WriteRoots    []string `json:"writeRoots"`
-			// WriteRootsError carries the fail-soft scope construction error so
-			// JSON consumers see the same signal as the text write_roots_error
-			// line: a stale sandbox.additionalWriteRoots entry means the real
-			// entrypoints would refuse to launch, not run workspace-only.
+			WorkspaceRoot         string                `json:"workspaceRoot"`
+			WriteRoots            []string              `json:"writeRoots"`
 			WriteRootsError       string                `json:"writeRootsError,omitempty"`
 			Policy                qgSandbox.Policy      `json:"policy"`
 			Backend               qgSandbox.Backend     `json:"backend"`
@@ -300,8 +269,6 @@ func formatEffectiveSandboxPolicy(workspaceRoot string, policy qgSandbox.Policy,
 		"permission_profile_note: " + permissionProfileScopeNote,
 	}
 	if writeRootsErr != nil {
-		// Fail soft, visibly: a stale sandbox.additionalWriteRoots entry must
-		// not hide the rest of the status output.
 		lines = append(lines, "write_roots_error: "+writeRootsErr.Error())
 	}
 	lines = append(lines,
@@ -423,8 +390,6 @@ func runSandboxGrantSet(command string, args []string, stdout io.Writer, stderr 
 		Reason:   options.reason,
 	}
 	if options.path != "" {
-		// --path persists an exact-file grant. Resolve to an absolute path so it
-		// matches how scopes are stored (and how `revoke --path` looks them up).
 		abs, absErr := filepath.Abs(options.path)
 		if absErr != nil {
 			return writeExecUsageError(stderr, absErr.Error())
@@ -468,8 +433,6 @@ func runSandboxGrantRevoke(args []string, stdout io.Writer, stderr io.Writer, de
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	// With --path, revoke only the grant scoped to that exact file/dir; otherwise
-	// revoke every grant for the tool (the pre-existing behavior).
 	var revoked int
 	if options.path != "" {
 		revoked, err = store.RevokePath(positional[0], options.path)
@@ -580,9 +543,6 @@ func parseSandboxPositionalOptions(args []string) (sandboxCommandOptions, []stri
 			if err != nil {
 				return options, positional, false, err
 			}
-			// An explicit but empty --path is a user error, not "tool-wide": treating
-			// it as unset would silently widen an allow to the whole tool, or make a
-			// revoke drop every grant for the tool. Fail closed.
 			if strings.TrimSpace(value) == "" {
 				return options, positional, false, execUsageError{"--path requires a non-empty file path"}
 			}

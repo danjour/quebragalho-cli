@@ -52,10 +52,6 @@ func TestSetupMissingCredentialEnv(t *testing.T) {
 			want: false,
 		},
 		{
-			// Regression for issue #555: a custom OpenAI-compatible profile saved
-			// with no credential (e.g. a local llama.cpp server with no auth) must
-			// not be reported as missing one, or it gets filtered out of /model on
-			// the next run even though it was configured exactly as intended.
 			name: "custom openai compatible with no credential configured",
 			profile: config.ProviderProfile{
 				Name:      "local-llama",
@@ -65,11 +61,6 @@ func TestSetupMissingCredentialEnv(t *testing.T) {
 			want: false,
 		},
 		{
-			// Self-heal regression: profiles saved by the pre-fix wizard were
-			// stamped with the catalog's own guessed default (OPENAI_API_KEY)
-			// even when the endpoint needed no auth. That stale value must be
-			// treated the same as unset so already-broken saved profiles start
-			// working again without a config.json rewrite.
 			name: "custom openai compatible with stale legacy default env",
 			profile: config.ProviderProfile{
 				Name:      "local-llama",
@@ -127,8 +118,6 @@ func TestSetupProviderOptionsUseRuntimeSupportedCatalog(t *testing.T) {
 }
 
 func TestSaveSetupProviderStoresPastedAPIKey(t *testing.T) {
-	// Use the encrypted-file backend in the temp config dir so the test never
-	// touches the real OS keychain.
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	configPath := filepath.Join(t.TempDir(), "qg", "config.json")
 
@@ -159,8 +148,6 @@ func TestSaveSetupProviderStoresPastedAPIKey(t *testing.T) {
 	if len(cfg.Providers) != 1 {
 		t.Fatalf("Providers = %#v, want one provider", cfg.Providers)
 	}
-	// The capture flip: config.json must NOT hold the cleartext key — it carries the
-	// APIKeyStored marker, and the secret lives in the co-located credential store.
 	if cfg.Providers[0].APIKey != "" || cfg.Providers[0].APIKeyEnv != "" {
 		t.Fatalf("config must not persist the key: APIKey %q APIKeyEnv %q", cfg.Providers[0].APIKey, cfg.Providers[0].APIKeyEnv)
 	}
@@ -263,8 +250,6 @@ func TestSaveSetupProviderCLIOptionsOverrideCustomEndpointSelection(t *testing.T
 }
 
 func TestVerifySetupProviderDistinguishesMissingFromRejectedKey(t *testing.T) {
-	// AUDIT-M1: verifying a remote provider with no key must say "no API key found",
-	// not probe and report "the provider rejected the API key". The probe must not run.
 	probed := false
 	deps := appDeps{probeProviderHealth: func(context.Context, providerhealth.Options) providerhealth.Result {
 		probed = true
@@ -289,7 +274,6 @@ func TestVerifySetupProviderDistinguishesMissingFromRejectedKey(t *testing.T) {
 		t.Fatal("must not probe the endpoint when no key is configured")
 	}
 
-	// A keyless LOCAL provider still probes (no key needed).
 	probed = false
 	_, _ = verifySetupProvider(deps, config.ProviderProfile{
 		Name:         "ollama",
@@ -302,9 +286,6 @@ func TestVerifySetupProviderDistinguishesMissingFromRejectedKey(t *testing.T) {
 	}
 }
 
-// `qg setup qg --api-key <key>` validates the key like `qg login` does and
-// then persists it in one step: setup is fully self-sufficient without a
-// pre-existing env var.
 func TestSetupQGWithAPIKeyFlagStoresKey(t *testing.T) {
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()
@@ -312,7 +293,7 @@ func TestSetupQGWithAPIKeyFlagStoresKey(t *testing.T) {
 	deps := appDeps{
 		userConfigPath: func() (string, error) { return configPath, nil },
 		validateLoginKey: func(context.Context, string) error {
-			return nil // gateway accepts the key
+			return nil
 		},
 	}
 
@@ -339,16 +320,14 @@ func TestSetupQGWithAPIKeyFlagStoresKey(t *testing.T) {
 	}
 }
 
-// A store failure during setup must warn: the key lands inline in config.json
-// in plaintext, and a silent downgrade of the storage guarantee is a defect.
 func TestSetupWarnsWhenKeyStoreFallsBack(t *testing.T) {
-	t.Setenv("QG_CRED_STORAGE", "bogus") // credstore.New rejects it: store unavailable
+	t.Setenv("QG_CRED_STORAGE", "bogus")
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
 	deps := appDeps{
 		userConfigPath: func() (string, error) { return configPath, nil },
 		validateLoginKey: func(context.Context, string) error {
-			return nil // this test covers the store fallback, not validation
+			return nil
 		},
 	}
 
@@ -373,8 +352,6 @@ func TestSetupWarnsWhenKeyStoreFallsBack(t *testing.T) {
 	}
 }
 
-// login → setup must not orphan the stored key: re-running setup without a key
-// keeps the apiKeyStored marker so the credential store stays reachable.
 func TestSetupAfterLoginKeepsStoredKey(t *testing.T) {
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()
@@ -406,9 +383,6 @@ func TestSetupAfterLoginKeepsStoredKey(t *testing.T) {
 	}
 }
 
-// setup qg --api-key must validate the key the same way qg login does before
-// persisting anything: an invalid key is a clear error and NOTHING is written
-// (no config.json, no credential-store entry).
 func TestSetupQGWithInvalidAPIKeySavesNothing(t *testing.T) {
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()

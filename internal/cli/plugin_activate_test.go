@@ -14,9 +14,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// fakePluginDeps builds appDeps whose loadPlugins returns the supplied plugins and
-// whose skillsDir points at an empty dir, so activatePlugins can be exercised
-// without touching the real plugin roots.
 func fakePluginDeps(t *testing.T, loaded []plugins.LoadedPlugin) appDeps {
 	t.Helper()
 	skillsDir := t.TempDir()
@@ -70,7 +67,6 @@ func TestActivatePluginsRegistersToolAndCollectsHooks(t *testing.T) {
 }
 
 func TestActivatePluginsRegistersPluginSkillTool(t *testing.T) {
-	// Isolate host ~/.agents/skills so it cannot interfere with this test.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -95,7 +91,7 @@ func TestActivatePluginsRegistersPluginSkillTool(t *testing.T) {
 	}}
 
 	registry := tools.NewRegistry()
-	registry.Register(tools.NewSkillTool(t.TempDir())) // core skill tool, like the real bootstrap
+	registry.Register(tools.NewSkillTool(t.TempDir()))
 	var stderr bytes.Buffer
 	workspace := t.TempDir()
 	activation := activatePlugins(workspace, registry, fakePluginDeps(t, loaded), &stderr, execOutputText, workspace)
@@ -107,7 +103,6 @@ func TestActivatePluginsRegistersPluginSkillTool(t *testing.T) {
 	if !ok {
 		t.Fatal("skill tool missing after activation")
 	}
-	// The re-registered skill tool resolves the plugin skill by name.
 	res := skillTool.Run(context.Background(), map[string]any{"name": "demo-skill"})
 	if res.Status != tools.StatusOK {
 		t.Fatalf("plugin skill not resolvable via the agent skill tool: %q (%s)", res.Status, res.Output)
@@ -115,8 +110,6 @@ func TestActivatePluginsRegistersPluginSkillTool(t *testing.T) {
 }
 
 func TestActivatePluginsAlwaysRegistersMultiRootSkillTool(t *testing.T) {
-	// Even with qg plugins / qg plugin skill roots, activation must overlay
-	// the multi-root skill tool so ~/.agents/skills is loadable on bare runs.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -133,7 +126,7 @@ func TestActivatePluginsAlwaysRegistersMultiRootSkillTool(t *testing.T) {
 	}
 
 	registry := tools.NewRegistry()
-	registry.Register(tools.NewSkillTool(t.TempDir())) // core single-dir tool
+	registry.Register(tools.NewSkillTool(t.TempDir()))
 	var stderr bytes.Buffer
 	workspace := t.TempDir()
 	activation := activatePlugins(workspace, registry, fakePluginDeps(t, nil), &stderr, execOutputText, workspace)
@@ -151,10 +144,6 @@ func TestActivatePluginsAlwaysRegistersMultiRootSkillTool(t *testing.T) {
 }
 
 func TestActivatePluginsSurfacesLoadDiagnostics(t *testing.T) {
-	// Load succeeds (no top-level error) but reports a per-plugin diagnostic for a
-	// plugin it had to skip. activatePlugins must forward that diagnostic to stderr
-	// rather than dropping it, so a skipped plugin is never silent. Texto humano
-	// sai em pt; json/stream-json ficam byte-idênticos à base.
 	newDeps := func() appDeps {
 		return appDeps{
 			getwd: func() (string, error) { return t.TempDir(), nil },
@@ -262,8 +251,6 @@ func TestActivatePluginsWarnsOnMalformedPluginButKeepsGood(t *testing.T) {
 }
 
 func TestNewHookDispatcherWithExtraFoldsPluginHooks(t *testing.T) {
-	// Keep the hook audit store inside a temp dir rather than the user's real data
-	// directory (the audit path is derived from XDG_DATA_HOME).
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	workspace := t.TempDir()
 	extra := []hooks.Definition{{
@@ -278,23 +265,16 @@ func TestNewHookDispatcherWithExtraFoldsPluginHooks(t *testing.T) {
 		t.Fatal("dispatcher should never be nil for a clean workspace")
 	}
 
-	// Drive a beforeTool dispatch: the plugin hook runs, proving it is part of the
-	// active hook set (not merely returned as data).
 	outcome := dispatcher.Dispatch(context.Background(), hooks.DispatchInput{
 		Event:    hooks.EventBeforeTool,
 		ToolName: "bash",
 	})
-	// With no real guard.sh on PATH the command fails to launch, which for a
-	// beforeTool hook is advisory (fails OPEN), so the call is recorded as having
-	// run exactly one hook.
 	if outcome.Ran != 1 {
 		t.Fatalf("expected the plugin beforeTool hook to run, Ran=%d", outcome.Ran)
 	}
 }
 
 func TestSkillInfosCarriesEnvironments(t *testing.T) {
-	// Isolate from the developer's real skills: skillInfos merges the primary
-	// dir with ~/.agents/skills resolved from HOME/USERPROFILE.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	dir := t.TempDir()

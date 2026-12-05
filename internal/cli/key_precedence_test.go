@@ -22,8 +22,6 @@ func TestKeyHelpDocumentsPrecedence(t *testing.T) {
 	}
 }
 
-// The runtime key is inline > environment > saved key: each source wins only
-// once the one above it is gone.
 func TestQGKeyPrecedenceInlineThenEnvThenSaved(t *testing.T) {
 	withAuthStore(t)
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")

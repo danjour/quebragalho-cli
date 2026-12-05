@@ -67,8 +67,6 @@ func TestRunACPCancellationPreservesTerminalReadError(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("ACP did not reach the response write")
 	}
-	// Keep Serve in the synchronous write until cancellation is observable. The
-	// regression requires the genuine read error to win over that cancellation.
 	cancel()
 	close(releaseWrite)
 

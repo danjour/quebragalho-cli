@@ -14,8 +14,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-// rootFlagOrderings is every ordering of the given flag groups, each group
-// kept intact so a flag stays next to its value.
 func rootFlagOrderings(groups [][]string) [][]string {
 	if len(groups) == 0 {
 		return [][]string{{}}
@@ -30,13 +28,6 @@ func rootFlagOrderings(groups [][]string) [][]string {
 	return orderings
 }
 
-// ROOT FLAGS COMPOSE IN ANY ORDER. Each leading-flag splitter stops at the first
-// token it does not own, so running them once in a fixed sequence made the
-// order the operator wrote them in load-bearing: `qg --allow-escalation
-// --theme auto` stranded `--theme auto` as an unknown command and exited with
-// an argument error instead of launching. Every ordering of the three root
-// flags, with --skip-permissions-unsafe absent or at any position, has to reach
-// the TUI with all three applied.
 func TestRootFlagsComposeInAnyOrder(t *testing.T) {
 	extra := t.TempDir()
 	resolvedExtra, err := filepath.EvalSymlinks(extra)
@@ -84,10 +75,6 @@ func TestRootFlagsComposeInAnyOrder(t *testing.T) {
 	}
 }
 
-// The last --theme wins even with another root flag between two of them, and a
-// --theme written before --skip-permissions-unsafe reaches the TUI: the unsafe
-// path used to launch with only the theme written after the flag, dropping one
-// written before it.
 func TestRootThemeLastOccurrenceWinsAcrossOtherFlags(t *testing.T) {
 	for _, testCase := range []struct {
 		args []string
@@ -106,11 +93,6 @@ func TestRootThemeLastOccurrenceWinsAcrossOtherFlags(t *testing.T) {
 	}
 }
 
-// THE ROOT FLAG REACHES EXEC. A --allow-escalation written before the
-// subcommand is forwarded the way --add-dir is, so `qg --allow-escalation -p
-// "..."` runs with the opt-in the help text promises instead of silently
-// without it. The negative control is the same run without the flag, which
-// must not advertise escalate_model.
 func TestRootAllowEscalationForwardsIntoExec(t *testing.T) {
 	for _, testCase := range []struct {
 		name string
@@ -130,8 +112,6 @@ func TestRootAllowEscalationForwardsIntoExec(t *testing.T) {
 	}
 }
 
-// Everywhere else the flag is rejected loudly rather than discarded, the way
-// --add-dir is: help and version run no agent and could only ignore it.
 func TestRootAllowEscalationIsRejectedWhereNothingConsumesIt(t *testing.T) {
 	for _, args := range [][]string{
 		{"--allow-escalation", "version"},
@@ -155,9 +135,6 @@ func TestRootAllowEscalationIsRejectedWhereNothingConsumesIt(t *testing.T) {
 	}
 }
 
-// execAdvertisesEscalateModel dispatches args through the root command with a
-// provider that records the tools advertised on the first request, and reports
-// whether escalate_model was among them.
 func execAdvertisesEscalateModel(t *testing.T, args []string) bool {
 	t.Helper()
 	isolateCLIUserState(t)
@@ -189,8 +166,6 @@ func execAdvertisesEscalateModel(t *testing.T, args []string) bool {
 	return false
 }
 
-// toolListingProvider answers every request with a one-line text reply and
-// keeps the tool names advertised on the first one.
 type toolListingProvider struct {
 	requests  int
 	toolNames []string

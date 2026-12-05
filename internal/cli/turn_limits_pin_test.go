@@ -13,23 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// TestTurnBudgetsPinnedValues pins the three turn budgets the audit found and
-// the order in which they apply. Values and precedence are intentional — a
-// change to any literal below, or to which source wins, fails this test by
-// design:
-//
-//	12  agent loop fallback: bare agent.Run with MaxTurns unset (<= 0).
-//	    Never overrides a resolved CLI/TUI run; only keeps direct
-//	    programmatic runs finite.
-//	400 interactive default: resolved config budget (TUI sessions).
-//	500 absolute ceiling: clamps QG_MAX_TURNS and config values, and doubles
-//	    as the headless exec default when nothing is configured.
-//
-// Precedence, highest first: explicit pin (--max-turns, mode preset fill,
-// QG_MAX_TURNS, config file) > mode default (exec 500 / interactive 400)
-// > loop fallback 12 (only when unset).
 func TestTurnBudgetsPinnedValues(t *testing.T) {
-	// The single definitions must hold these exact values.
 	if config.MaxTurnsCeiling != 500 {
 		t.Fatalf("MaxTurnsCeiling = %d, want 500", config.MaxTurnsCeiling)
 	}
@@ -37,7 +21,6 @@ func TestTurnBudgetsPinnedValues(t *testing.T) {
 		t.Fatalf("FallbackMaxTurns = %d, want 12", agent.FallbackMaxTurns)
 	}
 
-	// An unconfigured resolve carries the interactive default, unset.
 	resolved, err := config.Resolve(config.ResolveOptions{Env: map[string]string{}})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -46,7 +29,6 @@ func TestTurnBudgetsPinnedValues(t *testing.T) {
 		t.Fatalf("unconfigured resolve = (%d, set=%v), want (400, false)", resolved.MaxTurns, resolved.MaxTurnsSet)
 	}
 
-	// Env beats the file; garbage env is ignored; over-ceiling env clamps.
 	file := filepath.Join(t.TempDir(), "qg.json")
 	if err := os.WriteFile(file, []byte(`{"maxTurns":40}`), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
@@ -82,7 +64,6 @@ func TestTurnBudgetsPinnedValues(t *testing.T) {
 		t.Fatalf("garbage env over file = %d, want file value 40", resolved.MaxTurns)
 	}
 
-	// CLI overrides (explicit --max-turns) beat env.
 	resolved, err = config.Resolve(config.ResolveOptions{
 		UserConfigPath: file,
 		Env:            map[string]string{config.MaxTurnsEnv: "120"},
@@ -95,8 +76,6 @@ func TestTurnBudgetsPinnedValues(t *testing.T) {
 		t.Fatalf("override over env = %d, want 60", resolved.MaxTurns)
 	}
 
-	// Headless default: unconfigured resolves to the ceiling; a set budget
-	// (even 400, the interactive default, when explicitly set) passes through.
 	if got := execTurnBudget(config.ResolvedConfig{MaxTurns: 400, MaxTurnsSet: false}); got != 500 {
 		t.Fatalf("execTurnBudget unset = %d, want 500", got)
 	}
@@ -105,9 +84,6 @@ func TestTurnBudgetsPinnedValues(t *testing.T) {
 	}
 }
 
-// pinStubProvider replays scripted single-tool-call turns, then goes silent
-// (Done with no text and no calls), mirroring agent's mockProvider: turns
-// beyond the scripted ones end the run without doing work.
 type pinStubProvider struct {
 	turns    [][]qgruntime.StreamEvent
 	requests int
@@ -137,9 +113,6 @@ func pinReadTurn(t *testing.T, id string) []qgruntime.StreamEvent {
 	}
 }
 
-// TestTurnFallbackBeatsNothing pins the loop's last-resort budget: a bare
-// agent.Run with MaxTurns unset runs exactly 12 tool turns, and any explicit
-// MaxTurns wins over the fallback.
 func TestTurnFallbackBeatsNothing(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("alpha"), 0o644); err != nil {
@@ -158,8 +131,6 @@ func TestTurnFallbackBeatsNothing(t *testing.T) {
 		return &pinStubProvider{turns: turns}
 	}
 
-	// Unset budget: the 12 scripted tool turns run, the silent finalization
-	// turn yields the max-turns answer.
 	result, err := agent.Run(context.Background(), "loop", newProvider(), agent.Options{
 		Registry: newRegistry(),
 	})
@@ -173,7 +144,6 @@ func TestTurnFallbackBeatsNothing(t *testing.T) {
 		t.Fatalf("unset MaxTurns answer = %q, want the max-turns answer", result.FinalAnswer)
 	}
 
-	// Explicit budget beats the fallback.
 	result, err = agent.Run(context.Background(), "loop", newProvider(), agent.Options{
 		Registry: newRegistry(),
 		MaxTurns: 5,

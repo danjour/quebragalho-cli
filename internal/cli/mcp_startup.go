@@ -15,9 +15,6 @@ const (
 	optionalMCPCloseGrace  = 250 * time.Millisecond
 )
 
-// splitMCPStartupConfig keeps explicitly configured servers on the
-// prompt-critical path. Only unchanged built-in defaults may initialize after
-// first paint; their failure was already intentionally silent.
 func splitMCPStartupConfig(cfg config.MCPConfig) (critical config.MCPConfig, optional config.MCPConfig) {
 	critical.Servers = map[string]config.MCPServerConfig{}
 	optional.Servers = map[string]config.MCPServerConfig{}
@@ -69,9 +66,6 @@ func startOptionalMCP(
 	return startup
 }
 
-// Await gives optional tools one bounded opportunity to join the next turn's
-// immutable registry snapshot. A timeout leaves this turn on the existing core
-// tool set; a later turn observes the completed generation.
 func (startup *optionalMCPStartup) Await(ctx context.Context, timeout time.Duration) bool {
 	if startup == nil {
 		return true
@@ -154,9 +148,6 @@ func (startup *optionalMCPStartup) Skipped() []mcp.SkippedServer {
 	return startup.runtime.Skipped()
 }
 
-// Status reports the optional runtime's server states once it settled, or
-// nil while it is still connecting. It lets /mcp show optional defaults
-// (like keyless Exa) with their failure reasons instead of hiding them.
 func (startup *optionalMCPStartup) Status() []mcp.ServerStatus {
 	if startup == nil {
 		return nil
@@ -170,9 +161,6 @@ func (startup *optionalMCPStartup) Status() []mcp.ServerStatus {
 	return runtime.Status()
 }
 
-// ReconnectServer reconnects one server of the optional runtime, if it owns
-// the name. An unknown name returns *mcp.UnknownServerError so the caller
-// can try the next runtime.
 func (startup *optionalMCPStartup) ReconnectServer(ctx context.Context, serverName string) error {
 	if startup == nil {
 		return &mcp.UnknownServerError{Name: serverName}

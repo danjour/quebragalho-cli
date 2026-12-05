@@ -13,8 +13,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
 )
 
-// isolateDaemonPaths points DefaultPaths at a temp dir so the test never touches
-// a real daemon on the dev machine.
 func isolateDaemonPaths(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

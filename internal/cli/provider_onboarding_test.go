@@ -88,16 +88,13 @@ func providersUseOverrideConfig(t *testing.T) string {
 	return configPath
 }
 
-// The write to config.json still succeeds, but when QG_PROVIDER names a
-// different provider the saved selection is NOT effective, so the command must
-// warn instead of reporting a silent success (issue #721).
 func TestRunProvidersUseWarnsWhenEnvOverrides(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	configPath := providersUseOverrideConfig(t)
 	deps := providerSetupDeps(configPath)
 	deps.getenv = func(key string) string {
 		if key == config.ActiveProviderEnv {
-			return "work" // QG_PROVIDER=work overrides the switch to fast
+			return "work"
 		}
 		return ""
 	}
@@ -145,7 +142,6 @@ func TestRunProvidersUseJSONFlagsEnvOverride(t *testing.T) {
 	}
 }
 
-// No override note when QG_PROVIDER is unset or already names the selection.
 func TestRunProvidersUseNoWarnWithoutEnvOverride(t *testing.T) {
 	cases := map[string]func(string) string{
 		"env unset": func(string) string { return "" },
@@ -419,9 +415,6 @@ func writeProviderOnboardingConfig(t *testing.T, path string, cfg config.FileCon
 	}
 }
 
-// TestRunProvidersRemoveDeletesKeyBesideConfig: the stored key must be deleted
-// from the credential store CO-LOCATED with the config being edited (where
-// SecureProviderProfile captured it), not the default-path store.
 func TestRunProvidersRemoveDeletesKeyBesideConfig(t *testing.T) {
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()

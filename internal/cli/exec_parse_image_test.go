@@ -38,9 +38,6 @@ func TestParseExecImageFlagRequiresValue(t *testing.T) {
 	}
 }
 
-// TestParseExecImageInlineFlagRejectsEmpty locks that the inline `--image=` form
-// rejects an empty value (the same empty-rejection the other inline flags use)
-// instead of appending an empty image path.
 func TestParseExecImageInlineFlagRejectsEmpty(t *testing.T) {
 	if _, _, err := parseExecArgs([]string{"--image=", "prompt"}); err == nil ||
 		!strings.Contains(err.Error(), "--image requires a value") {

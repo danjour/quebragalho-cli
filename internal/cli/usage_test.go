@@ -57,8 +57,6 @@ func TestRunUsageTextReport(t *testing.T) {
 	}
 }
 
-// Bare `qg usage` now queries the gateway (default window: last 24h); the
-// local session report moved behind the explicit `report` subcommand.
 func TestRunUsageDefaultsToRemoteGateway(t *testing.T) {
 	fake := &fakeQGAccount{usage: qgaccount.UsageReport{
 		From: "2026-10-08T16:17:51Z", To: "2026-10-09T16:17:51Z", Scope: "user",
@@ -194,17 +192,12 @@ func TestRunUsageHelp(t *testing.T) {
 			t.Fatalf("usage help missing %q in:\n%s", want, stdout.String())
 		}
 	}
-	// The report block documents its own flags: `qg usage report -h` works, so
-	// the block has to name the shortcut.
 	_, reportBlock, _ := strings.Cut(stdout.String(), "Opções do relatório:")
 	if !strings.Contains(reportBlock, "-h, --help") {
 		t.Fatalf("Opções do relatório block missing \"-h, --help\" in:\n%s", reportBlock)
 	}
 }
 
-// The local report moved behind the `report` subcommand, so a remote parse
-// error must send the former `qg usage --days 7` user there instead of dead
-// ending on an unknown flag or command.
 func TestRunUsageErrorsHintAtReportSubcommand(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -234,13 +227,7 @@ func TestRunUsageUnknownFlag(t *testing.T) {
 	}
 }
 
-// TestRunUsageEmptySessionRejected verifies that an empty --session/--session-id
-// value is rejected with exitUsage and the value-required error, matching the
-// --since validation style, rather than silently filtering to no session.
 func TestRunUsageEmptySessionRejected(t *testing.T) {
-	// The "=" form is validated by the usage command itself (pt-BR message).
-	// The spaced form goes through the shared nextFlagValue helper owned by
-	// the shared flag parser, so only the exit code is asserted for it — never the language.
 	equalsCases := []struct {
 		name string
 		args []string
@@ -287,21 +274,14 @@ func TestRunUsageEmptySessionRejected(t *testing.T) {
 	}
 }
 
-// seedUsageStoreDates creates a store with usage events spread across two
-// different calendar dates. The "recent" session's events fall on recentDate
-// and the "old" session's events fall on oldDate. Both dates must be
-// YYYY-MM-DD strings that parse as time.RFC3339 with a T00:00:00Z suffix.
 func seedUsageStoreDates(t *testing.T, recentDate, oldDate string) (*sessions.Store, func() time.Time) {
 	t.Helper()
 
-	// The store's Now function is used to timestamp every appended event.
-	// We swap it via this pointer so we can stamp the two sessions differently.
 	currentTime := mustParseTime(t, recentDate+"T09:00:00Z")
 	nowFunc := func() time.Time { return currentTime }
 
 	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: nowFunc})
 
-	// Session whose events fall on recentDate.
 	sess, err := store.Create(sessions.CreateInput{SessionID: "days_recent", Title: "Recent", Cwd: "/repo", ModelID: "gpt-4.1", Provider: "openai"})
 	if err != nil {
 		t.Fatalf("Create recent session: %v", err)
@@ -313,7 +293,6 @@ func seedUsageStoreDates(t *testing.T, recentDate, oldDate string) (*sessions.St
 		t.Fatalf("AppendEvent recent: %v", err)
 	}
 
-	// Swap the clock to oldDate before creating the old session's events.
 	currentTime = mustParseTime(t, oldDate+"T09:00:00Z")
 
 	sessOld, err := store.Create(sessions.CreateInput{SessionID: "days_old", Title: "Old", Cwd: "/repo", ModelID: "gpt-4.1", Provider: "openai"})
@@ -327,7 +306,6 @@ func seedUsageStoreDates(t *testing.T, recentDate, oldDate string) (*sessions.St
 		t.Fatalf("AppendEvent old: %v", err)
 	}
 
-	// Return the store and a fixed-time now func anchored at recentDate.
 	return store, fixedCLITime(recentDate + "T12:00:00Z")
 }
 
@@ -340,10 +318,7 @@ func mustParseTime(t *testing.T, value string) time.Time {
 	return parsed
 }
 
-// TestRunUsageDaysFilter verifies that --days N excludes events outside the
-// rolling window and includes events inside it.
 func TestRunUsageDaysFilter(t *testing.T) {
-	// recentDate is within the last 3 days; oldDate is 10 days ago.
 	recentDate := "2026-06-06"
 	oldDate := "2026-05-29"
 	store, nowFunc := seedUsageStoreDates(t, recentDate, oldDate)
@@ -352,34 +327,29 @@ func TestRunUsageDaysFilter(t *testing.T) {
 	exitCode := runWithDeps([]string{"usage", "report", "--days", "3"}, &stdout, &stderr, appDeps{
 		newSessionStore: func() *sessions.Store { return store },
 		inspectChanges:  stubInspectChanges(""),
-		now:             nowFunc, // anchored at 2026-06-06T12:00:00Z
+		now:             nowFunc,
 	})
 	if exitCode != exitSuccess {
 		t.Fatalf("expected exit %d, got %d: %s", exitSuccess, exitCode, stderr.String())
 	}
 	output := stdout.String()
-	// The recent event (recentDate) must appear.
 	if !strings.Contains(output, recentDate) {
 		t.Fatalf("--days 3 should include %s, got:\n%s", recentDate, output)
 	}
-	// The old event (oldDate) must be excluded.
 	if strings.Contains(output, oldDate) {
 		t.Fatalf("--days 3 should exclude %s, got:\n%s", oldDate, output)
 	}
 }
 
-// TestRunUsageInvalidSince verifies that malformed --since values are rejected
-// with exitUsage and the expected validation message, while a valid YYYY-MM-DD
-// date is accepted.
 func TestRunUsageInvalidSince(t *testing.T) {
 	cases := []struct {
 		since       string
 		expectError bool
 	}{
 		{"foo", true},
-		{"2026-6-1", true},    // unpadded month/day
-		{"06/01/2026", true},  // wrong separator
-		{"2026-06-01", false}, // valid
+		{"2026-6-1", true},
+		{"06/01/2026", true},
+		{"2026-06-01", false},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -409,9 +379,6 @@ func TestRunUsageInvalidSince(t *testing.T) {
 	}
 }
 
-// TestRunUsageEmptyStore verifies that running `usage report` against a store
-// with no usage events exits successfully, prints the header, shows a qg
-// total, and does not panic.
 func TestRunUsageEmptyStore(t *testing.T) {
 	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
 	var stdout, stderr bytes.Buffer
@@ -426,7 +393,6 @@ func TestRunUsageEmptyStore(t *testing.T) {
 	if !strings.Contains(output, "Relatório de uso") {
 		t.Fatalf("empty store: expected header in output, got:\n%s", output)
 	}
-	// Total row must show qg requests / tokens.
 	if !strings.Contains(output, "total") {
 		t.Fatalf("empty store: expected 'total' row in output, got:\n%s", output)
 	}

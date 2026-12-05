@@ -1,8 +1,5 @@
 package cli
 
-// CLI acceptance tests that record project approvals through
-// mcp.OpenProjectApprovals.
-
 import (
 	"os"
 	"path/filepath"
@@ -41,10 +38,6 @@ func acceptanceApproveProjectServer(t *testing.T, repo string, name string) {
 	}
 }
 
-// Once approved, a trusted project's server runs at every spawn site, and its
-// ${VAR} is expanded from the qg environment (allowed only for trusted
-// projects). Guards against a gate that blocks project servers forever on one
-// path.
 func TestAcceptanceMCPApprovedProjectServerRunsWithExpandedVars(t *testing.T) {
 	sites := []struct {
 		name string
@@ -65,11 +58,6 @@ func TestAcceptanceMCPApprovedProjectServerRunsWithExpandedVars(t *testing.T) {
 			acceptanceHermeticEnv(t)
 			t.Setenv("QG_ACCEPT_PROJECT_TOKEN", "trusted-project-value")
 			repo := acceptanceRepo(t, `{}`, true)
-			// The interactive site spawns the server sandboxed. Since #110 the
-			// Windows sandbox stamps %TEMP% with NoPropagateExisting, so the
-			// child never inherits a write grant on pre-existing %TEMP%
-			// directories like t.TempDir(). Keep the marker inside the
-			// workspace, which carries its own fully-propagated grant.
 			marker := filepath.Join(repo, "mcp-accept-spawned")
 			writeAcceptanceJSON(t, filepath.Join(repo, ".qg", "config.json"), `{"mcp":{"servers":{"proj":`+acceptanceStdioServerJSON(t, marker, `"ACCEPT_TOKEN":"${QG_ACCEPT_PROJECT_TOKEN}"`)+`}}}`)
 			acceptanceApproveProjectServer(t, repo, "proj")

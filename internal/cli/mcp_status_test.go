@@ -63,7 +63,6 @@ func TestMCPProbeStatusMapStates(t *testing.T) {
 	}
 }
 
-// `mcp list` probes a live server and reports its tool count.
 func TestRunMCPListProbesLiveServer(t *testing.T) {
 	t.Setenv("MCP_TIMEOUT", "5000")
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
