@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,6 +94,31 @@ func TestOpenShortBlobFails(t *testing.T) {
 	}
 	if _, err := c.Open([]byte("short")); err == nil {
 		t.Fatal("expected too-short blob to fail")
+	}
+}
+
+// A secret file with the wrong size must fail closed with a size error,
+// never silently pad, truncate, or mint a replacement: a short read could
+// otherwise hand crypto a truncated key, and a long one could hide trailing
+// attacker-controlled bytes.
+func TestOpenWrongSizeSecretFailsClosed(t *testing.T) {
+	for _, size := range []int{secretBytes - 1, secretBytes + 1} {
+		path := filepath.Join(t.TempDir(), "k.secret")
+		c := NewCrypter(path)
+		blob, err := c.Seal([]byte("data")) // creates a valid secret first
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Open(blob)
+		if err == nil {
+			t.Fatalf("expected size %d secret to fail closed", size)
+		}
+		if !strings.Contains(err.Error(), "unexpected size") {
+			t.Fatalf("size %d: error %q must name the wrong size", size, err)
+		}
 	}
 }
 
