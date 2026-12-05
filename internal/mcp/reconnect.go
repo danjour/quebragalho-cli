@@ -11,29 +11,17 @@ import (
 	"time"
 )
 
-// maxConnectAttempts bounds the reconnect loop for remote servers: the first
-// attempt plus up to 4 retries with exponential backoff.
 const maxConnectAttempts = 5
 
-// connectBackoffFor is the wait before attempt number (1-based): the
-// first retry waits 1s, then 2s, 4s, 8s. A variable rather than a function
-// so tests can shrink the schedule instead of paying real backoff seconds;
-// production code never assigns it.
 var connectBackoffFor = func(attempt int) time.Duration {
 	return time.Duration(1<<uint(attempt-1)) * time.Second
 }
 
-// MCPHTTPStatusError carries the HTTP status of a failed MCP-over-HTTP call
-// so the reconnect loop can tell transient failures (retry) from permanent
-// ones (fail fast). Its message matches the historical plain error.
 type MCPHTTPStatusError struct {
-	Server    string
-	Transport ServerType
-	Status    int
-	Detail    string
-	// RetryAfter is the raw Retry-After response header, when the server sent
-	// one with a 429. The run loop honors it before re-sending the call the
-	// server explicitly said it did not process.
+	Server     string
+	Transport  ServerType
+	Status     int
+	Detail     string
 	RetryAfter string
 }
 
@@ -44,10 +32,6 @@ func (err *MCPHTTPStatusError) Error() string {
 	return fmt.Sprintf("MCP %s server %s returned HTTP %d: %s", err.Transport, err.Server, err.Status, err.Detail)
 }
 
-// isTransientConnectError reports whether a failed connect is worth retrying.
-// Context exhaustion and the tool-call budget are never transient: retrying
-// them only burns the startup budget. Authentication and client errors fail
-// fast because another attempt would fail the same way.
 func isTransientConnectError(ctx context.Context, err error) bool {
 	if err == nil {
 		return false
@@ -83,8 +67,6 @@ func isTransientConnectError(ctx context.Context, err error) bool {
 		if urlErr.Timeout() {
 			return true
 		}
-		// The errno survives localization; the wording does not. Each
-		// predicate covers only what this branch already claimed.
 		if isRefusedDialErrno(urlErr.Err) || isResetErrno(urlErr.Err) || isClosedPipeErrno(urlErr.Err) {
 			return true
 		}
@@ -108,24 +90,11 @@ func isTransientConnectError(ctx context.Context, err error) bool {
 	return false
 }
 
-// isConnectBudgetError reports whether err is qg's own handshake budget firing
-// (the initialize timeout while the outer context was still live). The
-// background retry treats it as a slow server and retries: when MCP_TIMEOUT
-// collapses the connect and initialize budgets to the same value, either
-// timer may win the race, and only the bound path was previously considered
-// transient, so the retry was silently never scheduled.
 func isConnectBudgetError(err error) bool {
 	var budget *connectBudgetError
 	return errors.As(err, &budget)
 }
 
-// connectWithRetry connects to one remote server and lists its tools, retrying
-// transient failures with exponential backoff (1s, 2s, 4s, 8s). The context
-// still bounds the total: a cancelled or expired context stops the loop. It
-// does ONLY I/O, so it stays safe to run concurrently per server. When
-// timeout > 0, no new attempt starts past the budget; the last connect error
-// is returned — never a generic timeout — so the skipped reason names the
-// server's answer (a 503, a refused dial).
 func connectWithRetry(ctx context.Context, factory func(context.Context, Server) (ToolClient, error), server Server, timeout time.Duration) (ToolClient, []RemoteTool, error) {
 	var deadline time.Time
 	if timeout > 0 {
@@ -153,17 +122,12 @@ func connectWithRetry(ctx context.Context, factory func(context.Context, Server)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			// Report the last connect failure, not the budget: the caller
-			// (and the user reading the skipped reason) needs the server's
-			// answer (a 503, a refused dial), not our own timeout.
 			return nil, nil, err
 		case <-timer.C:
 		}
 	}
 }
 
-// sleepForReconnect waits out the backoff before reconnect attempt number
-// (1-based: 1s, 2s, 4s, 8s...), aborting early when the caller goes away.
 func sleepForReconnect(ctx context.Context, attempt int) bool {
 	timer := time.NewTimer(connectBackoffFor(attempt))
 	defer timer.Stop()
@@ -175,9 +139,6 @@ func sleepForReconnect(ctx context.Context, attempt int) bool {
 	}
 }
 
-// retryAfterDelay parses a Retry-After header value — delay seconds or an
-// HTTP date — into the wait before re-sending. ok=false means the server
-// sent nothing usable, and the caller falls back to the attempt backoff.
 func retryAfterDelay(raw string, now time.Time) (time.Duration, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -199,9 +160,6 @@ func retryAfterDelay(raw string, now time.Time) (time.Duration, bool) {
 	return 0, false
 }
 
-// sleepForStatusRetry waits out a 429 delay before re-sending a call the
-// server said it did not process. Aborting early on cancellation keeps Esc
-// responsive.
 func sleepForStatusRetry(ctx context.Context, delay time.Duration) bool {
 	if delay <= 0 {
 		return ctx.Err() == nil
@@ -216,10 +174,6 @@ func sleepForStatusRetry(ctx context.Context, delay time.Duration) bool {
 	}
 }
 
-// MCPRequestError is a JSON-RPC error answer from the server (e.g.
-// -32602 invalid params). The transport is alive — the server answered — so
-// it must never trigger a reconnect or a connect retry. Its message matches
-// the historical plain error text.
 type MCPRequestError struct {
 	Method  string
 	Code    int
@@ -230,15 +184,8 @@ func (err *MCPRequestError) Error() string {
 	return fmt.Sprintf("MCP %s failed: %s", err.Method, err.Message)
 }
 
-// errMCPNotDelivered marks a call failure where none of this call's request
-// reached the server: the dial was refused, or the process was already dead
-// before the write. Only these failures may be re-sent after a redial —
-// everything after the write (an answer, a status, a cut stream, a timeout)
-// goes to the model, and the next use heals the transport instead.
 var errMCPNotDelivered = errors.New("MCP request was not delivered")
 
-// notDeliveredError carries a pre-write failure, preserving the transport
-// error (and its message) for errors.As/Is matching.
 type notDeliveredError struct {
 	err error
 }
@@ -249,8 +196,6 @@ func (err *notDeliveredError) Is(target error) bool {
 	return target == errMCPNotDelivered
 }
 
-// markNotDelivered tags a failure that happened before the request reached
-// the server, so the run loop may re-send it after a redial.
 func markNotDelivered(err error) error {
 	if err == nil {
 		return nil
@@ -258,17 +203,11 @@ func markNotDelivered(err error) error {
 	return &notDeliveredError{err: err}
 }
 
-// isDialPhaseError reports whether an HTTP round-trip failure happened before
-// anything could have reached the server: the name did not resolve or the
-// dial was refused. Resets and EOFs mid-stream stay unmarked — the request
-// may already be in the server's hands.
 func isDialPhaseError(err error) bool {
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
 		return true
 	}
-	// A refused dial carries ECONNREFUSED/WSAECONNREFUSED behind any wording.
-	// Resets stay out by contract: the request may already be in flight.
 	if isRefusedDialErrno(err) {
 		return true
 	}
@@ -277,11 +216,6 @@ func isDialPhaseError(err error) bool {
 		strings.Contains(message, "no such host")
 }
 
-// redialable reports whether a failed tool call means the transport died and
-// is worth a reconnect: the process may have exited, the pipe may be broken,
-// or the remote end may have dropped. A timeout, a caller cancellation, or a
-// JSON-RPC error answer (the server is alive and said no) must never restart
-// anything.
 func redialable(ctx context.Context, err error) bool {
 	if err == nil || ctx.Err() != nil {
 		return false
@@ -303,10 +237,6 @@ func redialable(ctx context.Context, err error) bool {
 	return isDeadTransportError(err)
 }
 
-// isDeadTransportError reports whether err proves the peer is gone: EOF or a
-// broken/closed pipe for stdio, and refused/reset connections or 408/425/429
-// and 5xx for remote servers. Anything the server answered — including a
-// JSON-RPC error — is not dead.
 func isDeadTransportError(err error) bool {
 	var rpcErr *MCPRequestError
 	if errors.As(err, &rpcErr) {

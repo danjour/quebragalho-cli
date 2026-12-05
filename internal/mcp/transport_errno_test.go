@@ -2,12 +2,6 @@
 
 package mcp
 
-// Unit tests for the errno half of the transport classifiers. Each case
-// carries the errno behind a text WITHOUT the English token, simulating a
-// localized Windows message (the OS wording there cannot be trusted, so no
-// substring may decide). They fail before the errno classification lands and
-// pass after, on every platform.
-
 import (
 	"context"
 	"net"
@@ -16,8 +10,6 @@ import (
 	"testing"
 )
 
-// localizedErrnoError carries a syscall errno behind a non-English message,
-// the shape a Windows transport failure has after localization.
 type localizedErrnoError struct {
 	text  string
 	errno error
@@ -26,9 +18,6 @@ type localizedErrnoError struct {
 func (err *localizedErrnoError) Error() string { return err.text }
 func (err *localizedErrnoError) Unwrap() error { return err.errno }
 
-// refusedDialShapes returns the error in the two shapes the classifiers see:
-// the *url.Error the HTTP client produces (wrapping the dial OpError) and
-// the bare error from other call sites.
 func refusedDialShapes(errno error, text string) []error {
 	inner := &localizedErrnoError{text: text, errno: errno}
 	dial := &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1")}, Err: inner}
@@ -72,8 +61,6 @@ func TestDialPhaseErrorRecognizesRefusedErrno(t *testing.T) {
 	}{
 		{"refused errno over url", refusedDialShapes(syscall.ECONNREFUSED, "nenhuma conexão pôde ser feita")[0], true},
 		{"refused errno bare", refusedDialShapes(syscall.ECONNREFUSED, "nenhuma conexão pôde ser feita")[1], true},
-		// A reset means the server answered and dropped the connection: the
-		// request may already be in its hands, so it is not dial-phase.
 		{"reset errno stays false", &localizedErrnoError{text: "conexão reiniciada pelo par", errno: syscall.ECONNRESET}, false},
 		{"dns stays true", &net.DNSError{Err: "no such host", Name: "mcp.example.invalid", IsNotFound: true}, true},
 		{"http 404 stays false", &MCPHTTPStatusError{Server: "s", Transport: ServerTypeHTTP, Status: 404}, false},

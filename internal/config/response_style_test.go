@@ -29,7 +29,6 @@ func TestSetResponseStylePersistsUserPreference(t *testing.T) {
 		t.Fatalf("provider config was not preserved by SetResponseStyle: %#v", persisted)
 	}
 
-	// A blank value clears the stored preference.
 	if cfg, err = SetResponseStyle(path, ""); err != nil {
 		t.Fatalf("SetResponseStyle(\"\") error = %v", err)
 	}

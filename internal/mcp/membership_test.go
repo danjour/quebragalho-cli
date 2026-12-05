@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// Commit B (M2): the membership state x event table, fixed literally. The
-// implementation consults legalMemberTransition; this test pins every
-// combination so a stray row (e.g. allowing disabled -> live) fails loudly.
 func TestLegalMemberTransitionCoversAllStateEventPairs(t *testing.T) {
 	states := []memberState{memberDisabled, memberSkipped, memberNeedsAuth, memberLive, memberClosed}
 	events := []memberEvent{memberEventReconnect, memberEventAdopt, memberEventFail, memberEventClose}
@@ -70,8 +67,6 @@ func TestLegalMemberTransitionCoversAllStateEventPairs(t *testing.T) {
 	}
 }
 
-// membershipLocked is the single projection behind Status: disabled wins,
-// then skipped, then needs-auth, then live.
 func TestMembershipLockedProjectsEveryState(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	runtime := &Runtime{

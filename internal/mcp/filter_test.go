@@ -36,8 +36,6 @@ func TestNormalizeConfigPassesToolFilters(t *testing.T) {
 	}
 }
 
-// enabled_tools keeps only the named tools; disabled_tools removes its names
-// even when also enabled (deny wins).
 func TestToolFiltersApplyAtRegistration(t *testing.T) {
 	factory := func(context.Context, Server) (ToolClient, error) {
 		return &fakeToolClient{listed: []RemoteTool{{Name: "keep"}, {Name: "drop"}, {Name: "other"}}}, nil
@@ -64,8 +62,6 @@ func TestToolFiltersApplyAtRegistration(t *testing.T) {
 	}
 }
 
-// A filter that removes every tool skips the server with a reason instead of
-// registering an empty, silently useless server.
 func TestAllFilteredServerSkipsWithReason(t *testing.T) {
 	factory := func(context.Context, Server) (ToolClient, error) {
 		return &fakeToolClient{listed: []RemoteTool{{Name: "a"}}}, nil

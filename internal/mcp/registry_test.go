@@ -174,10 +174,6 @@ func TestRegisterToolsMarksPersistentlyApprovedToolsAllow(t *testing.T) {
 }
 
 func TestRegisterToolsSkipsUnreachableServerAndKeepsOthers(t *testing.T) {
-	// NormalizeConfig sorts server names, so "alpha" registers before "zebra".
-	// "zebra" is unreachable; it must be SKIPPED (recorded in Skipped()), not fatal,
-	// and "alpha"'s tools must still register — one bad server can't disable the rest
-	// or abort startup. A server still contributes its tools all-or-none.
 	registry := tools.NewRegistry()
 	alphaClient := &fakeToolClient{listed: []RemoteTool{{Name: "lookup", Description: "Lookup documentation"}}}
 
@@ -209,11 +205,6 @@ func TestRegisterToolsSkipsUnreachableServerAndKeepsOthers(t *testing.T) {
 }
 
 func TestRegisterToolsFlagsUnconfiguredDefaultOnSkip(t *testing.T) {
-	// Exa is seeded by config.DefaultMCPServers with no credentials; when a
-	// user never configures it, a connect failure must be recorded as
-	// UnconfiguredDefault so callers can avoid
-	// warning about a server the user never asked for. "custom" is configured by
-	// the user and must NOT be flagged even though it also fails to connect.
 	registry := tools.NewRegistry()
 
 	runtime, err := RegisterTools(context.Background(), registry, config.MCPConfig{Servers: map[string]config.MCPServerConfig{
@@ -250,8 +241,6 @@ func TestRegisterToolsFlagsUnconfiguredDefaultOnSkip(t *testing.T) {
 }
 
 func TestRegisterToolsKeepsPriorStateAndReachableServersWhenOneIsSkipped(t *testing.T) {
-	// A tool that predates registration must survive, the reachable server's tools
-	// must register, and the unreachable server is skipped (recorded), not fatal.
 	registry := tools.NewRegistry()
 	registry.Register(&fakePreexistingTool{name: "preexisting"})
 
@@ -282,9 +271,6 @@ func TestRegisterToolsKeepsPriorStateAndReachableServersWhenOneIsSkipped(t *test
 }
 
 func TestRegisterToolsSkipsServerThatExceedsConnectTimeout(t *testing.T) {
-	// A slow server must not block startup: it is abandoned after ConnectTimeout
-	// and skipped, while a fast server registers normally. This is the latency fix
-	// — one unreachable server can't hold up the first response.
 	registry := tools.NewRegistry()
 	fastClient := &fakeToolClient{listed: []RemoteTool{{Name: "lookup", Description: "fast"}}}
 
@@ -295,8 +281,6 @@ func TestRegisterToolsSkipsServerThatExceedsConnectTimeout(t *testing.T) {
 		ConnectTimeout: 50 * time.Millisecond,
 		ClientFactory: func(ctx context.Context, server Server) (ToolClient, error) {
 			if server.Name == "slow" {
-				// Block past the timeout, honoring ctx cancellation so the abandoned
-				// connect tears down cleanly instead of leaking.
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
@@ -324,8 +308,6 @@ func TestRegistryToolIsDeferredEligible(t *testing.T) {
 		RegisterOptions{},
 	)
 
-	// Sanity: the wrapper synthesizes the expected sanitized name so the test
-	// exercises the real production path, not a hand-built struct.
 	if tool.Name() != "mcp_docs_lookup" {
 		t.Fatalf("registryTool.Name() = %q, want mcp_docs_lookup", tool.Name())
 	}
@@ -334,8 +316,6 @@ func TestRegistryToolIsDeferredEligible(t *testing.T) {
 		t.Fatal("registryTool.Deferred() = false, want true (all MCP tools are deferred-eligible)")
 	}
 
-	// The exported helper in the tools package must agree via the optional
-	// interface, since the agent loop partitions tools through tools.IsDeferred.
 	if !tools.IsDeferred(&tool) {
 		t.Fatal("tools.IsDeferred(registryTool) = false, want true")
 	}
@@ -354,12 +334,7 @@ func TestRegistryToolCanAdvertiseInAutoWithoutPreapproval(t *testing.T) {
 	}
 }
 
-// TestRegistryToolReportsMCPServerName verifies the registryTool reports its true
-// configured server name (not the sanitized tool-name token) so the deferred-tools
-// discovery label names a multi-token server correctly via tools.DeferredSource.
 func TestRegistryToolReportsMCPServerName(t *testing.T) {
-	// A server name that sanitizes to a token containing an underscore ("git_hub"):
-	// the name-only parser would truncate the label to "git".
 	tool := newRegistryTool(
 		Server{Name: "git hub", Type: "stdio"},
 		RemoteTool{Name: "create_issue", Description: "Create a GitHub issue."},
@@ -371,15 +346,11 @@ func TestRegistryToolReportsMCPServerName(t *testing.T) {
 		t.Fatalf("MCPServerName() = %q, want %q", tool.MCPServerName(), "git hub")
 	}
 
-	// DeferredSource must prefer the reported server name over the name-derived token.
 	if source := tools.DeferredSource(&tool); source != "git hub" {
 		t.Fatalf("DeferredSource = %q, want %q via MCPServerName()", source, "git hub")
 	}
 }
 
-// TestRegistryToolNameRoundTripsToServerToken pins the synthesized name format
-// for a single-token server so the fallback label parser (mcpServerFromToolName,
-// exercised in the tools package) recovers the right server token.
 func TestRegistryToolNameRoundTripsToServerToken(t *testing.T) {
 	if name := registryToolName("docs", "lookup"); name != "mcp_docs_lookup" {
 		t.Fatalf("registryToolName(docs, lookup) = %q, want mcp_docs_lookup", name)

@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// blockingCallClient mimics a real ToolClient whose in-flight CallTool is
-// failed by Close (failAll): once Close runs, the blocked call observes it
-// and returns errMCPClientClosed instead of the server answer.
 type blockingCallClient struct {
 	entered  chan struct{}
 	release  chan struct{}
@@ -47,8 +44,6 @@ func (c *blockingCallClient) Close() error {
 	return nil
 }
 
-// A swap under an in-flight call must not drop the server answer: the old
-// generation stays alive until its users finish.
 func TestConnSwapKeepsInFlightCall(t *testing.T) {
 	oldGen := newBlockingCallClient()
 	fresh := &scriptedCallClient{}

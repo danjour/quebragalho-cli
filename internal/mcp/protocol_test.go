@@ -36,9 +36,6 @@ func TestMessageReaderAcceptsNewlineDelimited(t *testing.T) {
 }
 
 func TestMessageReaderAcceptsFinalLineWithoutTrailingNewline(t *testing.T) {
-	// A final message that ends at EOF without a trailing newline must still be
-	// decoded (the read() EOF-tail branch), so a peer that doesn't terminate its
-	// last line isn't dropped.
 	in := strings.NewReader(`{"jsonrpc":"2.0","method":"tools/list"}`)
 	msg, err := newMessageReader(in).read()
 	if err != nil {
@@ -62,8 +59,6 @@ func TestMessageReaderAcceptsContentLengthFraming(t *testing.T) {
 }
 
 func TestMessageReaderRejectsOversizedContentLength(t *testing.T) {
-	// A hostile Content-Length must be rejected before any allocation, not used
-	// to size a make([]byte, n).
 	framed := fmt.Sprintf("Content-Length: %d\r\n\r\n", maxMessageBytes+1)
 	_, err := newMessageReader(strings.NewReader(framed)).read()
 	if err == nil {

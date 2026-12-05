@@ -5,13 +5,6 @@ import (
 	"testing"
 )
 
-// Characterization of legacy multi-provider inputs. The resolver still accepts
-// kind=anthropic/google (normalizing their official endpoints) and still builds
-// profiles from ANTHROPIC_*/GEMINI_*/GOOGLE_* env vars; the single-provider
-// factory rejects them later with its own error. Deleting dead transports must
-// not change any behavior below — and the openai-compatible custom-endpoint
-// path must keep working byte-identically.
-
 func TestLegacyAnthropicKindNormalizesOfficialEndpoint(t *testing.T) {
 	normalized, _, err := normalizeProviders([]ProviderProfile{{
 		Name:         "legacy",
@@ -149,8 +142,6 @@ func TestLegacyOpenAIKindWithCustomBaseURLPromotesToCompat(t *testing.T) {
 }
 
 func TestLegacyEmptyTransportKindDefault(t *testing.T) {
-	// Characterization: the default arm maps an empty transport to "" —
-	// ad-hoc descriptors carry Transport "", and the mapping must stay put.
 	if got := providerKindForCatalogTransport(""); got != "" {
 		t.Fatalf("providerKindForCatalogTransport(\"\") = %q, want empty", got)
 	}

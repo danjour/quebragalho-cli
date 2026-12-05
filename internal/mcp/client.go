@@ -26,11 +26,8 @@ type RemoteTool struct {
 }
 
 type Content struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
-	// MimeType names what a non-text block holds. Decoded but not yet forwarded:
-	// it is what lets a dropped block be described to the model instead of
-	// vanishing (#823). Servers that omit it still decode fine.
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
 	MimeType string `json:"mimeType,omitempty"`
 }
 
@@ -64,8 +61,6 @@ type Client struct {
 	writerDone       chan struct{}
 	courtesyOverflow []writeOp
 
-	// dispatchMu guards the response-dispatch state shared with the single
-	// reader goroutine. It is never held across a blocking read or write.
 	dispatchMu sync.Mutex
 	readerOnce sync.Once
 	pending    map[int]chan dispatchResult
@@ -76,7 +71,6 @@ type Client struct {
 	// back as MCP-Protocol-Version on Streamable HTTP requests when the
 	// negotiated revision requires it (2025-06-18+).
 	protocolVersion string
-	// stale collapses tools/list_changed notifications into one refresh.
 	staleSignal
 }
 
@@ -91,8 +85,6 @@ const courtesyOverflowCap = writeQueueCapacity
 
 var errMCPClientClosed = errors.New("MCP client closed")
 
-// dispatchResult carries one matched JSON-RPC response (or a terminal reader
-// error) to a waiting caller.
 type dispatchResult struct {
 	message rpcMessage
 	err     error
@@ -101,8 +93,6 @@ type dispatchResult struct {
 const stdioCloseWaitTimeout = 500 * time.Millisecond
 
 const (
-	// initializeTimeout bounds the MCP handshake so a non-responsive peer fails
-	// fast instead of hanging startup.
 	initializeTimeout = 30 * time.Second
 )
 
@@ -124,16 +114,8 @@ func ConnectWithOptions(ctx context.Context, server Server, options ConnectOptio
 	}
 }
 
-// maxStderrCapture bounds how much of an MCP server's stderr is retained. The
-// buffer is only read when initialize fails (early in the process life), so a
-// modest head is plenty; this stops a long-lived, chatty server from growing the
-// buffer without bound for the whole process lifetime.
 const maxStderrCapture = 64 * 1024
 
-// boundedBuffer is a concurrency-safe io.Writer that retains at most cap bytes
-// (the earliest ones) and silently discards the rest, so attaching it as
-// cmd.Stderr can never leak unbounded memory. os/exec writes to it from its own
-// copy goroutine, hence the mutex.
 type boundedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -150,7 +132,6 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 			b.buf.Write(p)
 		}
 	}
-	// Report the full length so the writer never sees a short write.
 	return len(p), nil
 }
 
@@ -217,9 +198,6 @@ func connectStdio(ctx context.Context, server Server, options ConnectOptions) (*
 	cleanupTransferred = true
 	if err := client.initialize(ctx); err != nil {
 		_ = client.Close()
-		// The server's own stderr travels in this error (a crashing server
-		// often echoes its argv there), so trade expanded secrets back for
-		// their ${VAR} references before it reaches skipped reasons.
 		message := server.Redact(strings.TrimSpace(stderr.String()))
 		if message != "" {
 			return nil, fmt.Errorf("initialize MCP server %s: %w: %s", server.Name, err, message)
@@ -229,8 +207,6 @@ func connectStdio(ctx context.Context, server Server, options ConnectOptions) (*
 	return client, nil
 }
 
-// initialize performs the MCP handshake under a bounded timeout so a
-// non-responsive peer fails fast instead of hanging startup.
 func (client *Client) initialize(ctx context.Context) error {
 	initCtx, cancel := context.WithTimeout(ctx, initializeTimeoutValue())
 	defer cancel()
@@ -283,9 +259,6 @@ func (client *Client) Close() error {
 	client.closeMu.Lock()
 	defer client.closeMu.Unlock()
 
-	// Fail any callers still waiting on a response. The blocking read in the
-	// reader goroutine is released below when stdin closes and the process
-	// exits (or is killed), EOFing stdout.
 	client.failAll(errMCPClientClosed)
 	client.beginWriterShutdown()
 
@@ -343,10 +316,6 @@ func (client *Client) request(ctx context.Context, method string, params any, ta
 		return err
 	}
 
-	// Allocate an id and register a response channel. ID allocation and dispatch
-	// registrations are fast non-blocking operations. Message transmission is
-	// handled via writeMessage so a caller with a canceled context can stop
-	// waiting even when the peer is not draining its input.
 	client.idMu.Lock()
 	id := client.nextID
 	client.nextID++
@@ -358,7 +327,6 @@ func (client *Client) request(ctx context.Context, method string, params any, ta
 		readErr := client.readErr
 		client.dispatchMu.Unlock()
 		if readErr != nil {
-			// The reader already drained: nothing of this call was written.
 			return markNotDelivered(readErr)
 		}
 		return markNotDelivered(fmt.Errorf("MCP %s failed: connection closed", method))
@@ -372,7 +340,6 @@ func (client *Client) request(ctx context.Context, method string, params any, ta
 		Params: rawParams,
 	}); err != nil {
 		client.removePending(id)
-		// The write never completed: the server cannot have the request.
 		return markNotDelivered(err)
 	}
 
@@ -576,8 +543,6 @@ func (client *Client) writeMessage(ctx context.Context, message rpcMessage) erro
 	}
 }
 
-// ensureReader lazily starts the single reader goroutine. It runs once per
-// client; subsequent calls are no-ops.
 func (client *Client) ensureReader() {
 	client.readerOnce.Do(func() {
 		client.dispatchMu.Lock()
@@ -589,10 +554,6 @@ func (client *Client) ensureReader() {
 	})
 }
 
-// readLoop is the single consumer of the message reader. It dispatches each
-// response to the waiting caller by id and, on a terminal read error (EOF,
-// closed pipe, or a Close-triggered cancel), fails all pending callers so none
-// block forever.
 func (client *Client) readLoop() {
 	for {
 		message, err := client.reader.read()
@@ -600,8 +561,6 @@ func (client *Client) readLoop() {
 			client.failAll(err)
 			return
 		}
-		// A message with a Method is a server-initiated request or notification.
-		// It must never be routed as a response to a pending client request.
 		if message.isRequestOrNotification() {
 			if message.Method == toolsListChangedMethod {
 				client.markToolsStale()
@@ -658,8 +617,6 @@ func (client *Client) failAll(err error) {
 	}
 }
 
-// rpcMessageID extracts the integer id from a JSON-RPC id value across the
-// numeric/string encodings a server may use.
 func jsonNumberAsInt(n json.Number) (int64, bool) {
 	if parsed, err := n.Int64(); err == nil {
 		return parsed, true
@@ -707,8 +664,6 @@ func rpcIDMatches(value any, id int) bool {
 	return ok && got == id
 }
 
-// jsonRPCIDEchoable reports whether id is a valid JSON-RPC 2.0 identifier type
-// (string or finite number) that is safe to echo back.
 func jsonRPCIDEchoable(id any) bool {
 	if id == nil {
 		return false
@@ -743,9 +698,6 @@ func (client *Client) notify(method string, params any) error {
 	})
 }
 
-// mergeProcessEnv builds a stdio MCP server's environment: the inherited
-// environment minus the user's QG key (an MCP server never needs it), then the
-// server's own configured env, which may still set any variable explicitly.
 func mergeProcessEnv(env map[string]string) []string {
 	merged := providercatalog.WithoutQGCredentials(os.Environ())
 	for key, value := range env {
@@ -764,19 +716,6 @@ func TextContent(content []Content) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
-// DroppedContentSummary describes the blocks TextContent discards, e.g.
-// "1 image/png block" or "2 resource blocks, 1 audio/wav block". It returns ""
-// when a result is entirely text, so a caller adds nothing to the ordinary case.
-//
-// This exists because dropping silently is the worst available behaviour. A
-// screenshot server returns a valid image, TextContent keeps nothing, and the
-// call is reported as "(empty MCP tool result)" — so the model concludes the
-// tool produced nothing and usually retries, burning another call on the same
-// empty answer. Naming what came back costs nothing and ends that loop even
-// though the payload still cannot be forwarded.
-//
-// Counts are grouped by mime type and ordered by first appearance, so the same
-// result always produces the same sentence.
 func DroppedContentSummary(content []Content) string {
 	labels := make([]string, 0, len(content))
 	counts := make(map[string]int, len(content))
@@ -784,9 +723,6 @@ func DroppedContentSummary(content []Content) string {
 		if item.Type == "text" {
 			continue
 		}
-		// Prefer the mime type: "image/png" tells the reader more than "image".
-		// A server may omit it, so fall back to the block type rather than
-		// printing an empty label.
 		label := strings.TrimSpace(item.MimeType)
 		if label == "" {
 			label = strings.TrimSpace(item.Type)

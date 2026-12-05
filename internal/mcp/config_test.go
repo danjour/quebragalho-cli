@@ -243,9 +243,6 @@ func TestCopyStringMapTrimsKeysAndPreservesValues(t *testing.T) {
 	}
 }
 
-// Startup behavior for the firecrawl -> exa default migration: a user who
-// disabled the retired default must end up with no Exa server to connect to,
-// not merely a disabled entry in the resolved config.
 func TestNormalizeConfigSkipsExaAfterLegacyFirecrawlDisable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"mcp":{"servers":{"firecrawl":{"disabled":true}}}}`), 0o600); err != nil {
@@ -266,8 +263,6 @@ func TestNormalizeConfigSkipsExaAfterLegacyFirecrawlDisable(t *testing.T) {
 	}
 }
 
-// The same path with no legacy disable still starts Exa, so the migration
-// cannot quietly switch off the default for everyone else.
 func TestNormalizeConfigStartsExaWithoutLegacyDisable(t *testing.T) {
 	cfg, err := config.ResolveMCP(config.ResolveOptions{})
 	if err != nil {
@@ -288,10 +283,6 @@ func TestNormalizeConfigStartsExaWithoutLegacyDisable(t *testing.T) {
 	t.Fatal("expected the exa default to be started out of the box")
 }
 
-// The failure path CodeRabbit flagged: a firecrawl entry that named only a
-// header relied on the retired default for its transport. Resolving it must
-// still produce a complete server — an incomplete one fails NormalizeConfig,
-// which takes down every other server's startup with it, not just this one.
 func TestNormalizeConfigResolvesPartialRetiredDefaultEntry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"mcp":{"servers":{"firecrawl":{"headers":{"Authorization":"Bearer k"}}}}}`), 0o600); err != nil {
@@ -329,8 +320,6 @@ func TestNormalizeConfigResolvesPartialRetiredDefaultEntry(t *testing.T) {
 	}
 }
 
-// The mirror case: an entry that names its own stdio transport must not have
-// the retired http default grafted onto it, which would be rejected outright.
 func TestNormalizeConfigLeavesRetiredEntryWithOwnTransportAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"mcp":{"servers":{"firecrawl":{"command":"firecrawl-mcp"}}}}`), 0o600); err != nil {

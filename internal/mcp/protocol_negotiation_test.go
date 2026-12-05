@@ -12,7 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// The client announces the newest version it implements.
 func TestNegotiateProtocolVersion(t *testing.T) {
 	if got := latestMCPProtocolVersion(); got != "2025-06-18" {
 		t.Fatalf("latestMCPProtocolVersion() = %q", got)
@@ -30,8 +29,6 @@ func TestNegotiateProtocolVersion(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "2099-01-01") {
 		t.Fatalf("refusal error = %q, want the demanded version named", err.Error())
 	}
-	// A server that will not say which revision it speaks is refused too:
-	// connecting without a protocolVersion would leave the wire undefined.
 	for _, missing := range []string{"", "   "} {
 		if _, err := negotiateMCPProtocolVersion(missing); err == nil {
 			t.Fatalf("negotiate(%q) error = nil, want refusal of a missing version", missing)
@@ -46,8 +43,6 @@ func TestNegotiateProtocolVersion(t *testing.T) {
 	}
 }
 
-// A server demanding a newer revision than qg implements is not connected:
-// its skipped reason names the version instead of pretending to speak it.
 func TestNewerProtocolVersionRefusesWithReason(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		message := readHTTPRPCMessage(t, request)

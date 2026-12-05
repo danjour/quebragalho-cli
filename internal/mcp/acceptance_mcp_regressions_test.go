@@ -1,11 +1,5 @@
 package mcp
 
-// Contracts the re-audit of the session lifecycle and of redaction found
-// broken: a reconnect never repeats a call, a live server is never restarted
-// by a refresh, a legacy SSE stream that ends is redialed, and an expanded
-// ${VAR} value never reaches the user in any form, nor rewrites data that is
-// not a secret.
-
 import (
 	"bufio"
 	"context"
@@ -31,8 +25,6 @@ func countStateLines(state, name string) int {
 	return strings.Count(string(data), "\n")
 }
 
-// Reconnecting a server from /mcp while one of its tools runs never delivers
-// that call to the server a second time.
 func TestAcceptanceMCPPanelReconnectDuringACallRunsTheToolOnce(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	state := t.TempDir()
@@ -56,8 +48,6 @@ func TestAcceptanceMCPPanelReconnectDuringACallRunsTheToolOnce(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	release := func() { _ = os.WriteFile(filepath.Join(state, "release"), nil, 0o600) }
-	// A reconnect that drains the running call before swapping must not wait
-	// on this test forever.
 	timer := time.AfterFunc(5*time.Second, release)
 	defer timer.Stop()
 	if err := runtime.Reconnect(context.Background(), "s"); err != nil {
@@ -70,9 +60,6 @@ func TestAcceptanceMCPPanelReconnectDuringACallRunsTheToolOnce(t *testing.T) {
 	}
 }
 
-// A server that announced tools/list_changed and then does not answer
-// tools/list in time is alive: the refresh between model requests fails and
-// the process keeps running.
 func TestAcceptanceMCPUnansweredRefreshKeepsTheServerProcess(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1000")
@@ -89,8 +76,6 @@ func TestAcceptanceMCPUnansweredRefreshKeepsTheServerProcess(t *testing.T) {
 	}
 }
 
-// A legacy SSE stream that the server ends cleanly (a restart, an idle proxy)
-// is a dead transport: the next call opens a new stream and gets its answer.
 func TestAcceptanceMCPEndedLegacySSEStreamIsRedialed(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var streams atomic.Int32
@@ -148,8 +133,6 @@ func TestAcceptanceMCPEndedLegacySSEStreamIsRedialed(t *testing.T) {
 	}
 }
 
-// The error /mcp shows when a reconnect fails names the server's address
-// without the expanded ${VAR} value.
 func TestAcceptanceMCPReconnectErrorNeverShowsExpandedSecret(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1000")
@@ -166,8 +149,6 @@ func TestAcceptanceMCPReconnectErrorNeverShowsExpandedSecret(t *testing.T) {
 	}
 }
 
-// A secret with characters that URLs escape is still redacted in its escaped
-// form.
 func TestAcceptanceMCPEscapedSecretIsNeverShown(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1000")
@@ -185,8 +166,6 @@ func TestAcceptanceMCPEscapedSecretIsNeverShown(t *testing.T) {
 	}
 }
 
-// Redaction trades back secrets, not every value a ${VAR} carried: a short
-// value such as a mode or a port never rewrites what a tool answers.
 func TestAcceptanceMCPShortExpandedValueNeverRewritesToolOutput(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("QG_ACCEPT_LABEL", "ok")
@@ -199,10 +178,6 @@ func TestAcceptanceMCPShortExpandedValueNeverRewritesToolOutput(t *testing.T) {
 	}
 }
 
-// TestAcceptanceSlowHelperProcess is not a test: it is a stdio MCP server
-// with tool "a" and returns at once unless spawned with QG_ACCEPT_SLOW_STATE.
-// Each start appends a line to <state>/starts and each tools/call it receives
-// to <state>/executions; a call is answered once <state>/release exists.
 func TestAcceptanceSlowHelperProcess(t *testing.T) {
 	state := os.Getenv(slowHelperStateEnv)
 	if state == "" {

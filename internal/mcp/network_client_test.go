@@ -11,11 +11,8 @@ import (
 	"time"
 )
 
-// fakeTokenSource drives the OAuth round tripper without a real provider. It
-// hands out a current access token and, on refresh, advances to a new one. A
-// failing refresh returns an error to exercise the actionable-error path.
 type fakeTokenSource struct {
-	access      atomic.Value // string
+	access      atomic.Value
 	refreshFunc func() (string, error)
 	refreshes   int32
 }
@@ -286,8 +283,6 @@ func TestResolveSSEEndpointURLRestrictsOrigin(t *testing.T) {
 }
 
 func TestNonOAuthServerIsUnaffected(t *testing.T) {
-	// Regression: a server without auth must not get a bearer header or any
-	// OAuth round tripper, and must connect normally.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -317,9 +312,6 @@ func TestNonOAuthServerIsUnaffected(t *testing.T) {
 }
 
 func TestNetworkClientRejectsServerInitiatedRequestAsResponse(t *testing.T) {
-	// A streamable-HTTP server that answers a tools/call POST with a
-	// method-bearing frame (a server-initiated request) must surface a protocol
-	// error rather than an empty, error-free result.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -361,9 +353,6 @@ func TestNetworkClientRejectsServerInitiatedRequestAsResponse(t *testing.T) {
 }
 
 func TestDecodeSSERPCMessageSkipsNotifications(t *testing.T) {
-	// A leading server notification (has a method) on the POST's event stream must
-	// be skipped so the actual response (no method) is returned, instead of the
-	// notification surfacing as an id mismatch.
 	stream := "event: message\n" +
 		`data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}` + "\n\n" +
 		"event: message\n" +

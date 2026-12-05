@@ -286,12 +286,12 @@ func TestSetRecentModelsPersistsOrderDedupesAndCaps(t *testing.T) {
 	cfg, err := SetRecentModels(path, []RecentModelEntry{
 		{Provider: " openrouter ", Model: " google/gemini-2.5-pro "},
 		{Provider: "openrouter", Model: "minimax/minimax-m2.1"},
-		{Provider: "openrouter", Model: "google/gemini-2.5-pro"}, // duplicate pair, older: dropped
-		{Provider: "", Model: ""},                                // blank model: dropped
+		{Provider: "openrouter", Model: "google/gemini-2.5-pro"},
+		{Provider: "", Model: ""},
 		{Provider: "openrouter", Model: "a"},
 		{Provider: "openrouter", Model: "b"},
 		{Provider: "openrouter", Model: "c"},
-		{Provider: "openrouter", Model: "d"}, // beyond MaxRecentModels (5): dropped
+		{Provider: "openrouter", Model: "d"},
 	})
 	if err != nil {
 		t.Fatalf("SetRecentModels() error = %v", err)
@@ -316,8 +316,6 @@ func TestSetRecentModelsPersistsOrderDedupesAndCaps(t *testing.T) {
 	}
 }
 
-// Two providers offering the same model id must both survive normalization —
-// recent history de-duplicates by provider+model pair, not model id alone.
 func TestSetRecentModelsDedupesByProviderAndModelPair(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qg.json")
 
@@ -361,7 +359,6 @@ func TestSetThemePersistsUserPreference(t *testing.T) {
 		t.Fatalf("provider config was not preserved by SetTheme: %#v", persisted)
 	}
 
-	// A blank value clears the stored preference.
 	if cfg, err = SetTheme(path, ""); err != nil {
 		t.Fatalf("SetTheme(\"\") error = %v", err)
 	}
@@ -402,7 +399,6 @@ func TestSetThemePreservesUnknownTopLevelFields(t *testing.T) {
 }
 
 func TestRecapsPreferenceRoundTrips(t *testing.T) {
-	// Default (unset) is ON.
 	if !(PreferencesConfig{}).RecapsEnabled() {
 		t.Error("unset recaps should default to ON")
 	}
@@ -410,7 +406,6 @@ func TestRecapsPreferenceRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qg.json")
 	writeConfigFixture(t, path, FileConfig{ActiveProvider: "openai"}, 0o600)
 
-	// Persist OFF, then read it back.
 	cfg, err := SetRecapsEnabled(path, false)
 	if err != nil {
 		t.Fatalf("SetRecapsEnabled(false) error = %v", err)
@@ -426,7 +421,6 @@ func TestRecapsPreferenceRoundTrips(t *testing.T) {
 		t.Errorf("unrelated config must be preserved, got %q", persisted.ActiveProvider)
 	}
 
-	// Flip back ON — the write must succeed and persist an explicit true.
 	cfg, err = SetRecapsEnabled(path, true)
 	if err != nil {
 		t.Fatalf("SetRecapsEnabled(true) error = %v", err)
@@ -544,8 +538,6 @@ func readConfigFixture(t *testing.T, path string) FileConfig {
 	return cfg
 }
 
-// MarkProviderAPIKeyStored records that path's provider now keeps its key in
-// the credential store. Test-only: no production path calls it.
 func MarkProviderAPIKeyStored(path string, provider string) (err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -555,10 +547,6 @@ func MarkProviderAPIKeyStored(path string, provider string) (err error) {
 	if err != nil {
 		return err
 	}
-	// Joined, not chosen between: a release failure annotates the result
-	// instead of masking the mutation error that actually explains what went
-	// wrong. Reporting success after a failed unlock would claim a state the
-	// next mutation cannot reproduce.
 	defer func() { err = errors.Join(err, unlock()) }()
 	provider = strings.TrimSpace(provider)
 	if provider == "" {
@@ -640,7 +628,6 @@ func TestRemoveProviderDeletesAndHandsOffActive(t *testing.T) {
 		t.Fatalf("persisted config wrong: %+v", persisted)
 	}
 
-	// Removing the last provider clears the active pointer entirely.
 	cfg, err = RemoveProvider(path, "alpha")
 	if err != nil {
 		t.Fatalf("RemoveProvider(last) error = %v", err)
@@ -690,8 +677,6 @@ func TestRemoveProviderRejectsUnknownWithoutRewriting(t *testing.T) {
 
 func TestRenameProviderFollowsActiveAndMigratesStoredKey(t *testing.T) {
 	dir := t.TempDir()
-	// Force the file credential backend so the test never touches the real OS
-	// keyring regardless of platform.
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	path := filepath.Join(dir, "config.json")
 	writeConfigFixture(t, path, FileConfig{
@@ -759,8 +744,6 @@ func TestRenameProviderRejectsCollisionAndUnknown(t *testing.T) {
 
 func TestUpsertProviderPreservesStoredKeyMarkerOnExistingProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qg.json")
-	// An env-keyed profile with NO stored-key marker — the shape a provider has
-	// before its key is captured into the credential store.
 	writeConfigFixture(t, path, FileConfig{
 		ActiveProvider: "groq",
 		Providers: []ProviderProfile{
@@ -768,8 +751,6 @@ func TestUpsertProviderPreservesStoredKeyMarkerOnExistingProfile(t *testing.T) {
 		},
 	}, 0o600)
 
-	// The manager/setup edit paths persist a SecureProviderProfile-shaped
-	// profile: key already in the store, marker set, inline key cleared.
 	cfg, err := UpsertProvider(path, ProviderProfile{Name: "groq", APIKeyStored: true}, false)
 	if err != nil {
 		t.Fatalf("UpsertProvider() error = %v", err)
@@ -803,8 +784,6 @@ func TestSetProviderDescriptionSetsAndClears(t *testing.T) {
 		t.Fatalf("description not set: %+v", cfg.Providers[0])
 	}
 
-	// Clearing must persist too — the reason this setter exists (UpsertProvider's
-	// merge treats an empty description as "leave unchanged").
 	cfg, err = SetProviderDescription(path, "alpha", "  ")
 	if err != nil {
 		t.Fatalf("SetProviderDescription(clear) error = %v", err)
@@ -843,9 +822,6 @@ func TestRenameProviderRollsBackKeyMigrationWhenConfigWriteFails(t *testing.T) {
 		t.Fatalf("seed store: %v", err)
 	}
 
-	// Immutable flag: temp-file creation and store writes in the directory keep
-	// working, but the final rename over config.json fails — the exact window
-	// where a migrated key would otherwise strand under the new name.
 	if out, err := exec.Command("chflags", "uchg", path).CombinedOutput(); err != nil {
 		t.Skipf("chflags uchg unavailable: %v (%s)", err, out)
 	}
@@ -864,9 +840,6 @@ func TestRenameProviderRollsBackKeyMigrationWhenConfigWriteFails(t *testing.T) {
 	}
 }
 
-// TestRenameProviderCaseOnlyKeepsStoredKey: the credential store normalizes
-// names case-insensitively, so a case-only rename targets ONE store entry —
-// migrating would Set and then Delete the same key, losing it (PR #560 review).
 func TestRenameProviderCaseOnlyKeepsStoredKey(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
@@ -892,18 +865,11 @@ func TestRenameProviderCaseOnlyKeepsStoredKey(t *testing.T) {
 	if cfg.Providers[0].Name != "Groq" || cfg.ActiveProvider != "Groq" {
 		t.Fatalf("case-only rename must still apply to config: %+v", cfg)
 	}
-	// The store is case-insensitive: the key must remain retrievable under the
-	// new casing (same entry), not deleted by a same-entry "migration".
 	if key, ok, err := store.Get("Groq"); err != nil || !ok || key != "sk-secret" {
 		t.Fatalf("stored key lost on case-only rename: key=%q ok=%v err=%v", key, ok, err)
 	}
 }
 
-// A stale inline key from an earlier plaintext-fallback login must not survive
-// a later login that stores the new key in the credential store: the secured
-// profile carries APIKeyStored with an empty APIKey, and mergeProfile's
-// "only overwrite when non-empty" rule would otherwise keep the OLD inline
-// secret on disk — where it wins over env and store at resolve time.
 func TestUpsertProviderClearsStaleInlineKeyWhenKeyStored(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qg.json")
 	writeConfigFixture(t, path, FileConfig{
@@ -915,8 +881,6 @@ func TestUpsertProviderClearsStaleInlineKeyWhenKeyStored(t *testing.T) {
 		}},
 	}, 0o600)
 
-	// Shape produced by SecureProviderProfile after the new key lands in the
-	// store: marker set, inline cleared.
 	if _, err := UpsertProvider(path, ProviderProfile{Name: "qg", APIKeyStored: true}, true); err != nil {
 		t.Fatalf("UpsertProvider() error = %v", err)
 	}
@@ -935,9 +899,6 @@ func TestUpsertProviderClearsStaleInlineKeyWhenKeyStored(t *testing.T) {
 	if profile.Model != "deepseek-v4.1-flash" {
 		t.Fatalf("unrelated field changed: %+v", profile)
 	}
-	// End-to-end of the reported bug: resolving the persisted profile against
-	// a store holding the NEW key must yield the new key, not the stale inline
-	// one (ApplyStoredAPIKey only fills when inline is empty).
 	resolved := ApplyStoredAPIKey(profile, fakeKeyGetter{keys: map[string]string{"qg": "sk-nova-do-store"}})
 	if resolved.APIKey != "sk-nova-do-store" {
 		t.Fatalf("resolved APIKey = %q, want the stored new key", resolved.APIKey)

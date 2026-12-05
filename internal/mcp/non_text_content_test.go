@@ -8,14 +8,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// A server that returns only an image currently reports "(empty MCP tool
-// result)": TextContent keeps text blocks and drops the rest, so a successful
-// call looks like it produced nothing. The model then usually retries, which is
-// the worst outcome, and the user is never told an image existed (#823).
-//
-// Carrying the payload is a separate change. Naming what was dropped is what
-// stops the retry loop, and it has to be true of the DELIVERED result, so this
-// drives registryTool.Run rather than the helper alone.
 func TestAnImageOnlyResultSaysWhatItReturned(t *testing.T) {
 	tool := registryTool{
 		conn: newMCPServerConn(Server{}, &nonTextClient{content: []Content{
@@ -33,12 +25,6 @@ func TestAnImageOnlyResultSaysWhatItReturned(t *testing.T) {
 	if !strings.Contains(result.Output, "image/png") {
 		t.Errorf("the output does not name what the server returned:\n%s", result.Output)
 	}
-	// Naming the block is only half of it. Without the guidance the model still
-	// retries, which is the expensive symptom, so the wording is pinned too.
-	//
-	// "cannot recover this payload" and not "will return the same thing": every
-	// retry is a fresh call and the server may answer differently. What cannot
-	// change is that QG has nowhere to put a non-text block.
 	if !strings.Contains(result.Output, "Retrying cannot recover this payload.") {
 		t.Errorf("the output does not tell the model retrying is pointless:\n%s", result.Output)
 	}
@@ -50,8 +36,6 @@ func TestAnImageOnlyResultSaysWhatItReturned(t *testing.T) {
 	}
 }
 
-// The quieter half of the same bug: when a result carries text AND an image,
-// the text arrives and the image vanishes with no mention at all.
 func TestTextAlongsideAnImageStillReportsTheImage(t *testing.T) {
 	tool := registryTool{
 		conn: newMCPServerConn(Server{}, &nonTextClient{content: []Content{
@@ -72,8 +56,6 @@ func TestTextAlongsideAnImageStillReportsTheImage(t *testing.T) {
 	}
 }
 
-// A text-only result must be byte-for-byte what it was before: this change adds
-// a line only when something was actually dropped.
 func TestATextOnlyResultIsUnchanged(t *testing.T) {
 	tool := registryTool{
 		conn:   newMCPServerConn(Server{}, &nonTextClient{content: []Content{{Type: "text", Text: "plain answer"}}}),
@@ -108,8 +90,6 @@ func TestDroppedContentSummaryNamesTheBlocks(t *testing.T) {
 			want:    "1 image/png block",
 		},
 		{
-			// A server may omit mimeType. Fall back to the block type rather than
-			// inventing one or printing an empty pair of slashes.
 			name:    "one image without a mime type",
 			content: []Content{{Type: "image"}},
 			want:    "1 image block",
@@ -123,8 +103,6 @@ func TestDroppedContentSummaryNamesTheBlocks(t *testing.T) {
 			want: "2 image/png blocks",
 		},
 		{
-			// Order follows first appearance so the message is stable to read and
-			// to assert on.
 			name: "mixed kinds",
 			content: []Content{
 				{Type: "text", Text: "ignored here"},

@@ -14,9 +14,6 @@ type commandProcess struct {
 	anchorInput io.WriteCloser
 }
 
-// startCommandProcess retains a live process-group leader until cleanup. The
-// provider shell may be reaped before Wait finishes draining descendant-held
-// pipes, so its PID cannot safely identify the group after Wait returns.
 func startCommandProcess(cmd *exec.Cmd) (*commandProcess, error) {
 	anchor := exec.Command("sh", "-c", "read _")
 	anchor.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

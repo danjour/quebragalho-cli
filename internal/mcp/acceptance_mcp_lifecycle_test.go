@@ -1,9 +1,5 @@
 package mcp
 
-// MCP acceptance tests for the life of a server process: which failures
-// restart it, who owns the restarted process, and what a pending catalog
-// refresh may hold up.
-
 import (
 	"bufio"
 	"context"
@@ -24,8 +20,6 @@ const (
 	lifecycleStateEnv = "QG_ACCEPT_LIFECYCLE_STATE"
 )
 
-// lifecycleServer is a stdio MCP server with tools "a" and "b": this test
-// binary re-executed in one mode of TestAcceptanceLifecycleHelperProcess.
 type lifecycleServer struct {
 	mode  string
 	state string
@@ -52,24 +46,18 @@ func (server lifecycleServer) starts() int {
 	return strings.Count(string(data), "\n")
 }
 
-// lifecycleCall runs one tool call the way the agent loop does, under ctx.
 func lifecycleCall(ctx context.Context, registry *tools.Registry, name string) (tools.Result, time.Duration) {
 	start := time.Now()
 	result := registry.RunWithOptions(ctx, name, map[string]any{}, tools.RunOptions{PermissionGranted: true})
 	return result, time.Since(start)
 }
 
-// lifecycleBoundedCall gives the call its own deadline, so a stuck call fails
-// the test instead of the suite.
 func lifecycleBoundedCall(registry *tools.Registry, name string, bound time.Duration) (tools.Result, time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	return lifecycleCall(ctx, registry, name)
 }
 
-// A JSON-RPC error answer (here invalid params, the usual result of a bad
-// argument from the model) comes from a live server: the model gets the error
-// at once and the process keeps running.
 func TestAcceptanceMCPToolErrorAnswerKeepsTheServerProcess(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newLifecycleServer(t, "rpc-error")
@@ -87,8 +75,6 @@ func TestAcceptanceMCPToolErrorAnswerKeepsTheServerProcess(t *testing.T) {
 	}
 }
 
-// After a crash, the process that replaces it belongs to the session: the
-// turn that started it ending (its context cancelled) must not kill it.
 func TestAcceptanceMCPRestartedServerOutlivesTheTurn(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newLifecycleServer(t, "crash-once")
@@ -111,8 +97,6 @@ func TestAcceptanceMCPRestartedServerOutlivesTheTurn(t *testing.T) {
 	}
 }
 
-// After a crash, every tool of the server uses the one replacement process
-// instead of each tool starting its own.
 func TestAcceptanceMCPToolsOfOneServerShareTheRestartedProcess(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	server := newLifecycleServer(t, "crash-once")
@@ -133,9 +117,6 @@ func TestAcceptanceMCPToolsOfOneServerShareTheRestartedProcess(t *testing.T) {
 	}
 }
 
-// A server that announced tools/list_changed and then never answers tools/list
-// must not hold up calls: neither to another, healthy server nor to its own
-// tools, which still answer.
 func TestAcceptanceMCPPendingRefreshNeverHoldsUpToolCalls(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1000")
@@ -155,19 +136,6 @@ func TestAcceptanceMCPPendingRefreshNeverHoldsUpToolCalls(t *testing.T) {
 	}
 }
 
-// TestAcceptanceLifecycleHelperProcess is not a test: it is a stdio MCP
-// server with tools "a" and "b" and returns at once unless spawned with
-// QG_ACCEPT_LIFECYCLE_MODE. Each start appends a line to <state>/starts.
-//
-// Modes:
-//   - "ok": every call answers "ok".
-//   - "rpc-error": every call gets a JSON-RPC error (-32602 invalid params).
-//   - "crash-once": the first process exits on its first call without
-//     answering; later processes answer "ok".
-//   - "stale-hang": every call announces tools/list_changed, then answers;
-//     only the first process's first tools/list is ever answered.
-//   - "echo-args": writes its argv to stderr and exits before initialize, as
-//     a server rejecting a credential passed on its command line does.
 func TestAcceptanceLifecycleHelperProcess(t *testing.T) {
 	mode := os.Getenv(lifecycleModeEnv)
 	if mode == "" {

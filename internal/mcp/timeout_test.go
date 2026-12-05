@@ -11,8 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// A hanging Streamable-HTTP server must not hang CallTool forever: the tool
-// timeout (MCP_TOOL_TIMEOUT) bounds the call and surfaces a clear error.
 func TestCallToolHTTPTimeoutFromEnv(t *testing.T) {
 	t.Setenv("MCP_TOOL_TIMEOUT", "120")
 
@@ -55,7 +53,6 @@ func TestCallToolHTTPTimeoutFromEnv(t *testing.T) {
 	}
 }
 
-// The per-server timeout overrides the environment for that server.
 func TestToolTimeoutForPrefersServerOverEnv(t *testing.T) {
 	t.Setenv("MCP_TOOL_TIMEOUT", "60000")
 	server := Server{Name: "s", Timeout: 1500}

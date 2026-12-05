@@ -22,7 +22,6 @@ func TestToolsConfigJSONRoundTrip(t *testing.T) {
 		t.Fatalf("Marshal() = %s, want {\"deferThreshold\":7}", encoded)
 	}
 
-	// omitempty: a zero value must not emit the field.
 	emptyEncoded, err := json.Marshal(ToolsConfig{})
 	if err != nil {
 		t.Fatalf("Marshal(empty) error = %v", err)
@@ -33,7 +32,6 @@ func TestToolsConfigJSONRoundTrip(t *testing.T) {
 }
 
 func TestToolsConfigPresentOnOverridesAndResolved(t *testing.T) {
-	// Compile-time guard that Overrides and ResolvedConfig carry the field too.
 	overrides := Overrides{Tools: ToolsConfig{DeferThreshold: 3}}
 	resolved := ResolvedConfig{Tools: ToolsConfig{DeferThreshold: 4}}
 	if overrides.Tools.DeferThreshold != 3 {

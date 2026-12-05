@@ -6,21 +6,12 @@ import (
 )
 
 const (
-	// AutoCompactAutomatic is the unset value: the agent picks the threshold.
 	AutoCompactAutomatic = 0
-	// AutoCompactOff turns proactive compaction off.
-	AutoCompactOff = -1
-	// MinAutoCompactLimit is the smallest accepted limit. Below it the fixed
-	// request overhead (system prompt and tool definitions) alone would keep
-	// the conversation over the limit and every turn would try to compact.
-	MinAutoCompactLimit = 20_000
-	// MaxAutoCompactLimit bounds the parser; no model window is near it.
-	MaxAutoCompactLimit = 100_000_000
+	AutoCompactOff       = -1
+	MinAutoCompactLimit  = 20_000
+	MaxAutoCompactLimit  = 100_000_000
 )
 
-// NormalizeAutoCompactLimit clamps an auto-compact limit to its valid range:
-// any negative value means off, values below the minimum are raised to it and
-// values above the maximum are lowered to it.
 func NormalizeAutoCompactLimit(limit int) int {
 	if limit < 0 {
 		return AutoCompactOff
@@ -37,9 +28,6 @@ func NormalizeAutoCompactLimit(limit int) int {
 	return limit
 }
 
-// ParseAutoCompactLimit parses the /autocompact argument: "auto", "off", a
-// plain token count ("400000"), or a suffixed shorthand ("400k", "1m").
-// Matching is case-insensitive and surrounding whitespace is ignored.
 func ParseAutoCompactLimit(text string) (int, error) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -78,7 +66,6 @@ func ParseAutoCompactLimit(text string) (int, error) {
 		}
 		value = value*10 + digit
 	}
-	// The digit loop already keeps value*multiplier within the maximum.
 	result := value * multiplier
 	if result < MinAutoCompactLimit {
 		return 0, fmt.Errorf("invalid auto-compact limit %q: must be auto, off, or at least %d tokens", text, MinAutoCompactLimit)
@@ -86,9 +73,6 @@ func ParseAutoCompactLimit(text string) (int, error) {
 	return result, nil
 }
 
-// FormatAutoCompactLimit renders an auto-compact limit the way
-// ParseAutoCompactLimit reads it back: "auto", "off", a "m"/"k" shorthand
-// for exact multiples, or plain digits otherwise.
 func FormatAutoCompactLimit(limit int) string {
 	if limit == 0 {
 		return "auto"

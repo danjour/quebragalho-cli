@@ -22,7 +22,6 @@ func (f fakeKeyGetter) Get(provider string) (string, bool, error) {
 	return v, ok, nil
 }
 
-// fakeKeySetter records Set calls; setErr (when non-nil) makes Set fail.
 type fakeKeySetter struct {
 	keys   map[string]string
 	setErr error
@@ -39,37 +38,31 @@ func (f *fakeKeySetter) Set(provider, key string) error {
 func TestApplyStoredAPIKey(t *testing.T) {
 	store := fakeKeyGetter{keys: map[string]string{"openai": "sk-stored"}}
 
-	// Stored marker + empty key => filled from the store.
 	got := ApplyStoredAPIKey(ProviderProfile{Name: "openai", APIKeyStored: true}, store)
 	if got.APIKey != "sk-stored" {
 		t.Fatalf("expected stored key to fill empty APIKey, got %q", got.APIKey)
 	}
 
-	// No APIKeyStored marker => store is NOT consulted (don't reactivate a stale key).
 	got = ApplyStoredAPIKey(ProviderProfile{Name: "openai"}, store)
 	if got.APIKey != "" {
 		t.Fatalf("expected no load without APIKeyStored, got %q", got.APIKey)
 	}
 
-	// Inline key present => store is NOT consulted (inline wins).
 	got = ApplyStoredAPIKey(ProviderProfile{Name: "openai", APIKeyStored: true, APIKey: "sk-inline"}, store)
 	if got.APIKey != "sk-inline" {
 		t.Fatalf("inline key must win, got %q", got.APIKey)
 	}
 
-	// Marker set but no stored key for this provider => unchanged (empty).
 	got = ApplyStoredAPIKey(ProviderProfile{Name: "anthropic", APIKeyStored: true}, store)
 	if got.APIKey != "" {
 		t.Fatalf("expected no key for unstored provider, got %q", got.APIKey)
 	}
 
-	// Nil store => unchanged.
 	got = ApplyStoredAPIKey(ProviderProfile{Name: "openai", APIKeyStored: true}, nil)
 	if got.APIKey != "" {
 		t.Fatalf("nil store must leave profile unchanged, got %q", got.APIKey)
 	}
 
-	// Empty name => unchanged (don't query the store).
 	got = ApplyStoredAPIKey(ProviderProfile{APIKeyStored: true}, store)
 	if got.APIKey != "" {
 		t.Fatalf("empty name must not be filled, got %q", got.APIKey)
@@ -102,7 +95,6 @@ func TestMigratePlaintextProviderKeys(t *testing.T) {
 	if !strings.Contains(string(raw), "apiKeyStored") {
 		t.Fatalf("apiKeyStored marker not written:\n%s", raw)
 	}
-	// Idempotent: a second run migrates nothing.
 	if n2, _ := MigratePlaintextProviderKeys(path, store); n2 != 0 {
 		t.Fatalf("second migrate = %d, want 0", n2)
 	}
@@ -136,7 +128,6 @@ func TestClearProviderKeyStored(t *testing.T) {
 		t.Fatalf("clear = %v,%v; want true,nil", cleared, err)
 	}
 	raw, _ := os.ReadFile(path)
-	// openai's marker is gone; other's remains.
 	var cfg FileConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
@@ -149,18 +140,15 @@ func TestClearProviderKeyStored(t *testing.T) {
 			t.Fatal("other marker should be untouched")
 		}
 	}
-	// Idempotent: clearing again reports no change.
 	if cleared, _ := ClearProviderKeyStored(path, "openai"); cleared {
 		t.Fatal("second clear should report no change")
 	}
-	// Unknown provider: no change.
 	if cleared, _ := ClearProviderKeyStored(path, "nope"); cleared {
 		t.Fatal("unknown provider should report no change")
 	}
 }
 
 func TestProviderProfileAPIKeyStoredRoundTrips(t *testing.T) {
-	// The apiKeyStored marker survives JSON decode (custom UnmarshalJSON).
 	var p ProviderProfile
 	if err := p.UnmarshalJSON([]byte(`{"name":"openai","apiKeyStored":true}`)); err != nil {
 		t.Fatal(err)
@@ -173,15 +161,12 @@ func TestProviderProfileAPIKeyStoredRoundTrips(t *testing.T) {
 	}
 }
 
-// A store failure must be reported to the caller: the fail-soft path keeps the
-// inline key (so the capture never strands a credential), and the fallback flag
-// is what lets each CLI/TUI surface warn that config.json now holds plaintext.
 func TestSecureProviderProfileReportsStoreFallback(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	profile := ProviderProfile{Name: "qg", APIKey: "sk-fallback-test"}
 
-	t.Setenv("QG_CRED_STORAGE", "bogus") // credstore.New rejects it: store unavailable
+	t.Setenv("QG_CRED_STORAGE", "bogus")
 	secured, fellBack := SecureProviderProfile(profile, path)
 	if !fellBack {
 		t.Fatal("expected fallback flag when the credential store is unavailable")
@@ -202,15 +187,11 @@ func TestSecureProviderProfileReportsStoreFallback(t *testing.T) {
 		t.Fatalf("capture flip expected (key moved to store), got %#v", secured)
 	}
 
-	// Nothing to store => no fallback either way.
 	if _, fellBack := SecureProviderProfile(ProviderProfile{Name: "qg"}, path); fellBack {
 		t.Fatal("a profile with no key must not report a fallback")
 	}
 }
 
-// OAuthLoginCandidates always offers the profile name, adds the catalog ID as a
-// fallback ONLY when the profile has no effective own credential, and dedupes
-// case-sensitively (the OAuth store is a case-sensitive map).
 func TestOAuthLoginCandidates(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -233,8 +214,6 @@ func TestOAuthLoginCandidates(t *testing.T) {
 			want:    []string{"qg"},
 		},
 		{
-			// A configured key must block ALL candidates (name included): a login
-			// under the profile's own name would otherwise erase the key too.
 			name:    "own inline key blocks every candidate",
 			profile: ProviderProfile{Name: "galho-work", CatalogID: "qg", APIKey: "sk-work"},
 			want:    nil,
@@ -245,15 +224,11 @@ func TestOAuthLoginCandidates(t *testing.T) {
 			want:    nil,
 		},
 		{
-			// APIKeyStored means key-auth even if the key isn't loaded here (e.g. a
-			// transiently unreadable keyring): don't silently borrow an OAuth login.
 			name:    "stored-key profile blocks every candidate",
 			profile: ProviderProfile{Name: "galho-stored", CatalogID: "qg", APIKeyStored: true},
 			want:    nil,
 		},
 		{
-			// APIKeyEnv is NOT a configured credential for gating: the env var may be
-			// unset while the profile relies on an OAuth login, so candidates stand.
 			name:    "env-only profile still yields candidates",
 			profile: ProviderProfile{Name: "galho-env", CatalogID: "qg", APIKeyEnv: "QUEBRAGALHO_API_KEY"},
 			want:    []string{"galho-env", "qg"},
@@ -293,8 +268,6 @@ func TestProviderProfileMissingCredentialEnv(t *testing.T) {
 			want:    false,
 		},
 		{
-			// A hosted profile with an explicit key env but no inline key must
-			// still be reported as missing that credential.
 			name: "hosted profile still requires its key",
 			profile: ProviderProfile{
 				Name:         "atomic-chat",
@@ -316,8 +289,6 @@ func TestProviderProfileMissingCredentialEnv(t *testing.T) {
 			want:    false,
 		},
 		{
-			// issue #555: a custom endpoint left with no credential means "no
-			// auth needed" (e.g. a local llama.cpp server), not "missing".
 			name: "custom openai compatible with no credential configured",
 			profile: ProviderProfile{
 				Name:      "local-llama",
@@ -337,9 +308,6 @@ func TestProviderProfileMissingCredentialEnv(t *testing.T) {
 			want:    true,
 		},
 		{
-			// Self-heal: a profile stamped by the pre-fix wizard with the
-			// catalog's own guessed default is indistinguishable from that bug
-			// and must not stay filtered out after upgrading.
 			name: "custom openai compatible with stale legacy default env",
 			profile: ProviderProfile{
 				Name:      "local-llama",

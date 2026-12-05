@@ -8,10 +8,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// Expanded ${VAR} values must never reach user-visible text: skipped
-// reasons, status reasons, model output, or CLI displays. The server
-// remembers every non-empty value it substituted so each surface can trade
-// it back for the ${VAR} reference.
 func TestRedactExpandedSecrets(t *testing.T) {
 	server := Server{Name: "s", Secrets: map[string]string{"QG_TOKEN": "ambient-secret-value"}}
 	got := server.Redact("Post https://h/sk-path/ambient-secret-value/mcp?q=ambient-secret-value: refused")
@@ -50,8 +46,6 @@ func (client *secretEchoClient) CallTool(context.Context, string, map[string]any
 	return CallToolResult{}, &MCPHTTPStatusError{Server: "s", Transport: ServerTypeHTTP, Status: 500, Detail: "token=" + client.secret}
 }
 
-// A transport error echoing the expanded secret is redacted before the model
-// sees it, keeping only the ${VAR} reference.
 func TestRunOutputRedactsExpandedSecret(t *testing.T) {
 	const secret = "ambient-secret-value"
 	server := Server{Name: "s", Type: ServerTypeStdio, Secrets: map[string]string{"QG_TOKEN": secret}}

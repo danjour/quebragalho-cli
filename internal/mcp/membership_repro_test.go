@@ -10,12 +10,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// Commit A (M2): characterizes what a reconnect of a disabled server does
-// today and pins the desired refusal. FAILS on untouched dev (the error is
-// "unknown MCP server" instead of the actionable disabled hint); passes once
-// the membership machine lands. The no-dial / no-tools / disabled-status
-// assertions already hold on dev and document that the fix removes no
-// capability: there is no live process to preserve.
 func TestDisabledReconnectRefusedWithoutDial(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	healthy := newAcceptanceHTTPServer(t, nil)

@@ -12,34 +12,28 @@ import (
 // distinct from the transport-level method-not-found code.
 const jsonRPCPromptNotFound = -32002
 
-// Prompt describes a curated prompt template advertised through prompts/list.
 type Prompt struct {
 	Name        string           `json:"name"`
 	Description string           `json:"description"`
 	Arguments   []PromptArgument `json:"arguments,omitempty"`
 }
 
-// PromptArgument describes one templated argument of a prompt.
 type PromptArgument struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Required    bool   `json:"required,omitempty"`
 }
 
-// PromptMessage is one message in a rendered prompt (prompts/get result).
 type PromptMessage struct {
 	Role    string               `json:"role"`
 	Content PromptMessageContent `json:"content"`
 }
 
-// PromptMessageContent carries the rendered text of a prompt message.
 type PromptMessageContent struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 }
 
-// promptTemplate is the internal definition of a curated prompt: its metadata
-// plus the message templates that {{arg}} substitution is applied to.
 type promptTemplate struct {
 	prompt   Prompt
 	messages []promptMessageTemplate
@@ -50,10 +44,6 @@ type promptMessageTemplate struct {
 	text string
 }
 
-// curatedPrompts is QG's published prompt catalogue. These mirror QG's own
-// slash-command / spec-mode workflows (code review, spec drafting, workspace
-// explanation) as reusable templates other agents can pull; internal system
-// prompts are deliberately not exposed.
 var curatedPrompts = []promptTemplate{
 	{
 		prompt: Prompt{
@@ -110,7 +100,6 @@ var curatedPrompts = []promptTemplate{
 	},
 }
 
-// curatedPrompt looks up a prompt template by name.
 func curatedPrompt(name string) (promptTemplate, bool) {
 	for _, template := range curatedPrompts {
 		if template.prompt.Name == name {
@@ -120,8 +109,6 @@ func curatedPrompt(name string) (promptTemplate, bool) {
 	return promptTemplate{}, false
 }
 
-// listPrompts returns the curated prompt catalogue sorted by name for stable
-// output.
 func listPrompts() []Prompt {
 	prompts := make([]Prompt, 0, len(curatedPrompts))
 	for _, template := range curatedPrompts {
@@ -133,15 +120,11 @@ func listPrompts() []Prompt {
 	return prompts
 }
 
-// getPromptResult is the rendered prompts/get payload.
 type getPromptResult struct {
 	Description string          `json:"description"`
 	Messages    []PromptMessage `json:"messages"`
 }
 
-// getPrompt renders a curated prompt with {{arg}} substitution. It returns a
-// JSON-RPC error code alongside the error so the caller can map missing-name
-// (invalid params) and unknown-prompt (not found) distinctly.
 func getPrompt(rawParams json.RawMessage) (getPromptResult, int, error) {
 	var params struct {
 		Name      string            `json:"name"`
@@ -160,9 +143,6 @@ func getPrompt(rawParams json.RawMessage) (getPromptResult, int, error) {
 	if !ok {
 		return getPromptResult{}, jsonRPCPromptNotFound, fmt.Errorf("unknown prompt: %s", name)
 	}
-	// Honor the contract advertised by prompts/list: a required argument must be
-	// supplied and non-empty, otherwise the call is invalid rather than silently
-	// rendering a blank.
 	for _, arg := range template.prompt.Arguments {
 		if !arg.Required {
 			continue
@@ -188,11 +168,6 @@ func getPrompt(rawParams json.RawMessage) (getPromptResult, int, error) {
 	}, 0, nil
 }
 
-// substituteArgs renders a TEMPLATE by replacing each {{name}} placeholder with
-// the matching argument value (or blank when not supplied). It scans the
-// template left-to-right and writes argument values verbatim, so {{...}} that
-// appears inside a supplied value (Helm/Mustache/Actions snippets in a pasted
-// diff, etc.) is preserved and never re-interpreted as a placeholder.
 func substituteArgs(text string, arguments map[string]string) string {
 	var b strings.Builder
 	for {
@@ -208,7 +183,7 @@ func substituteArgs(text string, arguments map[string]string) string {
 		}
 		b.WriteString(text[:open])
 		name := strings.TrimSpace(text[open+2 : open+rel])
-		b.WriteString(arguments[name]) // missing arg -> "" (blank)
+		b.WriteString(arguments[name])
 		text = text[open+rel+2:]
 	}
 	return b.String()

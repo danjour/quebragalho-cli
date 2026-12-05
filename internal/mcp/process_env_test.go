@@ -31,8 +31,6 @@ func TestMergeProcessEnvDropsInheritedQGKeyButKeepsExplicitEnv(t *testing.T) {
 	}
 }
 
-// A server the user explicitly configured with the QG key (for example one that
-// calls the QG API itself) still gets it: only the ambient inheritance is cut.
 func TestMergeProcessEnvHonoursExplicitQGKeyInServerConfig(t *testing.T) {
 	t.Setenv("QG_API_KEY", "qg-sk-ambient")
 	env := mergeProcessEnv(map[string]string{"QG_API_KEY": "qg-sk-explicit"})

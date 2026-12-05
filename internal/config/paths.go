@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// DefaultResolveOptions builds config resolution inputs from the local process
-// environment and workspace.
 func DefaultResolveOptions(workspaceRoot string) (ResolveOptions, error) {
 	userConfigPath, err := DefaultUserConfigPath()
 	if err != nil {
@@ -41,11 +39,6 @@ func DefaultUserConfigPath() (string, error) {
 	return filepath.Join(userConfigDir, "qg", "config.json"), nil
 }
 
-// UserConfigDir returns the base directory QG stores per-user config under.
-// It mirrors os.UserConfigDir everywhere except macOS: there Go defaults to
-// ~/Library/Application Support, but QG deliberately uses ~/.config (XDG-style,
-// matching Linux and Claude Code) so a single config path works cross-platform.
-// $XDG_CONFIG_HOME still wins on macOS when set.
 func UserConfigDir() (string, error) {
 	if runtime.GOOS == "darwin" {
 		if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {

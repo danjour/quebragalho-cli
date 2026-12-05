@@ -66,9 +66,6 @@ func TestValidateFileRedactsSecretInIssue(t *testing.T) {
 }
 
 func TestValidateFileMissingModelWarns(t *testing.T) {
-	// An openai-compatible CUSTOM endpoint has no catalog default to fall back
-	// on, so a missing model is still a real issue — and the message must tell
-	// the user how to fix it.
 	path := writeValidateFixture(t, `{
 		"activeProvider": "main",
 		"providers": [
@@ -89,10 +86,6 @@ func TestValidateFileMissingModelWarns(t *testing.T) {
 }
 
 func TestValidateFileQGCatalogProfileDefaultsModel(t *testing.T) {
-	// A catalog-backed profile defaults its model from the descriptor, so a
-	// hand-written model-less QG profile validates clean. A kind-only active
-	// profile with no model has no catalog to default from and must surface
-	// the requires-model issue.
 	qgPath := writeValidateFixture(t, `{
 		"activeProvider": "qg",
 		"providers": [{"name": "qg", "catalog_id": "qg"}]
@@ -211,8 +204,6 @@ func TestValidateFileFlagsUnknownInProvider(t *testing.T) {
 }
 
 func TestValidateFileAllowsLegacyAliases(t *testing.T) {
-	// The legacy mcpServers / mcp_servers aliases are still read by
-	// FileConfig.UnmarshalJSON and must not be reported as unknown.
 	path := writeValidateFixture(t, `{
 		"activeProvider": "main",
 		"providers": [
@@ -232,9 +223,6 @@ func TestValidateFileAllowsLegacyAliases(t *testing.T) {
 }
 
 func TestValidateFileAllowsCaseVariantKey(t *testing.T) {
-	// encoding/json matches object keys case-insensitively, so "MaxTurns"
-	// parses into MaxTurns. The scanner compares lower-cased keys,
-	// so a valid case variant must not be flagged as unknown.
 	path := writeValidateFixture(t, `{
 		"activeProvider": "main",
 		"providers": [
@@ -252,10 +240,6 @@ func TestValidateFileAllowsCaseVariantKey(t *testing.T) {
 }
 
 func TestValidateFileAllowsLegacyProviderKeys(t *testing.T) {
-	// ProviderProfile.UnmarshalJSON accepts snake_case legacy keys
-	// (base_url, api_key, providerKind, ...). These are valid and
-	// must not be flagged as unknown — only the canonical camelCase
-	// tags are visible to the reflection scan, so they are allowlisted.
 	path := writeValidateFixture(t, `{
 		"activeProvider": "main",
 		"providers": [

@@ -1,9 +1,5 @@
 package mcp
 
-// MCP acceptance tests for the edges of the background retry: a server that
-// hangs at startup, an attempt cut by the connect bound, an attempt that loses
-// the race to a manual reconnect, and the reason /mcp shows meanwhile.
-
 import (
 	"context"
 	"fmt"
@@ -16,9 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// A server that accepts the connection at startup and does not answer within
-// MCP_TIMEOUT is slow, not broken: it is retried in the background like any
-// other transient failure, and adopted once it answers.
 func TestAcceptanceMCPServerThatHangsAtStartupIsRetriedInTheBackground(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")
@@ -40,9 +33,6 @@ func TestAcceptanceMCPServerThatHangsAtStartupIsRetriedInTheBackground(t *testin
 	}
 }
 
-// hungBackgroundAttemptServer answers the startup initialize with a 503 and
-// holds the first background initialize until the client gives up on it.
-// held closes when that attempt arrives, ended when the client abandoned it.
 func hungBackgroundAttemptServer(t *testing.T) (server *acceptanceHTTPServer, held, ended chan struct{}) {
 	t.Helper()
 	held = make(chan struct{})
@@ -76,8 +66,6 @@ func waitFor(t *testing.T, signal <-chan struct{}, what string) {
 	}
 }
 
-// A background attempt cut by the connect bound reports the timeout, the way
-// the same hang reports it at startup, not the cancellation the bound caused.
 func TestAcceptanceMCPHungBackgroundAttemptIsReportedAsATimeout(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")
@@ -96,9 +84,6 @@ func TestAcceptanceMCPHungBackgroundAttemptIsReportedAsATimeout(t *testing.T) {
 	}
 }
 
-// When a manual reconnect brings the server live while a background attempt
-// still hangs, the later failure of that attempt says nothing about the live
-// server: /mcp keeps showing it connected.
 func TestAcceptanceMCPBackgroundAttemptFailingAfterAManualReconnectKeepsTheServerConnected(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")
@@ -121,9 +106,6 @@ func TestAcceptanceMCPBackgroundAttemptFailingAfterAManualReconnectKeepsTheServe
 	}
 }
 
-// The background retry tells the server's answer to /mcp, and the server may
-// echo the request URL, which carries the expanded ${VAR}. The recorded reason
-// must hold the reference, never the value.
 func TestAcceptanceMCPBackgroundRetryReasonNeverCarriesAnExpandedSecret(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	const secret = "qg-acceptance-dummy-key-5b1e9c"
@@ -162,8 +144,6 @@ func TestAcceptanceMCPBackgroundRetryReasonNeverCarriesAnExpandedSecret(t *testi
 	}
 }
 
-// labeledClient is a connected client that answers every call with its label
-// and records Close, so a test can tell which connect serves the calls.
 type labeledClient struct {
 	label  string
 	closed atomic.Int32
@@ -195,10 +175,6 @@ func registerWithFactory(t *testing.T, factory func(context.Context, Server) (To
 
 var errStartupUnavailable = &MCPHTTPStatusError{Server: "s", Transport: ServerTypeHTTP, Status: http.StatusServiceUnavailable}
 
-// A background connect that completes after a manual reconnect brought the
-// server live is dropped: the calls stay on the client the user connected.
-// The two clients are indistinguishable over a real HTTP transport, so this
-// test goes through the client factory and labels them.
 func TestAcceptanceMCPBackgroundConnectCompletingAfterAManualReconnectIsDropped(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	var calls atomic.Int32
@@ -238,11 +214,6 @@ func TestAcceptanceMCPBackgroundConnectCompletingAfterAManualReconnectIsDropped(
 	}
 }
 
-// A connect that succeeds only after the connect bound fired has lost its
-// context, so its client is closed and the attempt counts as timed out; the
-// next attempt connects again and that client serves the calls. A real
-// transport fails as soon as the bound cancels it, so only the client factory
-// can finish a connect after the bound.
 func TestAcceptanceMCPConnectSucceedingAfterTheBoundIsDiscarded(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	t.Setenv("MCP_TIMEOUT", "1500")

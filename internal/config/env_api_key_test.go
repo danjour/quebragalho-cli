@@ -35,10 +35,6 @@ func TestEnvAPIKeyFallsBackToNamedEnv(t *testing.T) {
 	}
 }
 
-// The QG gateway key must never be attached to a profile pointed at another
-// endpoint: exporting QG_API_KEY in a shell that also runs a custom
-// OpenAI-compatible provider would otherwise ship the gateway credential to a
-// third-party host.
 func TestEnvAPIKeyNeverFeedsForeignProfile(t *testing.T) {
 	profile := ProviderProfile{
 		Name:         "custom",
@@ -139,8 +135,6 @@ func TestResolveFlagAPIKeyBeatsEnv(t *testing.T) {
 	}
 }
 
-// The environment beats the stored credential: a stored key is only consulted
-// later, when the resolver left the profile keyless.
 func TestResolveEnvKeyBeatsStoredMarker(t *testing.T) {
 	path := writeConfig(t, `{
 		"activeProvider": "qg",
@@ -151,8 +145,6 @@ func TestResolveEnvKeyBeatsStoredMarker(t *testing.T) {
 		}]
 	}`)
 
-	// The stored-key marker only exists in user config (`qg login` writes it
-	// there; project profiles cannot opt into the user's credential store).
 	resolved, err := Resolve(ResolveOptions{
 		UserConfigPath: path,
 		Env:            map[string]string{"QG_API_KEY": "sk-qg-short"},

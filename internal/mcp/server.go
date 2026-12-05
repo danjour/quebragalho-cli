@@ -23,14 +23,8 @@ type ServeOptions struct {
 	Name              string
 	Version           string
 	PermissionGranted bool
-	// WorkspaceRoot is the directory whose files are exposed as MCP resources.
-	// Empty means the process working directory. Resource reads are confined to
-	// this root (and any extra Scope roots).
-	WorkspaceRoot string
-	// Scope, when set, widens the resource roots beyond WorkspaceRoot using the
-	// same multi-root scoping the sandbox/file tools use. nil means
-	// workspace-only.
-	Scope tools.PathScope
+	WorkspaceRoot     string
+	Scope             tools.PathScope
 }
 
 func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *tools.Registry, options ServeOptions) error {
@@ -48,9 +42,6 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 		scope:         resolvedOptions.Scope,
 	}
 
-	// Run the blocking reads on a goroutine and select on ctx so a
-	// non-responsive peer cannot hang shutdown: a cancelled ctx returns
-	// immediately instead of blocking on the next read.
 	type readResult struct {
 		message rpcMessage
 		err     error
@@ -107,9 +98,6 @@ func (options ServeOptions) withDefaults() ServeOptions {
 	return options
 }
 
-// negotiatedProtocolVersion echoes the protocol revision the client asked
-// for when qg implements it, and falls back to the newest implemented
-// revision otherwise.
 func (server toolServer) negotiatedProtocolVersion(rawParams json.RawMessage) string {
 	var params struct {
 		ProtocolVersion string `json:"protocolVersion"`
@@ -183,8 +171,6 @@ func (server toolServer) handle(ctx context.Context, message rpcMessage) error {
 		}
 		return server.writeResult(message.ID, result)
 	case "ping":
-		// MCP requires servers to answer ping with an empty result; replying
-		// method-not-found makes liveness-checking clients drop the session.
 		return server.writeResult(message.ID, map[string]any{})
 	default:
 		return server.writeError(message.ID, jsonRPCMethodNotFound, "method not found")

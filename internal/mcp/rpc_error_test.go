@@ -26,9 +26,6 @@ func (client *rpcErrorFakeClient) CallTool(context.Context, string, map[string]a
 
 func (client *rpcErrorFakeClient) Close() error { return nil }
 
-// A deterministic JSON-RPC error answer (invalid params) proves the transport
-// is alive: it must never trigger a reconnect, let alone 5 attempts with
-// backoff that pin the turn for half a minute.
 func TestRPCErrorNeverReconnects(t *testing.T) {
 	dead := &rpcErrorFakeClient{}
 	tool := newRegistryTool(Server{Name: "s", Type: ServerTypeStdio}, RemoteTool{Name: "lookup"}, newMCPServerConn(Server{Name: "s"}, dead), RegisterOptions{})

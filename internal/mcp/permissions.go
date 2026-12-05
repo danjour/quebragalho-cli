@@ -448,8 +448,6 @@ func (store *PermissionStore) writeState(state permissionFile) error {
 	if err != nil {
 		return err
 	}
-	// Durable publish: fsync before the atomic rename (with retry on transient
-	// Windows sharing violations) so a power loss cannot leave an empty file.
 	if err := fsutil.WriteFileAtomically(store.filePath, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
