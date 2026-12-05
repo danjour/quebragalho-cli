@@ -94,3 +94,15 @@ func TestApplyPatchRequestPathsCarryAbsolutePathsToScopeValidation(t *testing.T)
 		}
 	}
 }
+
+func TestScopeLeavesSiblingTempDirUnblocked(t *testing.T) {
+	workspace := t.TempDir()
+	sibling := t.TempDir()
+	scope, err := NewScope(workspace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block := scope.validate(filepath.Join(sibling, "note.txt")); block != nil {
+		t.Fatalf("sibling temp dir stays in scope via the system temp grant, got %+v", block)
+	}
+}
