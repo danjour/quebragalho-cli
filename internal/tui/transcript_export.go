@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// lastAssistantAnswer returns the text of the most recent assistant row — the
-// last final answer if one exists, else the last assistant row of any kind. Empty
-// when the conversation has no assistant text yet.
 func (m model) lastAssistantAnswer() string {
 	lastAny := ""
 	for i := len(m.transcript) - 1; i >= 0; i-- {
@@ -27,9 +24,6 @@ func (m model) lastAssistantAnswer() string {
 	return lastAny
 }
 
-// plainTranscriptText renders the conversation as a plain, role-prefixed text
-// document for /export — the readable content (user prompts, assistant answers,
-// system notes, errors), skipping tool-call/permission UI noise.
 func (m model) plainTranscriptText() string {
 	var b strings.Builder
 	for _, row := range m.transcript {
@@ -57,9 +51,6 @@ func (m model) plainTranscriptText() string {
 	return b.String()
 }
 
-// handleExportCommand writes the transcript to a file and returns a status
-// message. With no argument it derives a timestamped filename in the workspace;
-// a relative path is resolved against the workspace root.
 func (m model) handleExportCommand(args string) string {
 	body := m.plainTranscriptText()
 	if strings.TrimSpace(body) == "" {

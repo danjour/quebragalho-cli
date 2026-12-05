@@ -26,10 +26,6 @@ func statuslineHardenCmd(cmd *exec.Cmd) *statuslineProcessHandle {
 		if cmd.Process == nil {
 			return nil
 		}
-		// Launch-time invariant (ConfigureProcessGroup above), not
-		// rediscovery: the leader may already have exited while a
-		// grandchild holds the pipes, and rediscovery then misses the
-		// group it configured.
 		return execution.KillProcessGroup(cmd.Process.Pid)
 	}
 	return &statuslineProcessHandle{cmd: cmd}
