@@ -220,6 +220,8 @@ func TestCreateTempRejectsPathFragmentsThatEscapeTheDir(t *testing.T) {
 		{"note", ".tmp/../evil"},
 		{"note", ".."},
 		{"..", ".tmp"},
+		{".", ".tmp"},
+		{"note", "."},
 	}
 	for _, c := range cases {
 		if _, _, err := CreateTemp(handle, relative, c.prefix, c.suffix); !errors.Is(err, ErrEscapes) {
