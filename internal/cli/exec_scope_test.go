@@ -16,14 +16,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// TestRunAddDirDispatchForwardsGrantIntoExecScope pins the dispatch seam
-// end-to-end: a leading --add-dir on the ROOT argv (both the "exec" and the
-// "-p" dispatch shapes in runWithDeps) must reach exec's sandbox scope so a
-// write_file call inside the extra root succeeds. The negative control runs
-// the identical provider WITHOUT --add-dir and must be denied (fail-closed).
-// If addDirFlagArgs forwarding were dropped from either dispatch case, the
-// positive runs here would fail while every parser/registry unit test stayed
-// green.
 func TestRunAddDirDispatchForwardsGrantIntoExecScope(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -60,12 +52,6 @@ func TestRunAddDirDispatchForwardsGrantIntoExecScope(t *testing.T) {
 				t.Fatalf("content = %q, want %q", string(content), "granted")
 			}
 
-			// Negative control: the SAME run without --add-dir must be denied —
-			// the grant is the only thing that widens the scope. It runs in
-			// the default mode (no --skip-permissions-unsafe): an unsafe run
-			// no longer prompts or denies outside writes, so it cannot prove
-			// fail-closed behavior. Headless, the prompt has no handler and
-			// denies.
 			denied := filepath.Join(extra, "denied.txt")
 			var deniedArgs []string
 			skipNext := false
@@ -94,9 +80,6 @@ func TestRunAddDirDispatchForwardsGrantIntoExecScope(t *testing.T) {
 	}
 }
 
-// runExecAddDirWriteProbe dispatches the given root argv through runWithDeps
-// with a provider that calls write_file on target, then answers. It returns
-// the exit code and stderr.
 func runExecAddDirWriteProbe(t *testing.T, cwd string, args []string, target string) (int, string) {
 	t.Helper()
 
@@ -129,12 +112,6 @@ func runExecAddDirWriteProbe(t *testing.T, cwd string, args []string, target str
 	return exitCode, stderr.String()
 }
 
-// TestExecScopeReRegistrationSwapsCoreToolsByName pins the mechanism runExec
-// relies on: a nil-scope core registry is built first (so --list-tools and
-// tool-filter validation work before config resolve), then once the run scope
-// is known the scoped core tools are re-registered and Registry.Register
-// replaces the earlier instances BY NAME. The before/after write_file probes
-// prove both the overwrite and the scoped enforcement it ships.
 func TestExecScopeReRegistrationSwapsCoreToolsByName(t *testing.T) {
 	root := t.TempDir()
 	extra := testutil.TempDirOutsideDefaultTemp(t)
@@ -142,8 +119,6 @@ func TestExecScopeReRegistrationSwapsCoreToolsByName(t *testing.T) {
 
 	registry := newCoreRegistry(root)
 
-	// Before re-registration the tools carry a nil scope, so an absolute path
-	// inside the extra root (but outside the workspace) must be denied.
 	denied := registry.RunWithOptions(context.Background(), "write_file", map[string]any{
 		"path":    inside,
 		"content": "too early",
@@ -155,7 +130,6 @@ func TestExecScopeReRegistrationSwapsCoreToolsByName(t *testing.T) {
 		t.Fatalf("expected inside file to remain absent before re-registration, stat err=%v", err)
 	}
 
-	// Re-register exactly like exec.go does once the run scope is resolved.
 	scope, err := sandbox.NewScope(root, []string{extra})
 	if err != nil {
 		t.Fatalf("NewScope: %v", err)
@@ -179,7 +153,6 @@ func TestExecScopeReRegistrationSwapsCoreToolsByName(t *testing.T) {
 		t.Fatalf("inside content = %q, want %q", string(content), "granted")
 	}
 
-	// A path outside every scope root must still be denied after re-registration.
 	outside := filepath.Join(testutil.TempDirOutsideDefaultTemp(t), "outside.txt")
 	deniedOutside := registry.RunWithOptions(context.Background(), "write_file", map[string]any{
 		"path":    outside,

@@ -26,8 +26,6 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		case "list", "add", "info", "remove", "rm":
 			command, rest = args[0], args[1:]
 		default:
-			// Treat a leading flag (e.g. --json) as belonging to the implicit
-			// `list` command so `qg skills --json` works like `qg plugins`.
 			if !strings.HasPrefix(args[0], "-") {
 				return writeExecUsageError(stderr, fmt.Sprintf("subcomando skills desconhecido %q", args[0]))
 			}
@@ -59,16 +57,11 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 }
 
 func runSkillsList(dir string, options skillListOptions, stdout io.Writer, stderr io.Writer) int {
-	// Management CLI lists global roots only (primary + ~/.agents/skills); plugin
-	// skills stay out of `qg skills list` and surface via the agent skill tool.
 	roots := skills.GlobalRoots(dir)
 	discovered, dups, err := skills.ListFromRoots(roots)
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	// Surface name collisions that ListFromRoots silently resolved (earlier root
-	// wins), so a shadowed same-named skill is reported instead of just
-	// disappearing. Warnings go to stderr, keeping stdout (including --json) clean.
 	for _, dup := range dups {
 		fmt.Fprintf(stderr, "aviso: skill duplicada %q: usando %s, ignorando %s\n",
 			redaction.RedactString(dup.Name, redaction.Options{}),

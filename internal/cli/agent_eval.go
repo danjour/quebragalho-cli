@@ -28,9 +28,6 @@ type agentEvalOptions struct {
 	JSON           bool          `json:"json"`
 }
 
-// agentEvalRuntimeError marks an eval failure that is a runtime/environment
-// problem (e.g. failing to create a work root) rather than a usage error, so
-// the command can exit with a crash code instead of the usage code.
 type agentEvalRuntimeError struct{ err error }
 
 func (e agentEvalRuntimeError) Error() string { return e.err.Error() }
@@ -73,8 +70,6 @@ func runAgentEvalCommand(args []string, stdout io.Writer, stderr io.Writer, deps
 		}
 		return exitSuccess
 	}
-	// Run under a signal-aware context so Ctrl+C / SIGTERM cancels in-flight
-	// verification commands (which honor context cancellation) instead of leaking them.
 	ctx, stop := signalContext()
 	defer stop()
 	report, err := deps.runAgentEval(ctx, options)
@@ -303,9 +298,6 @@ func parseAgentEvalArgs(args []string) (agentEvalOptions, bool, error) {
 		return options, false, execUsageError{"--suite requires a path"}
 	}
 	if options.Mode == "run" && options.WorkspacePath == "" {
-		// Require an explicit workspace: defaulting to "." would run the suite's
-		// verification commands (go test/git) against the real working tree instead
-		// of a staged fixture.
 		return options, false, execUsageError{"--workspace requires a path for eval run"}
 	}
 	return options, false, nil
@@ -354,8 +346,6 @@ func formatAgentEvalReport(report agentEvalReport) string {
 	if report.TaskID != "" {
 		lines = append(lines, "task: "+report.TaskID)
 	}
-	// Only validate mode reports a static check count; run and bench modes carry
-	// scored pass/fail/blocked/error tallies that must be surfaced instead.
 	if report.Checks > 0 {
 		lines = append(lines, fmt.Sprintf("summary: %d tasks, %d checks", report.Tasks, report.Checks))
 	} else {
@@ -461,8 +451,6 @@ func defaultRunAgentEval(ctx context.Context, options agentEvalOptions) (agentEv
 		})
 		converted := agentEvalReportFromBenchmark(suite, report)
 		if options.KeepWorkspaces {
-			// Surface where the kept workspaces live, especially when the work
-			// root was an unnamed temp dir the caller never specified.
 			converted.WorkRoot = workRoot
 		}
 		return converted, nil

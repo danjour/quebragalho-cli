@@ -11,7 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/cron"
 )
 
-// fakeExec records each invocation and returns a fixed exit code.
 type fakeExec struct {
 	mu    sync.Mutex
 	calls [][]string
@@ -48,7 +47,6 @@ func TestCronRunOnceFiresDueJobs(t *testing.T) {
 	if !contains(args, "--output-format") || !contains(args, "stream-json") {
 		t.Fatalf("fire must use stream-json for session persistence: %v", args)
 	}
-	// due job rescheduled forward + fireCount incremented + run recorded
 	d, _ := store.Get(due.ID)
 	if d.FireCount != 1 || !d.NextRunAt.After(now) {
 		t.Fatalf("due job not advanced: %+v", d)
@@ -68,8 +66,6 @@ func TestCronRunOnceFiresDueJobs(t *testing.T) {
 func TestCronRunOnceSkipsOverdueWithoutCatchUp(t *testing.T) {
 	now := time.Date(2026, 6, 9, 9, 0, 0, 0, time.UTC)
 	store := cron.NewStore(cron.StoreOptions{RootDir: t.TempDir(), Now: func() time.Time { return now }})
-	// NextRunAt far in the past, but we still fire once because it's due; the
-	// distinction this test pins: after firing, it reschedules to a FUTURE slot.
 	job, _ := store.Add(cron.Job{Expr: "0 9 * * *", Prompt: "x", Status: cron.StatusActive, NextRunAt: now.Add(-72 * time.Hour)})
 	fx := &fakeExec{}
 	var out, errb bytes.Buffer
@@ -81,9 +77,6 @@ func TestCronRunOnceSkipsOverdueWithoutCatchUp(t *testing.T) {
 }
 
 func TestClaimFireRefusesSecondClaimOnUnadvanceableJob(t *testing.T) {
-	// AUDIT-M5: two concurrent schedulers must not BOTH claim the same fire of a
-	// job whose schedule cannot advance. The first claim pauses it inside the lock;
-	// the second sees a non-active job and is refused.
 	now := time.Date(2026, 6, 9, 9, 0, 0, 0, time.UTC)
 	store := cron.NewStore(cron.StoreOptions{RootDir: t.TempDir(), Now: func() time.Time { return now }})
 	job, err := store.Add(cron.Job{Expr: "0 0 30 2 *", Prompt: "x", Status: cron.StatusActive, NextRunAt: now.Add(-time.Minute)})
@@ -108,26 +101,21 @@ func TestClaimFireRefusesSecondClaimOnUnadvanceableJob(t *testing.T) {
 }
 
 func TestCronFireDoesNotDoubleFireOnDSTFallBack(t *testing.T) {
-	// AUDIT-M4: a daily job in the repeated wall-clock hour must advance past the
-	// fall-back repeat, not back to the same-day occurrence one absolute hour later.
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Skipf("tzdata unavailable: %v", err)
 	}
 	store := cron.NewStore(cron.StoreOptions{RootDir: t.TempDir()})
-	firstRun := time.Date(2026, 11, 1, 1, 30, 0, 0, loc) // 01:30 EDT, before fall-back
+	firstRun := time.Date(2026, 11, 1, 1, 30, 0, 0, loc)
 	job, err := store.Add(cron.Job{Expr: "30 1 * * *", Prompt: "x", Status: cron.StatusActive, NextRunAt: firstRun})
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	// Fire at 01:30:15 EDT with a sub-minute instant, exactly like the real scheduler.
 	firedNow := time.Date(2026, 11, 1, 1, 30, 15, 0, loc)
 	fx := &fakeExec{}
 	var out, errb bytes.Buffer
 	cronRun(store, func() time.Time { return firedNow }, []string{"--once"}, &out, &errb, fx.run)
 	d, _ := store.Get(job.ID)
-	// The fall-back repeat (01:30 EST) is ~1 absolute hour after firedNow; the next
-	// real daily slot is ~23h later. A gap > 90m proves we skipped the repeat.
 	if gap := d.NextRunAt.Sub(firedNow); gap <= 90*time.Minute {
 		t.Fatalf("DST fall-back double-fire: NextRunAt advanced only %s (to the repeated hour), want the next day", gap)
 	}
@@ -136,8 +124,6 @@ func TestCronFireDoesNotDoubleFireOnDSTFallBack(t *testing.T) {
 func TestCronRunPausesUnadvanceableJob(t *testing.T) {
 	now := time.Date(2026, 6, 9, 9, 0, 0, 0, time.UTC)
 	store := cron.NewStore(cron.StoreOptions{RootDir: t.TempDir(), Now: func() time.Time { return now }})
-	// An impossible schedule stored directly (cronAdd would reject it). After it
-	// fires once it cannot advance, so it must be paused, not re-fired forever.
 	job, _ := store.Add(cron.Job{Expr: "0 0 30 2 *", Prompt: "x", Status: cron.StatusActive, NextRunAt: now.Add(-time.Minute)})
 	fx := &fakeExec{}
 	var out, errb bytes.Buffer
@@ -210,8 +196,6 @@ func TestReconcileOverdueKeepsExactlyDueJob(t *testing.T) {
 }
 
 func TestExtractStreamJSONError(t *testing.T) {
-	// Under --output-format stream-json the failure detail rides on stdout as an
-	// `error` event; the last one wins, and non-error lines are ignored.
 	output := strings.Join([]string{
 		`{"type":"run_start","runId":"r1"}`,
 		`{"type":"text","delta":"working"}`,
@@ -219,7 +203,6 @@ func TestExtractStreamJSONError(t *testing.T) {
 		`{"type":"error","message":"provider request failed: 502"}`,
 		`{"type":"run_end","status":"error","exitCode":1}`,
 	}, "\n")
-	// With two error events the LAST one wins.
 	if got := extractStreamJSONError(output); got != "provider request failed: 502" {
 		t.Fatalf("extractStreamJSONError = %q, want the last error event message", got)
 	}

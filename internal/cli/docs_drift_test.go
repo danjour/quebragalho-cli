@@ -11,12 +11,6 @@ import (
 	"testing"
 )
 
-// TestDocsCommandsAndFlagsDrift keeps README.md and docs/*.md honest about
-// the CLI surface: every `qg <sub...>` cited must resolve in the command tree
-// (internal/cli/completions.go completionRoot, the machine-readable command
-// registry) and every --flag cited must exist for that command or at the
-// root. Docs are user-facing; a renamed flag with a stale doc sends users to
-// a usage error. Run: go test ./internal/cli -run TestDocsCommandsAndFlagsDrift.
 func TestDocsCommandsAndFlagsDrift(t *testing.T) {
 	tree := docCommandTree()
 	files := docMarkdownFiles(t)
@@ -41,10 +35,6 @@ func TestDocsCommandsAndFlagsDrift(t *testing.T) {
 	}
 }
 
-// TestDocsEnvironmentVariablesDrift keeps docs/ENVIRONMENT.md honest: every
-// QG_* variable it documents must appear in the Go sources. A documented
-// variable the code never reads is a dead knob (or a renamed one whose doc
-// rotted).
 func TestDocsEnvironmentVariablesDrift(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("..", "..", "docs", "ENVIRONMENT.md"))
 	if err != nil {
@@ -82,9 +72,6 @@ func TestDocsEnvironmentVariablesDrift(t *testing.T) {
 
 var docEnvVar = regexp.MustCompile(`QG_[A-Z0-9_]+`)
 
-// docGoSources reads every tracked-looking Go file under the repo root except
-// this drift test itself: its exception map keys would otherwise satisfy
-// their own lookup. Generated or vendored trees are skipped.
 func docGoSources(t *testing.T) []string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -127,23 +114,14 @@ func docGoSources(t *testing.T) []string {
 	return sources
 }
 
-// docExceptionEnv lists documented QG_* variables intentionally absent from
-// the code, with the reason. Keep it empty unless a real gap is triaged.
 var docExceptionEnv = map[string]string{}
 
-// docExceptionFlags lists cited --flags that are real (the parser accepts
-// them) but missing from completionRoot, keyed by "command path" + flag.
-// Do NOT add actual typos here: fix the doc instead. Extending the completion
-// tree itself changes behaviour and is out of scope for this test.
 var docExceptionFlags = map[string]string{
-	// `qg exec` accepts an inline key for one run (internal/cli/exec_parse.go).
 	"exec --api-key": "real; parser internal/cli/exec_parse.go, ausente no completionRoot",
-	// update/upgrade share one parser (internal/cli/update.go parseUpdateArgs).
 	"update --apply": "real; ausente no completionRoot", "update --check": "real; ausente no completionRoot",
 	"update --json": "real; ausente no completionRoot", "update --repo": "real; ausente no completionRoot",
-	"update --target": "real; ausente no completionRoot",
-	"upgrade --json":  "real (mesmo parser do update); ausente no completionRoot",
-	// eval flags (internal/cli/agent_eval.go).
+	"update --target":      "real; ausente no completionRoot",
+	"upgrade --json":       "real (mesmo parser do update); ausente no completionRoot",
 	"eval --agent-command": "real; ausente no completionRoot", "eval --cwd": "real; ausente no completionRoot",
 	"eval --json": "real; ausente no completionRoot", "eval --keep-workspaces": "real; ausente no completionRoot",
 	"eval --model": "real; ausente no completionRoot", "eval --report-dir": "real; ausente no completionRoot",
@@ -159,12 +137,9 @@ var docExceptionFlags = map[string]string{
 	"eval bench --suite": "real; ausente no completionRoot", "eval bench --task": "real; ausente no completionRoot",
 	"eval bench --timeout": "real; ausente no completionRoot", "eval bench --work-root": "real; ausente no completionRoot",
 	"eval bench --workspace": "real; ausente no completionRoot",
-	// `qg serve` only runs the MCP server (internal/cli/serve.go).
-	"serve --mcp": "real; ausente no completionRoot",
-	// `qg mcp add` transport flags (internal/cli/mcp_config.go).
-	"mcp add --header": "real; ausente no completionRoot", "mcp add --type": "real; ausente no completionRoot",
-	"mcp add --url": "real; ausente no completionRoot",
-	// specialist fields (internal/cli/specialist.go).
+	"serve --mcp":            "real; ausente no completionRoot",
+	"mcp add --header":       "real; ausente no completionRoot", "mcp add --type": "real; ausente no completionRoot",
+	"mcp add --url":                   "real; ausente no completionRoot",
 	"specialist create --description": "real; ausente no completionRoot",
 	"specialist create --project":     "real; ausente no completionRoot",
 	"specialist create --tools":       "real; ausente no completionRoot",
@@ -172,8 +147,6 @@ var docExceptionFlags = map[string]string{
 	"specialist delete --project":     "real; ausente no completionRoot",
 }
 
-// docCommandTree flattens completionRoot to "models list" -> {flags}.
-// Aliases produce one key each; "" is the root flag set.
 func docCommandTree() map[string]map[string]bool {
 	tree := map[string]map[string]bool{}
 	var visit func(node completionNode, paths []string)
@@ -202,8 +175,6 @@ func docCommandTree() map[string]map[string]bool {
 	return tree
 }
 
-// docFlagsFor merges the flags of a command path with the root flags, which
-// apply broadly (--help, --version, -p, ...).
 func docFlagsFor(tree map[string]map[string]bool, path string) map[string]bool {
 	merged := map[string]bool{}
 	for flag := range tree[""] {
@@ -233,11 +204,6 @@ func docMarkdownFiles(t *testing.T) []string {
 
 var docBacktickSpan = regexp.MustCompile("`([^`]*)`")
 
-// extractDocInvocations harvests `qg ...` invocations from backtick spans and
-// fenced code blocks. A span/line only counts when it opens with qg (or
-// ./qg, or `go run ./cmd/qg `): prose mentioning qg mid-sentence is ignored,
-// and a first token that is a placeholder (<...>) or not a known top-level
-// command skips the line instead of failing (templates, not invocations).
 func extractDocInvocations(t *testing.T, file string, tree map[string]map[string]bool) []docInvocation {
 	t.Helper()
 	content, err := os.ReadFile(file)
@@ -266,8 +232,6 @@ func extractDocInvocations(t *testing.T, file string, tree map[string]map[string
 		if !inFence {
 			continue
 		}
-		// Backslash continuations join into one logical line so flags on
-		// continuation lines stay attached to their invocation.
 		if strings.HasSuffix(trimmed, "\\") {
 			pending += strings.TrimSpace(strings.TrimSuffix(trimmed, "\\")) + " "
 			continue
@@ -285,8 +249,6 @@ func extractDocInvocations(t *testing.T, file string, tree map[string]map[string
 	return invocations
 }
 
-// parseDocInvocation parses one candidate unit. It returns false when the
-// unit is not a CLI invocation (prose, placeholder templates).
 func parseDocInvocation(unit string, tree map[string]map[string]bool) (docInvocation, bool) {
 	fields := strings.Fields(unit)
 	if len(fields) == 0 {
@@ -294,7 +256,6 @@ func parseDocInvocation(unit string, tree map[string]map[string]bool) (docInvoca
 	}
 	index := 0
 	if fields[0] == "go" {
-		// `go run ./cmd/qg ...` invokes the same CLI from source.
 		if len(fields) < 4 || fields[1] != "run" || fields[2] != "./cmd/qg" {
 			return docInvocation{}, false
 		}
@@ -311,8 +272,6 @@ func parseDocInvocation(unit string, tree map[string]map[string]bool) (docInvoca
 	for _, raw := range fields[index:] {
 		token := strings.Trim(raw, "\"'(),;:.!?")
 		if token == "--" {
-			// End of our flags: the rest belongs to a subcommand
-			// (`qg mcp add docs --type stdio -- docs-mcp --port 7777`).
 			break
 		}
 		if token == "" || token == "..." || strings.HasPrefix(token, "<") {
@@ -339,7 +298,6 @@ func parseDocInvocation(unit string, tree map[string]map[string]bool) (docInvoca
 			current = candidate
 			continue
 		}
-		// First token must name a command; later bare words are arguments.
 		if current == "" {
 			return docInvocation{}, false
 		}

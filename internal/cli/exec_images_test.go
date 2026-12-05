@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// pngBytes is a minimal valid PNG (8-byte signature is enough for
-// http.DetectContentType to sniff "image/png").
 var pngBytes = []byte{
 	0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
 	0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -93,7 +91,7 @@ func TestResolveExecImagesUnsupportedTypeIsUsageError(t *testing.T) {
 func TestResolveExecImagesOversizedIsUsageError(t *testing.T) {
 	root := t.TempDir()
 	big := make([]byte, (10<<20)+1)
-	copy(big, pngBytes) // keep a valid png sniff at the head
+	copy(big, pngBytes)
 	if err := os.WriteFile(filepath.Join(root, "huge.png"), big, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// media_imagem_test.go cobre o preço 1K em reais que o /imagem lista: o
-// catálogo publicado carrega o decimal bruto de image_pricing_brl
-// (generate/1K); sem ele, o campo fica vazio e a TUI mostra "preço não
-// publicado". Servidor falso, sem rede real.
-
 func TestSetupMediaGenerationPublishesPrice1KBRL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

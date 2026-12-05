@@ -14,19 +14,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
-// setTrustConfigRoot redirects both the workspace-trust store and the user-level
-// hooks/plugins config to a fresh temp dir with a GOOS-aware env switch, mirroring
-// setUserConfigRoot in internal/config/paths_test.go, and returns that dir so tests
-// can build the exact paths the code resolves to.
-//
-// XDG_CONFIG_HOME is the lever on macOS as well as Linux: config.UserConfigDir is
-// XDG-first there (it only falls back to $HOME/.config when XDG_CONFIG_HOME is
-// unset), and the hooks loader resolves its user layer from XDG_CONFIG_HOME too. An
-// earlier version set HOME on darwin and returned the raw root; that left the store
-// at <root>/.config/qg while the tests wrote to <root>/qg, so the store-error
-// and user-hook cases silently missed. Only Windows needs its own variable (APPDATA,
-// what os.UserConfigDir consults). XDG_DATA_HOME is redirected so the hook audit
-// store never touches the user's real data dir.
 func setTrustConfigRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -40,9 +27,6 @@ func setTrustConfigRoot(t *testing.T) string {
 	return root
 }
 
-// writeMarkerHookScript writes an executable script that creates markerPath when
-// run, and returns its absolute path. The hook dispatcher runs commands directly
-// (no shell), so a real executable is needed to observe execution.
 func writeMarkerHookScript(t *testing.T, markerPath string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -61,8 +45,6 @@ func shellQuote(path string) string {
 	return "'" + path + "'"
 }
 
-// writeProjectHooks writes a project ./.qg/hooks.json under repo with the given
-// hooks and top-level enabled flag.
 func writeProjectHooks(t *testing.T, repo string, enabled bool, defs ...hooks.Definition) {
 	t.Helper()
 	path := filepath.Join(repo, ".qg", "hooks.json")
@@ -74,7 +56,6 @@ func writeProjectHooks(t *testing.T, repo string, enabled bool, defs ...hooks.De
 	}
 }
 
-// writeUserHooks writes a user-level hooks.json into the redirected config root.
 func writeUserHooks(t *testing.T, configRoot string, enabled bool, defs ...hooks.Definition) {
 	t.Helper()
 	path := filepath.Join(configRoot, "qg", "hooks.json")
@@ -98,8 +79,6 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// TestHookGateUntrustedExcludesProjectLayer proves R1: an untrusted trustRoot with
-// an enabled project beforeTool hook runs nothing and writes no marker.
 func TestHookGateUntrustedExcludesProjectLayer(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -126,8 +105,6 @@ func TestHookGateUntrustedExcludesProjectLayer(t *testing.T) {
 	}
 }
 
-// TestHookGateTrustedRunsProjectHook proves R3: after Trust(repo) the project hook
-// runs and the marker appears.
 func TestHookGateTrustedRunsProjectHook(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -155,9 +132,6 @@ func TestHookGateTrustedRunsProjectHook(t *testing.T) {
 	}
 }
 
-// TestHookGateEmptyTrustRootFailsClosed proves the fail-closed-by-construction
-// guard: a caller that forgot to resolve trustRoot (empty) still excludes the
-// project layer, so no marker appears.
 func TestHookGateEmptyTrustRootFailsClosed(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -166,7 +140,6 @@ func TestHookGateEmptyTrustRootFailsClosed(t *testing.T) {
 	writeProjectHooks(t, repo, true, hooks.Definition{
 		ID: "proj.mark", Event: hooks.EventBeforeTool, Command: script, Enabled: true,
 	})
-	// Even trusting the repo must not help when the caller passes an empty root.
 	if err := workspacetrust.Trust(repo); err != nil {
 		t.Fatalf("Trust(repo): %v", err)
 	}
@@ -185,13 +158,8 @@ func TestHookGateEmptyTrustRootFailsClosed(t *testing.T) {
 	}
 }
 
-// TestHookGateFailClosedOnStoreError proves R5: a real IsTrusted error (trust.json
-// created as a directory, per U1) is treated as untrusted, the project hook does
-// not run, and the skip report marks the store-read error.
 func TestHookGateFailClosedOnStoreError(t *testing.T) {
 	configRoot := setTrustConfigRoot(t)
-	// Create the trust store path as a DIRECTORY so os.ReadFile fails with a
-	// non-ErrNotExist error, forcing IsTrusted to return (false, non-nil).
 	trustPath := filepath.Join(configRoot, "qg", "trust.json")
 	if err := os.MkdirAll(trustPath, 0o700); err != nil {
 		t.Fatalf("create trust.json as a directory: %v", err)
@@ -221,27 +189,19 @@ func TestHookGateFailClosedOnStoreError(t *testing.T) {
 	}
 }
 
-// TestHookGateUserHookStillRunsWhenProjectExcluded proves R4/R10: with the project
-// layer excluded, a user-level hook still fires, and a project hooks.json that sets
-// global enabled:false or defines a same-ID hook cannot disable or override it.
 func TestHookGateUserHookStillRunsWhenProjectExcluded(t *testing.T) {
 	configRoot := setTrustConfigRoot(t)
 	repo := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := writeMarkerHookScript(t, marker)
 
-	// User hook that writes the marker.
 	writeUserHooks(t, configRoot, true, hooks.Definition{
 		ID: "shared.mark", Event: hooks.EventBeforeTool, Command: script, Enabled: true,
 	})
-	// Project config that would, if loaded, disable the whole surface (enabled:false)
-	// AND override the user hook by ID with a disabled no-op. The gate drops the
-	// whole project layer, so neither takes effect.
 	writeProjectHooks(t, repo, false, hooks.Definition{
 		ID: "shared.mark", Event: hooks.EventBeforeTool, Command: "true", Enabled: false,
 	})
 
-	// Untrusted: the project layer is excluded.
 	dispatcher, _ := newHookDispatcherWithExtra(repo, nil, repo)
 	outcome := dispatchBeforeTool(dispatcher)
 
@@ -253,17 +213,12 @@ func TestHookGateUserHookStillRunsWhenProjectExcluded(t *testing.T) {
 	}
 }
 
-// TestHookGateWorktreeInheritsTrust proves the worktree case: with repo trusted,
-// calling the chokepoint with a different workspaceRoot (the worktree path) but
-// trustRoot=repo loads the project hooks, so trust keys on trustRoot not
-// workspaceRoot.
 func TestHookGateWorktreeInheritsTrust(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
-	worktree := t.TempDir() // a distinct, never-trusted path
+	worktree := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := writeMarkerHookScript(t, marker)
-	// The project hooks live under the worktree (that is where config is read from).
 	writeProjectHooks(t, worktree, true, hooks.Definition{
 		ID: "proj.mark", Event: hooks.EventBeforeTool, Command: script, Enabled: true,
 	})
@@ -272,7 +227,6 @@ func TestHookGateWorktreeInheritsTrust(t *testing.T) {
 		t.Fatalf("Trust(repo): %v", err)
 	}
 
-	// workspaceRoot is the worktree, but trustRoot is the original repo.
 	dispatcher, skip := newHookDispatcherWithExtra(worktree, nil, repo)
 	outcome := dispatchBeforeTool(dispatcher)
 
@@ -287,12 +241,9 @@ func TestHookGateWorktreeInheritsTrust(t *testing.T) {
 	}
 }
 
-// TestPluginGateUntrustedExcludesProject proves R2/R5: an untrusted trustRoot makes
-// activatePlugins load with ExcludeProject=true and report the skip.
 func TestPluginGateUntrustedExcludesProject(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
-	// A ./.qg/plugins dir so the skip report flags an excluded project config.
 	if err := os.MkdirAll(filepath.Join(repo, ".qg", "plugins"), 0o700); err != nil {
 		t.Fatalf("mkdir project plugins dir: %v", err)
 	}
@@ -320,8 +271,6 @@ func TestPluginGateUntrustedExcludesProject(t *testing.T) {
 	}
 }
 
-// TestPluginGateTrustedIncludesProject proves R3: after Trust(repo), activatePlugins
-// loads with ExcludeProject=false.
 func TestPluginGateTrustedIncludesProject(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -349,8 +298,6 @@ func TestPluginGateTrustedIncludesProject(t *testing.T) {
 	}
 }
 
-// TestPluginGateFailClosedOnStoreError proves R5 for plugins: a store-read error
-// forces ExcludeProject=true and marks the error.
 func TestPluginGateFailClosedOnStoreError(t *testing.T) {
 	configRoot := setTrustConfigRoot(t)
 	trustPath := filepath.Join(configRoot, "qg", "trust.json")
@@ -382,9 +329,6 @@ func TestPluginGateFailClosedOnStoreError(t *testing.T) {
 	}
 }
 
-// TestEmitTrustNoticeOneLineWhenSkipped proves R6: exactly one notice when either
-// surface skips project config, none when trusted, and distinct error text on a
-// store-read failure.
 func TestEmitTrustNoticeOneLineWhenSkipped(t *testing.T) {
 	t.Run("both surfaces skipped yields one line", func(t *testing.T) {
 		var buf bytes.Buffer
@@ -433,7 +377,6 @@ func TestEmitTrustNoticeOneLineWhenSkipped(t *testing.T) {
 
 	t.Run("mcp skip alone yields one line naming mcp", func(t *testing.T) {
 		var buf bytes.Buffer
-		// Hooks and plugins clean; only the MCP surface (third arg) dropped project config.
 		emitTrustNotice(&buf, trustSkip{}, trustSkip{}, trustSkip{excludedProjectConfig: true})
 		lines := nonEmptyLines(buf.String())
 		if len(lines) != 1 {
@@ -445,8 +388,6 @@ func TestEmitTrustNoticeOneLineWhenSkipped(t *testing.T) {
 	})
 
 	t.Run("store error with nothing excluded yields no notice", func(t *testing.T) {
-		// trustCheckErrored but no surface had project config to skip (excludedProjectConfig
-		// false): there is nothing to warn about, so the excluded-gate wins over the error.
 		var buf bytes.Buffer
 		emitTrustNotice(&buf, trustSkip{trustCheckErrored: true}, trustSkip{trustCheckErrored: true})
 		if buf.Len() != 0 {

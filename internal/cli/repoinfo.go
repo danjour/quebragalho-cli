@@ -83,8 +83,6 @@ func parseRepoInfoArgs(args []string) (repoInfoOptions, bool, error) {
 
 const repoInfoTopLanguages = 8
 
-// repoInfoLabelWidth aligns every row label to the same column. Verified
-// against real `qg repo-info` output (see TestFormatRepoInfoText).
 const repoInfoLabelWidth = 21
 
 func repoInfoRow(label, value string) string {

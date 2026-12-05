@@ -22,21 +22,13 @@ import (
 )
 
 type execSpecDraftRun struct {
-	options       execOptions
-	stdout        io.Writer
-	stderr        io.Writer
-	deps          appDeps
-	workspaceRoot string
-	// trustRoot is the ORIGINAL launch directory (captured before any --worktree
-	// reassignment), so a --use-spec run inside a --worktree of a trusted repo
-	// still keys the trust check on the source repo, not the generated worktree path.
-	trustRoot string
-	// mcpSkip is the trust verdict from the workspace MCP registration in runExec
-	// (which runs before this spec-draft path), so the spec-draft notice can report a
-	// dropped project MCP layer instead of leaving it silent.
-	mcpSkip trustSkip
-	// mcpRuntime is the workspace MCP registration from runExec, so the
-	// spec-draft run refreshes the same catalog between turns.
+	options            execOptions
+	stdout             io.Writer
+	stderr             io.Writer
+	deps               appDeps
+	workspaceRoot      string
+	trustRoot          string
+	mcpSkip            trustSkip
 	mcpRuntime         mcpToolRuntime
 	registry           *tools.Registry
 	modelRegistry      modelregistry.Registry
@@ -98,7 +90,6 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 		Store:   store,
 	}
 	sessionRecorder := execSessionRecorder{prepared: preparedSession}
-	// Surface a best-effort session-recording failure once, on every exit path.
 	defer sessionRecorder.warnIfRecordingFailed(run.stderr, run.options.outputFormat)
 	sessionRecorder.append(sessions.EventMessage, map[string]any{
 		"role":    "user",
@@ -108,11 +99,6 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 	var draftInfo execSpecDraftInfo
 	runCtx, stopSignals := signalContext()
 	defer stopSignals()
-	// The spec-draft path activates no plugins, so the plugin skip is omitted. Trust
-	// keys on run.trustRoot (the original launch dir), not run.workspaceRoot, which
-	// may be a --worktree path; this keeps a --use-spec --worktree run of a trusted
-	// repo trusted. Emit at most one notice when project hooks or the project MCP
-	// layer (registered earlier in runExec, carried in run.mcpSkip) were dropped.
 	hookDispatcher, hookSkip := newHookDispatcher(run.workspaceRoot, run.trustRoot, execution.NewRunner(run.sandboxEngine))
 	emitTrustNotice(run.stderr, hookSkip, run.mcpSkip)
 	result, err := agent.Run(runCtx, run.prompt, run.provider, agent.Options{
@@ -194,8 +180,6 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 					return exitCrash
 				}
 			case execOutputJSON:
-				// Same terminal pair the main run emits for -o json, so a
-				// consumer sees a clean end of stream instead of silence.
 				writer.errorEvent("interrupted", "run cancelled by signal", false)
 				writer.writeJSON(map[string]any{"type": "done", "exit_code": exitInterrupted})
 				if writer.err != nil {

@@ -14,10 +14,6 @@ import (
 	"strings"
 )
 
-// TestMediagenVideoGatewayShape exercises the tracker adapter against a fake
-// gateway: status/progress mapping, binary download, and cancel. It also pins
-// the exact method set the video tracker consumes, so a signature drift
-// fails here first.
 func TestMediagenVideoGatewayShape(t *testing.T) {
 	var downloaded int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,11 +62,6 @@ func TestMediagenVideoGatewayShape(t *testing.T) {
 	}
 }
 
-// TestVideoTrackerWiring proves the real tracker type flows through the
-// adapter into the tool: with a live mediajobs.Tracker the approval reason
-// renders (model, duration, resolution, price, balance) instead of refusing,
-// and the tool keeps the exact tracker instance the TUI shares — one
-// tracker per session, never two.
 func TestVideoTrackerWiring(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -93,8 +84,6 @@ func TestVideoTrackerWiring(t *testing.T) {
 	account.BaseURL = server.URL
 	tracker := mediajobs.New(newMediagenVideoGateway(account), t.TempDir())
 	defer tracker.Close()
-	// A atribuição prova em compilação que o tracker real implementa o
-	// seam da ferramenta; o teste abaixo prova o comportamento.
 	var asToolTracker tools.VideoJobTracker = tracker
 	tool := tools.NewGenerateVideoTool(account, t.TempDir(), asToolTracker)
 	reason, err := tool.SpendingApprovalReason(context.Background(), map[string]any{
@@ -110,12 +99,6 @@ func TestVideoTrackerWiring(t *testing.T) {
 	}
 }
 
-// TestMediagenVideoGatewayStatusMapping pins the definitive-vs-transient
-// contract the tracker depends on: expired (410) ends as status "expired"
-// with no error and no DELETE; unknown (404) and other definitive 4xx
-// (403, ...) surface as *mediajobs.PermanentError so polling stops at
-// once; 5xx and 429 stay transient. 429 answers Retry-After: 0 so the
-// client's fixed 8-attempt retry runs without real pauses.
 func TestMediagenVideoGatewayStatusMapping(t *testing.T) {
 	cases := []struct {
 		name       string

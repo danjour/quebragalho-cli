@@ -15,8 +15,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-// cliFakeDeferredTool is deferred-eligible (implements Deferred() bool), mirroring
-// an MCP registry tool, so it counts toward the deferral threshold.
 type cliFakeDeferredTool struct {
 	name            string
 	permission      tools.Permission
@@ -60,7 +58,6 @@ func TestRegisterToolSearchIfEligibleSkipsBelowThreshold(t *testing.T) {
 	registry := tools.NewRegistry()
 	registry.Register(cliFakeDeferredTool{name: "mcp_srv_ta"})
 	registry.Register(cliFakeDeferredTool{name: "mcp_srv_tb"})
-	// A plain (non-deferred) MCP-named tool must NOT count toward eligibility.
 	registry.Register(cliFakeMCPRegistryTool{})
 
 	registerToolSearchIfEligible(registry, 3, agent.PermissionModeAuto, nil, nil)
@@ -90,10 +87,6 @@ func TestDeferredEligibleCountIncludesOptionalBuiltins(t *testing.T) {
 	}
 }
 
-// FIX 1: a deferred tool the operator hid via --disabled-tools must NOT count
-// toward the visible-deferred total, so registration agrees with the loop's
-// activation gate. Two deferred + threshold 2 normally registers tool_search;
-// disabling one drops the visible count to 1 (< 2) so it must NOT register.
 func TestRegisterToolSearchSkipsWhenDisabledDropsVisibleBelowThreshold(t *testing.T) {
 	registry := tools.NewRegistry()
 	registry.Register(cliFakeDeferredTool{name: "mcp_srv_ta"})
@@ -106,13 +99,8 @@ func TestRegisterToolSearchSkipsWhenDisabledDropsVisibleBelowThreshold(t *testin
 	}
 }
 
-// FIX 3: validateExecToolFilters must treat tool_search as always-valid even
-// though it is not registered yet at validation time (it is registered later only
-// when deferral activates). Listing it in --enabled-tools/--disabled-tools must
-// not raise "Unknown tool".
 func TestValidateExecToolFiltersAllowsToolSearch(t *testing.T) {
 	registry := newCoreRegistry(t.TempDir())
-	// tool_search is NOT registered in this registry — it would be added later.
 	if _, present := registry.Get(tools.ToolSearchToolName); present {
 		t.Fatalf("precondition: tool_search must not be registered yet")
 	}
@@ -123,20 +111,11 @@ func TestValidateExecToolFiltersAllowsToolSearch(t *testing.T) {
 	if err := validateExecToolFilters(execOptions{disabledTools: []string{tools.ToolSearchToolName}}, registry); err != nil {
 		t.Fatalf("--disabled-tools tool_search must validate, got error: %v", err)
 	}
-	// A genuinely unknown tool still errors.
 	if err := validateExecToolFilters(execOptions{enabledTools: []string{"definitely_not_a_tool"}}, registry); err == nil {
 		t.Fatal("expected an Unknown tool error for an unregistered, non-tool_search name")
 	}
 }
 
-// TestRunExecListToolsAdvertisesMCPToolsWithoutToolSearch verifies that
-// `exec --list-tools` lists the core + MCP tools WITHOUT tool_search. This is
-// independent of the deferral threshold: --list-tools short-circuits and returns
-// before registerToolSearchIfEligible runs (see exec.go), so tool_search is
-// never registered on this path. The threshold gate itself is
-// exercised by TestRegisterToolSearchIfEligible{RegistersAtThreshold,
-// SkipsBelowThreshold,SkipsWhenThresholdZero} and the end-to-end at-threshold
-// path in TestTUIRunThreadsDeferThresholdAndRegistersToolSearch.
 func TestRunExecListToolsAdvertisesMCPToolsWithoutToolSearch(t *testing.T) {
 	cwd := t.TempDir()
 	var stdout bytes.Buffer
@@ -166,8 +145,6 @@ func TestRunExecListToolsAdvertisesMCPToolsWithoutToolSearch(t *testing.T) {
 	if !strings.Contains(out, "mcp_docs_lookup") {
 		t.Fatalf("expected MCP tool advertised by --list-tools, got %q", out)
 	}
-	// --list-tools never registers tool_search (it returns before the threshold
-	// gate runs); the threshold logic is verified by the unit/E2E tests named above.
 	if strings.Contains(out, "tool_search") {
 		t.Fatalf("expected NO tool_search from --list-tools, got %q", out)
 	}
@@ -193,7 +170,6 @@ func TestRunExecListToolsHonorsJSONFormat(t *testing.T) {
 		t.Fatalf("expected exit %d, got %d: %s", exitSuccess, exitCode, stderr.String())
 	}
 	out := strings.TrimSpace(stdout.String())
-	// Must be JSON, NOT the plain-text "Tools visible to model:" listing.
 	if strings.Contains(out, "Tools visible to model:") {
 		t.Fatalf("expected JSON output for -o json, got text listing: %q", out)
 	}
@@ -224,8 +200,6 @@ func TestTUIRunThreadsDeferThresholdAndRegistersToolSearch(t *testing.T) {
 	var captured agent.Options
 	var capturedRegistry *tools.Registry
 
-	// Empty args route runWithDeps to the interactive TUI (runInteractiveTUIWithSkin).
-	// There is no "--tui" flag; that arg would hit the unknown-command path.
 	exitCode := runWithDeps([]string{}, io.Discard, io.Discard, appDeps{
 		getwd: func() (string, error) { return cwd, nil },
 		resolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {

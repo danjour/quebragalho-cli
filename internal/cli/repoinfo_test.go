@@ -71,7 +71,7 @@ func TestFormatRepoInfoPTLabels(t *testing.T) {
 }
 
 func TestRunRepoInfoJSON(t *testing.T) {
-	dir := initTempGitRepo(t) // hermetic: do not depend on running inside a checkout
+	dir := initTempGitRepo(t)
 	var stdout, stderr bytes.Buffer
 	code := runRepoInfo([]string{"--json", "--cwd", dir}, &stdout, &stderr, testRepoInfoDeps())
 	if code != 0 {
@@ -111,9 +111,6 @@ func TestRunRepoInfoTextNoCredentials(t *testing.T) {
 	}
 }
 
-// initTempGitRepo creates a throwaway git repo with a single Go file committed,
-// so the command can be exercised end-to-end without depending on the test being
-// run inside a git checkout.
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -137,7 +134,6 @@ func initTempGitRepo(t *testing.T) string {
 	}
 	git("add", ".")
 	git("commit", "-m", "init")
-	// A remote whose URL embeds a credential, to prove the report never leaks it.
 	git("remote", "add", "origin", "https://x-access-token:ghp_TESTSECRET@github.com/o/r.git")
 	return dir
 }

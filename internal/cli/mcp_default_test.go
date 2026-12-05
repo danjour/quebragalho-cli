@@ -9,11 +9,8 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// `qg mcp disable exa` must work even though exa is a built-in
-// default that is not written to the user's config file until overridden.
 func TestRunMCPDisableSeededExaDefault(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "qg", "config.json")
-	// A config with no Exa entry — the default lives in code, not the file.
 	writeMCPCommandRawConfig(t, configPath, `{"activeProvider":"fast"}`)
 
 	var out, errBuf bytes.Buffer
@@ -35,7 +32,6 @@ func TestRunMCPDisableSeededExaDefault(t *testing.T) {
 		t.Fatalf("disable payload = %#v, want exa disabled+changed", payload)
 	}
 
-	// End-to-end: resolving that config now turns the default off.
 	cfg, err := config.ResolveMCP(config.ResolveOptions{UserConfigPath: configPath})
 	if err != nil {
 		t.Fatalf("ResolveMCP: %v", err)

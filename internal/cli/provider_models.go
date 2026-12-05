@@ -17,13 +17,6 @@ type providerModelsOptions struct {
 	json bool
 }
 
-// runProvidersModels lists the models a saved provider actually serves by probing
-// its live model-discovery endpoint (e.g. an OpenAI-compatible `/v1/models`). It
-// works for custom OpenAI-/Anthropic-compatible providers too: discovery runs off
-// the profile's base URL + credentials, so a self-hosted endpoint serving a dozen
-// models no longer needs a config object per model — configure the provider once,
-// then run any listed model with `qg exec --model <id>` (QG passes unknown
-// model ids through to the provider).
 func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseProviderModelsArgs(args)
 	if err != nil {
@@ -105,11 +98,6 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 	return exitSuccess
 }
 
-// discoveryCredentialProfile resolves the profile's API key the same way the
-// runtime does — inline first, then env (QG_API_KEY, then the named APIKeyEnv),
-// then the stored credential — so a `providers models` probe authenticates
-// exactly like a real request. Mirrors discoveredModelContextWindow, which
-// calls this.
 func discoveryCredentialProfile(profile config.ProviderProfile) config.ProviderProfile {
 	authed := profile
 	if strings.TrimSpace(authed.APIKey) != "" {
@@ -125,9 +113,6 @@ func discoveryCredentialProfile(profile config.ProviderProfile) config.ProviderP
 	return authed
 }
 
-// defaultDiscoverProviderModels is the production discovery hook: a live probe of
-// the provider's model-listing endpoint with no curated-catalog merge or
-// coding-model filtering, so a custom provider's full model list is returned.
 func defaultDiscoverProviderModels(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 	return providermodeldiscovery.Discover(ctx, profile, providermodeldiscovery.Options{
 		UserAgent: userAgent(),

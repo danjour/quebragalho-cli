@@ -154,7 +154,6 @@ func TestRunSandboxGrantsCreateAndRevokeByPath(t *testing.T) {
 		return runWithDeps(args, &stdout, &stderr, deps)
 	}
 
-	// An exact-path grant and a tool-wide grant for the same tool.
 	if exit := run("sandbox", "grants", "allow", "write_file", "--path", path); exit != exitSuccess {
 		t.Fatalf("allow --path exit = %d, stderr %q", exit, stderr.String())
 	}
@@ -162,7 +161,6 @@ func TestRunSandboxGrantsCreateAndRevokeByPath(t *testing.T) {
 		t.Fatalf("allow tool-wide exit = %d, stderr %q", exit, stderr.String())
 	}
 
-	// Revoking by path removes only the path-scoped grant.
 	if exit := run("sandbox", "grants", "revoke", "write_file", "--path", path, "--json"); exit != exitSuccess {
 		t.Fatalf("revoke --path exit = %d, stderr %q", exit, stderr.String())
 	}
@@ -196,16 +194,10 @@ func TestRunSandboxGrantsRejectsEmptyPath(t *testing.T) {
 		return runWithDeps(args, &stdout, &stderr, deps)
 	}
 
-	// Seed a tool-wide grant first so a buggy "revoke all for tool" or "allow
-	// tool-wide" from a rejected call would actually change the store and be caught
-	// (a revoke-all on an empty store is a silent no-op).
 	if _, err := store.Grant(sandbox.GrantInput{ToolName: "write_file", Decision: sandbox.GrantAllow}); err != nil {
 		t.Fatalf("seed grant: %v", err)
 	}
 
-	// An explicit but empty --path must fail closed rather than silently widening
-	// an allow to tool-wide or a revoke to all-grants-for-tool. Check immutability
-	// after EACH rejected call so a mutation in one isn't masked by a later call.
 	for _, args := range [][]string{
 		{"sandbox", "grants", "allow", "write_file", "--path", ""},
 		{"sandbox", "grants", "allow", "write_file", "--path="},
@@ -219,9 +211,6 @@ func TestRunSandboxGrantsRejectsEmptyPath(t *testing.T) {
 		if exit := run(args...); exit == exitSuccess {
 			t.Fatalf("%v: expected a usage error for an empty --path, got success", args)
 		}
-		// Either rejection path is acceptable (the `--path=` form hits the
-		// non-empty check; the `--path ""` form is rejected as a missing value) —
-		// what matters is that an empty --path never silently widens scope.
 		if !strings.Contains(stderr.String(), "path") {
 			t.Fatalf("%v: stderr should explain the empty --path, got %q", args, stderr.String())
 		}
@@ -234,7 +223,6 @@ func TestRunSandboxGrantsRejectsEmptyPath(t *testing.T) {
 		}
 	}
 
-	// Only the seeded grant remains — nothing added or removed by the rejected calls.
 	grants, err := store.List()
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -342,10 +330,6 @@ func TestRunSandboxPolicyInspectTextAndJSON(t *testing.T) {
 }
 
 func TestHiddenWindowsSandboxSubcommandsSelfDispatch(t *testing.T) {
-	// The runner/setup sentinels are routed before normal CLI parsing, straight
-	// into the sandbox helper mains — never the unknown-command path. With no
-	// helper-specific flags they fail their own arg validation (non-zero), but
-	// crucially the message is the helper's, proving the dispatch.
 	for _, tc := range []struct {
 		name string
 		arg  string
@@ -405,11 +389,6 @@ func TestRunSandboxSetupRunsWindowsHelper(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("setup exit = %d, stderr %q", exitCode, stderr.String())
 	}
-	// The setup helper is now resolved independently of backend.Executable: an
-	// adjacent qg-windows-sandbox-setup.exe in release, else self-dispatch via
-	// the running binary. Under `go test` no sibling helper exists, so it
-	// self-dispatches: path is the running binary and the first arg is the hidden
-	// setup subcommand, followed by the real setup args.
 	wantPath, err := os.Executable()
 	if err != nil {
 		t.Fatalf("os.Executable: %v", err)
@@ -485,23 +464,6 @@ func TestTUISandboxSetupCommandGatedToWindowsNativeBackend(t *testing.T) {
 }
 
 func TestRunSandboxPolicyJSONGoldenIncludesManagerBaselineFields(t *testing.T) {
-	// Point all user-config roots at an empty directory so the platform-specific
-	// credential deny baseline can be asserted without leaking host paths into
-	// the platform-neutral golden comparison. Temp roots are fixed the same
-	// way: defaultTempWriteRootCandidates reads TMPDIR (TEMP/TMP on Windows)
-	// straight from the process environment, so an inherited fake TMPDIR would
-	// add a second temp root that the golden does not contain (scope collapses
-	// it under /tmp while the profile lists both). Pinning them to empty makes
-	// the baseline identical with real or fake host temp dirs.
-	// The first t.TempDir call pins testing's single per-test parent, reused
-	// by every later call, so it runs BEFORE the temp variables are blanked:
-	// on Windows an empty TMP/TEMP makes os.TempDir return a rooted path
-	// without a drive letter (relative to the current drive), and every later
-	// temp dir would inherit it. The product absolutizes profile roots
-	// (filepath.Abs/EvalSymlinks), prepending the current drive, while
-	// replacePathToken below would only know the driveless form — the golden
-	// would see "D:$WORKSPACE". The product still runs after the blanking, so
-	// it keeps seeing empty temp variables.
 	emptyHome := t.TempDir()
 	t.Setenv("TMPDIR", "")
 	t.Setenv("TEMP", "")
@@ -578,8 +540,6 @@ func normalizeSandboxPolicyGoldenTempRoots(t *testing.T, gotBytes []byte, worksp
 	plan, _ := value.(map[string]any)["plan"].(map[string]any)
 	profile, _ := plan["permissionProfile"].(map[string]any)
 	fileSystem, _ := profile["fileSystem"].(map[string]any)
-	// Resolved the same way the profile builder resolves its candidates, on
-	// every platform: the Windows backend carries the credential baseline too.
 	credentialHome := emptyHome
 	if resolved, err := filepath.EvalSymlinks(emptyHome); err == nil {
 		credentialHome = resolved
@@ -592,12 +552,6 @@ func normalizeSandboxPolicyGoldenTempRoots(t *testing.T, gotBytes []byte, worksp
 	return append(normalized, '\n')
 }
 
-// normalizeSandboxPolicyFileSystem applies the golden-only normalization to a
-// decoded permissionProfile.fileSystem map: assert the credential baseline
-// content, drop the machine-specific credential fields, drop temp roots, and
-// tokenize drive roots. It takes tempRoots and the resolved credential home
-// explicitly so the no-temp-roots case (blanked TEMP/TMP on Windows) is
-// exercised directly instead of being skipped.
 func normalizeSandboxPolicyFileSystem(t *testing.T, fileSystem map[string]any, tempRoots map[string]struct{}, credentialHome string) {
 	t.Helper()
 	wantDenyRead := []string(nil)
@@ -607,10 +561,6 @@ func normalizeSandboxPolicyFileSystem(t *testing.T, fileSystem map[string]any, t
 			filepath.Join(credentialHome, ".gnupg"),
 			filepath.Join(credentialHome, ".aws"),
 			filepath.Join(credentialHome, ".azure"),
-			// git's cleartext credential stores, in both the home and XDG
-			// layouts (#816). Listed here so the exported policy JSON is what
-			// catches a regression: this baseline is the contract a user reads
-			// with `qg sandbox policy --json`.
 			filepath.Join(credentialHome, ".git-credentials"),
 			filepath.Join(credentialHome, ".config", "git", "credentials"),
 			filepath.Join(credentialHome, ".npmrc"),
@@ -653,11 +603,6 @@ func normalizeSandboxPolicyFileSystem(t *testing.T, fileSystem map[string]any, t
 	fileSystem["writeRoots"] = filterJSONWriteRoots(fileSystem["writeRoots"], tempRoots)
 }
 
-// normalizeGoldenDriveRoots keeps the policy golden deterministic across
-// machines: every mounted drive root (C:\\, D:\\, ...) — and the fallback
-// current-drive root ("\\") where no drives are visible — becomes one shared
-// $DRIVE token, deduplicated. The golden pins the shape (drive roots are
-// listed), while the VM-only policy test pins the all-drives coverage.
 func normalizeGoldenDriveRoots(value any) any {
 	roots, ok := value.([]any)
 	if !ok {
@@ -767,10 +712,6 @@ func jsonValuesEqual(t *testing.T, wantBytes []byte, gotBytes []byte) bool {
 func normalizePortableJSONRootString(value *any) {
 	switch current := (*value).(type) {
 	case string:
-		// Normalize OS-specific path separators so the shared golden file
-		// matches on both Unix (slash) and Windows (backslash) runners.
-		// readOnlySubpaths carve-outs are built with filepath.Join, which
-		// renders as backslash paths on Windows.
 		if current != "" {
 			*value = strings.ReplaceAll(current, `\`, "/")
 		}
@@ -1107,12 +1048,10 @@ func TestApplyConfiguredSandboxPolicyDiagnosticsFlags(t *testing.T) {
 		t.Fatalf("precondition: diagnostic flags must default off")
 	}
 
-	// Omitted keys leave the (off) defaults untouched.
 	if got := applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), config.SandboxConfig{}); got.BlockUnixSockets || got.MonitorDenials {
 		t.Fatalf("empty config must not enable diagnostic flags: %#v", got)
 	}
 
-	// The flags opt in.
 	got := applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), config.SandboxConfig{
 		BlockUnixSockets: true,
 		MonitorDenials:   true,
@@ -1157,7 +1096,6 @@ func TestApplyConfiguredSandboxPolicyEnabledFalseDisables(t *testing.T) {
 	if got := applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), config.SandboxConfig{Enabled: &disabled}); got.Mode != sandbox.ModeDisabled {
 		t.Fatalf("enabled:false must yield ModeDisabled, got %q", got.Mode)
 	}
-	// Omitted (nil) and explicit true keep the default enforcing mode.
 	if got := applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), config.SandboxConfig{}); got.Mode == sandbox.ModeDisabled {
 		t.Fatal("omitted enabled must not disable the sandbox")
 	}
@@ -1167,9 +1105,6 @@ func TestApplyConfiguredSandboxPolicyEnabledFalseDisables(t *testing.T) {
 	}
 }
 
-// TestNormalizeGoldenDriveRootsDedupsMultipleDrives pins the multi-drive
-// contract: any number of mounted roots collapses into one $DRIVE token, so
-// the golden stays deterministic whether the runner sees one drive or five.
 func TestNormalizeGoldenDriveRootsDedupsMultipleDrives(t *testing.T) {
 	got := normalizeGoldenDriveRoots([]any{`C:\`, `D:\`, `Z:\`, "$WORKSPACE"})
 	want := []any{"$DRIVE", "$WORKSPACE"}
@@ -1184,16 +1119,7 @@ func TestNormalizeGoldenDriveRootsDedupsMultipleDrives(t *testing.T) {
 	}
 }
 
-// TestNormalizeSandboxPolicyFileSystemWithoutTempRoots replays the Windows CI
-// shape on any host: multiple drive roots plus absolute credential paths, and
-// no temp roots at all (blanked TEMP/TMP on Windows leave the scope with only
-// the workspace, which used to skip normalization entirely). The credential
-// content is asserted, the machine-specific fields are dropped, and every
-// drive root collapses into one $DRIVE token.
 func TestNormalizeSandboxPolicyFileSystemWithoutTempRoots(t *testing.T) {
-	// Windows-shaped inputs spelled the way the profile builder spells them on
-	// the failing host; the join below renders backslashes there and slashes
-	// here, exactly like both sides of the integration assertion do.
 	home := `C:\Users\runneradmin`
 	fileSystem := map[string]any{
 		"kind":      "restricted",

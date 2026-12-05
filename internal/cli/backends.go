@@ -125,8 +125,6 @@ func backendLifecycleSnapshot(deps appDeps) (qgcommands.BackendLifecycleSnapshot
 		return qgcommands.BackendLifecycleSnapshot{}, fmt.Errorf("não foi possível resolver a pasta de trabalho: %w", err)
 	}
 
-	// Reporting/enumeration only, never spawns a server, so it is left ungated
-	// (excludeProject=false) to mirror the doctor/status hooks and plugins reports.
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
 		return qgcommands.BackendLifecycleSnapshot{}, err
@@ -154,8 +152,6 @@ func backendDoctorReport(deps appDeps) (qgcommands.BackendDoctorReport, error) {
 		return qgcommands.BackendDoctorReport{}, fmt.Errorf("não foi possível resolver a pasta de trabalho: %w", err)
 	}
 
-	// Reporting/enumeration only, never spawns a server, so it is left ungated
-	// (excludeProject=false) to mirror the doctor/status hooks and plugins reports.
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
 		return qgcommands.BackendDoctorReport{}, err
@@ -243,8 +239,6 @@ func formatBackendDoctorReport(report qgcommands.BackendDoctorReport) string {
 	return strings.Join(lines, "\n")
 }
 
-// backendDoctorStatusDisplay maps a machine status to its human label. The
-// JSON report keeps the raw values; only the text rendering translates.
 func backendDoctorStatusDisplay(status qgcommands.BackendDoctorStatus) string {
 	switch status {
 	case qgcommands.BackendDoctorStatusPass:

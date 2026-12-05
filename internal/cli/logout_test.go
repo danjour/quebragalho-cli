@@ -13,8 +13,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 )
 
-// logoutEnv isolates every credential location in a temp dir and returns deps
-// whose config path is the one the credential store lives beside.
 func logoutEnv(t *testing.T) (appDeps, string) {
 	t.Helper()
 	withAuthStore(t)
@@ -25,8 +23,6 @@ func logoutEnv(t *testing.T) (appDeps, string) {
 	return fillAppDeps(appDeps{userConfigPath: func() (string, error) { return configPath, nil }}), configPath
 }
 
-// credentialStore is the store logout, save and the runtime share: the one
-// beside the config file.
 func credentialStore(t *testing.T, configPath string) *credstore.Store {
 	t.Helper()
 	store, err := config.ProviderKeyStoreAt(filepath.Dir(configPath))
@@ -36,8 +32,6 @@ func credentialStore(t *testing.T, configPath string) *credstore.Store {
 	return store
 }
 
-// seedQGCredentials stores every kind of QG credential: vault key, marker,
-// inline key and an OAuth token.
 func seedQGCredentials(t *testing.T, configPath string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
@@ -149,7 +143,6 @@ func TestAuthLogoutQGUsesSharedCore(t *testing.T) {
 	assertQGCredentialsGone(t, configPath)
 }
 
-// Legacy consumers of `auth logout qg --json` read "provider" and "removed".
 func TestAuthLogoutQGJSONKeepsLegacyFields(t *testing.T) {
 	deps, configPath := logoutEnv(t)
 	seedQGCredentials(t, configPath)
@@ -173,8 +166,6 @@ func TestLogoutIgnoresWhitespaceOnlyEnvKey(t *testing.T) {
 	}
 }
 
-// Without a config path the store cannot be located, so logout must fail
-// before touching any credential rather than half-delete.
 func TestLogoutSurfacesConfigPathErrorAndDeletesNothing(t *testing.T) {
 	deps, configPath := logoutEnv(t)
 	seedQGCredentials(t, configPath)
@@ -195,11 +186,9 @@ func TestLogoutSurfacesConfigPathErrorAndDeletesNothing(t *testing.T) {
 	}
 }
 
-// A config that parses but fails validation must never stop credential removal.
 func TestLogoutWorksWithSemanticallyInvalidConfig(t *testing.T) {
 	deps, configPath := logoutEnv(t)
 	seedQGCredentials(t, configPath)
-	// The active custom provider has no model, which the resolver rejects.
 	cfg := `{"activeProvider":"custom","providers":[` +
 		`{"name":"custom","providerKind":"openai-compatible","baseUrl":"https://example.test/v1"},` +
 		`{"name":"qg","catalogId":"qg","apiKey":"sk-inline","apiKeyStored":true}]}`
@@ -216,8 +205,6 @@ func TestLogoutWorksWithSemanticallyInvalidConfig(t *testing.T) {
 	assertQGCredentialsGone(t, configPath)
 }
 
-// Unparseable JSON cannot be edited, so logout aborts with the error and
-// leaves every credential in place.
 func TestLogoutAbortsOnUnparseableConfigAndDeletesNothing(t *testing.T) {
 	deps, configPath := logoutEnv(t)
 	seedQGCredentials(t, configPath)
@@ -236,8 +223,6 @@ func TestLogoutAbortsOnUnparseableConfigAndDeletesNothing(t *testing.T) {
 	}
 }
 
-// The gate treats any profile named or cataloged "qg" as the QG login, so
-// logout must clear it too, or onboarding would never reopen.
 func TestLogoutClearsEveryQGProfileAndReopensOnboarding(t *testing.T) {
 	deps, configPath := logoutEnv(t)
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {

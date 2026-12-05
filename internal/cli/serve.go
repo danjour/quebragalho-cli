@@ -20,9 +20,6 @@ type serveOptions struct {
 	allowUnsafeTools bool
 }
 
-// serveRootsScope is a PathScope used only for MCP serve: the workspace root
-// plus optional --add-dir roots, without the sandbox temp write roots that
-// would otherwise pollute resources/list.
 type serveRootsScope []string
 
 func (s serveRootsScope) Roots() []string {
@@ -86,8 +83,6 @@ func newServeRegistry(workspaceRoot string, scope tools.PathScope, allowUnsafeTo
 	return registry
 }
 
-// buildServeScope returns nil when there are no extra roots (workspace-only),
-// otherwise a PathScope listing the workspace first followed by each --add-dir.
 func buildServeScope(workspaceRoot string, addDirs []string) (tools.PathScope, error) {
 	if len(addDirs) == 0 {
 		return nil, nil
@@ -98,9 +93,6 @@ func buildServeScope(workspaceRoot string, addDirs []string) (tools.PathScope, e
 		workspaceRoot = abs
 	}
 
-	// Keep lexical absolute paths in roots so path checks stay aligned with the
-	// un-evaluated WorkspaceRoot used when Scope is nil. Symlink-resolved forms
-	// are only keys for duplicate detection.
 	workspaceResolved := workspaceRoot
 	if resolved, err := filepath.EvalSymlinks(workspaceRoot); err == nil {
 		workspaceResolved = resolved

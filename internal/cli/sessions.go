@@ -374,9 +374,6 @@ func runSessionsRewind(store *sessions.Store, sessionID string, options sessionC
 	if workspaceRoot == "" {
 		return writeExecUsageError(stderr, "a sessão não tem pasta de trabalho registrada (cwd); não é possível restaurar os arquivos")
 	}
-	// Honor --exclude-target: ApplyRewind keeps events THROUGH the given sequence,
-	// so when the target event itself must be dropped (KeepTarget=false), apply
-	// through the sequence BEFORE it — matching what rewind-plan reports.
 	keepThrough := plan.TargetSequence
 	if !plan.KeepTarget {
 		keepThrough = plan.TargetSequence - 1
@@ -429,9 +426,6 @@ func writeSessionCommandError(stderr io.Writer, err error) int {
 	return writeAppError(stderr, message, exitCrash)
 }
 
-// formatSessionCommandError presents store "not found"/"invalid id" failures
-// in pt-BR. Routing above still matches the original English strings, and ids
-// pass through untouched.
 func formatSessionCommandError(message string) string {
 	if rest, ok := strings.CutPrefix(message, "QG session not found: "); ok {
 		return "Sessão QG não encontrada: " + rest

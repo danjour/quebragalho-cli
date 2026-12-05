@@ -31,10 +31,6 @@ seu editor para "qg acp".`
 
 var acpSignalContext = signalContext
 
-// runACP serves ACP over stdio so an editor can drive QG's agent core. It
-// speaks JSON-RPC 2.0 (newline-delimited JSON) on stdin/stdout; stderr stays free
-// for human-readable diagnostics. The session lifecycle maps onto QG's own
-// session store, and provider/model/keys remain owned by QG.
 func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	for _, arg := range args {
 		switch arg {
@@ -46,17 +42,12 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		}
 	}
 
-	// The process's own stdin belongs exclusively to this Conn for the life of
-	// the command, so cancellation may close it to interrupt an idle read.
 	conn := acp.NewOwnedConn(deps.stdin, stdout)
 	acp.NewAgent(conn, acp.Deps{
 		ResolveConfig: deps.resolveConfig,
 		DiscoverModels: func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 			return defaultDiscoverProviderModels(ctx, discoveryCredentialProfile(profile))
 		},
-		// deps.newProvider is wrapped in fillAppDeps to apply the stored API key,
-		// so ACP is authenticated for apiKeyStored profiles like every other
-		// surface — no ACP-specific credential handling needed.
 		NewProvider: deps.newProvider,
 		RunAgent:    agent.Run,
 		BuildWorkspace: func(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode) (*acp.Workspace, error) {
@@ -75,11 +66,6 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 	return exitSuccess
 }
 
-// buildACPWorkspace matches exec's registry construction for one ACP turn. MCP
-// servers use the same sandbox-prepared execution runner, project configuration is
-// gated by the validated workspace's trust state, and their runtime is released
-// when acp.Agent completes the turn. ACP deliberately stays at low autonomy: an
-// editor connection never upgrades MCP permissions beyond an interactive prompt.
 func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode, deps appDeps) (*acp.Workspace, error) {
 	scope, err := sandbox.NewScope(workspaceRoot, resolved.Sandbox.AdditionalWriteRoots)
 	if err != nil {
@@ -91,8 +77,6 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	}
 	registry := newCoreRegistryScoped(workspaceRoot, scope)
 
-	// Same background media setup as the TUI: workspace creation never waits
-	// for the gateway. See startMediaSetup and agent.MediaCatalog.
 	mediaCatalog := agent.NewMediaCatalog()
 	startMediaSetup(ctx, resolved.Provider, workspaceRoot, registry, mediaCatalog)
 	if videoTool := setupVideoTool(resolved.Provider, workspaceRoot, nil); videoTool != nil {
@@ -105,15 +89,11 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 		MediaCatalog:   mediaCatalog,
 	}
 	if mode != agent.PermissionModePlan {
-		// MCP stdio servers are subprocesses. Passing the engine to their runner
-		// keeps them inside the exact sandbox / lifecycle path used by qg exec.
 		runtime, trustSkip, err := registerMCPToolsForWorkspaceWithOptions(
 			ctx, workspaceRoot, registry, deps, mcp.AutonomyLow, workspaceRoot,
 			mcp.RegisterOptions{Execution: execution.NewRunner(engine), AdvertiseInAuto: true},
 		)
 		if err != nil {
-			// RegisterTools may have connected an earlier server before reporting a
-			// later failure, so do not orphan a partial runtime on this error path.
 			if runtime != nil {
 				_ = runtime.Close()
 			}
@@ -124,8 +104,6 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 		workspace.RefreshMCP = mcpBetweenTurns(runtime)
 	}
 	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	// MCP tools are deferred-eligible. Register their loader only after every
-	// ACP-visible tool is present, using the same mode the agent receives.
 	registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, mode, nil, nil)
 	return workspace, nil
 }
@@ -155,10 +133,6 @@ func acpMCPSetupNotices(skip trustSkip, runtime mcpToolRuntime) []string {
 	return notices
 }
 
-// acpWorkspaceRootResolver validates a client-supplied cwd into a confinement
-// root. It reuses exec's resolveWorkspaceRoot (abs+clean, must be an existing
-// dir) and additionally rejects the filesystem root and the home directory — an
-// editor must not be able to point QG's file/shell tools at the whole disk.
 func acpWorkspaceRootResolver(deps appDeps) func(string) (string, error) {
 	return func(cwd string) (string, error) {
 		root, err := resolveWorkspaceRoot(cwd, deps)

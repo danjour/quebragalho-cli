@@ -11,7 +11,7 @@ import (
 
 func TestSetupRequiredRecognizesOAuthLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tok.json")
-	t.Setenv("QG_OAUTH_STORAGE", "file") // an inherited "keyring" would ignore the temp path and hit the OS keychain
+	t.Setenv("QG_OAUTH_STORAGE", "file")
 	t.Setenv("QG_OAUTH_TOKENS_PATH", path)
 	store, err := oauth.NewStore(oauth.StoreOptions{FilePath: path})
 	if err != nil {
@@ -21,14 +21,11 @@ func TestSetupRequiredRecognizesOAuthLogin(t *testing.T) {
 		t.Fatalf("seed token: %v", err)
 	}
 
-	// qg has no inline key (env-only) but IS logged in via OAuth → no setup.
 	loggedIn := config.ResolvedConfig{Provider: config.ProviderProfile{Name: "qg", CatalogID: "qg", APIKeyEnv: "QUEBRAGALHO_API_KEY"}}
 	if setupRequired(loggedIn) {
 		t.Fatal("a provider with a stored OAuth login must not require onboarding")
 	}
 
-	// Drop the login: the same keyless profile with NO stored token still
-	// requires setup.
 	if _, err := store.Delete(oauth.ProviderKey("qg")); err != nil {
 		t.Fatalf("delete token: %v", err)
 	}

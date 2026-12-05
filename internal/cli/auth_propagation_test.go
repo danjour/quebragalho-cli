@@ -13,12 +13,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
-// seedStoredProviderKey writes key into a credential store rooted beside the
-// returned config path, and returns deps fields wired at that path — the same
-// layout applyStoredProviderKey resolves through in production.
 func seedStoredProviderKey(t *testing.T, providerName, key string) (userConfigPath string) {
 	t.Helper()
-	t.Setenv("QG_CRED_STORAGE", "encrypted-file") // never touch the real OS keychain in tests
+	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()
 	store, err := config.ProviderKeyStoreAt(dir)
 	if err != nil {
@@ -30,8 +27,6 @@ func seedStoredProviderKey(t *testing.T, providerName, key string) (userConfigPa
 	return filepath.Join(dir, "config.json")
 }
 
-// applyStoredProviderKeyAt must fill APIKey from the credential store for an
-// apiKeyStored profile — the single central helper the newProvider wrapper uses.
 func TestApplyStoredProviderKeyAtFillsFromCredstore(t *testing.T) {
 	configPath := seedStoredProviderKey(t, "echo", "sk-stored-test")
 	ucp := func() (string, error) { return configPath, nil }
@@ -41,19 +36,12 @@ func TestApplyStoredProviderKeyAtFillsFromCredstore(t *testing.T) {
 		t.Fatalf("APIKey = %q, want the stored key", stored.APIKey)
 	}
 
-	// A profile that did NOT opt into stored-key auth must be left unchanged —
-	// a stale store entry must not silently reactivate credentials.
 	plain := applyStoredProviderKeyAt(config.ProviderProfile{Name: "echo"}, ucp)
 	if plain.APIKey != "" {
 		t.Fatalf("non-stored profile APIKey = %q, want empty", plain.APIKey)
 	}
 }
 
-// fillAppDeps wraps newProvider so EVERY surface that builds a runtime provider
-// (buildProvider, the ACP builder — which is just deps.newProvider — and exec's
-// escalation switcher) gets the stored key applied. Passing the raw resolved
-// profile previously sent unauthenticated requests for apiKeyStored profiles,
-// the default onboarding outcome. Testing the wrap covers all those surfaces.
 func TestFillAppDepsWrapsNewProviderWithStoredKey(t *testing.T) {
 	configPath := seedStoredProviderKey(t, "echo", "sk-stored-wrap")
 
@@ -62,7 +50,7 @@ func TestFillAppDepsWrapsNewProviderWithStoredKey(t *testing.T) {
 		userConfigPath: func() (string, error) { return configPath, nil },
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			captured = profile
-			return nil, nil // only the captured profile matters here
+			return nil, nil
 		},
 	})
 
@@ -74,12 +62,6 @@ func TestFillAppDepsWrapsNewProviderWithStoredKey(t *testing.T) {
 	}
 }
 
-// fillAppDeps also wraps probeProviderHealth, the code path qg providers
-// check --connectivity, qg doctor --connectivity, and the TUI doctor panel
-// all go through. Passing the raw resolved profile previously sent an
-// unauthenticated (keyless) health probe for apiKeyStored profiles, same
-// regression class as TestFillAppDepsWrapsNewProviderWithStoredKey but for
-// health checks instead of the runtime provider build.
 func TestFillAppDepsWrapsProbeProviderHealthWithStoredKey(t *testing.T) {
 	configPath := seedStoredProviderKey(t, "echo", "sk-stored-health")
 
@@ -100,16 +82,8 @@ func TestFillAppDepsWrapsProbeProviderHealthWithStoredKey(t *testing.T) {
 	}
 }
 
-// buildProvider (the TUI/exec STARTUP construction site) must export
-// QG_PROVIDER so children spawned at any point in the run are pinned to the
-// parent's provider from launch — not only after an in-session switch. Without
-// this, a provider switch persisted by another qg process mid-session moves
-// new children onto a different provider (and credentials) than the parent.
 func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "stale-from-elsewhere")
-	// The exporter is injected (defaultAppDeps wires config.SetActiveProviderEnv;
-	// fillAppDeps deliberately leaves it nil so ordinary tests never mutate the
-	// process env). Inject the real one here to assert the actual env effect.
 	deps := appDeps{
 		exportActiveProvider: config.SetActiveProviderEnv,
 		newProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
@@ -125,8 +99,6 @@ func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 		t.Fatalf("%s = %q after startup build, want %q (children would spawn on the stale provider)", config.ActiveProviderEnv, got, "pinned")
 	}
 
-	// A FAILED build must not move the pin: the process never committed to the
-	// new provider, so children must keep resolving whatever was in effect.
 	t.Setenv(config.ActiveProviderEnv, "still-current")
 	failing := appDeps{
 		exportActiveProvider: config.SetActiveProviderEnv,
@@ -141,7 +113,6 @@ func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 		t.Fatalf("%s = %q after failed build, want it untouched", config.ActiveProviderEnv, got)
 	}
 
-	// No provider profile at all → no provider, no pin change.
 	if _, err := buildProvider(config.ResolvedConfig{}, deps); err != nil {
 		t.Fatalf("buildProvider(empty): %v", err)
 	}
@@ -150,11 +121,6 @@ func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 	}
 }
 
-// A mid-run --allow-escalation model switch previously rebuilt the provider
-// from the PURE resolved profile (the stored key lives only in buildProvider's
-// local copy), so the escalated provider was keyless and the next completion
-// call 401'd mid-run. Every profile handed to newProvider on this path must
-// carry the stored key.
 func TestRunExecEscalationSwitchKeepsStoredKey(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
@@ -185,7 +151,7 @@ func TestRunExecEscalationSwitchKeepsStoredKey(t *testing.T) {
 			cfg := execResolvedConfig()
 			cfg.Provider.ProviderKind = config.ProviderKindAnthropic
 			cfg.Provider.Model = model
-			cfg.Provider.APIKeyStored = true // key lives ONLY in the credstore
+			cfg.Provider.APIKeyStored = true
 			cfg.MaxTurns = 3
 			return cfg, nil
 		},

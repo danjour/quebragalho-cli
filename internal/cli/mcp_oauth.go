@@ -45,9 +45,6 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return exitSuccess
 	}
 	if opts.json {
-		// login is an interactive flow (prints a URL, waits for the callback); a
-		// machine-readable mode would be misleading, so reject it rather than
-		// accepting the flag and ignoring it.
 		return writeExecUsageError(stderr, "qg mcp oauth login does not support --json")
 	}
 	if len(positional) != 1 {
@@ -57,9 +54,6 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 
 	server, skip, err := resolveOAuthServer(deps, serverName)
 	if err != nil {
-		// When the named server was dropped because the workspace is untrusted, explain
-		// that with the same one-line notice the other trust-gated MCP paths emit, so a
-		// gated project OAuth server reads as "run qg trust", not a bare miss.
 		emitTrustNotice(stderr, skip)
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
@@ -69,8 +63,6 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 
-	// The opener prints the authorization URL so headless environments can copy
-	// it into a browser. The URL carries no token material.
 	opener := func(authURL string) error {
 		_, err := fmt.Fprintf(stdout, "Abra esta URL no navegador para autorizar %s:\n\n  %s\n\nAguardando a confirmação da autorização...\n", serverName, authURL)
 		return err
@@ -168,10 +160,6 @@ func runMCPOAuthStatus(args []string, stdout io.Writer, stderr io.Writer, deps a
 	}
 
 	if options.json {
-		// TokenStatus is redaction-safe by construction: it carries presence and
-		// expiry metadata but never the access or refresh token, so it is emitted
-		// directly. Routing time.Time through reflective redaction would mangle the
-		// expiry timestamp.
 		payload := struct {
 			Tokens []mcp.TokenStatus `json:"tokens"`
 		}{Tokens: statuses}
@@ -196,17 +184,6 @@ func filterTokenStatuses(statuses []mcp.TokenStatus, serverName string) []mcp.To
 	return filtered
 }
 
-// resolveOAuthServer loads the workspace MCP config and returns the named server
-// after verifying it declares OAuth authentication. It also returns a trustSkip so the
-// caller can emit the workspace-trust notice when a project server was dropped.
-//
-// Login is gated behind workspace trust (fail-closed) like the stdio spawn paths: it
-// loads a project-scoped MCP server and drives its OAuth flow (endpoint discovery,
-// dynamic client registration, code exchange, token persist) against the server's
-// configured URL. That is a project-scoped server being activated and contacted, so an
-// untrusted clone's ./.qg/config.json OAuth server must be dropped rather than loaded —
-// leaving it ungated would let a cloned repo initiate outbound OAuth I/O and persist a
-// token. There is no --worktree reassignment on this command path, so trustRoot == cwd.
 func resolveOAuthServer(deps appDeps, serverName string) (mcp.Server, trustSkip, error) {
 	if err := mcp.ValidateServerName(serverName); err != nil {
 		return mcp.Server{}, trustSkip{}, err

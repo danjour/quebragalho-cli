@@ -16,38 +16,23 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 )
 
-// errUpdateStartupNoWrapper is reported when an npm install is requested
-// without the wrapper handoff file, so there is nowhere to deliver it.
 var errUpdateStartupNoWrapper = errors.New("instalação npm indisponível fora do wrapper")
 
-// startupCheckTimeout bounds the opening update check: DNS, connect, and read
-// share this single budget, so a slow network delays opening by at most this.
 const startupCheckTimeout = 1500 * time.Millisecond
 
-// updateStartupDeps wires the interactive startup update check. Tests inject
-// fakes; the app passes the real providers.
 type updateStartupDeps struct {
 	currentVersion string
-	// installMethod overrides detection ("" detects from the executable).
-	installMethod update.InstallMethod
-	// stdinIsTTY gates the prompt: it only ever shows on a real terminal.
-	stdinIsTTY bool
-	env        func(string) string
-	now        func() time.Time
-	// stateFile overrides the stored-state location ("" resolves it).
-	stateFile string
-	// checkTimeout bounds the opening network check (0 selects
-	// startupCheckTimeout).
-	checkTimeout time.Duration
-	args         []string
-	// runPrompt shows the startup screen; nil proceeds without asking.
-	runPrompt func(ctx context.Context, current, latest, changelogURL string, openURL func(string) error, install func(ctx context.Context) error) (tui.UpdateChoice, error)
-	openURL   func(url string) error
-	// applyUpdate installs the new standalone binary, returning its path.
-	applyUpdate func(ctx context.Context) (string, error)
-	// relaunch replaces the process with the new binary (Unix) or runs it and
-	// reports its exit code (Windows).
-	relaunch func(newBinary string, args []string, env []string) (int, error)
+	installMethod  update.InstallMethod
+	stdinIsTTY     bool
+	env            func(string) string
+	now            func() time.Time
+	stateFile      string
+	checkTimeout   time.Duration
+	args           []string
+	runPrompt      func(ctx context.Context, current, latest, changelogURL string, openURL func(string) error, install func(ctx context.Context) error) (tui.UpdateChoice, error)
+	openURL        func(url string) error
+	applyUpdate    func(ctx context.Context) (string, error)
+	relaunch       func(newBinary string, args []string, env []string) (int, error)
 }
 
 func (deps updateStartupDeps) lookupEnv(key string) string {
@@ -64,14 +49,8 @@ func (deps updateStartupDeps) clock() func() time.Time {
 	return time.Now
 }
 
-// runUpdateStartup implements the interactive startup update step: when the
-// stored check is stale it refreshes over the network first (bounded by
-// checkTimeout), then offers the new version through the TUI prompt when one
-// is known, installs on choice, and returns whether the TUI should open.
 func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupDeps) (exitCode int, proceed bool) {
 	env := deps.lookupEnv
-	// QG_UPDATE_JUST_INSTALLED is a one-shot handoff: consume it here so it
-	// never leaks into child processes of this session.
 	justInstalled := strings.TrimSpace(env("QG_UPDATE_JUST_INSTALLED"))
 	_ = os.Unsetenv("QG_UPDATE_JUST_INSTALLED")
 	if !deps.stdinIsTTY {
@@ -106,11 +85,6 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 		stateFile = resolved
 	}
 	state := updatenotice.Load(stateFile)
-	// A stale stored check would hide a release until the next opening: refresh
-	// now when due, waiting at most checkTimeout for the whole round trip (the
-	// update package's own 5s timeout never gets to fire first). A failed check
-	// records nothing, so the stored LastCheck stays stale and the TUI still
-	// refreshes in the background right after opening.
 	if updatenotice.Due(config, state) {
 		timeout := deps.checkTimeout
 		if timeout <= 0 {
@@ -119,8 +93,6 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 		checkCtx, cancel := context.WithTimeout(ctx, timeout)
 		refreshed := updatenotice.Refresh(checkCtx, config, updatenotice.State{})
 		cancel()
-		// Refresh always stamps LastCheck but only sets LatestVersion on a
-		// successful check, so a non-empty version is the success signal.
 		if refreshed.LatestVersion != "" {
 			_ = updatenotice.RecordCheck(stateFile, refreshed)
 			state.LastCheck = refreshed.LastCheck
@@ -165,7 +137,6 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 		return 0, false
 	case tui.UpdateInstall:
 		if handoffPath != "" {
-			// The wrapper reinstalls and reopens; this process just exits.
 			return 0, false
 		}
 		if installedBinary == "" {
@@ -181,7 +152,7 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 		return code, false
 	case tui.UpdateInstallFailed:
 		return 0, true
-	default: // UpdateSkip: the only choice that records a refusal.
+	default:
 		_ = updatenotice.Update(stateFile, func(s *updatenotice.State) {
 			s.SkippedVersion = version
 		})
@@ -189,8 +160,6 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 	}
 }
 
-// updateStartupArgs returns the original command line minus argv[0] so the
-// relaunched binary inherits the same invocation.
 func updateStartupArgs(deps updateStartupDeps) []string {
 	args := deps.args
 	if len(args) == 0 {
@@ -202,8 +171,6 @@ func updateStartupArgs(deps updateStartupDeps) []string {
 	return append([]string{}, args[1:]...)
 }
 
-// detectUpdateInstallMethod reports how this binary was installed for the
-// update check, defaulting to standalone when the executable is unknown.
 func detectUpdateInstallMethod() update.InstallMethod {
 	executable, err := os.Executable()
 	if err != nil {
@@ -212,9 +179,6 @@ func detectUpdateInstallMethod() update.InstallMethod {
 	return update.DetectInstallMethod(executable)
 }
 
-// buildUpdateNoticeOptions wires the footer notice check: same install-method
-// detection and npm endpoint as the startup screen. A state-path failure
-// disables the notice instead of breaking startup.
 func buildUpdateNoticeOptions(env func(string) string) (*updatenotice.Config, string) {
 	if env == nil {
 		env = os.Getenv
@@ -231,10 +195,6 @@ func buildUpdateNoticeOptions(env func(string) string) (*updatenotice.Config, st
 		NpmEndpoint:    strings.TrimSpace(env("QG_UPDATE_NPM_ENDPOINT")),
 	}, stateFile
 }
-
-// writeUpdateInstallFailure prints the one-line relaunch failure and keeps
-// the current version open. Install failures surface inside the prompt
-// itself; this path only covers a relaunch that breaks after a good install.
 
 func writeUpdateInstallFailure(stderr io.Writer, err error) int {
 	reason := strings.Join(strings.Fields(err.Error()), " ")

@@ -25,7 +25,6 @@ func TestSplitLeadingRootFlagsAbsorbsResumeID(t *testing.T) {
 	if _, _, err := splitLeadingRootFlags([]string{"--continue", "--theme", "auto", "bogus!!!"}); err == nil {
 		t.Fatal("expected an invalid-id error")
 	}
-	// A subcommand is never swallowed as an id.
 	flags, rest, err = splitLeadingRootFlags([]string{"--continue", "exec"})
 	if err != nil {
 		t.Fatalf("err = %v", err)
@@ -189,7 +188,6 @@ func TestRunContinueUnsafeTakesTrailingID(t *testing.T) {
 		_ = launchedAny
 		return launched, code, stderr.String()
 	}
-	// id after --dangerously-skip-permissions belongs to --continue.
 	launched, code, _ := stub(t, []string{"--continue", "--dangerously-skip-permissions", "sess_ok_1"})
 	if code != 0 {
 		t.Fatalf("exit = %d", code)
@@ -197,7 +195,6 @@ func TestRunContinueUnsafeTakesTrailingID(t *testing.T) {
 	if launched.ResumeSessionID != "sess_ok_1" {
 		t.Fatalf("ResumeSessionID = %q", launched.ResumeSessionID)
 	}
-	// A non-id trailing token keeps the loud stray-arg error.
 	_, code, errText := stub(t, []string{"--continue", "--dangerously-skip-permissions", "fix bug"})
 	if code == 0 || !strings.Contains(errText, "takes no prompt or subcommand") {
 		t.Fatalf("exit = %d, stderr = %q", code, errText)

@@ -382,8 +382,6 @@ func TestRunExecModeRoutesModelThroughRegistry(t *testing.T) {
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	// "smart" maps to muse-spark-1.3-contributor; the mode's model must be routed through
-	// the registry (Resolve) so the canonical id reaches the overrides.
 	exitCode := runWithDeps([]string{"exec", "--mode", "smart", "hi"}, &stdout, &stderr, appDeps{
 		getwd: func() (string, error) {
 			return cwd, nil
@@ -425,10 +423,6 @@ func TestRunExecUnknownModeErrors(t *testing.T) {
 }
 
 func TestApplyExecModeLeavesRawModelForSharedResolution(t *testing.T) {
-	// applyExecMode must NOT pre-resolve the mode's model: leaving the raw id/alias
-	// lets the shared --model resolution path resolve it AND surface any deprecation
-	// notice on stderr (the bug was that applyExecMode resolved it and discarded the
-	// notice). The raw alias must be the preset's exact Model value.
 	mode, ok := modelregistry.LookupMode("smart")
 	if !ok {
 		t.Fatal("expected built-in mode smart")
@@ -443,17 +437,10 @@ func TestApplyExecModeLeavesRawModelForSharedResolution(t *testing.T) {
 }
 
 func TestRunExecModeModelSurfacesDeprecationNoticeViaSharedPath(t *testing.T) {
-	// A mode-supplied model must flow through the same resolution path as an
-	// explicit --model, so a deprecated id redirects AND prints a notice. No
-	// built-in mode references a deprecated model, so emulate one by setting the
-	// raw mode model directly through applyExecMode and threading it through the
-	// shared resolver, exactly as runExec does after the reorder.
 	options := execOptions{mode: "smart"}
 	if err := applyExecMode(&options); err != nil {
 		t.Fatalf("applyExecMode returned error: %v", err)
 	}
-	// Sanity: the shared resolver normalizes a registry alias to the canonical
-	// id, which is the path the mode model now feeds into.
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
@@ -468,9 +455,6 @@ func TestRunExecModeModelSurfacesDeprecationNoticeViaSharedPath(t *testing.T) {
 }
 
 func TestRunExecListToolsAppliesModeBeforeListing(t *testing.T) {
-	// applyExecMode now runs before tool-filter validation and the --list-tools
-	// branch, so a --mode preset is expanded for --list-tools. Combining a mode
-	// with --list-tools must still succeed without constructing a provider.
 	cwd := t.TempDir()
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -493,10 +477,6 @@ func TestRunExecListToolsAppliesModeBeforeListing(t *testing.T) {
 }
 
 func TestRunExecModeToolFilterReflectedInListTools(t *testing.T) {
-	// The reorder also means a mode-injected tool filter would be reflected in
-	// --list-tools. No built-in mode ships a tool filter, so drive the equivalent
-	// surface through applyExecMode + formatExecToolList: a filter seeded onto the
-	// options before the listing must narrow the tools the model can see.
 	options := execOptions{enabledTools: []string{"read_file", "grep"}}
 	registry := newCoreRegistry(t.TempDir())
 	list := formatExecToolList(registry, options, agent.PermissionModeAuto)
@@ -518,7 +498,7 @@ func TestResolveExecPermissionModeMember(t *testing.T) {
 		{"", agent.PermissionModeAuto},
 		{"low", agent.PermissionModeAuto},
 		{"medium", agent.PermissionModeAuto},
-		{"member", agent.PermissionModeMemberAuto}, // headless members: write + sandboxed shell
+		{"member", agent.PermissionModeMemberAuto},
 		{"high", agent.PermissionModeUnsafe},
 	}
 	for _, c := range cases {
@@ -535,9 +515,6 @@ func TestResolveExecPermissionModeMember(t *testing.T) {
 	}
 }
 
-// A member-auto headless tool list must include the in-workspace mutators that
-// plain Auto hides, so a swarm member can actually build. Match the tool ENTRY
-// line ("  write_file [") — a bare substring would false-match tool descriptions.
 func TestExecMemberAutoToolListIncludesMutators(t *testing.T) {
 	registry := newCoreRegistry(t.TempDir())
 	const writeEntry = "\n  write_file ["
@@ -546,7 +523,6 @@ func TestExecMemberAutoToolListIncludesMutators(t *testing.T) {
 	if !strings.Contains(member, writeEntry) {
 		t.Fatalf("member-auto tool list must include write_file, got %q", member)
 	}
-	// Plain Auto must still hide it (unchanged behavior — this is the read-only gate).
 	auto := formatExecToolList(registry, execOptions{}, agent.PermissionModeAuto)
 	if strings.Contains(auto, writeEntry) {
 		t.Fatalf("plain Auto must still hide write_file, got %q", auto)
@@ -554,8 +530,6 @@ func TestExecMemberAutoToolListIncludesMutators(t *testing.T) {
 }
 
 func TestRunExecAcceptsLegacyModelProfileFlags(t *testing.T) {
-	// --profile (legacy, inert model profile) is accepted for backward
-	// compatibility and ignored.
 	exitCode, stdout, stderr := runExecWithEcho(t, []string{
 		"exec",
 		"--profile",
@@ -832,8 +806,6 @@ func TestRunExecJSONOutputsNDJSONEvents(t *testing.T) {
 func TestRunExecResolvesCanonicalModelAlias(t *testing.T) {
 	root := t.TempDir()
 
-	// "muse-spark" is a registry alias for the canonical muse-spark id; the
-	// selection boundary should normalize it before the provider sees it.
 	exitCode, stdout, stderr := runExecWithEcho(t, []string{"exec", "--cwd", root, "-m", "muse-spark", "-o", "json", "hi"})
 
 	if exitCode != 0 {
@@ -869,8 +841,6 @@ func TestReasoningEffortNoticeCoercesUnsupportedEffort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
-	// deepseek-v4-pro exposes low/high/max via the name fallback with no declared
-	// default, so xhigh is unsupported and coerces to the first tier (low).
 	notice := reasoningEffortNotice(registry, "deepseek-v4-pro", "xhigh")
 	if !strings.Contains(notice, "not supported") || !strings.Contains(notice, "low") {
 		t.Fatalf("expected coercion notice to first supported tier low, got %q", notice)
@@ -1042,9 +1012,6 @@ func runExecWithEcho(t *testing.T, args []string) (int, string, string) {
 }
 
 func TestExecSessionRecorderWarnsOnRecordingFailure(t *testing.T) {
-	// A latched session-append failure must be surfaced once to stderr so a user
-	// is not misled into believing the session was persisted; a clean recorder
-	// stays silent. Texto humano sai em pt; json/stream-json ficam byte-idênticos.
 	for _, tc := range []struct {
 		name   string
 		format execOutputFormat
@@ -1084,8 +1051,6 @@ func TestExecSessionRecorderWarnsOnRecordingFailure(t *testing.T) {
 	}
 }
 
-// canceledExecProvider fails its first call with context.Canceled, simulating a
-// signal-interrupted run (agent.Run returns the error verbatim).
 type canceledExecProvider struct{}
 
 func (canceledExecProvider) StreamCompletion(context.Context, qgruntime.CompletionRequest) (<-chan qgruntime.StreamEvent, error) {
@@ -1167,10 +1132,6 @@ func jsonEventTypes(events []map[string]any) []string {
 	return types
 }
 
-// runExecWithEffectiveModel runs exec with the echo provider but forces the
-// resolved (effective) model regardless of any --model flag, so tests can
-// exercise behavior that depends on the effective model rather than the
-// override-supplied one.
 func runExecWithEffectiveModel(t *testing.T, effectiveModel string, args []string) (int, string, string) {
 	t.Helper()
 
@@ -1200,13 +1161,7 @@ func runExecWithEffectiveModel(t *testing.T, effectiveModel string, args []strin
 	return exitCode, stdout.String(), stderr.String()
 }
 
-// TestRunExecReasoningEffortNoticeUsesEffectiveModel asserts that
-// --reasoning-effort is validated against the EFFECTIVE (resolved) model even
-// when --model is omitted, so the advisory notice still surfaces.
 func TestRunExecReasoningEffortNoticeUsesEffectiveModel(t *testing.T) {
-	// jev-1.13 is a registry-known non-reasoning model. With no --model the
-	// override model is empty, so the notice must be evaluated against the
-	// effective model resolved by resolveConfig.
 	exitCode, stdout, stderr := runExecWithEffectiveModel(t, "jev-1.13", []string{
 		"exec", "-r", "high", "hi",
 	})
@@ -1222,9 +1177,6 @@ func TestRunExecReasoningEffortNoticeUsesEffectiveModel(t *testing.T) {
 	}
 }
 
-// TestRunExecAutoHighEmitsUnsafeWarning asserts that --auto high (which resolves
-// to PermissionModeUnsafe) surfaces the same unsafe warning as
-// --skip-permissions-unsafe.
 func TestRunExecAutoHighEmitsUnsafeWarning(t *testing.T) {
 	exitCode, stdout, stderr := runExecWithEcho(t, []string{
 		"exec", "--auto", "high", "-o", "json", "hello",
@@ -1246,9 +1198,6 @@ func TestRunExecAutoHighEmitsUnsafeWarning(t *testing.T) {
 	}
 }
 
-// TestRunExecInvalidAutoValidatedWithSkipPermissions asserts that an invalid
-// --auto value is still rejected even when --skip-permissions-unsafe is also
-// passed (the unsafe path must not short-circuit --auto validation).
 func TestRunExecInvalidAutoValidatedWithSkipPermissions(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -1337,18 +1286,8 @@ func TestRunExecRegistersEscalateModelOnlyWithFlag(t *testing.T) {
 	}
 }
 
-// escalatingExecProvider drives an exec run through a mid-run switch without a
-// live model. Each instance tracks how many turns IT served (turns) so a test
-// can assert exactly which provider handled which turn across a switch.
-//
-// escalateOnce controls behavior: when true, the FIRST turn this instance serves
-// emits an escalate_model tool call (later turns answer); when false, every turn
-// emits a final text answer. Pointing escalateOnce at distinct instances lets a
-// test prove the post-switch turn lands on the SECOND (escalated) provider.
 type escalatingExecProvider struct {
-	// turns counts how many StreamCompletion calls THIS instance handled.
-	turns int
-	// escalateOnce makes this instance's first served turn request an escalation.
+	turns        int
 	escalateOnce bool
 }
 
@@ -1376,13 +1315,6 @@ func TestRunExecWiresModelSwitcherUnderFlag(t *testing.T) {
 	cwd := t.TempDir()
 
 	var providerModels []string
-	// Each newProvider build returns a DISTINCT provider instance with its OWN
-	// turn counter, mirroring the agent-layer firstProvider/secondProvider split.
-	// The first build (escalation source) must handle exactly the escalation turn;
-	// the second build (escalation target) must handle exactly the post-switch
-	// answer turn. Sharing a single counter would hide a dropped `provider =
-	// newProvider` in loop.go — here it is mutation-proven by the per-instance
-	// turn assertions below.
 	var builtProviders []*escalatingExecProvider
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -1396,16 +1328,12 @@ func TestRunExecWiresModelSwitcherUnderFlag(t *testing.T) {
 				model = overrides.Provider.Model
 			}
 			cfg := execResolvedConfig()
-			// The escalation chain (deepseek flash -> pro) runs on the base
-			// openai-compatible transport the fixture already declares.
 			cfg.Provider.Model = model
 			cfg.MaxTurns = 3
 			return cfg, nil
 		},
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			providerModels = append(providerModels, profile.Model)
-			// First build escalates; every later build answers. Each instance owns
-			// its turn counter so we can assert exactly-one-turn per provider.
 			provider := &escalatingExecProvider{escalateOnce: len(builtProviders) == 0}
 			builtProviders = append(builtProviders, provider)
 			return provider, nil
@@ -1414,7 +1342,6 @@ func TestRunExecWiresModelSwitcherUnderFlag(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("exitCode = %d stdout=%s stderr=%s", exitCode, stdout.String(), stderr.String())
 	}
-	// Initial provider build + one rebuild for the escalation target.
 	if len(providerModels) != 2 {
 		t.Fatalf("newProvider called for models %#v, want exactly 2 builds (initial + escalated)", providerModels)
 	}
@@ -1431,10 +1358,6 @@ func TestRunExecWiresModelSwitcherUnderFlag(t *testing.T) {
 	if len(builtProviders) != 2 {
 		t.Fatalf("built %d providers, want 2", len(builtProviders))
 	}
-	// The original (escalation-source) provider handled ONLY the escalation turn;
-	// the escalated (target) provider handled ONLY the post-switch answer turn.
-	// This FAILS if loop.go drops `provider = newProvider` (the second provider
-	// would then handle qg turns and the first would handle both).
 	if builtProviders[0].turns != 1 {
 		t.Fatalf("first (source) provider handled %d turns, want exactly 1 (the escalation turn)", builtProviders[0].turns)
 	}
@@ -1471,8 +1394,6 @@ func TestRunExecNoSwitcherWithoutFlag(t *testing.T) {
 				model = overrides.Provider.Model
 			}
 			cfg := execResolvedConfig()
-			// The escalation chain (haiku -> sonnet) is anthropic; declare the
-			// provider kind to match so provider-metadata resolution accepts it.
 			cfg.Provider.ProviderKind = config.ProviderKindAnthropic
 			cfg.Provider.Model = model
 			cfg.MaxTurns = 3
@@ -1504,9 +1425,6 @@ func TestRunExecAttributesUsageToEscalatedModel(t *testing.T) {
 		t.Skip("registry has no upgrade target for claude-haiku-4.5")
 	}
 
-	// The escalation turn (turn 0, pre-switch) emits usage with distinct tokens so
-	// it can be told apart from the post-switch usage; the first build escalates,
-	// the second answers.
 	builds := 0
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -1526,16 +1444,12 @@ func TestRunExecAttributesUsageToEscalatedModel(t *testing.T) {
 				model = overrides.Provider.Model
 			}
 			cfg := execResolvedConfig()
-			// The escalation chain (haiku -> sonnet) is anthropic; declare the
-			// provider kind to match so provider-metadata resolution accepts it.
 			cfg.Provider.ProviderKind = config.ProviderKindAnthropic
 			cfg.Provider.Model = model
 			cfg.MaxTurns = 3
 			return cfg, nil
 		},
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-			// First build = escalation source (escalate + usage 3/4 pre-switch);
-			// second build = escalation target (answer + usage 5/7 post-switch).
 			escalate := builds == 0
 			builds++
 			return &usageEmittingEscalatingProvider{escalate: escalate}, nil
@@ -1550,10 +1464,6 @@ func TestRunExecAttributesUsageToEscalatedModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadEvents returned error: %v", err)
 	}
-	// Collect every usage model attribution IN ORDER. The pre-switch usage must
-	// attribute to the ORIGINAL model and the post-switch usage to the escalated
-	// target — proving the loop's ordering guarantee (usage is attributed to the
-	// model that produced it, not retroactively reassigned after the switch).
 	var usageModels []string
 	for _, event := range events {
 		if event.Type != sessions.EventUsage {
@@ -1586,11 +1496,6 @@ func TestRunExecNilSwitchProviderKeepsOriginalAttribution(t *testing.T) {
 		t.Skip("registry has no upgrade target for claude-haiku-4.5")
 	}
 
-	// The escalation rebuild returns (nil, nil): the loop must NOT swap the
-	// provider, and the CLI switcher must leave currentModel unchanged so usage
-	// after the declined switch stays attributed to the ORIGINAL model. Without
-	// the switchedProvider != nil guard, currentModel would advance to the target
-	// even though no switch happened, misattributing the post-turn usage.
 	builds := 0
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -1615,8 +1520,6 @@ func TestRunExecNilSwitchProviderKeepsOriginalAttribution(t *testing.T) {
 		},
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			builds++
-			// First build = the original (haiku). The escalation rebuild returns
-			// (nil, nil), so the loop keeps the original provider for every turn.
 			if builds == 1 {
 				return &escalateThenAnswerProvider{}, nil
 			}
@@ -1651,9 +1554,6 @@ func TestRunExecNilSwitchProviderKeepsOriginalAttribution(t *testing.T) {
 	}
 }
 
-// escalateThenAnswerProvider escalates on its first turn and answers afterward,
-// so a single instance can serve an entire run when no provider swap occurs
-// (e.g. a (nil,nil) switcher). It emits usage on every turn for attribution.
 type escalateThenAnswerProvider struct {
 	turns int
 }
@@ -1678,10 +1578,6 @@ func (provider *escalateThenAnswerProvider) StreamCompletion(ctx context.Context
 	return ch, nil
 }
 
-// usageEmittingEscalatingProvider emits a usage event on every turn it serves so
-// usage attribution can be traced across a mid-run switch. When escalate is set,
-// its turn requests an escalation (and emits pre-switch usage tokens 3/4);
-// otherwise it answers (post-switch usage tokens 5/7).
 type usageEmittingEscalatingProvider struct {
 	escalate bool
 }
@@ -1692,23 +1588,18 @@ func (provider *usageEmittingEscalatingProvider) StreamCompletion(ctx context.Co
 		ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "call_escalate", ToolName: "escalate_model"}
 		ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "call_escalate", ArgumentsFragment: "{}"}
 		ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "call_escalate"}
-		// Pre-switch usage: still attributed to the ORIGINAL model.
 		ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventUsage, Usage: qgruntime.Usage{InputTokens: 3, OutputTokens: 4}}
 		ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventDone}
 		close(ch)
 		return ch, nil
 	}
 	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: "done"}
-	// Post-switch usage: attributed to the escalated model.
 	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventUsage, Usage: qgruntime.Usage{InputTokens: 5, OutputTokens: 7}}
 	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventDone}
 	close(ch)
 	return ch, nil
 }
 
-// usageEmittingEchoProvider answers in a single turn and emits a usage event. It
-// has no escalation behavior, so it exercises a plain (flag-OFF) run that still
-// records usage.
 type usageEmittingEchoProvider struct{}
 
 func (usageEmittingEchoProvider) StreamCompletion(ctx context.Context, request qgruntime.CompletionRequest) (<-chan qgruntime.StreamEvent, error) {
@@ -1720,11 +1611,6 @@ func (usageEmittingEchoProvider) StreamCompletion(ctx context.Context, request q
 	return ch, nil
 }
 
-// TestRunExecUsageOmitsModelKeyWithoutEscalationFlag verifies the back-compat
-// guarantee: a run WITHOUT --allow-escalation persists EventUsage payloads that
-// carry NO "model" key (byte-identical to before the escalation feature), since
-// the model can never change mid-run when escalation is off. The flag-ON,
-// post-escalation case is covered by TestRunExecAttributesUsageToEscalatedModel.
 func TestRunExecUsageOmitsModelKeyWithoutEscalationFlag(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
@@ -1784,10 +1670,6 @@ func TestRunExecUsageOmitsModelKeyWithoutEscalationFlag(t *testing.T) {
 	}
 }
 
-// usageThenAnswerProvider serves a two-turn run on ONE instance: turn 0 requests
-// an escalation and emits usage, turn 1 answers and emits usage. It is used by
-// the switch-error test where no second provider is ever built, so a single
-// instance must serve both turns on the original model.
 type usageThenAnswerProvider struct {
 	turns int
 }
@@ -1812,11 +1694,6 @@ func (provider *usageThenAnswerProvider) StreamCompletion(ctx context.Context, r
 	return ch, nil
 }
 
-// TestRunExecSwitcherErrorKeepsOriginalModelAttribution verifies that when the
-// ModelSwitcher fails on the rebuild (deps.newProvider errors for the escalation
-// target), the run is NON-FATAL and stays on the original provider — and every
-// usage event, including the one AFTER the failed switch, stays attributed to the
-// ORIGINAL model (currentModel is never reassigned on a failed switch).
 func TestRunExecSwitcherErrorKeepsOriginalModelAttribution(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
@@ -1852,9 +1729,6 @@ func TestRunExecSwitcherErrorKeepsOriginalModelAttribution(t *testing.T) {
 		},
 		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			builds++
-			// The first build (original model) succeeds; the rebuild on escalation
-			// FAILS, so the switcher returns an error and the run continues on the
-			// original provider.
 			if builds >= 2 {
 				return nil, errors.New("provider rebuild failed")
 			}
@@ -1888,7 +1762,6 @@ func TestRunExecSwitcherErrorKeepsOriginalModelAttribution(t *testing.T) {
 	if len(usageModels) != 2 {
 		t.Fatalf("recorded usage attributions = %#v, want 2", usageModels)
 	}
-	// Both usages (pre- AND post-failed-switch) stay on the ORIGINAL model.
 	for i, model := range usageModels {
 		if model != "claude-haiku-4.5" {
 			t.Fatalf("usage[%d] model = %q, want claude-haiku-4.5 (currentModel must not change on a failed switch)", i, model)
@@ -1896,10 +1769,6 @@ func TestRunExecSwitcherErrorKeepsOriginalModelAttribution(t *testing.T) {
 	}
 }
 
-// TestRunExecTopTierDeclineNoSwitch verifies an end-to-end flag-ON run where the
-// agent calls escalate_model while ALREADY on a top-tier model (claude-opus-4.1):
-// the tool returns the informational no-meta result, NO switch happens
-// (newProvider is called exactly once), and the run succeeds.
 func TestParseExecNotifyFlag(t *testing.T) {
 	opts, _, err := parseExecArgs([]string{"--notify", "both", "hello"})
 	if err != nil {
@@ -1932,7 +1801,6 @@ func TestParseExecNotifyInvalidValue(t *testing.T) {
 			t.Fatalf("expected error for invalid notify value in %v", arg)
 		}
 	}
-	// Valid values still parse.
 	for _, mode := range []string{"off", "bell", "notify", "both"} {
 		if _, _, err := parseExecArgs([]string{"--notify", mode, "hi"}); err != nil {
 			t.Fatalf("valid --notify %s rejected: %v", mode, err)
@@ -1958,8 +1826,6 @@ func TestRunExecTopTierDeclineNoSwitch(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	cwd := t.TempDir()
 
-	// Sanity: claude-opus-4.1 must genuinely be top-tier (no upgrade target), or
-	// the scenario is meaningless.
 	if _, ok := mustUpgradeTarget(t, "claude-opus-4.1"); ok {
 		t.Skip("registry unexpectedly has an upgrade target for claude-opus-4.1")
 	}
@@ -1995,8 +1861,6 @@ func TestRunExecTopTierDeclineNoSwitch(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("exitCode = %d stdout=%s stderr=%s", exitCode, stdout.String(), stderr.String())
 	}
-	// The escalate_model call resolved to a no-target informational result, so the
-	// loop never requested a switch and newProvider was built exactly once.
 	if len(providerModels) != 1 {
 		t.Fatalf("newProvider built for %#v, want exactly 1 (top-tier decline performs no switch)", providerModels)
 	}
@@ -2011,10 +1875,7 @@ func TestExecTurnBudgetDefaultsToCeilingUnlessSet(t *testing.T) {
 		resolved config.ResolvedConfig
 		want     int
 	}{
-		// A headless run has no user to continue past the shared interactive
-		// default, so an unconfigured budget starts at the ceiling.
 		{"unconfigured default", config.ResolvedConfig{MaxTurns: 400, MaxTurnsSet: false}, config.MaxTurnsCeiling},
-		// A user who configured 400 on purpose (e.g. cost control in CI) keeps 400.
 		{"explicit default value", config.ResolvedConfig{MaxTurns: 400, MaxTurnsSet: true}, 400},
 		{"configured value passes through", config.ResolvedConfig{MaxTurns: 42, MaxTurnsSet: true}, 42},
 	}
@@ -2025,9 +1886,6 @@ func TestExecTurnBudgetDefaultsToCeilingUnlessSet(t *testing.T) {
 	}
 }
 
-// The exec no-provider error is the non-interactive first-run surface: it must
-// name the single QG credential and the one setup command that exists, never
-// the removed OAuth login or the legacy multi-provider env vars.
 func TestExecWithoutProviderCitesQGSetupAndAPIKey(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -2056,10 +1914,6 @@ func TestExecWithoutProviderCitesQGSetupAndAPIKey(t *testing.T) {
 }
 
 func TestExecBrokenUserPluginWarningFollowsOutputFormat(t *testing.T) {
-	// Um plugin de usuário quebrado avisa no stderr em qualquer formato, mas o
-	// idioma segue o formato: texto sai em pt, json/stream-json ficam
-	// byte-idênticos à base (o stderr do filho cola no resultado da Task).
-	// Mata a mutação de passar o formato errado em exec.go:365.
 	for _, tc := range []struct {
 		name   string
 		args   []string

@@ -35,10 +35,6 @@ func validateExecToolFilters(options execOptions, registry *tools.Registry) erro
 		if !toolNamePattern.MatchString(name) {
 			return execUsageError{fmt.Sprintf("Invalid tool name %q.", name)}
 		}
-		// tool_search is registered later (only when deferral activates), so it is
-		// not in the registry yet at validation time. Treat it as always-valid so an
-		// operator can list it in --enabled-tools / --disabled-tools without a
-		// spurious "Unknown tool" error.
 		if _, ok := registry.Get(name); !ok && name != tools.ToolSearchToolName {
 			return execUsageError{fmt.Sprintf("Unknown tool: %s", name)}
 		}
@@ -91,18 +87,11 @@ func resolveExecPermissionMode(options execOptions) (agent.PermissionMode, error
 			return "", execUsageError{fmt.Sprintf("Invalid permission mode %q. Expected plan, spec-draft, auto, member, ask, or unsafe.", options.permissionMode)}
 		}
 	}
-	// Validate --auto first, regardless of --dangerously-skip-permissions, so an
-	// invalid autonomy value is always rejected. (Previously the unsafe path
-	// short-circuited before validation, letting "--auto bogus" slip through
-	// whenever --dangerously-skip-permissions was also set.)
 	var mode agent.PermissionMode
 	switch strings.ToLower(strings.TrimSpace(options.autonomy)) {
 	case "", "low", "medium":
 		mode = agent.PermissionModeAuto
 	case "member":
-		// Internal autonomy for headless swarm/specialist members: Auto plus
-		// advertised in-workspace mutators (see PermissionModeMemberAuto). The
-		// swarm launcher sets this; it is not part of the public low|medium|high set.
 		mode = agent.PermissionModeMemberAuto
 	case "high":
 		mode = agent.PermissionModeUnsafe
@@ -120,9 +109,6 @@ func writeExecToolList(w io.Writer, registry *tools.Registry, options execOption
 	return err
 }
 
-// writeExecToolListJSON emits the visible tool list as a single JSON object so
-// `exec --list-tools -o json` honors the requested machine-readable format
-// instead of falling through to the human-readable text listing.
 func writeExecToolListJSON(w io.Writer, registry *tools.Registry, options execOptions, permissionMode agent.PermissionMode) error {
 	visible := visibleExecTools(registry, options, permissionMode)
 	infos := make([]map[string]any, 0, len(visible))

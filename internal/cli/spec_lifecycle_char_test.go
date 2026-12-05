@@ -8,12 +8,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-// Characterization of the CLI guards (commit A): byte-identical messages that
-// must not change when the store matrix lands.
 func TestSpecLifecycleCharCLIRefusals(t *testing.T) {
 	store, deps, draft := seedSpecDraft(t)
 
-	// Approve the draft so it carries an implementation session.
 	var first bytes.Buffer
 	if exitCode := runWithDeps([]string{"spec", "approve", draft.SessionID, "--json"}, &first, &bytes.Buffer{}, deps); exitCode != exitSuccess {
 		t.Fatalf("first approve exit = %d", exitCode)
@@ -25,7 +22,6 @@ func TestSpecLifecycleCharCLIRefusals(t *testing.T) {
 	if updated.SpecStatus != sessions.SpecStatusApproved || updated.SpecImplSessionID == "" {
 		t.Fatalf("precondition: %#v", updated)
 	}
-	// Reject of approved+impl is refused by the CLI with the current message.
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	if exitCode := runWithDeps([]string{"spec", "reject", draft.SessionID}, &stdout, &stderr, deps); exitCode == exitSuccess {
@@ -37,7 +33,6 @@ func TestSpecLifecycleCharCLIRefusals(t *testing.T) {
 		}
 	}
 
-	// Approve of a rejected spec is refused by the CLI with the current message.
 	store2, deps2, draft2 := seedSpecDraft(t)
 	var rstdout bytes.Buffer
 	if exitCode := runWithDeps([]string{"spec", "reject", draft2.SessionID}, &rstdout, &bytes.Buffer{}, deps2); exitCode != exitSuccess {

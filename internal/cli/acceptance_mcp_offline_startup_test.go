@@ -1,12 +1,5 @@
 package cli
 
-// Acceptance tests for MCP servers that are down when qg starts. Startup makes
-// one attempt per server and never waits out connect backoff: `qg exec` sends
-// its first provider request and the interactive start hands over to the TUI
-// right away. A server that was down keeps retrying in the background, and its
-// tools join a following turn once it is back. The status keeps naming the
-// server's real error.
-
 import (
 	"context"
 	"encoding/json"
@@ -29,20 +22,11 @@ import (
 )
 
 const (
-	// startupSlack is all a server that is down may add to startup: one
-	// connect attempt, never a backoff wait.
-	startupSlack = 500 * time.Millisecond
-	// comeBackBound is how long a server that comes back after startup may
-	// take to show its tools: the background retry's first waits are 1s and
-	// 2s, so this leaves room for several attempts.
+	startupSlack  = 500 * time.Millisecond
 	comeBackBound = 10 * time.Second
-	// remoteTool is the tool the MCP backend serves, as qg names it for a
-	// server configured as "remote".
-	remoteTool = "mcp_remote_lookup"
+	remoteTool    = "mcp_remote_lookup"
 )
 
-// downAddr reserves a loopback address nothing listens on, so every dial to it
-// is refused until a test starts serving there.
 func downAddr(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -54,7 +38,6 @@ func downAddr(t *testing.T) string {
 	return addr
 }
 
-// serveMCPAt starts a working MCP server (one tool, "lookup") on addr.
 func serveMCPAt(t *testing.T, addr string) {
 	t.Helper()
 	backend, _ := newAcceptanceCLIHTTPServer(t, http.StatusOK)
@@ -68,8 +51,6 @@ func serveMCPAt(t *testing.T, addr string) {
 	t.Cleanup(func() { _ = server.Close() })
 }
 
-// downServerURL is an MCP endpoint that is down in the given way: "refused"
-// (nothing listens) or "503" (the server answers every request with 503).
 func downServerURL(t *testing.T, way string) string {
 	t.Helper()
 	if way == "refused" {
@@ -79,7 +60,6 @@ func downServerURL(t *testing.T, way string) string {
 	return server.URL
 }
 
-// downServerError is the text the real error carries for each way down.
 func downServerError(way string) string {
 	if way == "refused" {
 		return "connection refused"
@@ -115,9 +95,6 @@ const (
 		`data: {"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n"
 )
 
-// firstProviderRequest runs `qg exec hello` against an OpenAI-compatible stub
-// that answers at once, and reports how long after the start the stub got
-// its first request. register, when set, stands in for the MCP registration.
 func firstProviderRequest(t *testing.T, register func(context.Context, *tools.Registry, config.MCPConfig, mcp.RegisterOptions) (mcpToolRuntime, error)) time.Duration {
 	t.Helper()
 	var once sync.Once
@@ -145,9 +122,6 @@ func firstProviderRequest(t *testing.T, register func(context.Context, *tools.Re
 	}
 }
 
-// redirectDefaultExa registers MCP servers for real, after pointing the
-// built-in Exa default (still unconfigured) at target, so a test can make the
-// default unreachable without leaving the machine. It counts the redirects.
 func redirectDefaultExa(target string, redirected *atomic.Int32) func(context.Context, *tools.Registry, config.MCPConfig, mcp.RegisterOptions) (mcpToolRuntime, error) {
 	return func(ctx context.Context, registry *tools.Registry, cfg config.MCPConfig, options mcp.RegisterOptions) (mcpToolRuntime, error) {
 		servers := make(map[string]config.MCPServerConfig, len(cfg.Servers))
@@ -163,9 +137,6 @@ func redirectDefaultExa(target string, redirected *atomic.Int32) func(context.Co
 	}
 }
 
-// `qg exec` sends its first provider request without waiting on an MCP server
-// that is down, whether the user configured it or it is the built-in Exa
-// default: one attempt, then the run goes on.
 func TestAcceptanceExecNeverWaitsOnAnMCPServerThatIsDown(t *testing.T) {
 	for _, way := range []string{"refused", "503"} {
 		t.Run("configured server "+way, func(t *testing.T) {
@@ -192,9 +163,6 @@ func TestAcceptanceExecNeverWaitsOnAnMCPServerThatIsDown(t *testing.T) {
 	}
 }
 
-// The interactive start hands over to the TUI (its first frame) without
-// waiting on a configured MCP server that is down, and the MCP status the
-// TUI shows already names the server's real error.
 func TestAcceptanceInteractiveStartNeverWaitsOnAConfiguredMCPServerThatIsDown(t *testing.T) {
 	for _, way := range []string{"refused", "503"} {
 		t.Run(way, func(t *testing.T) {
@@ -229,8 +197,6 @@ func TestAcceptanceInteractiveStartNeverWaitsOnAConfiguredMCPServerThatIsDown(t 
 			}
 			matched := strings.Contains(reason, downServerError(way))
 			if !matched && runtime.GOOS == "windows" && way == "refused" {
-				// Windows reports the refusal in the OS wording and the
-				// product shows it verbatim; only this expectation bends.
 				matched = strings.Contains(strings.ToLower(reason), "actively refused")
 			}
 			if !matched {
@@ -240,9 +206,6 @@ func TestAcceptanceInteractiveStartNeverWaitsOnAConfiguredMCPServerThatIsDown(t 
 	}
 }
 
-// A configured server that is down at startup and comes back while the TUI is
-// open connects on its own: its tools land in the registry the TUI takes each
-// turn from, without a restart or a manual reconnect.
 func TestAcceptanceInteractiveSessionPicksUpAServerThatComesBackLater(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	addr := downAddr(t)
@@ -277,9 +240,6 @@ func TestAcceptanceInteractiveSessionPicksUpAServerThatComesBackLater(t *testing
 	}
 }
 
-// `qg exec` over several turns: a configured server that is down at startup
-// and comes back once the run is under way connects on its own, and its tools
-// are offered to the model in a following turn.
 func TestAcceptanceExecPicksUpAServerThatComesBackInAFollowingTurn(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	addr := downAddr(t)
@@ -303,7 +263,6 @@ func TestAcceptanceExecPicksUpAServerThatComesBackInAFollowingTurn(t *testing.T)
 		requests++
 		n := requests
 		if n == 1 {
-			// The run is under way: the server comes back now.
 			serveMCPAt(t, addr)
 		}
 		for _, tool := range body.Tools {

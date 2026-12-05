@@ -71,19 +71,6 @@ func assertMCPConfigLockMutation(t *testing.T, path string, testCase mcpConfigLo
 	}
 }
 
-// TestRunMCPConfigCommandsParticipateInConfigLock covers the half of issue #832
-// that lives outside internal/config. MCP config commands read the SAME user
-// config document, edit it, and republish it with the same temp-file+rename
-// shape as the config package's mutators. Locking only the config package would
-// leave these writers free to clobber a concurrent provider or preference
-// update, and be clobbered by one, with the file still valid JSON afterwards.
-//
-// Racing the two writers and hoping to observe a lost update is unreliable —
-// the interleaving that loses one is narrow, and the test passed consistently
-// against the unlocked code. So this asserts the property that actually matters
-// and is deterministic: while the config lock is held elsewhere, the MCP
-// writer's update CANNOT land. Once released it completes, and both updates
-// survive.
 func TestRunMCPConfigCommandsParticipateInConfigLock(t *testing.T) {
 	for _, testCase := range mcpConfigLockCases() {
 		t.Run(testCase.name, func(t *testing.T) {

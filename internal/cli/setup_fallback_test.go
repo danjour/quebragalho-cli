@@ -10,10 +10,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 )
 
-// providerProfileIsLocal reports whether a provider points at a local endpoint
-// (a loopback URL or a catalog entry flagged Local), so the fallback prefers a
-// remote keyed provider that is more likely reachable. Test-only: no production
-// path calls it.
 func providerProfileIsLocal(profile config.ProviderProfile) bool {
 	if catalogID := strings.TrimSpace(profile.CatalogID); catalogID != "" {
 		if descriptor, err := providercatalog.Require(catalogID); err == nil && descriptor.Local {
@@ -32,8 +28,6 @@ func providerProfileIsLocal(profile config.ProviderProfile) bool {
 	case "localhost", "127.0.0.1", "::1":
 		return true
 	}
-	// Also treat explicit private-network IPs (192.168.x.y, 10.x.y.z,
-	// 172.16-31.x.y) as local — the user is pointing at their own LAN box.
 	if ip := net.ParseIP(parsed.Hostname()); ip != nil && ip.IsPrivate() {
 		return true
 	}

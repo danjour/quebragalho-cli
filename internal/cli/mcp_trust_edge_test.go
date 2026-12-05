@@ -1,9 +1,5 @@
 package cli
 
-// Edge-case coverage for the MCP trust gate on the oauth-login and check paths:
-// the error-return contract of the gated resolveOAuthServer, the trust-store-read-error
-// notice variant, and the accepted (advisory) notice over-emission on the not-oauth path.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -16,8 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// writeProjectMCPConfig drops a ./.qg/config.json under dir declaring one MCP server,
-// so projectMCPConfigExists() reads it as present.
 func writeProjectMCPConfig(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".qg"), 0o700); err != nil {
@@ -29,9 +23,6 @@ func writeProjectMCPConfig(t *testing.T, dir string) {
 	}
 }
 
-// breakTrustStore makes the trust store unreadable (creates trust.json as a directory),
-// so workspacetrust.IsTrusted returns an error and resolveTrust fails closed with
-// trustCheckErrored=true.
 func breakTrustStore(t *testing.T) {
 	t.Helper()
 	configRoot := setTrustConfigRoot(t)
@@ -40,9 +31,6 @@ func breakTrustStore(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerValidationErrorReturnsZeroSkip locks the new 3-value contract on
-// the pre-resolve error path: an invalid server name errors before trust is resolved, so
-// the returned skip is zero (nothing was excluded yet).
 func TestResolveOAuthServerValidationErrorReturnsZeroSkip(t *testing.T) {
 	deps := appDeps{getwd: func() (string, error) { return t.TempDir(), nil }}
 	_, skip, err := resolveOAuthServer(deps, "bad name with spaces")
@@ -54,8 +42,6 @@ func TestResolveOAuthServerValidationErrorReturnsZeroSkip(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerGetwdErrorPropagates covers the getwd error path of the gated
-// resolver.
 func TestResolveOAuthServerGetwdErrorPropagates(t *testing.T) {
 	deps := appDeps{getwd: func() (string, error) { return "", errors.New("boom") }}
 	_, _, err := resolveOAuthServer(deps, "remote")
@@ -64,9 +50,6 @@ func TestResolveOAuthServerGetwdErrorPropagates(t *testing.T) {
 	}
 }
 
-// TestRunMCPOAuthLoginStoreErrorNotice proves the store-read-error branch: when the trust
-// store cannot be read, login fails closed AND the notice names the store error (the
-// "could not be read" variant) rather than the plain untrusted wording.
 func TestRunMCPOAuthLoginStoreErrorNotice(t *testing.T) {
 	breakTrustStore(t)
 	cwd := t.TempDir()
@@ -90,7 +73,6 @@ func TestRunMCPOAuthLoginStoreErrorNotice(t *testing.T) {
 	}
 }
 
-// TestRunMCPCheckStoreErrorNotice is the mcp-check sibling of the store-error case.
 func TestRunMCPCheckStoreErrorNotice(t *testing.T) {
 	breakTrustStore(t)
 	cwd := t.TempDir()
@@ -114,19 +96,12 @@ func TestRunMCPCheckStoreErrorNotice(t *testing.T) {
 	}
 }
 
-// TestRunMCPOAuthLoginNoticeCoFiresWithNonOAuthError documents accepted behavior: in an
-// untrusted workspace with project MCP config on disk, a login that fails because the
-// named USER-config server is not OAuth still co-emits the trust notice (project MCP was
-// excluded this run, which is true). The notice is advisory and keyed on "project config
-// was dropped", not on "this server was the dropped one" — the same coarse scoping the
-// mcp-check path uses. If this behavior changes intentionally, update this test.
 func TestRunMCPOAuthLoginNoticeCoFiresWithNonOAuthError(t *testing.T) {
-	setTrustConfigRoot(t) // untrusted
+	setTrustConfigRoot(t)
 	cwd := t.TempDir()
 	writeProjectMCPConfig(t, cwd)
 	deps := appDeps{
 		getwd: func() (string, error) { return cwd, nil },
-		// "foo" is a user-config server (survives the gate) that does not declare oauth.
 		resolveMCPConfig: func(_ string, _ bool) (config.MCPConfig, error) {
 			return config.MCPConfig{Servers: map[string]config.MCPServerConfig{
 				"foo": {Type: "http", URL: "https://foo.invalid"},
@@ -146,8 +121,6 @@ func TestRunMCPOAuthLoginNoticeCoFiresWithNonOAuthError(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerResolveConfigErrorPropagates covers the resolveMCPConfig-error
-// return of the gated resolver: the error propagates with the computed skip.
 func TestResolveOAuthServerResolveConfigErrorPropagates(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
@@ -162,15 +135,13 @@ func TestResolveOAuthServerResolveConfigErrorPropagates(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerNormalizeErrorPropagates covers the NormalizeConfig-error return:
-// a malformed server (stdio with no command) fails normalization.
 func TestResolveOAuthServerNormalizeErrorPropagates(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
 		getwd: func() (string, error) { return t.TempDir(), nil },
 		resolveMCPConfig: func(_ string, _ bool) (config.MCPConfig, error) {
 			return config.MCPConfig{Servers: map[string]config.MCPServerConfig{
-				"remote": {Type: "stdio"}, // no command -> NormalizeConfig rejects
+				"remote": {Type: "stdio"},
 			}}, nil
 		},
 	}
@@ -180,7 +151,6 @@ func TestResolveOAuthServerNormalizeErrorPropagates(t *testing.T) {
 	}
 }
 
-// TestRunMCPCheckDisabledServer covers the found-but-disabled branch of runMCPCheck.
 func TestRunMCPCheckDisabledServer(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
@@ -200,15 +170,13 @@ func TestRunMCPCheckDisabledServer(t *testing.T) {
 	}
 }
 
-// TestRunMCPCheckNormalizeError covers the found-but-malformed branch of runMCPCheck: the
-// scoped NormalizeConfig fails before any spawn.
 func TestRunMCPCheckNormalizeError(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
 		getwd: func() (string, error) { return t.TempDir(), nil },
 		resolveMCPConfig: func(_ string, _ bool) (config.MCPConfig, error) {
 			return config.MCPConfig{Servers: map[string]config.MCPServerConfig{
-				"proj": {Type: "stdio"}, // no command
+				"proj": {Type: "stdio"},
 			}}, nil
 		},
 	}
@@ -221,15 +189,6 @@ func TestRunMCPCheckNormalizeError(t *testing.T) {
 	}
 }
 
-// TestRunMCPCheckReportsUnreachableServer covers the case the command exists
-// for: a server that fails to start.
-//
-// RegisterTools is best-effort by design, so a connect failure is recorded on
-// the runtime and registration returns nil. runMCPCheck used to inspect only
-// that nil error and then print "is reachable", which told the user their
-// broken server was fine. The command is spawned for real here rather than
-// stubbed, because the whole failure mode was a mismatch between what
-// registration returns and what it records.
 func TestRunMCPCheckReportsUnreachableServer(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
@@ -252,13 +211,6 @@ func TestRunMCPCheckReportsUnreachableServer(t *testing.T) {
 	}
 }
 
-// The --json contract for an unreachable server, which the text case above does
-// not touch.
-//
-// The JSON branch is a separate return path with its own payload, so a caller
-// parsing it would otherwise be relying on a shape nothing pins: reverting the
-// check leaves it emitting status "ok" with a tool count, which is valid JSON
-// and completely wrong.
 func TestRunMCPCheckReportsUnreachableServerJSON(t *testing.T) {
 	setTrustConfigRoot(t)
 	deps := appDeps{
@@ -291,9 +243,6 @@ func TestRunMCPCheckReportsUnreachableServerJSON(t *testing.T) {
 	if !strings.Contains(payload.Error, "not reachable") {
 		t.Fatalf("error = %q, want it to say the server is not reachable", payload.Error)
 	}
-	// A reachable payload carries a tool count; an unreachable one must not
-	// imply qg tools were found, which reads as a server that simply exposes
-	// none.
 	if payload.ToolCount != 0 {
 		t.Fatalf("toolCount = %d, want it absent from an unreachable payload", payload.ToolCount)
 	}

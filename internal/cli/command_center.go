@@ -182,9 +182,6 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
-	// Live gateway metadata (pricing, bonus, offer, limits) enriches the
-	// listing when a key is configured; any failure degrades to the static
-	// registry — never to a broken command.
 	live := loadLiveQGModels(stderr, deps)
 	if options.json {
 		entries := snapshotMaps(models)
@@ -262,9 +259,6 @@ func parseCommandCenterArgs(args []string, allowModelFilters bool, allowProvider
 
 func summarizeConfig(resolved config.ResolvedConfig) configSummary {
 	summary := qgcommands.ConfigSnapshotFromResolved(resolved)
-	// Mark keyless profiles that authenticate via a stored OAuth login (e.g.
-	// ChatGPT) so the list shows "oauth login" instead of "api key: not set" —
-	// the same candidate matching the runtime resolver uses.
 	logins := oauthLoggedInProviders()
 	if len(logins) > 0 {
 		for index := range summary.Providers {
@@ -441,7 +435,6 @@ func formatModelSummaries(models []modelSummary, live []qgaccount.ModelInfo) str
 	return strings.Join(lines, "\n")
 }
 
-// snapshotMaps converts snapshots to generic maps for additive enrichment.
 func snapshotMaps(models []modelSummary) []map[string]any {
 	entries := make([]map[string]any, 0, len(models))
 	for _, model := range models {
@@ -458,7 +451,6 @@ func snapshotMaps(models []modelSummary) []map[string]any {
 	return entries
 }
 
-// loadLiveQGModels fetches the gateway catalog, or nil when unavailable.
 func loadLiveQGModels(stderr io.Writer, deps appDeps) []qgaccount.ModelInfo {
 	client, code := resolveQGAccountClient(stderr, deps, true)
 	if code != exitSuccess {
@@ -473,7 +465,6 @@ func loadLiveQGModels(stderr io.Writer, deps appDeps) []qgaccount.ModelInfo {
 	return models
 }
 
-// qgLiveByIndex maps model id → live gateway metadata for enrichment.
 func qgLiveByIndex(models []qgaccount.ModelInfo) map[string]qgaccount.ModelInfo {
 	index := make(map[string]qgaccount.ModelInfo, len(models))
 	for _, model := range models {
@@ -482,9 +473,6 @@ func qgLiveByIndex(models []qgaccount.ModelInfo) map[string]qgaccount.ModelInfo 
 	return index
 }
 
-// enrichModelSnapshotJSON merges live gateway metadata into one models entry.
-// Live snake_case keys ride alongside the registry's camelCase ones; a null
-// from the gateway stays JSON null (never coerced to zero).
 func enrichModelSnapshotJSON(entry map[string]any, live qgaccount.ModelInfo) {
 	entry["pricing"] = live.Pricing
 	entry["pricing_brl"] = live.PricingBRL
@@ -498,7 +486,6 @@ func enrichModelSnapshotJSON(entry map[string]any, live qgaccount.ModelInfo) {
 	}
 }
 
-// formatLiveModelSuffix renders the per-1M pricing line for text output.
 func formatLiveModelSuffix(live qgaccount.ModelInfo) string {
 	parts := make([]string, 0, 4)
 	if live.Pricing.Input != "" {
@@ -517,9 +504,6 @@ func formatLiveModelSuffix(live qgaccount.ModelInfo) string {
 		}
 		parts = append(parts, offer)
 	}
-	// The JSON snapshot already carries the registry's capability name list
-	// under "capabilities", so the live booleans and the gateway description
-	// have no JSON home: this suffix is where they must surface.
 	if names := liveCapabilityNames(live.Capabilities); names != "" {
 		parts = append(parts, "recursos: "+names)
 	}
@@ -534,8 +518,6 @@ func formatLiveModelSuffix(live qgaccount.ModelInfo) string {
 	return " · " + strings.Join(parts, " · ")
 }
 
-// liveCapabilityNames lists the enabled capability flags in a stable order. An
-// all-false matrix yields "" so an unannounced matrix is never rendered as one.
 func liveCapabilityNames(caps qgaccount.ModelCapabilities) string {
 	names := make([]string, 0, 3)
 	if caps.Tools {
@@ -550,8 +532,6 @@ func liveCapabilityNames(caps qgaccount.ModelCapabilities) string {
 	return strings.Join(names, ", ")
 }
 
-// mergeModelEntriesJSON enriches the marshaled snapshot list in place when a
-// live catalog is available. Callers degrade to the static list on error.
 func mergeModelEntriesJSON(entries []map[string]any, live []qgaccount.ModelInfo) {
 	index := qgLiveByIndex(live)
 	for _, entry := range entries {
@@ -569,8 +549,6 @@ func apiKeyState(set bool) string {
 	return "not set"
 }
 
-// providerCredentialState renders the credential column: a configured key wins,
-// then a stored OAuth login, then "not set".
 func providerCredentialState(provider providerSummary) string {
 	if !provider.APIKeySet && provider.OAuthLogin {
 		return "oauth login"

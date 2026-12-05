@@ -35,23 +35,16 @@ func writeSourcePluginDir(t *testing.T, dir string, manifest map[string]any) str
 	return dir
 }
 
-// --- skill add/info/remove ---
-
 func TestRunSkillAddInfoRemove(t *testing.T) {
 	skillsDir := t.TempDir()
 	src := writeSourceSkillDir(t, filepath.Join(t.TempDir(), "src"),
 		"---\nname: confirmation-policy\ndescription: Ask first.\n---\nbody\n")
-	// Install records the canonical (symlink-resolved) source, which "info" then
-	// shows. Normalize here too so the assertion matches on every platform — on
-	// Windows the temp dir is an 8.3 short path EvalSymlinks expands, and on macOS
-	// it resolves /var -> /private/var.
 	if resolved, err := filepath.EvalSymlinks(src); err == nil {
 		src = resolved
 	}
 
 	deps := appDeps{skillsDir: func() string { return skillsDir }}
 
-	// add
 	var stdout, stderr bytes.Buffer
 	if exit := runWithDeps([]string{"skill", "add", src}, &stdout, &stderr, deps); exit != 0 {
 		t.Fatalf("skill add exit = %d, stderr = %s", exit, stderr.String())
@@ -63,7 +56,6 @@ func TestRunSkillAddInfoRemove(t *testing.T) {
 		t.Fatalf("add output should show the recorded hash:\n%s", stdout.String())
 	}
 
-	// list reflects the install
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"skill", "list"}, &stdout, &stderr, deps); exit != 0 {
@@ -73,7 +65,6 @@ func TestRunSkillAddInfoRemove(t *testing.T) {
 		t.Fatalf("list missing installed skill:\n%s", stdout.String())
 	}
 
-	// info shows source + hash
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"skill", "info", "confirmation-policy"}, &stdout, &stderr, deps); exit != 0 {
@@ -126,7 +117,6 @@ func TestRunSkillAddInfoRemove(t *testing.T) {
 		t.Fatalf("hashDrift after edit = %#v, want true", afterJSON["hashDrift"])
 	}
 
-	// remove deletes it
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"skill", "remove", "confirmation-policy"}, &stdout, &stderr, deps); exit != 0 {
@@ -169,7 +159,6 @@ func TestRunSkillAddClashIsNotSilentlyOverwritten(t *testing.T) {
 	if !strings.Contains(strings.ToLower(stderr.String()), "force") {
 		t.Fatalf("clash error should mention --force:\n%s", stderr.String())
 	}
-	// --force overwrites
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"skill", "add", srcB, "--force"}, &stdout, &stderr, deps); exit != 0 {
@@ -193,13 +182,10 @@ func TestRunSkillAddReinstallShowsHashChange(t *testing.T) {
 	if exit := runWithDeps([]string{"skill", "add", src}, &stdout, &stderr, deps); exit != 0 {
 		t.Fatalf("reinstall: %s", stderr.String())
 	}
-	// The output should communicate that the hash changed (an update).
 	if !strings.Contains(strings.ToLower(stdout.String()), "atualizad") {
 		t.Fatalf("reinstall output should report an update:\n%s", stdout.String())
 	}
 }
-
-// --- plugin add/remove ---
 
 func TestRunPluginAddListRemove(t *testing.T) {
 	pluginsDir := t.TempDir()
@@ -240,8 +226,6 @@ func TestRunPluginAddListRemove(t *testing.T) {
 		t.Fatalf("info kept English manifest label:\n%s", stdout.String())
 	}
 
-	// Editing the installed manifest flips the drift status, the same way a
-	// skill edit does: text shows "sim" and --json reports hashDrift true.
 	manifestPath := filepath.Join(pluginsDir, "qg.demo", "plugin.json")
 	manifestData, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -280,7 +264,6 @@ func TestRunPluginAddListRemove(t *testing.T) {
 		t.Fatalf("hashDrift after edit = %#v, want true", afterJSON["hashDrift"])
 	}
 
-	// remove
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"plugin", "remove", "qg.demo"}, &stdout, &stderr, deps); exit != 0 {
@@ -301,8 +284,6 @@ func TestRunPluginAddRejectsInvalidManifest(t *testing.T) {
 	}
 }
 
-// --- tools make/list ---
-
 func TestRunToolsMakeAndList(t *testing.T) {
 	toolsDir := t.TempDir()
 	deps := appDeps{toolsDir: func() string { return toolsDir }}
@@ -315,7 +296,6 @@ func TestRunToolsMakeAndList(t *testing.T) {
 	if !strings.Contains(out, "foo") {
 		t.Fatalf("make output missing name:\n%s", out)
 	}
-	// The path and next steps should be printed.
 	if !strings.Contains(out, filepath.Join(toolsDir, "foo")) {
 		t.Fatalf("make output should print the created path:\n%s", out)
 	}
@@ -335,7 +315,6 @@ func TestRunToolsMakeAndList(t *testing.T) {
 		t.Fatalf("manifest not created: %v", err)
 	}
 
-	// list reflects the scaffolded tool
 	stdout.Reset()
 	stderr.Reset()
 	if exit := runWithDeps([]string{"tools", "list"}, &stdout, &stderr, deps); exit != 0 {
@@ -364,11 +343,8 @@ func TestRunToolsMakeRequiresName(t *testing.T) {
 	}
 }
 
-// A broken plugin in the toolbox dir must not vanish silently: tools list surfaces
-// the loader diagnostic in both text and JSON output.
 func TestRunToolsListSurfacesDiagnostics(t *testing.T) {
 	toolsDir := t.TempDir()
-	// A plugin dir whose plugin.json is not valid JSON yields a load diagnostic.
 	broken := filepath.Join(toolsDir, "broken")
 	if err := os.MkdirAll(broken, 0o755); err != nil {
 		t.Fatal(err)
@@ -434,9 +410,6 @@ func TestRunToolsListEmpty(t *testing.T) {
 	}
 }
 
-// Distribution must never launch the interactive TUI: each command resolves to
-// its own dispatch path and returns without invoking the TUI launcher (which is
-// left nil here, so a stray launch would panic).
 func TestRunDistributionCommandsDoNotLaunchTUI(t *testing.T) {
 	for _, args := range [][]string{
 		{"skill", "list"},

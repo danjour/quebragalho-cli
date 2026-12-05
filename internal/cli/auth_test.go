@@ -15,9 +15,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 )
 
-// withAuthStore points the provider OAuth store at a temp file for the test,
-// pinning the file backend so an inherited QG_OAUTH_STORAGE=keyring can't
-// ignore the temp path and hit the OS keychain.
 func withAuthStore(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "oauth-tokens.json")
@@ -28,8 +25,6 @@ func withAuthStore(t *testing.T) string {
 
 func TestRunAuthRejectsInvalidStorageMode(t *testing.T) {
 	withAuthStore(t)
-	// A mistyped value must fail fast, not silently fall back to plaintext while
-	// the user believes encryption is active.
 	t.Setenv("QG_OAUTH_STORAGE", "encryptd")
 	var stdout, stderr bytes.Buffer
 	if code := runWithDeps([]string{"auth", "status"}, &stdout, &stderr, appDeps{}); code == exitSuccess {
@@ -86,11 +81,6 @@ func TestRunAuthLogoutNothing(t *testing.T) {
 	}
 }
 
-// TestRunAuthRemovedSubcommandsGuideToAPIKey locks the auth contract: the
-// OAuth login subcommand is removed (QG authenticates with an API key), so
-// `qg auth login` reports the `qg login` guidance instead of parsing providers
-// or starting a browser flow. The `--help` path stays available on purpose —
-// it is how a user landing here discovers what remains of `qg auth`.
 func TestRunAuthRemovedSubcommandsGuideToAPIKey(t *testing.T) {
 	withAuthStore(t)
 	for _, args := range [][]string{
@@ -122,7 +112,7 @@ func TestRunAuthRemovedSubcommandsGuideToAPIKey(t *testing.T) {
 
 func TestRunAuthRefreshNoToken(t *testing.T) {
 	withAuthStore(t)
-	t.Setenv("QG_OAUTH_DEMO_CLIENT_ID", "client") // so config resolves; refresh still fails (no token)
+	t.Setenv("QG_OAUTH_DEMO_CLIENT_ID", "client")
 	var stdout, stderr bytes.Buffer
 	if code := runWithDeps([]string{"auth", "refresh", "demo"}, &stdout, &stderr, appDeps{}); code == exitSuccess {
 		t.Fatal("refresh with no stored token should fail")
@@ -132,11 +122,11 @@ func TestRunAuthRefreshNoToken(t *testing.T) {
 func TestRunAuthRejectsWrongFlags(t *testing.T) {
 	withAuthStore(t)
 	cases := [][]string{
-		{"auth", "status", "demo", "--device"},     // device is not a status flag
-		{"auth", "logout", "demo", "--scope", "x"}, // scope is not a logout flag
-		{"auth", "refresh", "demo", "--json"},      // json not for refresh
-		{"auth", "status", "--confirm"},            // confirm is reset-only
-		{"auth", "reset", "--confirm", "--watch"},  // confirmation does not allow unrelated flags
+		{"auth", "status", "demo", "--device"},
+		{"auth", "logout", "demo", "--scope", "x"},
+		{"auth", "refresh", "demo", "--json"},
+		{"auth", "status", "--confirm"},
+		{"auth", "reset", "--confirm", "--watch"},
 	}
 	for _, args := range cases {
 		var stdout, stderr bytes.Buffer
@@ -241,7 +231,6 @@ func TestRunAuthReset(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 
-	// Verify store is now empty.
 	stdout.Reset()
 	stderr.Reset()
 	if code := runWithDeps([]string{"auth", "status"}, &stdout, &stderr, appDeps{}); code != exitSuccess {
@@ -252,8 +241,6 @@ func TestRunAuthReset(t *testing.T) {
 	}
 }
 
-// watchBuffer is a goroutine-safe writer for the blocking --watch test: the
-// watch loop writes from its own signal handler lifetime while the test polls.
 type watchBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -271,12 +258,6 @@ func (w *watchBuffer) String() string {
 	return w.buf.String()
 }
 
-// TestRunAuthRefreshWatchStatesStopHint locks the --watch banner: it must name
-// the provider, promise renewal before expiry, and tell the user Ctrl+C stops
-// the foreground wait. Removing the stop hint must fail this test.
-// TestTopLevelHelpDoesNotPromiseOAuthLogin locks the top-level help contract:
-// `qg auth login` was removed, so the command list must not promise an OAuth
-// login flow. It must describe `auth` as maintenance of legacy logins instead.
 func TestTopLevelHelpDoesNotPromiseOAuthLogin(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := runWithDeps([]string{"--help"}, &stdout, &stderr, appDeps{}); code != exitSuccess {

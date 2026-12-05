@@ -28,10 +28,6 @@ func runUpgrade(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	return runUpdateCommand(args, stdout, stderr, deps, true)
 }
 
-// runUpdateCommand backs both `qg update` and `qg upgrade`. defaultApply
-// makes `--apply` the implicit behavior for `qg upgrade` when neither
-// `--check` nor `--apply` is passed explicitly; `qg update` keeps requiring
-// one of the two so existing scripts around `qg update --check` don't change.
 func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps appDeps, defaultApply bool) int {
 	options, help, err := parseUpdateArgs(args)
 	if err != nil {
@@ -75,10 +71,6 @@ func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps ap
 			return writeAppError(stderr, "Não foi possível instalar a atualização. Detalhe: "+err.Error(), exitCrash)
 		}
 		if result.HandoffPending && options.json {
-			// Pending handoff with --json: stdout stays clean for the
-			// reopened process's final JSON (the wrapper redirects npm
-			// output to stderr too). The human pending line goes to
-			// stderr instead.
 			if _, err := fmt.Fprintln(stderr, update.FormatApply(result)); err != nil {
 				return exitCrash
 			}

@@ -10,8 +10,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-// captureTUIOptions runs the root command with the TUI launch intercepted, and
-// returns the options the interactive session would have started with.
 func captureTUIOptions(t *testing.T, args ...string) tui.Options {
 	t.Helper()
 	isolateCLIUserState(t)
@@ -20,9 +18,6 @@ func captureTUIOptions(t *testing.T, args ...string) tui.Options {
 	workspace := t.TempDir()
 	exitCode := runWithDeps(args, &stdout, &stderr, appDeps{
 		getwd: func() (string, error) { return workspace, nil },
-		// Flag-order tests care about the flags, not onboarding: resolve to a
-		// usable provider directly, since an empty config now exits with the
-		// missing-key error instead of launching the removed setup wizard.
 		resolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {
 			return usableResolvedConfig(3), nil
 		},
@@ -45,11 +40,6 @@ func hasEscalateModel(options tui.Options) bool {
 	return registered
 }
 
-// ESCALATION IS OFF UNLESS THE OPERATOR ASKS FOR IT.
-//
-// Escalation moves a run onto a different model, changing what it costs and which
-// provider sees the conversation, so the interactive surface answers this the same
-// conservative way `qg exec --allow-escalation` already does.
 func TestInteractiveTUIRegistersEscalateModelOnlyWithTheFlag(t *testing.T) {
 	if hasEscalateModel(captureTUIOptions(t)) {
 		t.Error("escalate_model was registered without --allow-escalation")
@@ -59,14 +49,6 @@ func TestInteractiveTUIRegistersEscalateModelOnlyWithTheFlag(t *testing.T) {
 	}
 }
 
-// THE TOOL AND THE SWITCHERS ARE ONE FEATURE, NOT TWO.
-//
-// This is the failure the whole change exists to avoid. The agent loop performs a
-// switch only when a switcher is wired, so registering escalate_model without
-// wiring one ships a tool the model can call and the loop will silently ignore:
-// the run reports an escalation that never happened. The reverse is merely dead
-// code. Both halves ride on the same flag and this asserts they cannot be
-// separated, whichever half a future change touches.
 func TestInteractiveTUIEscalationToolAndSwitchersAreWiredTogether(t *testing.T) {
 	for _, testCase := range []struct {
 		name string
@@ -89,8 +71,6 @@ func TestInteractiveTUIEscalationToolAndSwitchersAreWiredTogether(t *testing.T) 
 	}
 }
 
-// The flag is accepted on either side of --skip-permissions-unsafe, like the
-// other root flags that may appear there.
 func TestInteractiveTUIAcceptsAllowEscalationAroundUnsafe(t *testing.T) {
 	for _, args := range [][]string{
 		{"--allow-escalation", "--skip-permissions-unsafe"},
@@ -106,8 +86,6 @@ func TestInteractiveTUIAcceptsAllowEscalationAroundUnsafe(t *testing.T) {
 	}
 }
 
-// An =value form is a loud error rather than a silent enable, so a mistyped
-// --allow-escalation=false cannot turn the feature ON.
 func TestAllowEscalationRejectsAValue(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	exitCode := runWithDeps([]string{"--allow-escalation=false"}, &stdout, &stderr, appDeps{

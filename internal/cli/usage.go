@@ -22,20 +22,12 @@ type usageOptions struct {
 	sessionID string
 }
 
-// usageEventSet keeps the persisted events paired with the session metadata they
-// were read alongside, so cost reconstruction can resolve each event's owning
-// model id during aggregation.
 type usageEventSet struct {
 	events  []sessions.Event
 	meta    []sessions.Metadata
 	skipped int
 }
 
-// collectUsageData reads every persisted session's events (optionally limited to
-// a single session id) and returns them flattened alongside the matching session
-// metadata. It mirrors runSearch's persisted-event traversal over the injected
-// session store. Sessions whose event log cannot be read are skipped (and
-// counted) so one corrupt session can't abort the whole report.
 func collectUsageData(store *sessions.Store, sessionFilter string) (usageEventSet, error) {
 	metadata, err := store.List()
 	if err != nil {
@@ -57,8 +49,6 @@ func collectUsageData(store *sessions.Store, sessionFilter string) (usageEventSe
 	return set, nil
 }
 
-// filterEventsSince drops events whose UTC calendar date precedes the inclusive
-// lower bound. An empty since returns the events unchanged.
 func filterEventsSince(events []sessions.Event, since string) []sessions.Event {
 	if since == "" {
 		return events
@@ -72,9 +62,6 @@ func filterEventsSince(events []sessions.Event, since string) []sessions.Event {
 	return filtered
 }
 
-// eventUTCDate maps an RFC3339 timestamp to its UTC calendar date (YYYY-MM-DD)
-// so the --since/--days cutoff compares against the same UTC day the report
-// buckets under. On a parse failure it falls back to the leading-10 slice.
 func eventUTCDate(createdAt string) string {
 	if parsed, err := time.Parse(time.RFC3339, createdAt); err == nil {
 		return parsed.UTC().Format("2006-01-02")
@@ -85,9 +72,6 @@ func eventUTCDate(createdAt string) string {
 	return createdAt
 }
 
-// runUsage dispatches the two usage surfaces: the explicit `report`
-// subcommand reads local session events; every other form (bare `qg usage`
-// or window/scope flags) queries the gateway's /v1/usage endpoint.
 func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		subcommand := strings.ToLower(strings.TrimSpace(args[0]))
@@ -105,7 +89,6 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	return runUsageRemote(args, stdout, stderr, deps)
 }
 
-// runUsageRemote queries GET /v1/usage with an optional window and scope.
 func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseRemoteUsageArgs(args)
 	if err != nil {
@@ -166,7 +149,6 @@ func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	return exitSuccess
 }
 
-// remoteUsageOptions is the flag set for the gateway usage query.
 type remoteUsageOptions struct {
 	from  string
 	to    string
@@ -222,7 +204,6 @@ func parseRemoteUsageArgs(args []string) (remoteUsageOptions, bool, error) {
 	return options, false, nil
 }
 
-// parseRemoteUsageTime accepts YYYY-MM-DD (UTC midnight) or RFC3339.
 func parseRemoteUsageTime(flag, value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -256,15 +237,9 @@ func runUsageReport(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	since := usageSinceCutoff(options, deps)
 	events := filterEventsSince(set.events, since)
 
-	// The net-LOC column is best-effort garnish on a token report: outside a
-	// git repository (or on any git failure) it degrades to qg instead of
-	// aborting the entire report.
 	diff := qggit.DiffStat{}
 	if workspaceRoot, err := resolveWorkspaceRoot("", deps); err == nil {
 		if summary, err := deps.inspectChanges(context.Background(), qggit.InspectOptions{Cwd: workspaceRoot}); err == nil {
-			// The --stat summary line ("N files changed, A insertions(+), B
-			// deletions(-)") carries no secret-bearing tokens, so parsing the
-			// already-redacted DiffStat returned by qggit.Inspect is safe.
 			diff = qggit.ParseDiffStat(summary.DiffStat)
 		}
 	}
@@ -290,9 +265,6 @@ func runUsageReport(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	return exitSuccess
 }
 
-// usageSinceCutoff resolves the inclusive lower-bound date (YYYY-MM-DD). An
-// explicit --since wins; otherwise --days N derives a cutoff relative to the
-// injected clock. An empty result means "no lower bound".
 func usageSinceCutoff(options usageOptions, deps appDeps) string {
 	if strings.TrimSpace(options.since) != "" {
 		return options.since
@@ -375,11 +347,6 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 	return options, false, nil
 }
 
-// FormatReport renders a usage Report as a per-day table plus totals and net-LOC
-// efficiency ratios. Cost and net-LOC are labeled as estimates: persisted usage
-// events carry no model id or cost (cost is reconstructed from session
-// metadata), and net-LOC is a working-tree diff proxy. The insertions/deletions
-// counts come straight from the parsed working-tree --stat.
 func FormatReport(report usage.Report, insertions int, deletions int) string {
 	var builder strings.Builder
 	builder.WriteString("Relatório de uso (custo é uma estimativa reconstruída)\n\n")

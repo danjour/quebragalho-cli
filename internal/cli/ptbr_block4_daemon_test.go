@@ -9,7 +9,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon/remote"
 )
 
-// O qg daemon responde em português na ajuda, no status e nos erros de uso.
 func TestPTBRDaemonHelpStatusAndUsageErrors(t *testing.T) {
 	isolateDaemonPaths(t)
 
@@ -49,7 +48,6 @@ func TestPTBRDaemonHelpStatusAndUsageErrors(t *testing.T) {
 		t.Fatalf("run dial error wrong: %q", errb)
 	}
 
-	// Sentinelas do daemon falam português sem perder a identidade por errors.Is.
 	for _, tc := range []struct {
 		err  error
 		want string

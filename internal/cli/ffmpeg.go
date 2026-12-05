@@ -12,9 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/media"
 )
 
-// runFFmpegCommand backs `qg ffmpeg`: status do binário usado para extrair
-// quadros de vídeo (sistema ou gerenciado) e download do build estático
-// fixado. A TUI nunca baixa sozinha: ela aponta para cá.
 func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 	subcommand := "status"
 	rest := args
@@ -91,15 +88,11 @@ func ffmpegVersionLine(ffmpegPath string) string {
 	return first
 }
 
-// ffmpegStatusPlatformSeam fixa o GOOS/GOARCH do aviso de `qg ffmpeg status`
-// nos testes (vazio = plataforma do host, o único caminho da produção). Sem
-// ele, o teste da orientação dependeria do host que roda a suíte.
 var ffmpegStatusPlatformSeam struct {
 	goos   string
 	goarch string
 }
 
-// ffmpegMissingHint devolve a orientação de instalação do sistema atual.
 func ffmpegMissingHint() string {
 	goos, goarch := ffmpegStatusPlatformSeam.goos, ffmpegStatusPlatformSeam.goarch
 	if goos == "" {
@@ -111,10 +104,6 @@ func ffmpegMissingHint() string {
 	return media.FFmpegMissingHint(goos, goarch)
 }
 
-// ffmpegPlatformSeam fixa o GOOS/GOARCH do `qg ffmpeg baixar` nos testes
-// (vazio = plataforma do host, o único caminho da produção). Sem ele, o
-// teste do bundle adulterado dependeria do host: no darwin (sem pacote
-// fixado) ele falharia com "sem suporte" em vez de exercer a SHA-256.
 var ffmpegPlatformSeam struct {
 	goos   string
 	goarch string

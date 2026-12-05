@@ -12,9 +12,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
-// fakeQGDevice stands in for the device-flow client so the login test asserts
-// the CLI's behavior (printing the code, validating and storing the key)
-// without an HTTP round trip — the HTTP side is qgaccount's own test suite.
 type fakeQGDevice struct {
 	auth    qgaccount.DeviceAuth
 	authErr error
@@ -75,8 +72,6 @@ func TestRunLoginDeviceFlowSavesKeyWithStoredMarker(t *testing.T) {
 		}
 	}
 
-	// The key must land in the credential store with config.json carrying the
-	// apiKeyStored marker — never cleartext in the config file.
 	cfg := readFileConfig(t, configPath)
 	if cfg.ActiveProvider != "qg" {
 		t.Fatalf("ActiveProvider = %q, want qg", cfg.ActiveProvider)
@@ -104,8 +99,6 @@ func TestRunLoginDeviceRejectsUnknownFlag(t *testing.T) {
 	}
 }
 
-// deviceBrowserDeps wires a fake device client and opener so the browser
-// behavior of `qg login --device` is observable without a real browser.
 func deviceBrowserDeps(t *testing.T, openErr error) (appDeps, *fakeQGDevice, *[]string) {
 	t.Helper()
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")

@@ -9,10 +9,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 )
 
-// media_video_test.go cobre as entradas de vídeo do catálogo partilhado: a
-// fiação publica modelos image e video com Kind marcado, e o preço por
-// segundo da menor resolução publicada. Servidor falso, sem rede real.
-
 func TestSetupMediaGenerationPublishesVideoModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

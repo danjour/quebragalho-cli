@@ -13,17 +13,11 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
-// execPricing prices per-call usage from the live QG model catalog, the same
-// pricing the TUI shows next to each answer. The catalog is fetched in the
-// background so the model call is never delayed; a failed or slow fetch just
-// leaves the cost fields off the usage events.
 type execPricing struct {
 	done   chan struct{}
 	models map[string]qgaccount.ModelInfo
 }
 
-// startExecPricing returns nil for providers other than QG, which have no
-// server-side pricing to read.
 func startExecPricing(ctx context.Context, profile config.ProviderProfile) *execPricing {
 	if strings.TrimSpace(profile.CatalogID) != providercatalog.QGID {
 		return nil
@@ -50,8 +44,6 @@ func startExecPricing(ctx context.Context, profile config.ProviderProfile) *exec
 	return pricing
 }
 
-// cost returns the call's price in BRL and USD, each nil when the catalog has
-// no usable rate for that currency.
 func (pricing *execPricing) cost(modelID string, usage agent.Usage) (brl *float64, usd *float64) {
 	if pricing == nil {
 		return nil, nil

@@ -30,9 +30,6 @@ func sandboxCheckDeps(t *testing.T) (appDeps, string) {
 
 func TestRunSandboxCheckJSONDeniesOutOfWorkspaceWrite(t *testing.T) {
 	deps, _ := sandboxCheckDeps(t)
-	// An absolute path outside the workspace, portable across OSes: a Unix literal
-	// like /etc/passwd is not absolute on Windows (it would be joined into the
-	// workspace and allowed), so build one under a non-temp test dir instead.
 	outside := filepath.Join(testutil.TempDirOutsideDefaultTemp(t), "outside.txt")
 	var stdout, stderr bytes.Buffer
 	exitCode := runWithDeps([]string{"sandbox", "check", "write_file", "--side-effect", "write", "--path", outside, "--json"}, &stdout, &stderr, deps)
@@ -148,8 +145,6 @@ func TestRunSandboxCheckMatchedGrantRedactsReason(t *testing.T) {
 			return sandbox.Backend{Name: sandbox.BackendUnavailable}
 		},
 	}
-	// Seed a tool-wide allow grant whose reason embeds a secret; the matched-grant
-	// snapshot must redact it.
 	if _, err := store.Grant(sandbox.GrantInput{
 		ToolName: "read_file",
 		Decision: sandbox.GrantAllow,

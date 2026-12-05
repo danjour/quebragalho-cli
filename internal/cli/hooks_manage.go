@@ -9,9 +9,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-// hookConfigStore resolves the writable hook config store for the chosen scope.
-// Project scope (the default) targets <cwd>/.qg/hooks.json; --user targets the
-// user-level config. The store handles its own locking and atomic writes.
 func hookConfigStore(deps appDeps, user bool) (*hooks.ConfigStore, string, error) {
 	cwd, err := deps.getwd()
 	if err != nil {
@@ -196,7 +193,6 @@ func parseHooksTargetArgs(args []string, command string) (hookTargetOptions, []s
 
 func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 	options := hookAddOptions{}
-	// New hooks are enabled; persisted state is managed with enable/disable.
 	options.def.Enabled = true
 	for i := 0; i < len(args); i++ {
 		arg := args[i]

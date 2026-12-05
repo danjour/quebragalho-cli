@@ -15,10 +15,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
-// mcpTrustDeps builds an appDeps whose resolveMCPConfig HONORS excludeProject: it
-// returns a project stdio server only when excludeProject is false, mirroring the
-// real ResolveMCP gate. It records the excludeProject value it was called with and
-// whether registerMCPTools (which spawns servers) actually fired.
 func mcpTrustDepsProject(gotExclude *bool, spawned *bool) appDeps {
 	deps := mcpTrustDeps(gotExclude, spawned)
 	next := deps.resolveMCPConfig
@@ -59,10 +55,6 @@ func mcpTrustDeps(gotExclude *bool, spawned *bool) appDeps {
 			return config.MCPConfig{Servers: servers}, nil
 		},
 		newMCPStore: func() (*mcp.PermissionStore, error) { return nil, nil },
-		// Route through the real RegisterTools with a fake transport: the
-		// factory only fires when a server is actually connected, so `spawned`
-		// still means "a spawn was attempted", while the trust + approval
-		// gates inside RegisterTools run for real. No subprocess ever starts.
 		registerMCPTools: func(_ context.Context, registry *tools.Registry, cfg config.MCPConfig, options mcp.RegisterOptions) (mcpToolRuntime, error) {
 			options.ClientFactory = func(context.Context, mcp.Server) (mcp.ToolClient, error) {
 				*spawned = true
@@ -73,15 +65,9 @@ func mcpTrustDeps(gotExclude *bool, spawned *bool) appDeps {
 	}
 }
 
-// TestMCPGateUntrustedExcludesProjectServer proves the P0 fix: an untrusted trustRoot
-// makes registerMCPToolsForWorkspace resolve MCP config with excludeProject=true and,
-// because that drops the project server, it never spawns anything. This test is
-// load-bearing: if the gate is removed (a hardcoded excludeProject=false passed to
-// resolveMCPConfig), gotExclude is false, the project server survives, spawned flips
-// true, and every assertion below fails.
 func TestMCPGateUntrustedExcludesProjectServer(t *testing.T) {
 	setTrustConfigRoot(t)
-	repo := t.TempDir() // never trusted
+	repo := t.TempDir()
 
 	var gotExclude, spawned bool
 	deps := mcpTrustDeps(&gotExclude, &spawned)
@@ -102,8 +88,6 @@ func TestMCPGateUntrustedExcludesProjectServer(t *testing.T) {
 	if _, ok := runtime.(noopMCPRuntime); !ok {
 		t.Fatalf("with the project server dropped, the runtime should be the noop runtime, got %T", runtime)
 	}
-	// This repo has no ./.qg/config.json, so there is no project MCP config to
-	// notice about even though it is untrusted; the skip must stay clean.
 	if skip.excludedProjectConfig {
 		t.Fatalf("no project MCP config on disk, so the skip must not flag an excluded config")
 	}
@@ -112,12 +96,9 @@ func TestMCPGateUntrustedExcludesProjectServer(t *testing.T) {
 	}
 }
 
-// TestMCPGateEmptyTrustRootFailsClosed proves fail-closed-by-construction: a caller
-// that forgot to resolve trustRoot (empty) still excludes the project layer.
 func TestMCPGateEmptyTrustRootFailsClosed(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
-	// Even trusting the repo must not help when the caller passes an empty root.
 	if err := workspacetrust.Trust(repo); err != nil {
 		t.Fatalf("Trust(repo): %v", err)
 	}
@@ -138,16 +119,11 @@ func TestMCPGateEmptyTrustRootFailsClosed(t *testing.T) {
 	if spawned {
 		t.Fatalf("empty trustRoot must not spawn the project MCP server")
 	}
-	// Empty trustRoot is a clean fail-closed verdict, not a store-read error.
 	if skip.trustCheckErrored {
 		t.Fatalf("empty trustRoot is not a store-read error")
 	}
 }
 
-// TestMCPGateTrustedSpawnsProjectServer proves the new rule (trust +
-// one-time project approval): a trusted workspace still does not spawn a
-// project MCP server nobody approved — the server is skipped with the approve
-// command as the reason. After `qg mcp approve`, the same workspace spawns it.
 func TestMCPGateTrustedSpawnsProjectServer(t *testing.T) {
 	setTrustConfigRoot(t)
 	isolateMCPApprovalsState(t)
@@ -186,7 +162,6 @@ func TestMCPGateTrustedSpawnsProjectServer(t *testing.T) {
 		t.Fatalf("trusted workspace must not report the project MCP layer excluded")
 	}
 
-	// Approve the exact target and register again: now it spawns.
 	store, err := mcp.OpenProjectApprovals()
 	if err != nil {
 		t.Fatalf("OpenProjectApprovals(): %v", err)
@@ -211,10 +186,6 @@ func TestMCPGateTrustedSpawnsProjectServer(t *testing.T) {
 	}
 }
 
-// TestMCPToolsListSurfacesTrustNotice proves `qg mcp tools list` no longer drops the
-// project MCP layer silently in an untrusted workspace: the gated skip is surfaced on
-// stderr (the list stays on stdout), so an empty list is explained rather than read as
-// "nothing configured". Trusting the repo silences it.
 func TestMCPToolsListSurfacesTrustNotice(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -238,12 +209,10 @@ func TestMCPToolsListSurfacesTrustNotice(t *testing.T) {
 		return errBuf.String()
 	}
 
-	// Untrusted: the gated project MCP layer must be explained on stderr.
 	if errUntrusted := run(); !strings.Contains(errUntrusted, "MCP servers") || !strings.Contains(errUntrusted, "qg trust") {
 		t.Fatalf("untrusted `mcp tools list` must surface the trust notice on stderr, got %q", errUntrusted)
 	}
 
-	// Trusted: nothing is skipped, so no notice.
 	if err := workspacetrust.Trust(repo); err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +221,6 @@ func TestMCPToolsListSurfacesTrustNotice(t *testing.T) {
 	}
 }
 
-// TestProjectMCPConfigExists exercises every branch of the notice-gating detector:
-// only a ./.qg/config.json that parses AND declares at least one server is true.
 func TestProjectMCPConfigExists(t *testing.T) {
 	writeCfg := func(t *testing.T, dir, body string) {
 		t.Helper()
@@ -269,7 +236,7 @@ func TestProjectMCPConfigExists(t *testing.T) {
 	}
 	cases := []struct {
 		name string
-		body string // "" means write no config.json at all
+		body string
 		want bool
 	}{
 		{"no file", "", false},
@@ -291,9 +258,6 @@ func TestProjectMCPConfigExists(t *testing.T) {
 	}
 }
 
-// TestMCPGateFailClosedOnStoreError proves the MCP surface reports a store-read error
-// (trust.json created as a directory) as trustCheckErrored, so the caller's notice can
-// name the fail-closed reason -- the same error path the hook and plugin gates cover.
 func TestMCPGateFailClosedOnStoreError(t *testing.T) {
 	configRoot := setTrustConfigRoot(t)
 	trustPath := filepath.Join(configRoot, "qg", "trust.json")
@@ -330,15 +294,9 @@ func TestMCPGateFailClosedOnStoreError(t *testing.T) {
 	}
 }
 
-// TestMCPGateUntrustedNoticesProjectMCPConfig proves the notice-surfacing fix: when an
-// untrusted workspace actually declares project MCP servers in ./.qg/config.json,
-// registerMCPToolsForWorkspace reports excludedProjectConfig=true so the caller can
-// warn (the CodeRabbit finding: project MCP was gated silently). Trusting the repo
-// clears the skip.
 func TestMCPGateUntrustedNoticesProjectMCPConfig(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
-	// A real project MCP config on disk: projectMCPConfigExists reads this file.
 	if err := os.MkdirAll(filepath.Join(repo, ".qg"), 0o700); err != nil {
 		t.Fatalf("mkdir project .qg: %v", err)
 	}
@@ -351,7 +309,6 @@ func TestMCPGateUntrustedNoticesProjectMCPConfig(t *testing.T) {
 	deps := mcpTrustDeps(&gotExclude, &spawned)
 	registry := tools.NewRegistry()
 
-	// Untrusted: the project MCP layer is dropped AND flagged for the notice.
 	runtime, skip, err := registerMCPToolsForWorkspace(context.Background(), repo, registry, deps, mcp.AutonomyLow, repo)
 	if err != nil {
 		t.Fatalf("registerMCPToolsForWorkspace (untrusted): %v", err)
@@ -364,7 +321,6 @@ func TestMCPGateUntrustedNoticesProjectMCPConfig(t *testing.T) {
 		t.Fatalf("a clean untrusted verdict is not a store-read error")
 	}
 
-	// Trusted: nothing is skipped, so no notice.
 	if err := workspacetrust.Trust(repo); err != nil {
 		t.Fatalf("Trust(repo): %v", err)
 	}
@@ -377,17 +333,9 @@ func TestMCPGateUntrustedNoticesProjectMCPConfig(t *testing.T) {
 	}
 }
 
-// TestMCPCheckSurfacesTrustNotice proves the `qg mcp check` notice fix: in an untrusted
-// workspace whose only definition of a server lives in ./.qg/config.json, the gate
-// drops the server and the command must emit the one-line trust notice before the
-// "not configured" error, instead of a bare miss that hides the trust exclusion. The R4
-// half proves the notice self-gates: a genuinely-absent server in a workspace with no
-// project config on disk prints "not configured" with no notice.
 func TestMCPCheckSurfacesTrustNotice(t *testing.T) {
 	setTrustConfigRoot(t)
 
-	// resolveMCPConfig fake that HONORS excludeProject: `proj` survives only when the
-	// project layer is included, mirroring the real gate.
 	dropFake := func(_ string, excludeProject bool) (config.MCPConfig, error) {
 		servers := map[string]config.MCPServerConfig{}
 		if !excludeProject {
@@ -396,7 +344,6 @@ func TestMCPCheckSurfacesTrustNotice(t *testing.T) {
 		return config.MCPConfig{Servers: servers}, nil
 	}
 
-	// Untrusted workspace whose ONLY definition of `proj` is project config on disk.
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".qg"), 0o700); err != nil {
 		t.Fatal(err)
@@ -415,8 +362,6 @@ func TestMCPCheckSurfacesTrustNotice(t *testing.T) {
 		t.Fatalf("untrusted mcp check must report not-configured AND surface the trust notice, got %q", got)
 	}
 
-	// R4: an untrusted workspace with NO project MCP config on disk has nothing to
-	// notice about, so an absent server prints "not configured" with no trust notice.
 	bare := t.TempDir()
 	var out2, errBuf2 bytes.Buffer
 	deps2 := appDeps{getwd: func() (string, error) { return bare, nil }, resolveMCPConfig: dropFake}

@@ -370,8 +370,6 @@ func TestRunEvalBenchTextOutputShowsScores(t *testing.T) {
 		"--agent-command", "qg", "exec", "{prompt}",
 	}, &stdout, &stderr, appDeps{
 		runAgentEval: func(_ context.Context, _ agentEvalOptions) (agentEvalReport, error) {
-			// agentEvalReportFromBenchmark populates both Tasks and Total; the
-			// text formatter must still surface the scored tallies.
 			return agentEvalReport{
 				Suite:  "quality-context",
 				Status: "fail",
@@ -435,8 +433,6 @@ func TestRunEvalBenchKeepWorkspacesSurfacesRealWorkRoot(t *testing.T) {
 	suitePath := filepath.Join("..", "agenteval", "testdata", "sample_suite.json")
 	workRoot := t.TempDir()
 
-	// Drive the real defaultRunAgentEval (appDeps{}) so the keep-workspaces
-	// WorkRoot wiring is exercised, not just the formatter.
 	exitCode := runWithDeps([]string{
 		"eval", "bench",
 		"--suite", suitePath,
@@ -679,8 +675,6 @@ func TestRunEvalRunsUnderCancellableContext(t *testing.T) {
 
 	runWithDeps([]string{"eval", "--suite", "evals/context.json"}, &stdout, &stderr, appDeps{
 		runAgentEval: func(ctx context.Context, _ agentEvalOptions) (agentEvalReport, error) {
-			// signal.NotifyContext yields a cancellable context (non-nil Done);
-			// context.Background().Done() is nil.
 			cancellable = ctx.Done() != nil
 			return agentEvalReport{Suite: "quality-context", OK: true}, nil
 		},

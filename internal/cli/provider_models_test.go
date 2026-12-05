@@ -30,7 +30,6 @@ func TestRunProvidersModelsListsDiscoveredModels(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
 	}
-	// No name given → the active provider is probed, with its resolved credential.
 	if probed.Name != "work" {
 		t.Fatalf("probed provider = %q, want active provider work", probed.Name)
 	}
@@ -72,7 +71,6 @@ func TestRunProvidersModelsJSON(t *testing.T) {
 	if payload.Models[0].ID != "m1" || payload.Models[0].Description != "d1" {
 		t.Fatalf("model[0] = %#v", payload.Models[0])
 	}
-	// A model with no description omits the field rather than emitting an empty string.
 	if payload.Models[1].ID != "m2" || payload.Models[1].Description != "" {
 		t.Fatalf("model[1] = %#v", payload.Models[1])
 	}
@@ -136,8 +134,6 @@ func TestRunProvidersModelsListsEveryDiscoveredModel(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	deps := commandCenterDeps(t)
-	// A catalog-backed profile: discovery output is shown as-is (the per-provider
-	// model allowlist was removed with the multi-provider catalog in Etapa 2).
 	deps.resolveConfig = func(_ string, _ config.Overrides) (config.ResolvedConfig, error) {
 		profile := config.ProviderProfile{
 			Name:         "qg",
@@ -169,7 +165,6 @@ func TestRunProvidersModelsListsEveryDiscoveredModel(t *testing.T) {
 		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
 	}
 	out := stdout.String()
-	// Every discovered model is listed: there is no per-provider filter left.
 	for _, want := range []string{"deepseek-chat", "qwen-max", "minimax-max-01", "kimi-k2", "glm-4"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing discovered model %q:\n%s", want, out)
@@ -198,9 +193,6 @@ func TestRunProvidersModelsSurfacesDiscoveryError(t *testing.T) {
 	}
 }
 
-// The discovery probe must resolve credentials the same way the resolver does:
-// QG_API_KEY wins for the gateway profile, then the named env var, then the
-// stored key (env before store).
 func TestDiscoveryCredentialProfileReadsQGAPIKey(t *testing.T) {
 	t.Setenv("QG_API_KEY", "sk-qg-short")
 	t.Setenv("QUEBRAGALHO_API_KEY", "")

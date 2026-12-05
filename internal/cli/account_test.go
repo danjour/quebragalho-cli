@@ -10,7 +10,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
-// fakeQGAccount implements the account surface the CLI commands consume.
 type fakeQGAccount struct {
 	balance      qgaccount.Balance
 	balanceErr   error
@@ -73,7 +72,6 @@ func TestRunBalanceFormatsBRLAndNeverCaches(t *testing.T) {
 		}
 	}
 
-	// Second invocation must hit the API again: a cached saldo is a bug.
 	stdout.Reset()
 	stderr.Reset()
 	if code := runWithDeps([]string{"balance"}, &stdout, &stderr, deps); code != exitSuccess {
@@ -155,10 +153,6 @@ func TestRunKeyJSON(t *testing.T) {
 	}
 }
 
-// The CLI surfaces the provider failure and picks the exit code; key redaction
-// inside an APIError is qgaccount's job (TestAPIErrorRedactsKeyFromServerMessage
-// puts the key in a real fixture) and cannot be asserted through a fake that
-// never held a key.
 func TestRunBalanceSurfacesAPIErrors(t *testing.T) {
 	fake := &fakeQGAccount{balanceErr: &qgaccount.APIError{StatusCode: 401, Message: "invalid api key"}}
 	var stdout, stderr bytes.Buffer
@@ -171,9 +165,6 @@ func TestRunBalanceSurfacesAPIErrors(t *testing.T) {
 	}
 }
 
-// TestAccountCommandsStayHermeticDespiteQGAPIKey proves the injection wins over
-// the ambient QG_API_KEY: even with a key in the environment, an injected client
-// is used and no production network resolution happens (hermetic-test contract).
 func TestAccountCommandsStayHermeticDespiteQGAPIKey(t *testing.T) {
 	t.Setenv("QG_API_KEY", "qg-sk-ambient-should-not-reach-network")
 	fake := &fakeQGAccount{balance: qgaccount.Balance{

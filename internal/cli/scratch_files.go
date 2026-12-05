@@ -11,10 +11,6 @@ import (
 
 type scratchFileBaseline map[string]bool
 
-// scratchFileSnapshot records the untracked scratch-like files that already
-// existed before a run starts. Completion warnings compare against this baseline
-// so QG only reports files newly left behind by the run, including files made
-// by shell commands that bypass the file tools.
 func scratchFileSnapshot(workspaceRoot string) scratchFileBaseline {
 	untracked, ok := gitUntrackedFiles(workspaceRoot)
 	if !ok {
@@ -29,15 +25,6 @@ func scratchFileSnapshot(workspaceRoot string) scratchFileBaseline {
 	return baseline
 }
 
-// scratchFileWarning builds a completion-time warning listing scratch/debug-like
-// files that became untracked during this run. It deliberately does not warn for
-// every new untracked file: brand-new deliverables are a normal coding-task
-// result, while names such as `_debug.py`, `_fix_test.py`, or `scratch.js` are
-// the class of throwaway artifacts called out in issue #551.
-//
-// Returns "" when there is nothing to report: git is unavailable,
-// workspaceRoot isn't a git repo, no baseline was captured, or no new
-// scratch-like untracked files remain.
 func scratchFileWarning(workspaceRoot string, baseline scratchFileBaseline) string {
 	if baseline == nil {
 		return ""
@@ -80,8 +67,6 @@ func gitUntrackedFiles(workspaceRoot string) ([]string, bool) {
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "git", "-C", workspaceRoot, "status", "--porcelain", "-z", "--untracked-files=all").Output()
 	if err != nil {
-		// Not a git repo (or git failed for some other reason) — nothing
-		// reliable to report against, so stay silent rather than guess.
 		return nil, false
 	}
 

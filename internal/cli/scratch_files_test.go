@@ -57,8 +57,6 @@ func TestScratchFileWarningDetectsShellCreatedScratchFile(t *testing.T) {
 	runGitForScratchTest(t, root, "commit", "-m", "init")
 	baseline := scratchFileSnapshot(root)
 
-	// Simulate a shell heredoc/redirect creating a scratch file. The warning is
-	// based on the git before/after state, not only FileTracker-created paths.
 	if err := os.WriteFile(filepath.Join(root, "_fix_test.py"), []byte("print('debug')"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +114,6 @@ func TestScratchFileWarningSilentWhenFileIsTracked(t *testing.T) {
 	runGitForScratchTest(t, root, "add", "_debug.py")
 	runGitForScratchTest(t, root, "commit", "-m", "init")
 
-	// A scratch-like file subsequently staged/committed by the
-	// model itself is no longer a loose scratch file, so no warning.
 	if warning := scratchFileWarning(root, baseline); warning != "" {
 		t.Fatalf("expected no warning for a tracked file, got %q", warning)
 	}
@@ -143,7 +139,6 @@ func TestScratchFileWarningSilentWhenFileWasRemovedAgain(t *testing.T) {
 	if err := os.Remove(scratchPath); err != nil {
 		t.Fatal(err)
 	}
-	// The model created and then cleaned up its own scratch file — nothing to warn about.
 	if warning := scratchFileWarning(root, baseline); warning != "" {
 		t.Fatalf("expected no warning for a removed file, got %q", warning)
 	}

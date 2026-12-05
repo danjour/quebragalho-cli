@@ -11,8 +11,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
-// Disabled configurations share one explicit-false pointer: sandbox.enabled
-// is only ever read, never written, by the warning path.
 func sandboxDisabledPtr() *bool {
 	disabled := false
 	return &disabled
@@ -66,9 +64,6 @@ func TestSandboxUnavailableSessionWarningSkipsAlreadySandboxed(t *testing.T) {
 	}
 }
 
-// runExecWithStubSandboxBackend drives the full exec entry point with a fake
-// tool-calling provider and a stubbed backend, returning captured
-// stdout/stderr and the exit code.
 func runExecWithStubSandboxBackend(t *testing.T, args []string, backend sandbox.Backend, resolve func(string, config.Overrides) (config.ResolvedConfig, error)) (string, string, int) {
 	t.Helper()
 	if resolve == nil {
@@ -96,18 +91,10 @@ func availableStubBackend() sandbox.Backend {
 	return sandbox.Backend{Name: sandbox.BackendLinuxBwrap, Available: true, Platform: "linux", Executable: "/usr/bin/qg-linux-sandbox"}
 }
 
-// availableSandboxBackendStub fakes a working native backend so tests that
-// assert exact stderr stay hermetic on machines where the host sandbox is
-// unavailable (e.g. Ubuntu 24.04 AppArmor default): without it, the honest
-// session warning would pollute their stderr. Tests for the warning itself
-// live in this file and stub the backend explicitly instead.
 func availableSandboxBackendStub(sandbox.BackendOptions) sandbox.Backend {
 	return availableStubBackend()
 }
 
-// TestExecWarnsOnceOnStderrWhenSandboxUnavailable pins the exec half of the
-// session warning: exactly one stderr line with the unavailable backend, and a
-// clean stdout (the stream-json contract) in both text and stream-json modes.
 func TestExecWarnsOnceOnStderrWhenSandboxUnavailable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("exec fake-provider harness assumes a POSIX process environment")
@@ -129,9 +116,6 @@ func TestExecWarnsOnceOnStderrWhenSandboxUnavailable(t *testing.T) {
 	}
 }
 
-// TestExecStaysSilentWithWorkingBackendOrDisabledSandbox covers the two silent
-// paths through the same entry point: a working backend, and an explicitly
-// disabled sandbox with the backend unavailable.
 func TestExecStaysSilentWithWorkingBackendOrDisabledSandbox(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("exec fake-provider harness assumes a POSIX process environment")
@@ -163,9 +147,6 @@ func TestExecStaysSilentWithWorkingBackendOrDisabledSandbox(t *testing.T) {
 	})
 }
 
-// The Windows setup warning fires when the helper is installed but `qg
-// sandbox setup` never ran: commands still run, but without OS-level network
-// enforcement, and the operator should hear it once per session.
 func TestSandboxSetupPendingWarning(t *testing.T) {
 	windowsBackend := sandbox.Backend{Name: sandbox.BackendWindowsRestrictedToken, Available: true, Platform: "windows"}
 	pendingHome := t.TempDir()

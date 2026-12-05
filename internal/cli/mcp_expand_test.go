@@ -13,8 +13,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-// `mcp check` warns which variable is missing instead of failing on an
-// emptied URL.
 func TestRunMCPCheckWarnsMissingEnv(t *testing.T) {
 	os.Unsetenv("QG_TEST_EXPAND_DEFINITELY_MISSING")
 	cwd := t.TempDir()
@@ -35,9 +33,6 @@ func TestRunMCPCheckWarnsMissingEnv(t *testing.T) {
 	}
 }
 
-// Servers render ${VAR}/${VAR:-default} from the process env before
-// registration; sibling config values never leak into the environment.
-// (Explicit commands like `qg mcp check` warn about the missing names.)
 func TestRegisterExpandsMissingEnvToEmpty(t *testing.T) {
 	os.Unsetenv("QG_TEST_EXPAND_DEFINITELY_MISSING")
 	cwd := t.TempDir()

@@ -1,9 +1,5 @@
 package cli
 
-// MCP acceptance tests through the real app: config layering, CLI output and
-// the interactive session the TUI drives. The TUI is replaced by a function
-// that uses tui.Options the way the TUI does.
-
 import (
 	"bufio"
 	"bytes"
@@ -30,8 +26,6 @@ const (
 	sessionHelperStateEnv = "QG_ACCEPT_SESSION_STATE"
 )
 
-// acceptanceSessionServerJSON is a stdio server entry running this test binary
-// in one mode of TestAcceptanceSessionHelperProcess.
 func acceptanceSessionServerJSON(t *testing.T, mode string, state string) string {
 	t.Helper()
 	binary, err := os.Executable()
@@ -42,8 +36,6 @@ func acceptanceSessionServerJSON(t *testing.T, mode string, state string) string
 	return fmt.Sprintf(`{"type":"stdio","command":%q,"args":["-test.run=^TestAcceptanceSessionHelperProcess$"],"env":%s}`, binary, env)
 }
 
-// acceptanceInteractive starts the interactive app in repo with the default
-// deps (plus any set in deps) and runs session where the TUI would run.
 func acceptanceInteractive(t *testing.T, repo string, deps appDeps, session func(ctx context.Context, options tui.Options)) string {
 	t.Helper()
 	var stderr bytes.Buffer
@@ -73,9 +65,6 @@ func acceptanceCallTool(ctx context.Context, registry *tools.Registry, name stri
 	return registry.RunWithOptions(ctx, name, map[string]any{}, tools.RunOptions{PermissionGranted: true})
 }
 
-// A trusted project may tune a user's server, but it cannot lift the user's
-// disabled_tools: the user's deny stays in force, or the server needs a new
-// approval.
 func TestAcceptanceMCPProjectCannotLiftUserDisabledTools(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	marker := filepath.Join(t.TempDir(), "spawned")
@@ -94,8 +83,6 @@ func TestAcceptanceMCPProjectCannotLiftUserDisabledTools(t *testing.T) {
 	}
 }
 
-// An expanded ${VAR} in a URL path is never printed by `qg mcp list` or
-// `qg mcp check`, in text or JSON (net/http dial errors echo the full URL).
 func TestAcceptanceMCPCLIExpandedSecretInURLPathIsNeverPrinted(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	const secret = "sk-path-secret-4242"
@@ -121,8 +108,6 @@ func TestAcceptanceMCPCLIExpandedSecretInURLPathIsNeverPrinted(t *testing.T) {
 	}
 }
 
-// An approved project server is probed by `qg mcp list` whether or not its
-// config uses ${VAR}: approval binds the config as written, before expansion.
 func TestAcceptanceMCPListProbesApprovedProjectServerWithVars(t *testing.T) {
 	for name, extraEnv := range map[string]string{"literal": "", "with-var": `"ACCEPT_TOKEN":"${QG_ACCEPT_TOKEN}"`} {
 		t.Run(name, func(t *testing.T) {
@@ -140,8 +125,6 @@ func TestAcceptanceMCPListProbesApprovedProjectServerWithVars(t *testing.T) {
 	}
 }
 
-// acceptanceToolOnceProvider is a model that calls tool once and answers
-// after it gets the result back, which it keeps.
 type acceptanceToolOnceProvider struct {
 	tool    string
 	mu      sync.Mutex
@@ -176,11 +159,6 @@ func (p *acceptanceToolOnceProvider) toolResult() (sent bool, output string, isE
 	return p.sent, p.output, p.isError
 }
 
-// A tools/list_changed seen during one turn is applied by the time the next
-// turn starts. Turn 1 runs the real agent loop with the options the app hands
-// the TUI; only the permission mode changes, so the call needs no prompt.
-// The TUI waits for tool readiness before every turn reads the catalog
-// (TestPromptWaitsForToolReadinessBeforeSnapshot).
 func TestAcceptanceMCPListChangedReachesTheNextTurn(t *testing.T) {
 	acceptanceHermeticEnv(t)
 	writeAcceptanceJSON(t, mustUserConfigPath(t), `{"mcp":{"servers":{"exa":{"disabled":true},"s":`+
@@ -210,16 +188,6 @@ func TestAcceptanceMCPListChangedReachesTheNextTurn(t *testing.T) {
 	})
 }
 
-// TestAcceptanceSessionHelperProcess is not a test: it is a stdio MCP
-// server and returns at once unless spawned with QG_ACCEPT_SESSION_MODE. Each
-// start appends a line to <state>/starts.
-//
-// Modes:
-//   - "basic": one tool "lookup".
-//   - "list-changed": "lookup" until the first call, which announces
-//     tools/list_changed before answering; from then on "lookup" and "fresh".
-//   - "fail-first": the first process exits before initialize; later
-//     processes behave like "basic".
 func TestAcceptanceSessionHelperProcess(t *testing.T) {
 	mode := os.Getenv(sessionHelperModeEnv)
 	if mode == "" {
@@ -228,8 +196,6 @@ func TestAcceptanceSessionHelperProcess(t *testing.T) {
 	startsFile := filepath.Join(os.Getenv(sessionHelperStateEnv), "starts")
 	previous, _ := os.ReadFile(startsFile)
 	if file, err := os.OpenFile(startsFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
-		// Never swallow this: the parent only sees initialize fail, so a
-		// silent denial here surfaces as a misleading EOF.
 		_, _ = fmt.Fprintf(os.Stderr, "accept-session helper: open starts: %v\n", err)
 	} else {
 		_, _ = file.WriteString(strconv.Itoa(os.Getpid()) + "\n")

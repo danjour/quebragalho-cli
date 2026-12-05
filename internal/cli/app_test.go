@@ -45,8 +45,6 @@ func TestRunPrintsVersion(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d", exitCode)
 	}
-	// Non-terminal stdout keeps the machine-readable contract: exactly one
-	// "qg <version>" record, no wordmark banner, no ANSI.
 	if got := stdout.String(); got != "qg dev\n" {
 		t.Fatalf("expected version output, got %q", got)
 	}
@@ -55,8 +53,6 @@ func TestRunPrintsVersion(t *testing.T) {
 	}
 }
 
-// TestRunVersionRedirectedFile covers the `qg --version > file` path: stdout
-// is a real *os.File but not a terminal, so the single-line contract must hold.
 func TestRunVersionRedirectedFile(t *testing.T) {
 	stdout, err := os.CreateTemp(t.TempDir(), "version-stdout")
 	if err != nil {
@@ -114,9 +110,6 @@ func setCLIUserConfigRoot(t *testing.T) string {
 	return configRoot
 }
 
-// usableResolvedConfig is the minimal post-Etapa-4 launch state: a keyless
-// onboarding is gone, so a TUI-launch test must resolve to a provider that
-// already has a credential or the launch exits with the missing-key error.
 func usableResolvedConfig(maxTurns int) config.ResolvedConfig {
 	profile := config.ProviderProfile{
 		Name:         "qg",
@@ -187,9 +180,6 @@ func TestRunNoArgsOpensOnboardingWhenNoProviderConfigured(t *testing.T) {
 	}
 }
 
-// The first-run browser login drives the same device client as
-// `qg login --device`: the code the TUI shows and the auth it polls with are
-// the client's own.
 func TestOnboardingDeviceLoginUsesDeviceClient(t *testing.T) {
 	fake := &fakeQGDevice{
 		auth: qgaccount.DeviceAuth{
@@ -382,9 +372,6 @@ func TestRunNoArgsFallsBackToQGProviderWhenNoneMarkedActive(t *testing.T) {
 			return cwd, nil
 		},
 		resolveConfig: func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			// config.json has providers configured but none marked active (e.g. a
-			// blank/stale activeProvider field) — Resolve returns the successfully
-			// normalized providers list alongside ErrNoActiveProvider.
 			return config.ResolvedConfig{Providers: []config.ProviderProfile{usable}},
 				fmt.Errorf("%w: active provider %q not found", config.ErrNoActiveProvider, "")
 		},
@@ -878,9 +865,6 @@ func TestRunNoArgsLaunchesTUIInAskPermissionMode(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d", exitCode)
 	}
-	// Auto only advertises PermissionAllow tools, so write_file/edit_file/bash/
-	// apply_patch (PermissionPrompt) would never be offered to the model. Ask
-	// advertises them and gates each through the permission flow.
 	if launchedOptions.PermissionMode != agent.PermissionModeAsk {
 		t.Fatalf("PermissionMode = %q, want %q", launchedOptions.PermissionMode, agent.PermissionModeAsk)
 	}
@@ -889,12 +873,6 @@ func TestRunNoArgsLaunchesTUIInAskPermissionMode(t *testing.T) {
 	}
 }
 
-// TestRunInteractiveSurfacesMCPTrustNotice executes the interactive (TUI) path's MCP
-// trust notice (app.go), the third notice site alongside exec and spec-draft. An
-// untrusted repo whose only project config is MCP must print the notice before runTUI;
-// trusting it silences it. runTUI is stubbed so nothing renders; resolveMCPConfig
-// returns no servers so nothing spawns -- the notice depends only on the trust verdict
-// and the real ./.qg/config.json.
 func TestRunInteractiveSurfacesMCPTrustNotice(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
@@ -942,9 +920,6 @@ func TestRunSkipPermissionsUnsafeLaunchesTUIInUnsafeMode(t *testing.T) {
 	launched := false
 	var launchedOptions tui.Options
 
-	// "qg --skip-permissions-unsafe" must launch the interactive TUI in unsafe
-	// mode (not fall through to "unknown command"). This is the only way to reach
-	// unsafe mode in the shell, which the "!" escape is gated behind.
 	exitCode := runWithDeps([]string{"--skip-permissions-unsafe"}, &stdout, &stderr, appDeps{
 		getwd: func() (string, error) {
 			return cwd, nil
@@ -974,8 +949,6 @@ func TestRunSkipPermissionsUnsafeLaunchesTUIInUnsafeMode(t *testing.T) {
 }
 
 func TestRunSkipPermissionsUnsafeRejectsTrailingPrompt(t *testing.T) {
-	// AUDIT-L3: a trailing prompt must be rejected loudly, not silently dropped
-	// while the interactive TUI launches.
 	var stdout, stderr bytes.Buffer
 	launched := false
 	exitCode := runWithDeps([]string{"--skip-permissions-unsafe", "fix the bug"}, &stdout, &stderr, appDeps{
@@ -1028,8 +1001,6 @@ func TestRunAddDirWiresExtraWriteRootIntoTUISandboxScope(t *testing.T) {
 		t.Fatal("AgentOptions.Sandbox = nil, want sandbox engine")
 	}
 	roots := launchedOptions.AgentOptions.Sandbox.Scope().Roots()
-	// The scope stores symlink-resolved roots (e.g. macOS /var -> /private/var),
-	// so compare against the resolved extra dir.
 	resolvedExtra, err := filepath.EvalSymlinks(extra)
 	if err != nil {
 		t.Fatalf("EvalSymlinks(%q): %v", extra, err)
@@ -1053,8 +1024,6 @@ func TestRunSkipPermissionsUnsafeMergesAddDirGrants(t *testing.T) {
 		t.Fatalf("EvalSymlinks(%q): %v", extra, err)
 	}
 
-	// --add-dir is accepted on either side of --skip-permissions-unsafe; both
-	// orders must reach the unsafe TUI with the extra root in scope.
 	for _, args := range [][]string{
 		{"--skip-permissions-unsafe", "--add-dir", extra},
 		{"--add-dir", extra, "--skip-permissions-unsafe"},
@@ -1102,9 +1071,6 @@ func TestRunSkipPermissionsUnsafeMergesAddDirGrants(t *testing.T) {
 }
 
 func TestRunSkipPermissionsUnsafeRejectsAddDirHiddenBehindStrayArg(t *testing.T) {
-	// splitLeadingAddDirFlags stops at the first non-flag token, so a grant
-	// placed after a stray arg would otherwise be discarded with the ignored
-	// trailing args. An explicit grant must never be silently dropped.
 	for _, args := range [][]string{
 		{"--skip-permissions-unsafe", "stray", "--add-dir", "/tmp"},
 		{"--skip-permissions-unsafe", "stray", "--add-dir=/tmp"},
@@ -1134,9 +1100,6 @@ func TestRunSkipPermissionsUnsafeRejectsAddDirHiddenBehindStrayArg(t *testing.T)
 }
 
 func TestRunAddDirRejectedForNonAgentCommands(t *testing.T) {
-	// --add-dir grants a write root that only the TUI and exec consume; every
-	// other subcommand — including help/version, which run no agent — must
-	// fail loud rather than silently drop the grant.
 	for _, args := range [][]string{
 		{"--add-dir", "/tmp", "config"},
 		{"--add-dir=/tmp", "doctor"},
@@ -1206,25 +1169,16 @@ func TestRunNoArgsReportsConfigErrorsWithoutLaunchingTUI(t *testing.T) {
 }
 
 func TestRunCommandsDoNotLaunchTUI(t *testing.T) {
-	// Hermetic roots: no subcommand below may touch the developer's real
-	// home, config, session store, or worktree state, nor run anything in
-	// the repository the test binary runs from.
 	t.Setenv("HOME", t.TempDir())
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	// Windows ignores HOME/XDG_* for the user config and state
-	// (os.UserConfigDir, updatenotice state dir): keep those off the real
-	// profile too.
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("LOCALAPPDATA", stateHome)
 	cwd := t.TempDir()
 
-	// A `worktrees`/`worktree` bare invocation used to prepare a real locked
-	// worktree in the current repo plus a state-dir entry, twice per full
-	// `go test ./internal/cli` run. Fail the suite if that ever recurs.
 	before, haveWorktrees := gitWorktreeCount(t)
 
 	for _, args := range [][]string{
@@ -1264,9 +1218,6 @@ func TestRunCommandsDoNotLaunchTUI(t *testing.T) {
 
 			_ = runWithDeps(args, &stdout, &stderr, appDeps{
 				getwd: func() (string, error) { return cwd, nil },
-				// The bare `worktrees`/`worktree` commands default to
-				// `prepare`, which creates a real locked worktree. Never
-				// let the default (real Prepare) run in tests.
 				prepareWorktree: func(context.Context, worktrees.Options) (worktrees.Result, error) {
 					return worktrees.Result{Path: filepath.Join(cwd, "stub-worktree")}, nil
 				},
@@ -1274,10 +1225,6 @@ func TestRunCommandsDoNotLaunchTUI(t *testing.T) {
 					launchCalled = true
 					return 0
 				},
-				// Keep the run hermetic: `models` enriches from the live gateway,
-				// and default deps would resolve a real key (QG_API_KEY / store)
-				// and hit the network. A failing injected client degrades the
-				// enrichment instead (app.go: hermetic-test contract).
 				newQGAccountClient: func() (qgAccountAPI, error) {
 					return nil, errors.New("network disabled in tests")
 				},
@@ -1303,10 +1250,6 @@ func TestRunCommandsDoNotLaunchTUI(t *testing.T) {
 	}
 }
 
-// gitWorktreeCount shells out because the leak this guards writes through the
-// real repository, which no in-process seam observes. It reports false when
-// git is unavailable so the caller skips only the worktree guard, never the
-// subtests, which do not depend on git.
 func gitWorktreeCount(t *testing.T) (int, bool) {
 	t.Helper()
 	out, err := exec.Command("git", "worktree", "list", "--porcelain").Output()
@@ -1983,8 +1926,6 @@ func assertAgentOptions(t *testing.T, options tui.Options, maxTurns int, permiss
 }
 
 func TestRunThemeFlagPopulatesTUIOptions(t *testing.T) {
-	// The --theme flag must reach tui.Options.Theme (resolveThemeMode prefers it
-	// over QG_THEME). Previously Options.Theme was read but never set by the CLI.
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -2033,12 +1974,6 @@ func TestRunThemeFlagRejectsBadValue(t *testing.T) {
 	}
 }
 
-// A custom endpoint saved without a model previously bricked bare `qg` and
-// `qg setup` — the exact commands that could have fixed it (the resolve
-// error escaped before the wizard could open). The interactive TUI now treats
-// the requires-model failure as "needs onboarding", same as a missing active
-// provider. The error comes from a REAL Resolve over a real config file, so
-// this exercises the production sentinel wrapping, not a hand-built error.
 func TestRunNoArgsErrorsWhenActiveProviderMissesModel(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -2083,11 +2018,8 @@ func TestRunNoArgsErrorsWhenActiveProviderMissesModel(t *testing.T) {
 	}
 }
 
-// `qg login` and `qg logout` are real commands; only unknown ones get the error.
 func TestRunLoginIsKnownAndUnknownGetsNoHint(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	// login runs: with no key supplied it fails on the missing-key usage error,
-	// never as an unknown command.
 	exitCode := runWithDeps([]string{"login"}, &stdout, &stderr, appDeps{stdin: strings.NewReader("")})
 	if strings.Contains(stderr.String(), "unknown command") || strings.Contains(stderr.String(), "did you mean") {
 		t.Fatalf("qg login must be a known command, stderr = %q", stderr.String())
@@ -2097,7 +2029,6 @@ func TestRunLoginIsKnownAndUnknownGetsNoHint(t *testing.T) {
 	}
 	_ = exitCode
 
-	// An unrelated unknown command gets no misleading suggestion.
 	stderr.Reset()
 	runWithDeps([]string{"frobnicate"}, &stdout, &stderr, appDeps{})
 	if strings.Contains(stderr.String(), "did you mean") {

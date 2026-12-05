@@ -6,10 +6,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
-// `qg providers check` must demand the credential the profile declares: the
-// qg catalog profile errors without its env key, while a stale-catalog profile
-// that already carries a credential passes (the custom-catalog entries these
-// shapes used to name were removed with the single-provider catalog).
 func TestValidateProviderRuntimeReadyCredentialRules(t *testing.T) {
 	cases := []struct {
 		name    string

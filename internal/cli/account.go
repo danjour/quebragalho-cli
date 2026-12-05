@@ -13,8 +13,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-// qgAccountAPI is the account surface the CLI commands consume; tests inject
-// a fake, production uses *qgaccount.Client.
 type qgAccountAPI interface {
 	Balance(ctx context.Context) (qgaccount.Balance, error)
 	Key(ctx context.Context) (qgaccount.KeyInfo, error)
@@ -22,10 +20,6 @@ type qgAccountAPI interface {
 	Models(ctx context.Context) ([]qgaccount.ModelInfo, error)
 }
 
-// resolveQGAccountClient builds the production account client from the active
-// QG profile (inline key → env → credential store), or returns the injected
-// test client. quiet discards diagnostics for surfaces that degrade gracefully
-// (models enrichment), so a missing key never spills guidance onto stderr.
 func resolveQGAccountClient(stderr io.Writer, deps appDeps, quiet bool) (qgAccountAPI, int) {
 	if quiet {
 		stderr = io.Discard
@@ -52,9 +46,6 @@ func resolveQGAccountClient(stderr io.Writer, deps appDeps, quiet bool) (qgAccou
 	return qgaccount.NewClient(authed.APIKey), exitSuccess
 }
 
-// codeForQuiet returns fallbackExit when quiet (the error write already went to
-// io.Discard); otherwise it returns the exit code produced by writing the real
-// message. The write call is evaluated eagerly by the caller.
 func codeForQuiet(quiet bool, fallbackExit int, writtenExit int) int {
 	if quiet {
 		return fallbackExit
@@ -62,7 +53,6 @@ func codeForQuiet(quiet bool, fallbackExit int, writtenExit int) int {
 	return writtenExit
 }
 
-// findQGProfile locates the Quebra Galho profile among the resolved ones.
 func findQGProfile(resolved config.ResolvedConfig) (config.ProviderProfile, error) {
 	for _, profile := range resolved.Providers {
 		if profile.CatalogID == providercatalog.QGID || profile.Name == providercatalog.QGID {
@@ -165,8 +155,6 @@ func runKey(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 	return exitSuccess
 }
 
-// parseAccountJSONArgs accepts -h/--help/help and --json for the account
-// commands.
 func parseAccountJSONArgs(args []string, command string) (bool, bool, error) {
 	jsonOutput := false
 	for i := 0; i < len(args); i++ {
@@ -182,9 +170,6 @@ func parseAccountJSONArgs(args []string, command string) (bool, bool, error) {
 	return jsonOutput, false, nil
 }
 
-// formatCount groups an integer with "." thousands separators (pt-BR),
-// delegating the digit grouping to qgaccount so counts and BRL amounts use one
-// implementation.
 func formatCount(value int64) string {
 	digits := strconv.FormatInt(value, 10)
 	sign := ""

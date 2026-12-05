@@ -18,7 +18,7 @@ import (
 
 func loginTestDeps(t *testing.T, stdin io.Reader) (appDeps, string) {
 	t.Helper()
-	t.Setenv("QG_CRED_STORAGE", "encrypted-file") // never touch the real OS keychain in tests
+	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
 	deps := appDeps{
@@ -41,8 +41,6 @@ func readLoginConfig(t *testing.T, configPath string) config.FileConfig {
 	return cfg
 }
 
-// The happy path: prompt reads the key, the gateway validates it, the key lands
-// in the credential store (config.json keeps only the marker, never the secret).
 func TestLoginSavesValidatedKey(t *testing.T) {
 	deps, configPath := loginTestDeps(t, strings.NewReader("sk-test-login-key\n"))
 	validated := ""
@@ -84,8 +82,6 @@ func TestLoginSavesValidatedKey(t *testing.T) {
 	}
 }
 
-// A rejected key must not be persisted, and the failure message must never
-// contain the raw key even when the underlying error embeds it.
 func TestLoginRejectsInvalidKeyWithoutSaving(t *testing.T) {
 	deps, configPath := loginTestDeps(t, strings.NewReader("sk-bad-key\n"))
 	deps.validateLoginKey = func(_ context.Context, key string) error {
@@ -108,7 +104,6 @@ func TestLoginRejectsInvalidKeyWithoutSaving(t *testing.T) {
 	}
 }
 
-// --api-key makes login usable without a TTY (scripts, CI).
 func TestLoginAcceptsFlagKey(t *testing.T) {
 	deps, configPath := loginTestDeps(t, strings.NewReader(""))
 	validated := ""
@@ -167,18 +162,14 @@ func TestLoginHelp(t *testing.T) {
 			t.Fatalf("login help missing %q:\n%s", want, out)
 		}
 	}
-	// The help must describe the real fallback instead of promising the key is
-	// never written to config.json — with the store down it is, in plaintext.
 	if strings.Contains(out, "never written to config.json") {
 		t.Fatalf("login help still denies the plaintext fallback:\n%s", out)
 	}
 }
 
-// A store failure must not go unnoticed: the key falls back into config.json in
-// plaintext, so the CLI warns on stderr (never echoing the key itself).
 func TestLoginWarnsWhenKeyStoreFallsBack(t *testing.T) {
 	deps, configPath := loginTestDeps(t, strings.NewReader(""))
-	t.Setenv("QG_CRED_STORAGE", "bogus") // credstore.New rejects it: store unavailable
+	t.Setenv("QG_CRED_STORAGE", "bogus")
 	deps.validateLoginKey = func(context.Context, string) error { return nil }
 
 	var stdout, stderr bytes.Buffer
@@ -203,8 +194,6 @@ func TestLoginWarnsWhenKeyStoreFallsBack(t *testing.T) {
 	}
 }
 
-// The real validator hits GET <base>/models with the Bearer key: 200 accepts,
-// a 401-class status rejects, and transport failures surface as errors.
 func TestValidateQuebraGalhoKey(t *testing.T) {
 	status := http.StatusOK
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -253,7 +242,6 @@ func TestLoginHelpDocumentsPrecedence(t *testing.T) {
 	if !strings.Contains(out, "--no-browser") {
 		t.Fatalf("login help does not document --no-browser:\n%s", out)
 	}
-	// Real order: inline key > environment > saved key.
 	inline := strings.Index(out, "inline")
 	env := strings.Index(out, "QG_API_KEY")
 	saved := strings.LastIndex(out, "chave salva")

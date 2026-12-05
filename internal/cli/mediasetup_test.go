@@ -16,14 +16,12 @@ import (
 
 func TestSetupMediaGenerationWithoutQGAccount(t *testing.T) {
 	t.Setenv("QG_API_KEY", "")
-	// Provedor que não é o QG: sem ferramenta, sem catálogo, sem rede.
 	tool, models, err := setupMediaGeneration(context.Background(), config.ProviderProfile{
 		Name: "openai", CatalogID: "openai", APIKey: "key",
 	}, t.TempDir())
 	if err != nil || tool != nil || models != nil {
 		t.Fatalf("setup = (%v, %v, %v), want tudo nil sem conta QG", tool, models, err)
 	}
-	// QG sem chave: idem.
 	tool, models, err = setupMediaGeneration(context.Background(), config.ProviderProfile{
 		Name: "qg", CatalogID: providercatalog.QGID,
 	}, t.TempDir())
@@ -32,8 +30,6 @@ func TestSetupMediaGenerationWithoutQGAccount(t *testing.T) {
 	}
 }
 
-// hangingModelsServer blocks every /models call until released: the stand-in
-// for a slow or unreachable gateway.
 func hangingModelsServer(release <-chan struct{}) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
@@ -50,9 +46,6 @@ func mediaTestProfile(baseURL string) config.ProviderProfile {
 	return config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k", BaseURL: baseURL}
 }
 
-// O caminho antigo bloqueia a abertura: com o gateway pendurado, a chamada
-// síncrona só volta no prazo do contexto. É o comportamento que o startup
-// assíncrono elimina.
 func TestSetupMediaGenerationBlocksWhileGatewayHangs(t *testing.T) {
 	release := make(chan struct{})
 	server := hangingModelsServer(release)
@@ -70,9 +63,6 @@ func TestSetupMediaGenerationBlocksWhileGatewayHangs(t *testing.T) {
 	}
 }
 
-// O startup não espera o gateway: startMediaSetup volta de imediato mesmo
-// com o servidor pendurado, e a ferramenta + o catálogo aparecem quando (e
-// se) a resposta chegar.
 func TestStartMediaSetupDoesNotBlockStartup(t *testing.T) {
 	release := make(chan struct{})
 	server := hangingModelsServer(release)
@@ -158,9 +148,6 @@ func TestSetupVideoTool(t *testing.T) {
 }
 
 func TestSetupVideoToolNilTrackerRefuses(t *testing.T) {
-	// Um *mediajobs.Tracker nil (ACP, exec, TUI sem conta) cruza como
-	// interface nil, nunca como typed-nil: a ferramenta recusa antes de
-	// qualquer rede, em português e sem gerar nada.
 	profile := config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k"}
 	tool := setupVideoTool(profile, t.TempDir(), nil)
 	if tool == nil {
@@ -179,8 +166,6 @@ func TestSetupVideoToolNilTrackerRefuses(t *testing.T) {
 }
 
 func TestExecRegistryHasNoVideoTool(t *testing.T) {
-	// qg exec nunca aprova gasto: a ferramenta de vídeo não entra no
-	// registro do exec, então a chamada falha fechada como desconhecida.
 	if _, ok := newCoreRegistry(t.TempDir()).Get(tools.GenerateVideoToolName); ok {
 		t.Fatal("generate_video não pode estar no registro do exec")
 	}

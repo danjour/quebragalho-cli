@@ -77,8 +77,6 @@ func providerCatalogOnboardingBlock(t *testing.T, output string, id string) stri
 	t.Helper()
 
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	// A recommended row renders as `★ id=...`, so match the token anywhere in
-	// the line rather than at its start.
 	start := -1
 	for index, line := range lines {
 		if strings.Contains(line, "id="+id) {

@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// A recognized provider error in text mode prints the raw message plus a one-line
-// actionable hint; a non-provider error (or JSON mode) prints no hint.
 func TestWriteExecProviderErrorAppendsHint(t *testing.T) {
 	t.Run("provider auth error gets a hint", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
@@ -33,7 +31,6 @@ func TestWriteExecProviderErrorAppendsHint(t *testing.T) {
 		writeExecProviderError(&stdout, &stderr, execOutputText, "sandbox_error",
 			"sandbox setup failed: permission denied")
 		out := stderr.String()
-		// Exactly one "[qg]" line — no spurious hint attached to a local error.
 		if n := strings.Count(out, "[qg]"); n != 1 {
 			t.Fatalf("expected exactly one [qg] line for a non-provider error, got %d:\n%s", n, out)
 		}

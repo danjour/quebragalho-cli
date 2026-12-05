@@ -20,7 +20,7 @@ func TestRunModelsJSONEnrichesQGPricingLive(t *testing.T) {
 			OwnedBy:         "QG",
 			DisplayName:     strPtr("Muse Spark"),
 			ContextLength:   int64Ptr(1000000),
-			MaxOutputTokens: nil, // gateway null: must stay null, never 0
+			MaxOutputTokens: nil,
 			Capabilities:    qgaccount.ModelCapabilities{Tools: true, Vision: false, Reasoning: true},
 			AcceptsBonus:    true,
 			Pricing:         qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40", CachedInput: "0.01"},
@@ -66,8 +66,6 @@ func TestRunModelsJSONEnrichesQGPricingLive(t *testing.T) {
 	if entry["offer"] != nil {
 		t.Fatalf("offer = %v, want null", entry["offer"])
 	}
-	// The registry snapshot keeps its capability name list; the live gateway
-	// booleans ride in the text output, not under the colliding key.
 	capabilities, ok := entry["capabilities"].([]any)
 	if !ok || len(capabilities) == 0 {
 		t.Fatalf("capabilities = %v, want the snapshot name list preserved", entry["capabilities"])
@@ -111,9 +109,6 @@ func TestRunModelsDegradesWithoutKey(t *testing.T) {
 	}
 }
 
-// The live capability booleans and description have no JSON home (the registry
-// snapshot already owns the "capabilities" key), so the text suffix is where
-// they must surface — otherwise the gateway fields are decoded and dropped.
 func TestRunModelsTextShowsCapabilitiesAndDescription(t *testing.T) {
 	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
 		{
@@ -137,13 +132,6 @@ func TestRunModelsTextShowsCapabilitiesAndDescription(t *testing.T) {
 	}
 }
 
-// With no key configured, `qg models` still prints the static registry and
-// exits 0 — and the failed key resolution must stay off stderr entirely, since
-// this command degrades gracefully instead of failing.
-//
-// The failing injected client is what keeps this hermetic: empty deps would
-// let fillAppDeps resolve a real key (config file / QG_API_KEY) and dial the
-// gateway, which is exactly the network call this test must not make.
 func TestRunModelsDegradesQuietlyWithoutKey(t *testing.T) {
 	deps := appDeps{
 		newQGAccountClient: func() (qgAccountAPI, error) {

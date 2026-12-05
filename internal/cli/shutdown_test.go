@@ -18,7 +18,6 @@ func TestSignalContextStopCancels(t *testing.T) {
 	stop()
 	select {
 	case <-ctx.Done():
-		// stop() releases the handler and cancels the context — expected.
 	case <-time.After(time.Second):
 		t.Fatal("stop() should cancel the signal context")
 	}

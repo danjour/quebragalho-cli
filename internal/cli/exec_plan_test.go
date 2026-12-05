@@ -33,11 +33,6 @@ func TestParseExecArgsRejectsPlanWithSkipPermissionsUnsafe(t *testing.T) {
 	}
 }
 
-// TestParseExecArgsRejectsPlanWithWorktree guards against worktree
-// preparation (a filesystem mutation) running ahead of the plan mode gate:
-// options.worktree is processed in runExec before the plan permission mode is
-// assigned, so the combination must be rejected during option validation,
-// before any worktree prep can occur.
 func TestParseExecArgsRejectsPlanWithWorktree(t *testing.T) {
 	_, _, err := parseExecArgs([]string{"--plan", "--worktree", "draft a plan"})
 	if err == nil || !strings.Contains(err.Error(), "--worktree") {
@@ -60,9 +55,6 @@ func TestParseExecArgsRejectsPlanWithNonPlanPermissionMode(t *testing.T) {
 	}
 }
 
-// TestParseExecArgsPermissionModePlanSharesCombinationGuards ensures the
-// combination rejects that key off --plan also fire for --permission-mode plan,
-// which reaches PermissionModePlan without setting options.plan.
 func TestParseExecArgsPermissionModePlanSharesCombinationGuards(t *testing.T) {
 	cases := []struct {
 		name string
@@ -82,7 +74,6 @@ func TestParseExecArgsPermissionModePlanSharesCombinationGuards(t *testing.T) {
 		})
 	}
 
-	// Bare --permission-mode plan (no conflicting flags) still parses.
 	options, _, err := parseExecArgs([]string{"--permission-mode", "plan", "draft a plan"})
 	if err != nil {
 		t.Fatalf("expected bare --permission-mode plan to succeed, got %v", err)
@@ -92,11 +83,6 @@ func TestParseExecArgsPermissionModePlanSharesCombinationGuards(t *testing.T) {
 	}
 }
 
-// TestRunExecPlanHidesWriteAndShellToolsFromListing drives the real --plan
-// flag through runExec (via --list-tools, so no provider is needed) and
-// confirms write_file and bash — advertised under every other mode covered by
-// TestRunExecListToolsAppliesModeBeforeListing-style tests — are hidden,
-// mirroring the TUI /plan on gating end to end from the CLI entry point.
 func TestRunExecPlanHidesWriteAndShellToolsFromListing(t *testing.T) {
 	cwd := t.TempDir()
 	var stdout bytes.Buffer
@@ -128,9 +114,6 @@ func TestRunExecPlanHidesWriteAndShellToolsFromListing(t *testing.T) {
 	}
 }
 
-// TestRunExecPermissionModePlanHidesWriteAndShellToolsFromListing covers the
-// --permission-mode plan entry path, which does not set options.plan and must
-// still hide write and shell tools the same way --plan does.
 func TestRunExecPermissionModePlanHidesWriteAndShellToolsFromListing(t *testing.T) {
 	cwd := t.TempDir()
 	var stdout bytes.Buffer
@@ -168,9 +151,6 @@ func TestResolveExecPermissionModePlanOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolveExecPermissionMode: %v", err)
 	}
-	// resolveExecPermissionMode itself only resolves --auto; the --plan override
-	// is applied by the caller (runExec) afterward, same as --use-spec. This
-	// pins the precondition: --plan must not interfere with autonomy resolution.
 	if mode != agent.PermissionModeAuto {
 		t.Fatalf("resolveExecPermissionMode with --plan = %q, want auto (override applied by the caller)", mode)
 	}

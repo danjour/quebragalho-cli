@@ -36,7 +36,6 @@ func TestSplitLeadingAddDirFlags(t *testing.T) {
 	if _, _, err := splitLeadingAddDirFlags([]string{"--add-dir"}); err == nil {
 		t.Fatal("trailing bare --add-dir must error")
 	}
-	// Values that look like flags must be rejected in BOTH spellings.
 	if _, _, err := splitLeadingAddDirFlags([]string{"--add-dir", "--foo"}); err == nil {
 		t.Fatal("--add-dir with flag-like value must error")
 	}

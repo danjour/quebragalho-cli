@@ -19,8 +19,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
-// syncBuffer is a goroutine-safe writer used when a background goroutine reads
-// CLI output while the command is still writing it.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -150,7 +148,6 @@ func TestRunMCPOAuthLoginStoresTokens(t *testing.T) {
 		now: time.Now,
 	}
 
-	// Drive the loopback redirect as soon as the authorization URL is printed.
 	stdout := &syncBuffer{}
 	stderr := &syncBuffer{}
 	go func() {
@@ -164,9 +161,6 @@ func TestRunMCPOAuthLoginStoresTokens(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	// Run the command (which blocks waiting for the callback) off-goroutine and
-	// bound it: if the callback is never driven, fail fast instead of hanging
-	// until the package test timeout.
 	done := make(chan int, 1)
 	go func() {
 		done <- runWithDeps([]string{"mcp", "oauth", "login", "remote"}, stdout, stderr, deps)
@@ -191,7 +185,6 @@ func TestRunMCPOAuthLoginStoresTokens(t *testing.T) {
 	if token.AccessToken != "access-final" || token.RefreshToken != "refresh-final" {
 		t.Fatalf("stored token = %#v", token)
 	}
-	// The login output must never echo the issued tokens.
 	if strings.Contains(stdout.String(), "access-final") || strings.Contains(stdout.String(), "refresh-final") {
 		t.Fatalf("login stdout leaked token: %s", stdout.String())
 	}
@@ -224,19 +217,8 @@ func TestRunMCPOAuthLoginRejectsNonOAuthServer(t *testing.T) {
 	}
 }
 
-// TestRunMCPOAuthLoginGatedInUntrustedWorkspace is the load-bearing security test for
-// the OAuth login gate: an OAuth MCP server defined ONLY in an untrusted workspace's
-// ./.qg/config.json must be dropped before login. `qg mcp oauth login` must refuse
-// with "not configured", surface the trust notice, and store NO token — so the
-// discovery/registration/token-exchange flow never fires against the project URL. If the
-// gate is reverted to resolveMCPConfig(cwd, false), the server survives, login proceeds,
-// a token is stored, and every assertion below fails.
 func TestRunMCPOAuthLoginGatedInUntrustedWorkspace(t *testing.T) {
-	setTrustConfigRoot(t) // isolates the trust store; the workspace stays untrusted
-	// A live server standing in for the untrusted project's OAuth server. A gated login
-	// must never reach it, so hits must stay 0 — a direct assertion of no outbound I/O
-	// (discovery/registration/token exchange) against a cloned repo's configured URL. If
-	// the gate leaks, mcp.Login contacts this URL and the hit count rises.
+	setTrustConfigRoot(t)
 	var hits atomic.Int64
 	oauthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
@@ -245,8 +227,6 @@ func TestRunMCPOAuthLoginGatedInUntrustedWorkspace(t *testing.T) {
 	defer oauthSrv.Close()
 
 	cwd := t.TempDir()
-	// A real project MCP config on disk so projectMCPConfigExists() is true and the
-	// notice fires. resolveMCPConfig is faked, but the notice detector reads disk.
 	if err := os.MkdirAll(filepath.Join(cwd, ".qg"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +240,6 @@ func TestRunMCPOAuthLoginGatedInUntrustedWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTokenStore() error = %v", err)
 	}
-	// Points every OAuth endpoint at the live server: if the gate leaks and login
-	// proceeds, the flow contacts oauthSrv and hits.Load() becomes non-zero.
 	projectServer := config.MCPServerConfig{
 		Type: "http",
 		URL:  oauthSrv.URL,
@@ -286,9 +264,6 @@ func TestRunMCPOAuthLoginGatedInUntrustedWorkspace(t *testing.T) {
 		now: time.Now,
 	}
 
-	// The gate must short-circuit BEFORE the interactive OAuth flow. Bound the run so a
-	// regression that drops the gate (login proceeds and blocks on the loopback callback)
-	// fails here in 10s instead of hanging until the package test timeout.
 	stdout := &syncBuffer{}
 	stderr := &syncBuffer{}
 	done := make(chan int, 1)
@@ -318,10 +293,6 @@ func TestRunMCPOAuthLoginGatedInUntrustedWorkspace(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerTrustedWorkspaceReturnsServer proves the gate does not
-// over-block: in a TRUSTED workspace the project OAuth server resolves normally with a
-// clean skip, so login proceeds as before. Calls resolveOAuthServer directly to avoid
-// driving the full interactive login flow.
 func TestResolveOAuthServerTrustedWorkspaceReturnsServer(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -356,11 +327,6 @@ func TestResolveOAuthServerTrustedWorkspaceReturnsServer(t *testing.T) {
 	}
 }
 
-// TestResolveOAuthServerGatedInUntrustedWorkspace is the fast load-bearing guard for the
-// gate: in an untrusted workspace a project-only OAuth server is dropped, so resolution
-// fails with "not configured" and flags the excluded project config for the notice.
-// Reverting the gate to resolveMCPConfig(cwd, false) makes the server resolve and this
-// test fails immediately (no 10s login-flow timeout needed).
 func TestResolveOAuthServerGatedInUntrustedWorkspace(t *testing.T) {
 	setTrustConfigRoot(t)
 	cwd := t.TempDir()
@@ -411,12 +377,6 @@ func oauthTestServerConfig() config.MCPServerConfig {
 	}
 }
 
-// TestRunMCPOAuthLoginTrustedProjectServerStoresToken proves the gate does not over-block
-// end-to-end: in a TRUSTED workspace, a project-only OAuth server (returned by the fake
-// ONLY when excludeProject is false) is resolved, the full login flow runs, and the token
-// is persisted with exitSuccess. This exercises the trusted-resolve + login-success path
-// as one execution; if trust were dropped, excludeProject would be true, the fake would
-// drop the server, and login would fail with "not configured".
 func TestRunMCPOAuthLoginTrustedProjectServerStoresToken(t *testing.T) {
 	setTrustConfigRoot(t)
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -517,8 +477,6 @@ func TestRunMCPOAuthUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// extractCallbackURL pulls the printed authorization URL and rewrites it into a
-// loopback callback hit carrying the code and state.
 func extractCallbackURL(output string) string {
 	const marker = "https://remote.invalid/authorize"
 	index := strings.Index(output, marker)

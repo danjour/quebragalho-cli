@@ -110,12 +110,6 @@ func runWorktrees(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	return exitSuccess
 }
 
-// runWorktreesRelease unlocks a worktree `qg worktrees prepare` created, so
-// QG's automatic Clean pass can reclaim it once it goes stale. Prepare locks
-// every worktree it creates and nothing else in that command's own lifetime
-// unlocks it (its process exits right after printing the path, long before
-// whatever external caller actually finishes using the worktree), so that
-// caller is responsible for running this once it is done.
 func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	var path string
 	var cwdFlag string
@@ -149,25 +143,10 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 	if path == "" {
 		return writeExecUsageError(stderr, "worktrees release precisa do caminho da worktree")
 	}
-	// git worktree unlock matches against the path git recorded when the
-	// worktree was created, so a relative argument here (resolved against
-	// whatever directory the caller happens to be running in, not
-	// necessarily the worktree's own) can fail to match. Resolve to absolute
-	// up front so the unlock target is unambiguous regardless of cwd.
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return writeExecUsageError(stderr, redactCLIString(err.Error()))
 	}
-	// Release falls back to Options.Cwd as git's working directory when the
-	// worktree directory itself was deleted by hand instead of released; with
-	// no Cwd wired in, that recovery path runs `git worktree unlock` from
-	// wherever the caller happens to be, which outside the source repository
-	// leaves the orphaned lock behind forever (Clean skips locked entries).
-	// -C/--cwd names the source repository explicitly for exactly that case,
-	// since the deleted worktree path itself carries no way back to the repo;
-	// without the flag, resolve the launch directory best-effort (the
-	// ordinary existing-path case does not need it, so a resolution failure
-	// is not an error here).
 	releaseOptions := worktrees.Options{}
 	if cwdFlag != "" {
 		workspaceRoot, err := resolveWorkspaceRoot(cwdFlag, deps)
@@ -181,8 +160,6 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 	if err := deps.releaseWorktree(context.Background(), releaseOptions, absPath); err != nil {
 		return writeExecUsageError(stderr, redactCLIString(err.Error()))
 	}
-	// Print the absolute path that was released so relative arguments still
-	// show an unambiguous target in the confirmation line.
 	if _, err := fmt.Fprintf(stdout, "worktree liberada: %s\n", redactCLIString(absPath)); err != nil {
 		return exitCrash
 	}
@@ -615,8 +592,6 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 	if command != "commit" && command != "push" && options.dryRun {
 		return options, false, execUsageError{"--dry-run só vale para commit ou push"}
 	}
-	// --auto on push/pr is the explicit opt-in for LLM branch naming (see
-	// ensureFeatureBranch); on commit it opts into the LLM commit message.
 	if command != "commit" && command != "push" && command != "pr" && options.auto {
 		return options, false, execUsageError{"--auto só vale para commit, push ou pr"}
 	}
@@ -725,8 +700,6 @@ func redactCommitResult(result qggit.CommitResult) qggit.CommitResult {
 }
 
 func redactCLIString(value string) string {
-	// Keep ordinary paths visible; these commands report useful locations.
-	// Central redaction still removes secret-looking tokens embedded in paths.
 	return redaction.RedactString(value, redaction.Options{})
 }
 
@@ -749,8 +722,6 @@ func formatWorktreeResult(result worktrees.Result) string {
 	return strings.Join(lines, "\n")
 }
 
-// verifyStatusDisplay maps a machine status to its human label. The JSON
-// report keeps the raw values; only the text rendering translates.
 func verifyStatusDisplay(status verify.Status) string {
 	switch status {
 	case verify.StatusPass:
@@ -993,10 +964,6 @@ func runChangesPush(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return writeExecUsageError(stderr, err.Error())
 	}
 
-	// context.Background() is deliberate: the 2-minute ctx above is the
-	// feature-branch preflight (inspection, remote probes, branch creation).
-	// The push itself must not be cancelled mid-transfer just because the
-	// preflight budget elapsed; a large push can legitimately take longer.
 	result, err := deps.pushChanges(context.Background(), qggit.PushOptions{
 		Cwd:                    workspaceRoot,
 		Remote:                 envstr.FirstNonEmpty(options.remote, remote),
@@ -1065,9 +1032,6 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return writeExecUsageError(stderr, err.Error())
 	}
 
-	// Resolve the target remote for the unborn-remote check. Explicit --remote wins,
-	// followed by the remote resolved by ensureFeatureBranch. When --yes is set,
-	// fall back to the branch upstream or "origin".
 	targetRemote := strings.TrimSpace(options.remote)
 	if targetRemote == "" {
 		targetRemote = remote
@@ -1085,8 +1049,6 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		}
 	}
 
-	// Probe errors are intentionally ignored so the flow can continue; if the
-	// probe fails, the subsequent push or PR operation provides fail-closed behavior.
 	if deps.isUnbornRemote != nil {
 		if unborn, unbornErr := deps.isUnbornRemote(context.Background(), workspaceRoot, targetRemote); unbornErr == nil && unborn {
 			return writeExecUsageError(stderr, fmt.Sprintf("não é possível abrir pull request no remoto %s, que ainda está vazio; envie primeiro a branch padrão", targetRemote))
@@ -1098,9 +1060,6 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 			return exitCrash
 		}
 	}
-	// context.Background() is deliberate here too: runChangesPR reuses the
-	// 2-minute ctx for preflight (branch creation and remote probes), but the
-	// push must not be cancelled mid-transfer if that budget elapsed.
 	pushResult, err := deps.pushChanges(context.Background(), qggit.PushOptions{
 		Cwd:                    workspaceRoot,
 		Remote:                 envstr.FirstNonEmpty(options.remote, remote),
@@ -1197,10 +1156,6 @@ type featureBranchOptions struct {
 	MaxDiffBytes       int
 }
 
-// branchPushPlan holds the resolved parameters for a push or PR workflow
-// before any branches are created or refs mutated. Separating plan resolution
-// from mutation allows tests to assert the resolution matrix directly without
-// touching a git repository.
 type branchPushPlan struct {
 	ShouldBranch           bool
 	CurrentBranch          string
@@ -1214,10 +1169,6 @@ type branchPushPlan struct {
 	Slug                   string
 }
 
-// resolveBranchPushPlan resolves the branch, remotes, restore tip, and naming
-// slug for changes push / pr workflows. It performs all checks (clean working
-// tree, unborn remote detection, ahead count, restore tip resolution) but
-// executes no mutation (no branch creation, ref resets, or deletions).
 func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot string, requestedRemote string, opts featureBranchOptions, deps appDeps) (branchPushPlan, error) {
 	if opts.AllowDefaultBranch || opts.DryRun {
 		return branchPushPlan{
@@ -1235,18 +1186,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		return branchPushPlan{}, err
 	}
 	if !isDefault {
-		// Whether this push needs the nonexistence lease is decided by one
-		// live check against the destination remote, not by inference from
-		// local git state (upstream config, a generated-branch marker):
-		// every local signal that stood in for that check turned out to be
-		// wrong in some ordering (inherited config from checkout -b, a
-		// config write that failed after a successful push, a push aimed at
-		// a different remote than the one local config describes). A branch
-		// missing on the remote gets the nonexistence lease, protecting a
-		// concurrent creator of the same name; a branch already there gets a
-		// plain push, and git's own fast-forward check is the safety net —
-		// if the remote history isn't ours, the push fails with a clear
-		// non-fast-forward error instead of an attempted silent recovery.
 		if deps.remoteHasBranch == nil {
 			return branchPushPlan{
 				ShouldBranch:           false,
@@ -1268,9 +1207,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		}, nil
 	}
 
-	// CreateBranch and Push publish commits only. A dirty working tree would
-	// leave uncommitted edits behind under a branch/PR that does not include
-	// them, so refuse until the tree is clean (commit or stash first).
 	workingTree, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot})
 	if err != nil {
 		return branchPushPlan{}, fmt.Errorf("falha ao inspecionar a árvore de trabalho: %w", err)
@@ -1279,11 +1215,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		return branchPushPlan{}, fmt.Errorf("há mudanças sem commit; faça commit ou stash antes de publicar a partir da branch padrão")
 	}
 
-	// Capture the source default branch's own upstream before refreshing or
-	// leaving it. --remote selects the push destination; restore must not
-	// rewrite local main to upstream/main when main still tracks origin/main
-	// (fork setups), and refreshing must update the exact tracking ref that
-	// will supply both the ahead count and the restore target.
 	trackingRemote := remote
 	trackingBranch := currentBranch
 	if deps.branchUpstreamRemoteAndMerge != nil {
@@ -1293,27 +1224,11 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		}
 	}
 
-	// Refresh the local remote-tracking ref before trusting it: IsDefaultBranch
-	// already contacted the remote for its symref check, but the tracking ref
-	// commitsAhead reads from is only a local cache (written at clone or the
-	// last fetch) and can sit behind the remote's live tip. Left stale, a real
-	// publishable range could look like qg commits ahead, and the diff
-	// derived below (which reuses this same ref as its base) would be stale
-	// too. A failure here (offline, or a genuinely unborn remote with no such
-	// ref to fetch yet) is folded into the same fail-closed path as an
-	// unresolvable ahead count below.
 	var fetchErr error
 	if deps.refreshTrackingRef != nil {
 		fetchErr = deps.refreshTrackingRef(ctx, workspaceRoot, trackingRemote, trackingBranch)
 	}
 
-	// The ahead check gates on the source upstream (trackingRemote), but the
-	// feature branch is pushed to `pushRemote`, which can be a different
-	// destination (--remote on a fork). Refuse to auto-branch onto an unborn
-	// destination: without an initial default branch the new feature branch
-	// becomes the destination's first ref and its HEAD is left pointing at it.
-	// This is checked once, here, against the push destination, before resolving
-	// commit tips or creating any branches.
 	pushRemote := envstr.FirstNonEmpty(requestedRemote, remote)
 	if deps.isUnbornRemote != nil {
 		if unbornDest, unbornDestErr := deps.isUnbornRemote(ctx, workspaceRoot, pushRemote); unbornDestErr == nil && unbornDest {
@@ -1321,14 +1236,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		}
 	}
 
-	// Branching off the default branch only makes sense when HEAD carries a
-	// commit that is not already on the remote default branch. A clean,
-	// up-to-date default branch would otherwise publish a feature branch at the
-	// exact default tip. If the ahead count cannot be determined (for example
-	// the remote-tracking ref was never fetched), fail rather than guess. When
-	// the remote is confirmed unborn, refuse auto-branching entirely: the
-	// initial default branch must be established first (changes push --yes)
-	// so the remote has a real HEAD before any feature branch is published.
 	ahead, aheadErr := deps.commitsAhead(ctx, workspaceRoot, trackingRemote, trackingBranch)
 	if fetchErr != nil || aheadErr != nil {
 		var unbornRemote bool
@@ -1349,13 +1256,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		return branchPushPlan{}, fmt.Errorf("nada para publicar: HEAD não está à frente de %s/%s; faça commit do seu trabalho antes de publicar", trackingRemote, trackingBranch)
 	}
 
-	// Resolve the restore tip to a concrete commit before creating any branch.
-	// It must never be a bare local branch name: resolving "main" yields the
-	// very commit the feature branch is about to own, so restore becomes a
-	// silent no-op and the publishable commits stay on the default branch. A
-	// named remote resolves through its just-refreshed remote-tracking ref; a
-	// direct URL or path asks the remote itself. Fail closed rather than
-	// substitute a local branch name.
 	restoreTip := ""
 	if deps.resolveRemoteBranchTip != nil {
 		tip, tipErr := deps.resolveRemoteBranchTip(ctx, workspaceRoot, trackingRemote, trackingBranch)
@@ -1368,10 +1268,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		restoreTip = trackingRemote + "/" + trackingBranch
 	}
 
-	// Name the branch (and, with --auto, send the provider) from what HEAD is
-	// actually ahead of the resolved remote branch by, using the same ref
-	// commitsAhead just checked. A working-tree snapshot can describe edits a
-	// commit-only push will never include.
 	baseRef := restoreTip
 	summary, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot, BaseRef: baseRef, MaxDiffBytes: opts.MaxDiffBytes})
 	if err != nil {
@@ -1380,9 +1276,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 
 	slug := fallbackBranchSlug(summary)
 	if len(summary.Files) == 0 {
-		// An empty commit (or one whose only content the diff omits) leaves
-		// nothing to derive a slug from; name the branch from the commit
-		// subject instead.
 		if subject := deps.headCommitSubject(ctx, workspaceRoot); subject != "" {
 			slug = qggit.SlugifyBranchComponent(subject)
 		}
@@ -1405,9 +1298,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		if llmSlug != "" {
 			slug = llmSlug
 		} else if !opts.JSONMode {
-			// Cover resolveConfig failures, missing provider profiles,
-			// newProvider errors, generation errors, and empty results so the
-			// user is not left guessing after "Gerando..." or silence.
 			fmt.Fprintln(stdout, "Nome automático indisponível; usando nome padrão.")
 		}
 	}
@@ -1426,48 +1316,6 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 	}, nil
 }
 
-// ensureFeatureBranch is the branch-naming step `qg changes push`/`pr` run
-// before pushing: pushing straight to the default branch is refused deeper in
-// qggit.Push, so rather than surface that as a dead end, create and switch
-// to a conventionally named "<user>/<slug>" branch first. It returns the
-// branch push/pr should target, or "" to mean "current HEAD branch, unchanged"
-// (qggit.Push already treats an empty Branch that way), plus the remote the
-// preflight resolved (requestedRemote, then the original branch's configured
-// upstream, then "origin"), plus whether Push should require that branch not
-// already exist on that remote. Callers must pass the remote to Push: a
-// freshly created branch has no tracking configuration, so Push's own
-// fallback would silently retarget "origin" even when the work came from a
-// branch tracking a different remote. Callers must also pass that third value
-// through as Push's RequireNewRemoteBranch: CreateBranch's own
-// remote-collision probe runs before this returns, and closing that race
-// requires Push's push itself to assert the destination is still new. That
-// requirement also carries across a retry: if the current branch is already
-// non-default (this call didn't create it) but has not been successfully
-// published to the exact target remote under the same branch name, keep the
-// nonexistence lease. branch.<name>.remote alone is not enough: with
-// branch.autoSetupMerge=inherit, checkout -b copies remote=origin from the
-// source branch before any push. After a successful create, the original
-// default branch ref is moved back to its own upstream tip (not necessarily
-// the push destination) so the feature branch exclusively owns the
-// publishable commits; a failed restore rolls the feature branch back.
-// allowDefaultBranch (the --yes flag) and dryRun both opt out via the ""
-// branch / false return, leaving Push's own guard/preview behavior on the
-// default branch unaffected.
-//
-// autoNaming gates the LLM naming path (--auto): these commands were
-// git-only, and sending the change diff to a configured provider on every
-// default-branch push would silently export source code nobody asked to
-// share. Without the opt-in the name comes from deterministic local
-// information only. maxDiffBytes caps the committed-range diff Inspect
-// returns, so a user who passed --diff-bytes to bound the proprietary source
-// sent for LLM naming has that cap honored here just as the commit path does.
-// The working tree must be clean and HEAD must be ahead of the resolved
-// remote branch; both are verified before any branch is created. The
-// inspectChanges, commitsAhead, headCommitSubject, currentGitUser, and
-// createBranch dependencies are required on the default-branch path and are
-// called without nil guards; fillAppDeps populates all of them. The
-// refreshTrackingRef, resolveRemoteBranchTip, isUnbornRemote, resetBranchRef,
-// and deleteBranch dependencies are optional and are skipped when nil.
 func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot string, requestedRemote string, opts featureBranchOptions, deps appDeps) (string, string, bool, error) {
 	plan, err := resolveBranchPushPlan(ctx, stdout, workspaceRoot, requestedRemote, opts, deps)
 	if err != nil {
@@ -1487,22 +1335,8 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 	if err != nil {
 		return "", "", false, fmt.Errorf("falha ao criar a branch: %w", err)
 	}
-	// The normal flow commits on the default branch first, then creates the
-	// feature branch at the same HEAD. Without moving the original default
-	// ref back, local main keeps the pre-squash commits and diverges from
-	// its upstream after a squash-merge (and a later pull/push can re-publish
-	// them). Once the feature branch owns those commits, restore the default
-	// branch to the source branch's own upstream tip captured above.
-	// Failure-safe: if the restore fails, delete the feature branch and
-	// check the default branch back out so the tree is not left half-moved.
 	if deps.resetBranchRef != nil {
 		if err := deps.resetBranchRef(ctx, workspaceRoot, plan.CurrentBranch, plan.RestoreTip, expectedRestoreTip); err != nil {
-			// A compare-and-swap conflict means the default branch moved
-			// while we were branching, so restoreTip is no longer the tip we
-			// meant to restore. The rollback below deletes the branch that
-			// now exclusively owns the user's commits, which would destroy
-			// work to recover from a race we can simply report. Keep the
-			// branch and let the user reconcile the default branch.
 			if errors.Is(err, qggit.ErrCompareAndSwapConflict) {
 				return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w; a branch gerada %s foi preservada porque a branch padrão mudou ao mesmo tempo", plan.CurrentBranch, plan.RestoreTip, err, result.Branch)
 			}
@@ -1522,24 +1356,17 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 	return result.Branch, plan.PushRemote, true, nil
 }
 
-// fallbackBranchSlug derives a deterministic branch-name slug from a change
-// summary without calling an LLM, so ensureFeatureBranch still works when no
-// provider is configured.
 func fallbackBranchSlug(summary qggit.ChangeSummary) string {
 	switch len(summary.Files) {
 	case 0:
 		return "changes"
 	case 1:
-		// Git paths are always slash-separated regardless of platform, so
-		// path.Base (not filepath.Base) extracts the filename portably.
 		return qggit.SlugifyBranchComponent(path.Base(summary.Files[0].Path))
 	default:
 		return fmt.Sprintf("update-%d-files", len(summary.Files))
 	}
 }
 
-// generateAutoBranchSlug asks the model for a short kebab-case slug
-// describing the diff, mirroring generateAutoCommitMessage's prompt shape.
 func generateAutoBranchSlug(ctx context.Context, provider qgruntime.Provider, model string, summary qggit.ChangeSummary) (string, error) {
 	var promptBuilder strings.Builder
 	promptBuilder.WriteString("Analyze the following git diff and generate a short git branch name slug for it.\n")
@@ -1569,9 +1396,6 @@ func generateAutoBranchSlug(ctx context.Context, provider qgruntime.Provider, mo
 	return slug, nil
 }
 
-// slugLineRe matches a line that already reads as a kebab-case slug (letters,
-// digits, and internal single hyphens only). extractBranchSlug prefers such a
-// line so a preamble sentence is never mistaken for the slug.
 var slugLineRe = regexp.MustCompile(`^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$`)
 
 func isPreambleText(s string) bool {
@@ -1592,17 +1416,6 @@ func isPreambleText(s string) bool {
 	return false
 }
 
-// extractBranchSlug pulls the intended slug out of a model response that didn't
-// follow the "output only the raw slug" instruction exactly. It drops Markdown
-// code-fence lines, then prefers a line that already looks like a kebab-case
-// slug: that skips a leading preamble such as "Here is a suggested branch
-// name:" in favor of the "add-login-page" line that follows it. One-word
-// acknowledgements that happen to match the slug regex ("Sure", "Certainly")
-// are filtered as preamble before the early return, so "Sure\nadd login page"
-// yields the real suggestion. Inline labeled forms ("Branch name: add-login-page")
-// still work: the preamble check runs on the extracted value after the label
-// is stripped. If no line is strictly kebab-cased, it prefers a plausible
-// non-preamble line so plain multi-word replies still slugify correctly.
 func extractBranchSlug(text string) string {
 	var firstLine string
 
@@ -1623,19 +1436,11 @@ func extractBranchSlug(text string) string {
 				candidate = after
 			}
 		}
-		// Models often terminate a suggestion with sentence punctuation;
-		// strip it so "add login page." is recovered as the slug rather than
-		// rejected as preamble (isPreambleText treats a trailing '.' as a
-		// full sentence). True preamble lines still match the prefix list.
 		candidate = strings.TrimSpace(strings.TrimRight(candidate, ".!?"))
 		if candidate == "" {
 			continue
 		}
 
-		// Preamble classification runs before accepting a slug-shaped line so
-		// "Sure" does not win over a later "add-login-page". The check is on
-		// candidate (post label-strip) so "Branch name: add-login-page" still
-		// returns the extracted slug.
 		if slugLineRe.MatchString(candidate) && !isPreambleText(candidate) {
 			return candidate
 		}
