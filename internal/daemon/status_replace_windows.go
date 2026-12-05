@@ -12,10 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// prepareStatusReplacement copies the existing status document's DACL to the
-// complete staging file before Root.Rename replaces it. Both files are opened
-// relative to the already-bound Root directory handle, so preserving Windows
-// security metadata does not reintroduce a pathname/ancestor-swap boundary.
+// Windows replace does not carry the DACL over, so copy it to the staging file first.
 func prepareStatusReplacement(root *os.Root, src, dst string) (returnErr error) {
 	if filepath.Base(src) != src || filepath.Base(dst) != dst {
 		return fmt.Errorf("status replacement names must be root-relative base names")
@@ -39,7 +36,7 @@ func prepareStatusReplacement(root *os.Root, src, dst string) (returnErr error) 
 	if err := raw.Control(func(rootHandle uintptr) {
 		destination, openErr = openStatusSecurityHandle(windows.Handle(rootHandle), dst, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES)
 		if isMissingStatusObject(openErr) {
-			openErr = nil // no destination descriptor exists to preserve
+			openErr = nil
 			return
 		}
 		if openErr != nil {
