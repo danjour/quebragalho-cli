@@ -35,6 +35,10 @@ Team members may open pull requests as part of the internal development cycle.
 This does not indicate that the same issue is open for community implementation
 unless the issue has been explicitly approved for outside contribution.
 
+An approved issue means only that the specific issue has been accepted for work.
+It does not approve unrelated future work, future pull requests, or future issues
+from the same author. Each issue is reviewed case by case.
+
 ## How to Contribute
 
 There are three primary ways to contribute:
@@ -50,22 +54,6 @@ There are three primary ways to contribute:
 
 Please search existing issues before opening a new one. Duplicate or low-signal
 issues may be closed so maintainers can focus on actionable reports.
-
-## Issue First Requirement
-
-All community pull requests require an approved parent issue.
-
-Before starting implementation work:
-
-1. For a bug, open an issue using the bug-report template. For a feature, start
-   in Discussions Ideas; the feature-request issue comes after the discussion.
-2. Describe the bug, feature request, or functional change clearly.
-3. Wait for the core team to review the issue.
-4. Do not open a pull request unless the issue has the `issue-approved` label.
-
-An approved issue means only that the specific issue has been accepted for work.
-It does not approve unrelated future work, future pull requests, or future issues
-from the same author. Each issue is reviewed case by case.
 
 ## Contribution Volume and Batching
 
@@ -91,25 +79,20 @@ submissions to keep the queue manageable.
 
 ## Pull Request Requirements
 
-Before opening a community pull request, make sure all of the following are true:
+Before opening a community pull request, make sure all of the following are true
+(see the PR template checklist, which mirrors this list):
 
-- The pull request links to an existing issue.
-- The linked issue already has the `issue-approved` label.
-- The pull request is focused on only that approved issue.
-- The pull request explains what changed and why.
+- The pull request links to its approved parent issue (`Fixes #123`), which
+  already has the `issue-approved` label.
+- The pull request is focused on only that approved issue and explains what
+  changed and why.
 - The pull request includes tests or verification notes when appropriate.
 - UI changes include screenshots or video when possible.
-- The pull request does not include fixes, features, refactors, formatting
-  changes, or other work outside the approved issue scope unless that expansion
-  was discussed with and approved by project team members.
+- No fixes, features, refactors, or formatting outside the approved scope
+  without maintainer approval.
 
-Use `Fixes #123`, `Closes #123`, or another clear link in the pull request
-description so maintainers can confirm the approved parent issue.
-
-Pull requests that include unrelated changes, broad rewrites, formatting-only
-changes, or unapproved feature work may be closed without review. Scope drift
-will be rejected or called out for correction before a pull request can be
-approved.
+Pull requests with unrelated changes, broad rewrites, formatting-only changes,
+or unapproved work may be closed without review.
 
 ## Project Consistency
 
@@ -177,17 +160,10 @@ The project is not currently prioritizing:
 
 ## Submitting a Bug Report
 
-When filing a bug report, please include:
-
-- The version, branch, or commit you are using.
-- Your operating system and relevant environment details.
-- Steps to reproduce the issue.
-- Expected behavior.
-- Actual behavior.
-- Relevant logs, screenshots, or error messages.
-- A minimal reproduction case when possible.
-
-Clear bug reports are the most useful way to help the project during this phase.
+File it with the [bug-report template](.github/ISSUE_TEMPLATE/bug_report.yml),
+which asks for version, OS/environment, repro steps, expected/actual behavior,
+logs, and a minimal case. Clear bug reports are the most useful way to help
+the project during this phase.
 
 ## Submitting a Feature Request
 
@@ -195,14 +171,9 @@ Feature requests start as a thread in
 [Discussions Ideas](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/ideas),
 not as an issue. The feature-request issue form exists for the step AFTER that:
 when an idea has gained traction in Discussions or a maintainer has asked for an
-issue to track it. Whether in the discussion or the eventual issue, please
-include:
-
-- The problem you are trying to solve.
-- The behavior or functionality you are requesting.
-- Why the request belongs in this project.
-- Any alternatives or workarounds you have considered.
-- Examples, screenshots, or prior discussion if relevant.
+issue to track it. Whether in the discussion or the eventual issue, follow the
+[feature-request template](.github/ISSUE_TEMPLATE/feature_request.yml): problem,
+requested behavior, why it belongs here, alternatives considered, examples.
 
 Please do not begin implementation until the issue has been reviewed and marked
 with the `issue-approved` label.
