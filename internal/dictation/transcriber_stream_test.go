@@ -12,9 +12,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// wsTestServer runs handler over a real localhost websocket, returning a wss->ws
-// base URL the transcribers can dial. Exercising the real coder/websocket client
-// against a real server is the closest unit test to the wire protocol.
 func wsTestServer(t *testing.T, handler func(ctx context.Context, c *websocket.Conn)) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +29,6 @@ func TestDeepgramStreamTranscribe(t *testing.T) {
 	var gotAuth string
 	url := wsTestServer(t, func(ctx context.Context, c *websocket.Conn) {
 		defer c.Close(websocket.StatusNormalClosure, "")
-		// Read audio frames until CloseStream, then emit interim + final results.
 		for {
 			typ, data, err := c.Read(ctx)
 			if err != nil {
@@ -101,7 +97,6 @@ func TestOpenAIRealtimeStreamTranscribe(t *testing.T) {
 			_ = json.Unmarshal(data, &msg)
 			switch msg.Type {
 			case "transcription_session.update":
-				// Emit incremental deltas as if audio were flowing.
 				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"the "}`))
 				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"answer"}`))
 			case "input_audio_buffer.commit":

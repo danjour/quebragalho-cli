@@ -220,18 +220,9 @@ type StoreOptions struct {
 }
 
 type Store struct {
-	RootDir string
-	now     func() time.Time
-	locksMu sync.Mutex
-	// sessionLocks holds one in-process mutex per session id. Entries are never
-	// removed: doing so safely would require reference counting (a goroutine
-	// blocked on a mutex must not have it deleted and recreated out from under
-	// it, which would break mutual exclusion). The cost of leaving them is a
-	// single *sync.Mutex per distinct session id touched by this Store's
-	// lifetime, which is small and bounded in practice — the CLI process is
-	// short-lived and the TUI works with a bounded set of sessions. There is no
-	// session-close/delete lifecycle hook to prune against, so unbounded growth
-	// is accepted deliberately rather than risk an unsafe eviction.
+	RootDir      string
+	now          func() time.Time
+	locksMu      sync.Mutex
 	sessionLocks map[string]*sync.Mutex
 	idCounter    atomic.Uint64
 }
@@ -323,9 +314,6 @@ func (store *Store) Create(input CreateInput) (Metadata, error) {
 		}
 		return Metadata{}, fmt.Errorf("create qg session directory: %w", err)
 	}
-	// Persist the new session directory entry itself, so a power loss right
-	// after Create cannot make an acknowledged session vanish. Creation is a
-	// rare path; the per-event path below performs no directory syncs.
 	if err := syncDir(store.RootDir); err != nil {
 		return Metadata{}, fmt.Errorf("sync qg session root: %w", err)
 	}
@@ -339,8 +327,6 @@ func (store *Store) Create(input CreateInput) (Metadata, error) {
 	if err := file.Close(); err != nil {
 		return Metadata{}, fmt.Errorf("close qg session events file: %w", err)
 	}
-	// Persist the events file's directory entry for the same reason: without
-	// this, a crash could surface a session whose events.jsonl is missing.
 	if err := syncDir(store.sessionPath(sessionID)); err != nil {
 		return Metadata{}, fmt.Errorf("sync qg session dir: %w", err)
 	}
@@ -397,10 +383,6 @@ func (store *Store) Latest() (*Metadata, error) {
 	return &sessions[0], nil
 }
 
-// IsResumableKind reports whether a session kind represents a standalone,
-// user-resumable conversation rather than a transient or agent-owned sub-run.
-// Regular ("") and user fork sessions are resumable; side, child, and spec
-// sessions are not, so they do not flood the resume picker.
 func IsResumableKind(kind SessionKind) bool {
 	switch kind {
 	case "", SessionKindFork:
@@ -410,8 +392,6 @@ func IsResumableKind(kind SessionKind) bool {
 	}
 }
 
-// ListResumable returns only the sessions a user can resume as standalone
-// conversations (see IsResumableKind), newest-first like List.
 func (store *Store) ListResumable() ([]Metadata, error) {
 	all, err := store.List()
 	if err != nil {
@@ -426,9 +406,6 @@ func (store *Store) ListResumable() ([]Metadata, error) {
 	return resumable, nil
 }
 
-// LatestResumable returns the most-recently-updated resumable session, or nil
-// when none exist. Used by `/resume latest` so it lands on a real conversation
-// instead of the newest child/spec sub-run.
 func (store *Store) LatestResumable() (*Metadata, error) {
 	resumable, err := store.ListResumable()
 	if err != nil || len(resumable) == 0 {
@@ -486,10 +463,6 @@ func (store *Store) Fork(parentSessionID string, input ForkInput) (Metadata, err
 	}
 	copyInputs := []AppendEventInput{}
 	for _, event := range events {
-		// Do NOT copy usage accounting into the fork. It already counted against the
-		// parent, and a usage report that aggregates the parent and the fork would
-		// otherwise double-count it. The fork only needs the conversation history
-		// (messages, tool calls, checkpoints) to continue; usage is not replayed.
 		if event.Type == EventUsage {
 			continue
 		}
@@ -499,10 +472,6 @@ func (store *Store) Fork(parentSessionID string, input ForkInput) (Metadata, err
 		return Metadata{}, err
 	}
 	copied := len(copyInputs)
-	// Copy the parent's content-addressed checkpoint blobs into the fork so the
-	// copied EventSessionCheckpoint events resolve to real blobs and a rewind on
-	// the fork can restore file content (otherwise rewind reads missing blobs
-	// and silently skips the files).
 	if err := store.copyBlobs(parent.SessionID, fork.SessionID); err != nil {
 		return Metadata{}, err
 	}
@@ -582,9 +551,6 @@ func (store *Store) AppendEvent(sessionID string, input AppendEventInput) (Event
 	return events[0], nil
 }
 
-// AppendEvents appends a batch of events atomically under one session lock and
-// durability pass. The returned events have contiguous sequences in input order.
-// An empty batch is a no-op and does not rewrite metadata.
 func (store *Store) AppendEvents(sessionID string, inputs []AppendEventInput) ([]Event, error) {
 	if !ValidSessionID(sessionID) {
 		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -605,13 +571,6 @@ func (store *Store) AppendEvents(sessionID string, inputs []AppendEventInput) ([
 	return store.appendPreparedEventsLocked(sessionID, prepared)
 }
 
-// AppendEventUnlessExists appends input only when exists(currentEvents) is false,
-// performing the existence check and the append atomically under the session lock
-// (in-process mutex + cross-process file lock). It is the safe primitive for
-// "record once" accounting: a plain ReadEvents-then-AppendEvent has a
-// check-then-act race where two callers — even in separate processes — both see
-// the event absent and each append a duplicate. Returns appended=false when the
-// predicate already matched. A nil predicate always appends.
 func (store *Store) AppendEventUnlessExists(sessionID string, input AppendEventInput, exists func([]Event) bool) (Event, bool, error) {
 	if !ValidSessionID(sessionID) {
 		return Event{}, false, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -626,8 +585,6 @@ func (store *Store) AppendEventUnlessExists(sessionID string, input AppendEventI
 	defer unlock()
 
 	if exists != nil {
-		// Safe under the held lock: ReadEvents only os.ReadFile's the log and never
-		// re-acquires the session lock, so there is no deadlock.
 		events, err := store.ReadEvents(sessionID)
 		if err != nil {
 			return Event{}, false, err
@@ -643,11 +600,6 @@ func (store *Store) AppendEventUnlessExists(sessionID string, input AppendEventI
 	return event, true, nil
 }
 
-// appendEventLocked appends an event WITHOUT acquiring the session lock. The
-// caller MUST already hold store.lockSession(sessionID). It exists so multi-step
-// operations (e.g. ApplyRewind) can append the trailing marker atomically under
-// the single lock they already hold, instead of re-locking (which would deadlock
-// on the non-reentrant in-process mutex).
 func (store *Store) appendEventLocked(sessionID string, input AppendEventInput) (Event, error) {
 	prepared, err := prepareAppendEventInputs([]AppendEventInput{input})
 	if err != nil {
@@ -660,8 +612,6 @@ func (store *Store) appendEventLocked(sessionID string, input AppendEventInput) 
 	return events[0], nil
 }
 
-// appendPreparedEventsLocked appends pre-validated events WITHOUT acquiring the
-// session lock. The caller MUST already hold store.lockSession(sessionID).
 func (store *Store) appendPreparedEventsLocked(sessionID string, inputs []preparedAppendEvent) ([]Event, error) {
 	if len(inputs) == 0 {
 		return []Event{}, nil
@@ -671,11 +621,6 @@ func (store *Store) appendPreparedEventsLocked(sessionID string, inputs []prepar
 		return nil, err
 	}
 	sequence := session.EventCount + 1
-	// The events log is the source of truth for sequencing. metadata.EventCount
-	// is no longer rewritten on append (it is reconciled from the log on read),
-	// so it normally trails the log; deriving from the log's last sequence
-	// avoids reusing a number (a duplicate that would mis-target /rewind).
-	// Best-effort: a log read error falls back to the metadata count.
 	if logSeq, err := store.lastEventSequence(sessionID); err == nil && logSeq >= sequence {
 		sequence = logSeq + 1
 	}
@@ -707,16 +652,6 @@ func (store *Store) appendPreparedEventsLocked(sessionID string, inputs []prepar
 		_ = file.Close()
 		return nil, fmt.Errorf("append qg session event: %w", err)
 	}
-	// fsync the events before reporting success. This is the ONLY fsync on the
-	// normal append path. metadata.json is deliberately NOT rewritten on every
-	// append: its derived fields (EventCount, UpdatedAt, LastEventType) are
-	// reconciled from the log on read (see reconcileMetadata), so the hot path
-	// performs a single fsync per event instead of three (events file +
-	// metadata temp file + parent directory). The log is the source of truth:
-	// every event reported as appended is durable against kill -9 and power
-	// loss, and metadata.json — written only here on the 0->1 transition and
-	// by rare non-append mutations, always with the full
-	// tmp+fsync+rename+dirsync sequence — can never surface torn.
 	if err := file.Sync(); err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("sync qg session event: %w", err)
@@ -725,14 +660,6 @@ func (store *Store) appendPreparedEventsLocked(sessionID string, inputs []prepar
 		return nil, fmt.Errorf("close qg session event file: %w", err)
 	}
 	last := events[len(events)-1]
-	// First-event transition: persist the derived counters to disk once, with
-	// full durability. This is the only append that costs more than one fsync,
-	// and it happens at most once per session lifetime (plus a self-healing
-	// repeat if a crash ever leaves the log ahead of a zeroed metadata).
-	// The on-disk EventCount > 0 is what tells resume paths (e.g. ACP
-	// session/resume, which requires the events log to exist for populated
-	// sessions) that this session has history; every later append keeps its
-	// single fsync and the API reconciles the rest from the log.
 	if session.EventCount == 0 {
 		session.UpdatedAt = last.CreatedAt
 		session.EventCount = last.Sequence
@@ -744,14 +671,6 @@ func (store *Store) appendPreparedEventsLocked(sessionID string, inputs []prepar
 	return events, nil
 }
 
-// UpdateTitle replaces a session's Title and returns the updated metadata. It is
-// serialized under the same per-session lock as AppendEvent and re-reads the
-// latest metadata under that lock before rewriting, so a concurrent append can't
-// clobber the new title (nor the title clobber a concurrent append's event
-// count/timestamp). UpdatedAt is deliberately left untouched: a rename is not
-// activity, so it must not reorder the session in the resumable list. A blank
-// title is rejected so a failed model generation can never erase a useful
-// first-message title, and an unchanged title is a no-op (no rewrite/fsync).
 func (store *Store) UpdateTitle(sessionID string, title string) (Metadata, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -780,9 +699,6 @@ func (store *Store) UpdateTitle(sessionID string, title string) (Metadata, error
 	return store.reconcileMetadata(sessionID, session), nil
 }
 
-// UpdateTitleIfCurrent replaces a session title only when it still matches
-// expected. It lets background automatic naming avoid overwriting a newer manual
-// rename while keeping the check and write under the same per-session lock.
 func (store *Store) UpdateTitleIfCurrent(sessionID string, expected string, title string) (Metadata, bool, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, false, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -814,8 +730,6 @@ func (store *Store) UpdateTitleIfCurrent(sessionID string, expected string, titl
 	return store.reconcileMetadata(sessionID, session), true, nil
 }
 
-// UpdateModel replaces a session's selected model without changing its activity
-// timestamp or event counters. An empty model clears the session override.
 func (store *Store) UpdateModel(sessionID string, modelID string) (Metadata, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -846,10 +760,6 @@ func (store *Store) ReadEvents(sessionID string) ([]Event, error) {
 	return events, err
 }
 
-// ReadEventsWithPresence preserves the distinction between an intentionally
-// empty event log and a missing one. Most readers accept both as empty history,
-// but activation protocols that promise to restore previously populated
-// context need the stronger signal.
 func (store *Store) ReadEventsWithPresence(sessionID string) ([]Event, bool, error) {
 	if !ValidSessionID(sessionID) {
 		return nil, false, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -861,10 +771,6 @@ func (store *Store) ReadEventsWithPresence(sessionID string) ([]Event, bool, err
 		}
 		return nil, false, fmt.Errorf("read qg session events: %w", err)
 	}
-	// A genuine torn tail is an INCOMPLETE final write — a crash mid-append leaves
-	// the last line without its terminating newline. If the file ends with a
-	// newline, every record was fully flushed, so a malformed final line is real
-	// corruption and must still fail loudly.
 	tornTailPossible := len(data) > 0 && data[len(data)-1] != '\n'
 	lines := bytes.Split(data, []byte{'\n'})
 	lastNonEmpty := -1
@@ -881,11 +787,6 @@ func (store *Store) ReadEventsWithPresence(sessionID string) ([]Event, bool, err
 		}
 		var event Event
 		if err := json.Unmarshal(line, &event); err != nil {
-			// Tolerate a torn tail: a crash mid-append leaves the final line
-			// truncated (and thus without a trailing newline). Drop that partial
-			// record so resume still recovers every complete event. A malformed
-			// line anywhere earlier — or a complete-but-corrupt final line — is real
-			// corruption and still fails loudly.
 			if index == lastNonEmpty && tornTailPossible {
 				break
 			}
@@ -919,12 +820,6 @@ func (store *Store) sessionLock(sessionID string) *sync.Mutex {
 	return lock
 }
 
-// lockSession serializes mutations to a session both in-process (the existing
-// per-Store mutex) and across processes (an OS file lock on a per-session
-// .lock file), so a CLI rewind and a TUI sharing the same RootDir cannot
-// interleave writes. It returns an unlock function that releases both locks in
-// reverse order. The OS lock is best-effort: if it cannot be acquired (e.g. an
-// unsupported platform) the in-memory mutex still applies.
 func (store *Store) lockSession(sessionID string) (func(), error) {
 	mu := store.sessionLock(sessionID)
 	mu.Lock()
@@ -974,10 +869,6 @@ func (store *Store) writeMetadata(session Metadata) error {
 	}
 	path := store.metadataPath(session.SessionID)
 	tmp := fmt.Sprintf("%s.tmp-%d", path, store.idCounter.Add(1))
-	// fsync the temp file before renaming it into place. os.WriteFile does not
-	// sync, so a crash right after the rename could surface a metadata file whose
-	// contents were never flushed — a torn or empty file that corrupts the whole
-	// session. Syncing the data before the atomic rename closes that window.
 	if err := writeFileSync(tmp, append(data, '\n'), 0o600); err != nil {
 		return fmt.Errorf("write qg session metadata: %w", err)
 	}
@@ -985,22 +876,14 @@ func (store *Store) writeMetadata(session Metadata) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("replace qg session metadata: %w", err)
 	}
-	// fsync the parent directory so the rename itself is durable: the temp file's
-	// contents were synced above, but without syncing the directory a crash can
-	// still lose the rename (the new directory entry), leaving the old/no file.
 	if err := syncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("sync qg session dir: %w", err)
 	}
 	return nil
 }
 
-// syncDir fsyncs a directory so a rename/create within it is durable across a
-// crash. A platform that cannot open a directory for sync (e.g. Windows) reports
-// no error — the rename is best-effort durable there.
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
-		// Windows does not support fsync on a directory handle; the rename is
-		// best-effort durable there.
 		return nil
 	}
 	d, err := os.Open(dir)
@@ -1015,8 +898,6 @@ func syncDir(dir string) error {
 	return closeErr
 }
 
-// writeFileSync writes data to path and fsyncs it before returning, so the bytes
-// are durably on disk (unlike os.WriteFile, which leaves them in the page cache).
 func writeFileSync(path string, data []byte, perm os.FileMode) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
@@ -1033,12 +914,6 @@ func writeFileSync(path string, data []byte, perm os.FileMode) error {
 	return file.Close()
 }
 
-// writeFileAtomicSync durably writes content to path with the same crash-safe
-// sequence writeMetadata uses: write a temp file and fsync it, atomically rename
-// it into place, then fsync the parent directory. Checkpoint blobs and rewind
-// restores go through this so they are as durable as session metadata (plain
-// WriteFile+Rename leaves the bytes in the page cache, so a crash can surface a
-// torn or empty file).
 func (store *Store) writeFileAtomicSync(path string, content []byte, perm os.FileMode) error {
 	tmp := fmt.Sprintf("%s.tmp-%d", path, store.idCounter.Add(1))
 	if err := writeFileSync(tmp, content, perm); err != nil {
@@ -1051,22 +926,12 @@ func (store *Store) writeFileAtomicSync(path string, content []byte, perm os.Fil
 	return syncDir(filepath.Dir(path))
 }
 
-// eventHead describes the last COMPLETE (newline-terminated) event in the
-// session log: enough to derive metadata's EventCount/LastEventType/UpdatedAt
-// and the next sequence number without scanning the whole file.
 type eventHead struct {
 	sequence  int
 	eventType EventType
 	createdAt string
 }
 
-// lastEventHead returns the head of the session log, or a zero head when the
-// log is empty/absent. A torn trailing partial line (an interrupted append) is
-// ignored, matching ReadEvents. It reads only the file's tail, so it is O(1)
-// regardless of log length. The events log — not the separately-persisted
-// metadata.EventCount — is the source of truth for derived counters and the
-// next sequence number, so a crash (or the normal lag: metadata is no longer
-// rewritten on append) can never cause a reused (duplicate) sequence number.
 func (store *Store) lastEventHead(sessionID string) (eventHead, error) {
 	file, err := os.Open(store.eventsPath(sessionID))
 	if err != nil {
@@ -1084,8 +949,6 @@ func (store *Store) lastEventHead(sessionID string) (eventHead, error) {
 	if size == 0 {
 		return eventHead{}, nil
 	}
-	// Read the tail, growing the window until it contains the last complete line
-	// (events are usually small; a very large last event grows it up to the file).
 	window := int64(64 * 1024)
 	for {
 		if window > size {
@@ -1098,14 +961,14 @@ func (store *Store) lastEventHead(sessionID string) (eventHead, error) {
 		lastNL := bytes.LastIndexByte(buf, '\n')
 		if lastNL < 0 {
 			if window >= size {
-				return eventHead{}, nil // no newline in the whole file -> no complete event
+				return eventHead{}, nil
 			}
 			window *= 2
 			continue
 		}
 		prevNL := bytes.LastIndexByte(buf[:lastNL], '\n')
 		if prevNL < 0 && window < size {
-			window *= 2 // the last complete line may start before the window
+			window *= 2
 			continue
 		}
 		line := bytes.TrimSpace(buf[prevNL+1 : lastNL])
@@ -1118,8 +981,6 @@ func (store *Store) lastEventHead(sessionID string) (eventHead, error) {
 			CreatedAt string    `json:"createdAt"`
 		}
 		if err := json.Unmarshal(line, &probe); err != nil {
-			// A complete-but-corrupt last line: defer to the full, recovery-aware
-			// read so a single bad line never silently mis-sequences the next event.
 			events, rerr := store.ReadEvents(sessionID)
 			if rerr != nil {
 				return eventHead{}, rerr
@@ -1136,23 +997,11 @@ func (store *Store) lastEventHead(sessionID string) (eventHead, error) {
 	}
 }
 
-// lastEventSequence returns the sequence of the last COMPLETE event in the
-// session log, or 0 when the log is empty/absent. It shares lastEventHead's
-// torn-tail tolerance and O(1) tail scan.
 func (store *Store) lastEventSequence(sessionID string) (int, error) {
 	head, err := store.lastEventHead(sessionID)
 	return head.sequence, err
 }
 
-// reconcileMetadata derives metadata's EventCount/LastEventType/UpdatedAt from
-// the events log when the log runs ahead of the persisted metadata — the
-// normal state, since appends no longer rewrite metadata.json (its on-disk
-// counters lag until the next non-append mutation). When the metadata is ahead
-// (e.g. the crash window between a truncate's log rewrite and its metadata
-// rewrite, or a rewind sequence floor), the persisted values are kept: the
-// next append/rewind resolves them through the same log-derived sequencing.
-// A log read error degrades to the persisted metadata instead of failing the
-// read: corruption still surfaces loudly through ReadEvents.
 func (store *Store) reconcileMetadata(sessionID string, session Metadata) Metadata {
 	head, err := store.lastEventHead(sessionID)
 	if err != nil || head.sequence == 0 || head.sequence <= session.EventCount {
@@ -1166,10 +1015,6 @@ func (store *Store) reconcileMetadata(sessionID string, session Metadata) Metada
 	return session
 }
 
-// loadSession reads metadata.json and reconciles its derived counters from
-// the events log. It is the single entry point for every metadata value
-// surfaced to callers (Get, List, Fork, goal/spec/title returns); internal
-// sequencing keeps using the raw readMetadata plus the log check.
 func (store *Store) loadSession(sessionID string) (Metadata, error) {
 	session, err := store.readMetadata(sessionID)
 	if err != nil {

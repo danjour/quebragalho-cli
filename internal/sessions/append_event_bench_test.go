@@ -137,10 +137,6 @@ func realisticToolOutput2KB() string {
 	return builder.String()[:targetBytes]
 }
 
-// appendEventWithSyncForBench mirrors Store.AppendEvent step for step while
-// routing the (*os.File).Sync calls through syncFn so the benchmark can
-// isolate fsync cost without modifying production code. (Only the 0->1
-// transition rewrites metadata.json; later appends reconcile from the log.)
 func appendEventWithSyncForBench(
 	store *Store,
 	sessionID string,
@@ -255,8 +251,6 @@ func writeMetadataWithSyncForBench(store *Store, session Metadata, syncFn func(*
 	return nil
 }
 
-// realDiskBenchDir returns a temporary directory backed by a real disk
-// filesystem rather than tmpfs/ramfs so fsync exercises storage durability.
 func realDiskBenchDir(b *testing.B) string {
 	b.Helper()
 

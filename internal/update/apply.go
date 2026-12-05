@@ -17,57 +17,27 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/release"
 )
 
-// ErrTargetPossiblyTampered reports that an executable path may hold content
-// this updater could not verify, because a promotion failed and the original
-// could not be restored over it. Only the Windows promotion path produces it
-// today (see replace_windows.go for why that platform has the gap and the POSIX
-// descriptor-bound path does not), but it is declared here so callers on every
-// platform can test for it without build tags — the helper-refresh loop below
-// must fail the apply on it rather than downgrade it to a warning.
 var ErrTargetPossiblyTampered = errors.New("target executable path may hold unverified content after a failed update")
 
-// DefaultDownloadTimeout bounds the archive/checksum download phase of a
-// standalone Apply, separately from Options.Timeout (which only covers the
-// small release-metadata check), so a stalled connection can't hang forever.
 const DefaultDownloadTimeout = 5 * time.Minute
 
-// ApplyResult reports the outcome of Apply.
 type ApplyResult struct {
 	Result
-	Applied       bool          `json:"applied"`
-	InstallMethod InstallMethod `json:"installMethod,omitempty"`
-	BinaryPath    string        `json:"binaryPath,omitempty"`
-	Message       string        `json:"message,omitempty"`
-	Warnings      []string      `json:"warnings,omitempty"`
-	// HandoffPending reports that an npm update was handed to the wrapper
-	// (QG_NPM_UPDATE_HANDOFF) instead of running npm in-process: the running
-	// binary cannot be replaced on Windows while it is open, and a single
-	// handoff flow covers every OS. Applied stays false so --json never
-	// claims the update already happened.
-	HandoffPending bool `json:"handoffPending,omitempty"`
-	// NpmMove reports that the handed-off update also moves the install from
-	// the legacy package name to the current one (npmLegacyPackageName to
-	// npmPackageName), which the wrapper performs.
-	NpmMove bool `json:"npmMove,omitempty"`
+	Applied        bool          `json:"applied"`
+	InstallMethod  InstallMethod `json:"installMethod,omitempty"`
+	BinaryPath     string        `json:"binaryPath,omitempty"`
+	Message        string        `json:"message,omitempty"`
+	Warnings       []string      `json:"warnings,omitempty"`
+	HandoffPending bool          `json:"handoffPending,omitempty"`
+	NpmMove        bool          `json:"npmMove,omitempty"`
 }
 
-// windowsOptionalBinaries/linuxOptionalBinaries mirror the helper binary
-// names scripts/postinstall.mjs copies alongside the main binary when
-// present, so `qg upgrade` refreshes them too instead of leaving them stale.
 var (
 	windowsOptionalBinaries = []string{"qg-windows-command-runner.exe", "qg-windows-sandbox-setup.exe"}
 	linuxOptionalBinaries   = []string{"qg-linux-sandbox", "qg-seccomp"}
 	currentExecutable       = os.Executable
 )
 
-// Apply checks for an update and, if one is available, installs it: via
-// `npm install -g` for npm-managed installs, or by downloading, verifying,
-// and atomically replacing the binary for standalone installs.
-//
-// When QG_NPM_UPDATE_HANDOFF is set (the binary runs under the npm wrapper)
-// an npm update does not run npm in-process: it records the target version in
-// the handoff file and returns a pending result, so the wrapper can install
-// after this process exits. The same path runs on every OS.
 func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	executablePath, err := currentExecutable()
 	if err != nil {
@@ -78,19 +48,9 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	}
 	method := DetectInstallMethod(executablePath)
 	legacy := method == InstallMethodNpm && isLegacyNpmInstall(executablePath)
-	// One-shot verification for the reopened process after the wrapper's
-	// npm install. It only applies to npm installs: other methods never go
-	// through the wrapper handoff, so a stray variable must not change
-	// their behavior. A mismatch reports an honest error with the manual
-	// command instead of retrying npm in-process (which would relock the
-	// running binary on Windows). A match means the wrapper just installed
-	// this version, so report success without another network check.
 	if justInstalled := strings.TrimSpace(os.Getenv("QG_UPDATE_JUST_INSTALLED")); justInstalled != "" {
 		_ = os.Unsetenv("QG_UPDATE_JUST_INSTALLED")
 		if legacy {
-			// The wrapper reopened a legacy install after an update: the
-			// version may have moved, but the install did not reach the
-			// current name (the wrapper printed why), so this is no success.
 			return ApplyResult{}, legacyMoveError(executablePath, "a troca para "+npmPackageName+" não aconteceu")
 		}
 		if method == InstallMethodNpm {
@@ -134,8 +94,6 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	checkResult, err := Check(ctx, options)
 	if legacy {
 		if err != nil {
-			// Offline, or no release metadata: the move still applies, at
-			// this version.
 			current, _ := normalizeVersionTag(options.CurrentVersion)
 			checkResult = Result{CurrentVersion: current, LatestVersion: current}
 		}
@@ -144,8 +102,6 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	// Only the standalone path rewrites the binary in place, so only it needs the
-	// recovery state. npm and Homebrew hand the work to the package manager.
 	if method == InstallMethodStandalone {
 		if err := preflightRecoveryState(executablePath); err != nil {
 			return ApplyResult{}, err
@@ -157,11 +113,6 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 
 	switch method {
 	case InstallMethodHomebrew:
-		// Refused rather than performed. Running `brew upgrade` for the user would
-		// touch a package manager they own, and writing the binary directly is
-		// worse: the keg is what Homebrew's own records describe, so a self-update
-		// leaves brew reporting a version that is no longer installed, and the next
-		// `brew upgrade` or `brew reinstall` silently reverts it.
 		return ApplyResult{}, fmt.Errorf(
 			"este qg foi instalado com o Homebrew (%s); rode `brew upgrade qg`, para os registros do Homebrew combinarem com o binário em disco",
 			executablePath,
@@ -178,8 +129,6 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 					Message:        fmt.Sprintf("handed off npm update to wrapper for %s", checkResult.LatestVersion),
 				}, nil
 			}
-			// An unwritable handoff path falls back to the direct install
-			// below, as before the wrapper existed, instead of failing.
 		}
 		if err := applyNpmUpdate(ctx, executablePath, checkResult.LatestVersion); err != nil {
 			return ApplyResult{}, err
@@ -207,10 +156,6 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	}
 }
 
-// FormatApply renders an ApplyResult as human-readable text.
-//
-// ApplyResult.Message stays in English: it is serialized into --json output,
-// so the human line is translated here instead of at the source.
 func FormatApply(result ApplyResult) string {
 	if result.HandoffPending && result.NpmMove {
 		return fmt.Sprintf("[qg] a troca para %s, na versão %s, termina quando o qg fechar", npmPackageName, result.LatestVersion)
@@ -250,11 +195,7 @@ func FormatApply(result ApplyResult) string {
 
 var (
 	npmLookPath = exec.LookPath
-	// runNpm executes the npm CLI for applyNpmUpdate. It is a package var so
-	// tests can record the arguments and simulate installs without the
-	// network; production runs npm with inherited stdio so the operator
-	// watches it do its work.
-	runNpm = func(ctx context.Context, npmPath string, args []string) error {
+	runNpm      = func(ctx context.Context, npmPath string, args []string) error {
 		command := exec.CommandContext(ctx, npmPath, args...)
 		command.Stdout = os.Stdout
 		command.Stderr = os.Stderr
@@ -262,14 +203,10 @@ var (
 	}
 )
 
-// npmInstallCommand renders the manual reinstall command for human output.
-// A known prefix is always quoted, so copy/paste survives spaces.
 func npmInstallCommand(npmPrefix string, spec string) string {
 	return npmGlobalCommand("install", npmPrefix, spec)
 }
 
-// npmUninstallCommand renders the manual removal command for human output,
-// quoted like npmInstallCommand.
 func npmUninstallCommand(npmPrefix string, spec string) string {
 	return npmGlobalCommand("uninstall", npmPrefix, spec)
 }
@@ -281,15 +218,6 @@ func npmGlobalCommand(verb string, npmPrefix string, spec string) string {
 	return "npm " + verb + " -g --prefix \"" + npmPrefix + "\" " + spec
 }
 
-// handOffLegacyMove answers `qg upgrade` on an install still under the legacy
-// package name. The move is owed whatever the versions say (the old name gets
-// no more of them), so it does not wait for an update: the target is the
-// latest release, or this version when the check reports nothing newer.
-//
-// Only the wrapper can do it. It runs after this process exits, removes the
-// old package (whose directory holds this binary, locked on Windows while it
-// runs) and installs the new one; run directly, outside the wrapper, this
-// process refuses with the two commands instead.
 func handOffLegacyMove(checkResult Result, executablePath string) (ApplyResult, error) {
 	target := checkResult.LatestVersion
 	if newer, err := CompareVersions(target, checkResult.CurrentVersion); err != nil || newer < 0 {
@@ -317,17 +245,12 @@ func handOffLegacyMove(checkResult Result, executablePath string) (ApplyResult, 
 	}, nil
 }
 
-// legacyMoveError explains a move from the legacy package name that did not
-// happen, with the two commands that do it by hand.
 func legacyMoveError(executablePath string, reason string) error {
 	prefix, _ := npmInstallPrefix(executablePath)
 	return fmt.Errorf("este qg vem do nome antigo do pacote npm, %s, e %s. Para trocar à mão, rode `%s` e depois `%s`",
 		npmLegacyPackageName, reason, npmUninstallCommand(prefix, npmLegacyPackageName), npmInstallCommand(prefix, npmPackageName))
 }
 
-// writeNpmHandoff records the target version for the npm wrapper, which
-// installs after this process exits so the running binary is never replaced
-// while it is open. Mirrors the TUI startup handoff payload.
 func writeNpmHandoff(path string, version string) error {
 	payload, err := json.Marshal(map[string]string{"version": version})
 	if err != nil {
@@ -336,10 +259,6 @@ func writeNpmHandoff(path string, version string) error {
 	return os.WriteFile(path, append(payload, '\n'), 0o600)
 }
 
-// applyNpmUpdate reinstalls the package with `npm install -g` scoped to the
-// prefix owning the invoked installation, then verifies the invoked install
-// actually moved before reporting success. An unverifiable or unchanged
-// install is an honest error with the manual command, never an "updated".
 func applyNpmUpdate(ctx context.Context, executablePath string, wantVersion string) error {
 	packageRoot, hasRoot := findNpmPackageRoot(executablePath)
 	prefix, hasPrefix := "", false
@@ -377,10 +296,6 @@ func applyNpmUpdate(ctx context.Context, executablePath string, wantVersion stri
 	return nil
 }
 
-// isWritePermissionError reports whether an npm failure looks like a
-// filesystem permission refusal: EACCES/EPERM in text, or npm's EACCES exit
-// status 243 (observed: npm prints EACCES to stderr, which the updater does
-// not capture, and exits 243).
 func isWritePermissionError(err error) bool {
 	text := strings.ToLower(err.Error())
 	if strings.Contains(text, "eacces") ||
@@ -454,33 +369,19 @@ func applyStandaloneUpdate(ctx context.Context, result Result, executablePath st
 	for _, name := range optionalBinaries {
 		source, err := findByBasename(extractDir, name)
 		if err != nil || source == "" {
-			continue // optional: the sandbox degrades gracefully without it
+			continue
 		}
 		destPath := filepath.Join(targetDir, name)
 		if _, err := os.Stat(destPath); err != nil {
-			continue // only refresh helpers this install already has
+			continue
 		}
 		if err := installBinary(source, destPath); err != nil {
-			// An optional helper that simply fails to refresh is a warning: the
-			// sandbox degrades gracefully without a newer one, and aborting the
-			// whole update over it would be worse than the stale helper.
-			//
-			// Possible tampering is not that. It means this helper's path may now
-			// hold content the updater could not verify, and helpers are resolved
-			// from the install directory and EXECUTED by the sandbox runner — so
-			// reporting Applied: true and exiting 0 would hand the operator a
-			// success while a sibling executable is suspect. Fail the apply and
-			// keep errors.Is intact, exactly as the main binary does.
 			if errors.Is(err, ErrTargetPossiblyTampered) {
 				return nil, fmt.Errorf("update helper %s: %w", name, err)
 			}
 			warnings = append(warnings, fmt.Sprintf("não foi possível atualizar o auxiliar %s: %v", name, err))
 		}
 	}
-	// Refresh helpers before the main executable. If a helper path may have
-	// been tampered with, the running main binary must remain on the old version
-	// so the next invocation still sees this release as available and retries
-	// the helper instead of returning "already up to date".
 	if err := installBinary(newBinaryPath, executablePath); err != nil {
 		return nil, err
 	}
@@ -488,12 +389,6 @@ func applyStandaloneUpdate(ctx context.Context, result Result, executablePath st
 	return warnings, nil
 }
 
-// verifyArchiveChecksum verifies the checksum file at checksumPath and
-// cross-checks it names expectedArchiveName. VerifySHA256Checksum hashes
-// whichever file the checksum text names, not necessarily the archive we
-// downloaded — this mirrors the cross-check VerifyReleaseChecksums already
-// does, so a checksum file that names a different file can't be used to
-// verify (and thereby vouch for) the wrong bytes before extraction.
 func verifyArchiveChecksum(checksumPath string, expectedArchiveName string) error {
 	verified, err := release.VerifySHA256Checksum(checksumPath)
 	if err != nil {
@@ -505,19 +400,11 @@ func verifyArchiveChecksum(checksumPath string, expectedArchiveName string) erro
 	return nil
 }
 
-// installBinary stages sourcePath next to targetPath (same filesystem, so the
-// final rename is atomic) and then swaps it into place.
 func installBinary(sourcePath string, targetPath string) error {
 	staged, err := stageBinary(sourcePath, targetPath)
 	if err != nil {
 		return fmt.Errorf("stage %s: %w", filepath.Base(targetPath), err)
 	}
-	// Registered before the promotion attempt and reached on every failure path,
-	// including a mid-write copy error: each attempt now stages under a fresh
-	// random name, so a leaked partial file is never reused by the next attempt
-	// and would otherwise accumulate release-sized garbage in the install
-	// directory. Unverifiable leftovers from a hard crash are preserved rather
-	// than removed based only on their public filename shape.
 	defer staged.discard()
 	if err := staged.promote(targetPath); err != nil {
 		return fmt.Errorf("install %s: %w", filepath.Base(targetPath), err)
@@ -525,43 +412,16 @@ func installBinary(sourcePath string, targetPath string) error {
 	return nil
 }
 
-// stagedBinary is a freshly created staging object holding the verified release
-// bytes, together with the handle it was created through. Promotion is bound to
-// that object rather than to the staging PATHNAME: under the threat model of
-// #742 a lower-privileged principal that can write in the installation
-// directory may replace a sibling entry, so re-resolving the staging path at
-// swap time would let it substitute its own file into the executable path after
-// the verified bytes were written. Each platform closes that handoff with its
-// own primitive — see the promote implementations.
+// Threat model (#742): a lower-privileged principal can write in the installation directory, so promotion stays bound to the staged object, never re-resolved by pathname.
 type stagedBinary struct {
-	file *os.File
-	path string
-	// dir is a private staging directory that must be removed with the file
-	// (POSIX). Empty on Windows, which binds the swap to the handle instead.
-	dir string
-	// dirHandle is an open descriptor on dir (POSIX only), bound to that
-	// directory's inode rather than its current pathname. promote renames the
-	// staged file through it (see stage_other.go) so a principal who can write
-	// in the installation directory cannot redirect the final rename by
-	// renaming dir aside and recreating a look-alike directory at the same
-	// path between the identity check and the rename — a pathname lookup at
-	// that point would resolve through the impostor instead. nil on Windows.
-	dirHandle *os.File
-	// parentHandle is the descriptor-bound parent of dir (POSIX only).
+	file         *os.File
+	path         string
+	dir          string
+	dirHandle    *os.File
 	parentHandle *os.File
-	// promoted records that path now IS the installed binary, so discard must
-	// not delete it.
-	promoted bool
+	promoted     bool
 }
 
-// stageBinary creates the staging object for targetPath and writes sourcePath's
-// bytes into it through the handle it was created with, leaving that handle open
-// for promote.
-//
-// It is a package var so a test can force a staging failure on every platform:
-// the staging location is created exclusively under a name that cannot be known
-// in advance, which is exactly what stops a test (like an attacker) from
-// occupying it from outside.
 var stageBinary = func(sourcePath string, targetPath string) (*stagedBinary, error) {
 	staged, err := createStagedBinary(targetPath)
 	if err != nil {
@@ -574,9 +434,6 @@ var stageBinary = func(sourcePath string, targetPath string) (*stagedBinary, err
 	return staged, nil
 }
 
-// copyFrom writes sourcePath into the staged file through the handle
-// createStagedBinary opened. It never reopens by pathname, so the bytes cannot
-// land anywhere other than the object that was exclusively created.
 func (staged *stagedBinary) copyFrom(sourcePath string) error {
 	source, err := os.Open(sourcePath)
 	if err != nil {
@@ -591,17 +448,10 @@ func (staged *stagedBinary) copyFrom(sourcePath string) error {
 	return staged.file.Sync()
 }
 
-// discard closes the handle(s) and removes what it created, unless the object
-// was already promoted into the executable path.
 func (staged *stagedBinary) discard() {
 	if staged == nil {
 		return
 	}
-	// Removal is bound to the staged object before the handle is released
-	// wherever the platform allows it (Windows, via delete-on-close). Once the
-	// handle is gone the staging pathname can be re-resolved, and under the
-	// writable-install-directory threat model that entry may by then name a file
-	// this updater never created.
 	staged.discardOpenObject()
 	if staged.file != nil {
 		_ = staged.file.Close()

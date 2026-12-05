@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// stubClock is a manually advanced clock so run scheduling is deterministic.
 type stubClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -32,7 +31,6 @@ func (c *stubClock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// pcmBytes returns ms milliseconds of PCM16 mono silence at the given rate.
 func pcmBytes(rate, ms int) []byte {
 	return make([]byte, rate*ms*2/1000)
 }
@@ -42,7 +40,6 @@ type partialCall struct {
 	final bool
 }
 
-// partialLog collects onPartial calls; arrived signals each one.
 type partialLog struct {
 	mu      sync.Mutex
 	calls   []partialCall
@@ -85,8 +82,6 @@ func (l *partialLog) allFinalFalse() bool {
 	return true
 }
 
-// scriptedTranscriber records every Transcribe call's audio and answers from
-// behave (n is the 1-based call index).
 type scriptedTranscriber struct {
 	mu     sync.Mutex
 	calls  [][]byte
@@ -129,7 +124,6 @@ func (f *scriptedTranscriber) count() int {
 	return len(f.calls)
 }
 
-// dataLen returns the WAV payload length of the n-th (1-based) call.
 func (f *scriptedTranscriber) dataLen(t *testing.T, n int) int {
 	t.Helper()
 	f.mu.Lock()
@@ -157,18 +151,6 @@ func runStream(tr Transcriber, ctx context.Context, chunks chan []byte, log *par
 	return done
 }
 
-// feedUntilCall sends chunks (advancing the clock before each one) until the
-// fake records call want, proving the run started. The channel must be
-// unbuffered so every send rendezvouses with one loop iteration: the clock
-// then only advances in lockstep with what the loop evaluated, and a trigger
-// consumed while a run is in flight is simply retried on the next send.
-//
-// Every iteration parks briefly so an instantly-returning fake's run
-// goroutine gets scheduled: a tight unbuffered ping-pong between this loop
-// and StreamTranscribe would otherwise outrun the freshly spawned worker on
-// a loaded machine for the whole budget (the rendezvous only proves the
-// engine loop consumed the chunk, not that the worker ran). Correctness
-// still comes from the channel signals, never from timing.
 func feedUntilCall(t *testing.T, fake *scriptedTranscriber, chunks chan []byte, clock *stubClock, want int) {
 	t.Helper()
 	chunk := pcmBytes(1000, 100)
@@ -185,19 +167,11 @@ func feedUntilCall(t *testing.T, fake *scriptedTranscriber, chunks chan []byte, 
 		}
 		clock.advance(100 * time.Millisecond)
 		chunks <- chunk
-		// Park instead of hot-spinning: the run's Transcribe executes in a
-		// freshly spawned worker goroutine, and under load the test loop can
-		// otherwise outrun it for the whole 500-iteration budget (the
-		// channel rendezvous only proves the engine loop consumed the
-		// chunk, not that the worker ran). Gosched is not enough — it keeps
-		// the test runnable and competing; sleeping takes it off the core.
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("run %d never started", want)
 }
 
-// parseWAVDataLen validates a 44-byte RIFF header (PCM, mono, 16 bit) and
-// returns the audio payload length.
 func parseWAVDataLen(t *testing.T, wav []byte) int {
 	t.Helper()
 	if len(wav) < 44 {
@@ -236,9 +210,6 @@ func parseWAVRate(t *testing.T, wav []byte) int {
 	return int(binary.LittleEndian.Uint32(wav[24:28]))
 }
 
-// TestRollingPartialsCumulativeAndOrdered drives 3 s of audio with the clock
-// advanced accordingly: partials arrive cumulative and in order, snapshots
-// grow, and the return value is the transcript of the whole audio.
 func TestRollingPartialsCumulativeAndOrdered(t *testing.T) {
 	clock := newStubClock()
 	texts := map[int]string{1: "one", 2: "one two", 3: "one two three", 4: "one two three final"}
@@ -304,8 +275,6 @@ func TestRollingPartialsCumulativeAndOrdered(t *testing.T) {
 	}
 }
 
-// TestRollingSnapshotsAreValidWAV checks every snapshot handed to the engine:
-// PCM, mono, 16 bit, the configured rate, data length = the PCM so far.
 func TestRollingSnapshotsAreValidWAV(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, func(n int, _ context.Context) (string, error) {
@@ -359,9 +328,6 @@ func TestRollingSnapshotsAreValidWAV(t *testing.T) {
 	}
 }
 
-// TestRollingOneRunAtATime blocks the first partial run while more audio
-// arrives: no second call starts until the first returns, and the next run
-// then sees all the audio accumulated meanwhile.
 func TestRollingOneRunAtATime(t *testing.T) {
 	clock := newStubClock()
 	release := make(chan struct{})
@@ -379,23 +345,13 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	chunks := make(chan []byte, 8)
 	log := newPartialLog()
 	chunk := pcmBytes(1000, 100)
-	// onPartial runs synchronously inside the engine's finish, before it
-	// decides the next run. Enqueueing the last chunk and advancing the stub
-	// clock here (instead of from the test goroutine after observing the
-	// partial) removes the race between the test's advance and the engine's
-	// duty-cycle read: "first" travels on a buffered channel, so the test
-	// could advance and send only after the engine already decided,
-	// snapshotting 400-600 bytes instead of 800. Ordered here, the decision
-	// below always sees post-advance time with all four chunks queued, and
-	// drainPending folds them into the snapshot. Fits the buffer (4 sends
-	// total on cap 8), so it never blocks the engine.
 	done := make(chan streamOutcome, 1)
 	go func() {
 		text, err := tr.StreamTranscribe(context.Background(), chunks, func(text string, final bool) {
 			log.cb(text, final)
 			if text == "first" && !final {
 				chunks <- chunk
-				clock.advance(time.Second) // satisfy the duty cycle (the run took 1 s)
+				clock.advance(time.Second)
 			}
 		})
 		done <- streamOutcome{text: text, err: err}
@@ -410,10 +366,10 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial run never started")
 	}
-	clock.advance(time.Second) // time passes while the run is blocked
+	clock.advance(time.Second)
 	chunks <- chunk
 	chunks <- chunk
-	close(release) // let the first run finish
+	close(release)
 	select {
 	case p := <-log.arrived:
 		if p.text != "first" || p.final {
@@ -422,8 +378,6 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial never reported")
 	}
-	// No advance or send here: both already happened synchronously inside
-	// onPartial above, ordered before the engine's run-2 decision.
 	select {
 	case n := <-fake.called:
 		if n != 2 {
@@ -458,8 +412,6 @@ func TestRollingOneRunAtATime(t *testing.T) {
 	}
 }
 
-// TestRollingDutyCycleHalvesEngineLoad: a partial run that took 3 s blocks the
-// next run for 3 more seconds even with Interval at 1 s.
 func TestRollingDutyCycleHalvesEngineLoad(t *testing.T) {
 	clock := newStubClock()
 	release := make(chan struct{})
@@ -482,21 +434,21 @@ func TestRollingDutyCycleHalvesEngineLoad(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial run never started")
 	}
-	clock.advance(3 * time.Second) // the run takes 3 s
+	clock.advance(3 * time.Second)
 	close(release)
 	select {
 	case <-log.arrived:
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial never reported")
 	}
-	clock.advance(2 * time.Second) // Interval (1 s) satisfied, duty (3 s) not
+	clock.advance(2 * time.Second)
 	chunks <- chunk
 	select {
 	case n := <-fake.called:
 		t.Fatalf("run %d started 2 s after a 3 s run: duty cycle violated", n)
 	case <-time.After(200 * time.Millisecond):
 	}
-	clock.advance(time.Second) // 3 s after the run ended: duty satisfied
+	clock.advance(time.Second)
 	chunks <- chunk
 	select {
 	case n := <-fake.called:
@@ -520,8 +472,6 @@ func TestRollingDutyCycleHalvesEngineLoad(t *testing.T) {
 	}
 }
 
-// TestRollingIntervalAndMinAudio: below MinAudio nothing runs; two starts are
-// never closer than Interval.
 func TestRollingIntervalAndMinAudio(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, func(n int, _ context.Context) (string, error) {
@@ -532,9 +482,9 @@ func TestRollingIntervalAndMinAudio(t *testing.T) {
 	log := newPartialLog()
 	done := runStream(tr, context.Background(), chunks, log)
 
-	chunks <- pcmBytes(1000, 500) // half of MinAudio: must not run
+	chunks <- pcmBytes(1000, 500)
 	clock.advance(500 * time.Millisecond)
-	chunks <- pcmBytes(1000, 500) // 1 s total: first run starts here
+	chunks <- pcmBytes(1000, 500)
 	select {
 	case <-fake.called:
 	case <-time.After(10 * time.Second):
@@ -548,9 +498,9 @@ func TestRollingIntervalAndMinAudio(t *testing.T) {
 	if got := fake.dataLen(t, 1); got != 2000 {
 		t.Fatalf("first snapshot = %d PCM bytes, want 2000 (MinAudio)", got)
 	}
-	clock.advance(500 * time.Millisecond) // Interval not yet satisfied
+	clock.advance(500 * time.Millisecond)
 	chunks <- pcmBytes(1000, 500)
-	clock.advance(500 * time.Millisecond) // Interval satisfied now
+	clock.advance(500 * time.Millisecond)
 	chunks <- pcmBytes(1000, 500)
 	select {
 	case <-fake.called:
@@ -573,8 +523,6 @@ func TestRollingIntervalAndMinAudio(t *testing.T) {
 	}
 }
 
-// TestRollingNoNewAudioNoNewRun: an empty chunk advances nothing, so no new
-// run starts; the next run still sees the real audio that arrived later.
 func TestRollingNoNewAudioNoNewRun(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, func(n int, _ context.Context) (string, error) {
@@ -597,9 +545,9 @@ func TestRollingNoNewAudioNoNewRun(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("first partial never reported")
 	}
-	clock.advance(time.Second) // past Interval and duty
-	chunks <- nil              // no new audio: must not start a run
-	chunks <- chunk            // real audio: starts the second run
+	clock.advance(time.Second)
+	chunks <- nil
+	chunks <- chunk
 	select {
 	case n := <-fake.called:
 		if n != 2 {
@@ -625,8 +573,6 @@ func TestRollingNoNewAudioNoNewRun(t *testing.T) {
 	}
 }
 
-// TestRollingDuplicateTextReportedOnce: the one-in-flight gate proves the
-// second run completed before the third starts, so equal texts collapse.
 func TestRollingDuplicateTextReportedOnce(t *testing.T) {
 	clock := newStubClock()
 	release := make(chan struct{})
@@ -686,7 +632,6 @@ func TestRollingDuplicateTextReportedOnce(t *testing.T) {
 	}
 }
 
-// TestRollingEmptyPartialNotReported: an empty partial never reaches onPartial.
 func TestRollingEmptyPartialNotReported(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, func(n int, ctx context.Context) (string, error) {
@@ -724,9 +669,6 @@ func TestRollingEmptyPartialNotReported(t *testing.T) {
 	}
 }
 
-// TestRollingEndCancelsInflightRun: closing the channel cancels the in-flight
-// run through its context, discards its late result, and returns the
-// transcript of the whole audio.
 func TestRollingEndCancelsInflightRun(t *testing.T) {
 	clock := newStubClock()
 	release := make(chan struct{})
@@ -762,7 +704,7 @@ func TestRollingEndCancelsInflightRun(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("partial run never started")
 	}
-	close(chunks) // end while a partial run is in flight
+	close(chunks)
 	var out streamOutcome
 	select {
 	case out = <-done:
@@ -783,7 +725,6 @@ func TestRollingEndCancelsInflightRun(t *testing.T) {
 	if got := log.texts(); len(got) != 0 {
 		t.Fatalf("partials = %q, want none (late result discarded, final not reported)", got)
 	}
-	// The discarded run finishing late must not report anything either.
 	close(release)
 	select {
 	case p := <-log.arrived:
@@ -792,8 +733,6 @@ func TestRollingEndCancelsInflightRun(t *testing.T) {
 	}
 }
 
-// TestRollingNoAudioCallsNothing: an empty stream returns ("", nil) without
-// touching the engine.
 func TestRollingNoAudioCallsNothing(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, nil)
@@ -811,8 +750,6 @@ func TestRollingNoAudioCallsNothing(t *testing.T) {
 	}
 }
 
-// TestRollingFinalFailureKeepsLastPartial: a failing final run returns the
-// last partial text plus the error.
 func TestRollingFinalFailureKeepsLastPartial(t *testing.T) {
 	sentinel := errors.New("engine blew up")
 	t.Run("with partial", func(t *testing.T) {
@@ -852,7 +789,6 @@ func TestRollingFinalFailureKeepsLastPartial(t *testing.T) {
 		fake := newScripted(clock, func(_ int, _ context.Context) (string, error) {
 			return "", sentinel
 		})
-		// MinAudio far above the audio sent: no partial runs, only the final.
 		tr := newTestRolling(fake, RollingOptions{SampleRate: 1000, MinAudio: time.Hour, Interval: time.Second}, clock)
 		chunks := make(chan []byte, 8)
 		log := newPartialLog()
@@ -877,8 +813,6 @@ func TestRollingFinalFailureKeepsLastPartial(t *testing.T) {
 	})
 }
 
-// TestRollingPartialFailureIgnored: a failed partial run is ignored; later
-// partials and the final still work.
 func TestRollingPartialFailureIgnored(t *testing.T) {
 	clock := newStubClock()
 	boom := errors.New("partial exploded")
@@ -889,15 +823,10 @@ func TestRollingPartialFailureIgnored(t *testing.T) {
 		return "ok", nil
 	})
 	tr := newTestRolling(fake, RollingOptions{SampleRate: 1000, MinAudio: 10 * time.Millisecond, Interval: 10 * time.Millisecond}, clock)
-	// Unbuffered: every send rendezvouses with one loop iteration, so the
-	// clock can never run away from what the loop has consumed.
 	chunks := make(chan []byte)
 	log := newPartialLog()
 	done := runStream(tr, context.Background(), chunks, log)
 
-	// The failed first run reports nothing, so there is no event proving its
-	// completion was processed: keep feeding audio until the second run
-	// starts (feedUntilCall retries triggers consumed while gated).
 	feedUntilCall(t, fake, chunks, clock, 2)
 	select {
 	case p := <-log.arrived:
@@ -927,8 +856,6 @@ func TestRollingPartialFailureIgnored(t *testing.T) {
 	}
 }
 
-// TestRollingContextCancelStopsPromptly: cancelling ctx returns the last
-// partial plus ctx.Err() and cancels the in-flight run.
 func TestRollingContextCancelStopsPromptly(t *testing.T) {
 	clock := newStubClock()
 	release := make(chan struct{})
@@ -1000,8 +927,6 @@ func TestRollingContextCancelStopsPromptly(t *testing.T) {
 	}
 }
 
-// TestRollingConcurrentUse exercises chunks, partials and the end arriving
-// from different goroutines under -race.
 func TestRollingConcurrentUse(t *testing.T) {
 	clock := newStubClock()
 	var mu sync.Mutex
@@ -1058,7 +983,6 @@ func TestRollingConcurrentUse(t *testing.T) {
 	}
 }
 
-// TestStreamingModelDir maps installed directory names to streaming or not.
 func TestStreamingModelDir(t *testing.T) {
 	cases := []struct {
 		path string
@@ -1071,7 +995,6 @@ func TestStreamingModelDir(t *testing.T) {
 		{"", true},
 		{"/dl/model-nemo-parakeet-tdt-0.6b-v3-int8/", false},
 		{"/dl/model-streaming-zipformer-en-kroko-2025-08-06/", true},
-		// The layout QG really installs: the path points inside "model-<id>".
 		{"/dl/model-nemo-parakeet-tdt-0.6b-v3-int8/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", false},
 		{`C:\dl\model-whisper-base\sherpa-onnx-whisper-base`, false},
 		{"/dl/model-streaming-zipformer-en-kroko-2025-08-06/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06", true},
@@ -1083,8 +1006,6 @@ func TestStreamingModelDir(t *testing.T) {
 	}
 }
 
-// TestRollingTranscribeDelegates: Transcribe passes through to the inner
-// transcriber, and the rolling transcriber reports the configured rate.
 func TestRollingTranscribeDelegates(t *testing.T) {
 	audio := wavFixture()
 	clock := newStubClock()
@@ -1107,9 +1028,6 @@ func TestRollingTranscribeDelegates(t *testing.T) {
 	}
 }
 
-// TestRollingFinalFlagNeverSet: every partial the rolling transcriber emits
-// uses final=false — the TUI replaces the live region wholesale and ignores
-// the flag.
 func TestRollingFinalFlagNeverSet(t *testing.T) {
 	clock := newStubClock()
 	fake := newScripted(clock, func(n int, _ context.Context) (string, error) {
@@ -1137,8 +1055,6 @@ func TestRollingFinalFlagNeverSet(t *testing.T) {
 	}
 }
 
-// TestRollingDefaultMinAudio: the first live run waits for 2 s of audio; a
-// shorter clip makes a multilingual model guess the wrong language.
 func TestRollingDefaultMinAudio(t *testing.T) {
 	if got := (RollingOptions{}).withDefaults().MinAudio; got != 2*time.Second {
 		t.Errorf("default MinAudio = %v, want 2s", got)

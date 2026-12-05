@@ -23,7 +23,6 @@ func TestUpdateTitle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// An append bumps UpdatedAt and EventCount; UpdateTitle must preserve both.
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{
 		Type:    EventMessage,
 		Payload: map[string]any{"role": "user", "content": "hi"},
@@ -57,7 +56,6 @@ func TestUpdateTitle(t *testing.T) {
 		t.Fatalf("persisted title = %q, want %q", persisted.Title, "Clean Generated Title")
 	}
 
-	// A blank title is rejected and must not erase the existing one.
 	if _, err := store.UpdateTitle(session.SessionID, "   "); err == nil {
 		t.Fatal("expected a blank title to be rejected")
 	}
@@ -65,12 +63,10 @@ func TestUpdateTitle(t *testing.T) {
 		t.Fatalf("title must survive a rejected blank update, got %#v", got)
 	}
 
-	// An unchanged title is a no-op (still succeeds).
 	if _, err := store.UpdateTitle(session.SessionID, "Clean Generated Title"); err != nil {
 		t.Fatalf("no-op rename should succeed: %v", err)
 	}
 
-	// An invalid session id is rejected.
 	if _, err := store.UpdateTitle("../escape", "whatever"); err == nil {
 		t.Fatal("expected an invalid session id to be rejected")
 	}

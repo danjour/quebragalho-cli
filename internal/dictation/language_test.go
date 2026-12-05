@@ -35,7 +35,7 @@ func TestDictationLanguageConfigured(t *testing.T) {
 func TestLanguageRank(t *testing.T) {
 	pt := ModelVariant{Language: "pt"}
 	en := ModelVariant{Language: "en"}
-	multi := ModelVariant{} // multilingual
+	multi := ModelVariant{}
 	cases := []struct {
 		v    ModelVariant
 		lang string
@@ -52,10 +52,6 @@ func TestLanguageRank(t *testing.T) {
 			t.Errorf("LanguageRank(%q, %q) = %d, want %d", tc.v.Language, tc.lang, got, tc.want)
 		}
 	}
-	// Over the curated list: every English variant ranks first for an English
-	// user, while the multilingual ones (Parakeet, SenseVoice, Whisper) rank
-	// next; for a Portuguese user no curated variant ranks first (the
-	// multilingual ones covering Portuguese rank next, none is made for it).
 	for _, v := range ModelVariants() {
 		switch v.Language {
 		case "en":
@@ -90,8 +86,6 @@ func TestCuratedLanguageInvariants(t *testing.T) {
 				}
 			}
 		}
-		// DirName follows the rule from the ModelVariants comment: "model-"
-		// plus the asset id (asset minus prefix and suffix).
 		id := strings.TrimSuffix(strings.TrimPrefix(v.AssetName, "sherpa-onnx-"), ".tar.bz2")
 		if want := "model-" + id; v.DirName != want {
 			t.Errorf("variant %q has DirName %q, want %q", v.ID, v.DirName, want)

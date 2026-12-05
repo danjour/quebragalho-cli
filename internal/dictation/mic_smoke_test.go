@@ -7,11 +7,7 @@ import (
 	"time"
 )
 
-// TestNativeMicSmoke opens the real microphone for 2s through
-// NewRecorder(...).StartStreaming(), like the Maestro does on macOS and
-// Windows. Opt-in:
-//
-//	QG_MIC_SMOKE=1 go test ./internal/dictation/ -run NativeMicSmoke -v
+// Opt-in: QG_MIC_SMOKE=1 go test ./internal/dictation/ -run NativeMicSmoke -v
 func TestNativeMicSmoke(t *testing.T) {
 	if os.Getenv("QG_MIC_SMOKE") != "1" {
 		t.Skip("set QG_MIC_SMOKE=1 to open the real microphone")

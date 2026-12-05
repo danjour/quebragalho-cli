@@ -16,14 +16,6 @@ import (
 	"time"
 )
 
-// Real crash proof: a child process appends events in a loop and is killed with
-// SIGKILL at random moments. Afterwards the session is opened by a fresh Store
-// and verified: no acknowledged event is lost, no file ends up corrupted or
-// unreadable, and resuming works. Must also pass under -race.
-
-// TestSessionCrashChild is the child process: it appends events non-stop and
-// reports each acknowledgement (AppendEvent return) as one "ACK <seq>" line on
-// stdout, using a single write per line so pipe reads stay atomic.
 func TestSessionCrashChild(t *testing.T) {
 	if os.Getenv("QG_SESSION_CRASH_CHILD") != "1" {
 		t.Skip("processo auxiliar do teste de queda")
@@ -51,8 +43,6 @@ func TestSessionCrashChild(t *testing.T) {
 	}
 }
 
-// TestSessionSurvivesSigkillDuringAppends kills the child with SIGKILL at
-// random moments (at least 50 rounds) and verifies recovery on every round.
 func TestSessionSurvivesSigkillDuringAppends(t *testing.T) {
 	const rounds = 50
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
@@ -63,7 +53,6 @@ func TestSessionSurvivesSigkillDuringAppends(t *testing.T) {
 	}
 }
 
-// ackLog collects child-process ACKs across goroutines.
 type ackLog struct {
 	mu   sync.Mutex
 	seqs []int
@@ -129,8 +118,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 		}
 	}()
 
-	// Wait for a handful of acknowledgements, then kill at a random instant:
-	// sometimes mid-append (torn-write window), sometimes between events.
 	deadline := time.Now().Add(10 * time.Second)
 	for len(acks.snapshot()) < 5+rng.Intn(20) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
@@ -147,7 +134,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 		t.Fatal("filho morreu antes de confirmar qualquer evento")
 	}
 
-	// Open the session with a fresh Store, like a new process after the crash.
 	reopened := NewStore(StoreOptions{RootDir: root})
 	loaded, err := reopened.Get(session.SessionID)
 	if err != nil {
@@ -181,7 +167,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 	}
 	maxAcked := acked[len(acked)-1]
 
-	// metadata.json must stay valid.
 	rawMeta, err := os.ReadFile(filepath.Join(root, session.SessionID, MetadataFile))
 	if err != nil {
 		t.Fatalf("metadata.json ilegível após SIGKILL: %v", err)
@@ -190,8 +175,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 	if err := json.Unmarshal(rawMeta, &metaMap); err != nil {
 		t.Fatalf("metadata.json corrompido após SIGKILL: %v", err)
 	}
-	// The derived counter must reflect the log (tolerating at most the
-	// unacknowledged suffix SIGKILL may have interrupted mid-write).
 	maxSeq := 0
 	for seq := range bySeq {
 		if seq > maxSeq {
@@ -205,7 +188,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 		t.Fatalf("log terminou em %d, mas o evento %d havia sido confirmado", maxSeq, maxAcked)
 	}
 
-	// No atomic-write leftovers.
 	entries, err := os.ReadDir(filepath.Join(root, session.SessionID))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +198,6 @@ func surviveOneSigkillRound(t *testing.T, rng *rand.Rand) {
 		}
 	}
 
-	// Resuming must work: the next event advances without reusing an ID.
 	resumed, err := reopened.AppendEvent(session.SessionID, AppendEventInput{Type: EventMessage, Payload: map[string]any{"content": "depois da queda"}})
 	if err != nil {
 		t.Fatalf("retomada após SIGKILL: %v", err)

@@ -41,25 +41,10 @@ type Result struct {
 	TagName         string     `json:"tagName"`
 	ReleaseAsset    AssetCheck `json:"releaseAsset"`
 	UpdateAvailable bool       `json:"updateAvailable"`
-	// SourceFlag is the `--repo`/`--endpoint` argument this check was given, in
-	// the form a caller would repeat on `qg upgrade`. Empty when the check used
-	// the default release source. Format needs it because `qg upgrade` is a
-	// fresh invocation: it does not inherit the flags of the check that suggested
-	// it, so recommending it bare after a custom-source check would send the user
-	// to install from somewhere they did not ask about.
-	SourceFlag string `json:"sourceFlag,omitempty"`
-	// installMethod is local process state used only to keep human guidance
-	// accurate. ApplyResult exposes the method after an install; adding it to
-	// check JSON would unnecessarily change that API.
-	installMethod InstallMethod
-	// npmPrefix is the --prefix owning this install when it could be inferred
-	// (same local-process-state status as installMethod: human guidance only,
-	// never serialized).
-	npmPrefix string
-	// npmLegacy reports an npm install still under npmLegacyPackageName, whose
-	// next step is the move to npmPackageName whatever the versions say (same
-	// local-process-state status: human guidance only, never serialized).
-	npmLegacy bool
+	SourceFlag      string     `json:"sourceFlag,omitempty"`
+	installMethod   InstallMethod
+	npmPrefix       string
+	npmLegacy       bool
 }
 
 type AssetCheck struct {
@@ -74,7 +59,6 @@ type AssetCheck struct {
 	Verified      bool   `json:"verified"`
 }
 
-// Target identifies a supported release archive target.
 type Target struct {
 	Name     string `json:"name"`
 	GOOS     string `json:"goos"`
@@ -83,18 +67,14 @@ type Target struct {
 	Arch     string `json:"arch"`
 }
 
-// Options configures a release update check.
 type Options struct {
 	CurrentVersion string
-	// Endpoint accepts a full release API URL, an owner/repo slug, or a data:
-	// endpoint for deterministic tests.
-	Endpoint   string
-	Repository string
-	Timeout    time.Duration
-	GOOS       string
-	GOARCH     string
-	// Fetch overrides the release fetcher for tests and alternate transports.
-	Fetch func(context.Context, string) (Release, error)
+	Endpoint       string
+	Repository     string
+	Timeout        time.Duration
+	GOOS           string
+	GOARCH         string
+	Fetch          func(context.Context, string) (Release, error)
 }
 
 type semverParts [3]int
@@ -104,13 +84,10 @@ var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
-// Endpoint returns the GitHub latest-release API endpoint for a repository.
 func Endpoint(repository string) string {
 	return fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repository)
 }
 
-// ResolveTarget maps a release target name like windows-x64 to Go build
-// coordinates and release asset naming fields.
 func ResolveTarget(target string) (Target, error) {
 	value := strings.TrimSpace(strings.ToLower(target))
 	switch value {
@@ -135,9 +112,6 @@ func Check(ctx context.Context, options Options) (Result, error) {
 	rawVersion := strings.TrimSpace(envstr.FirstNonEmpty(options.CurrentVersion, "0.0.0"))
 	currentVersion, err := normalizeVersionTag(rawVersion)
 	if err != nil {
-		// Source/dev builds carry a non-semver version ("dev"); the check is
-		// still useful there — compare as 0.0.0 so the latest release is always
-		// reported as available instead of failing before the network call.
 		currentVersion = "0.0.0"
 	}
 	repository := strings.TrimSpace(envstr.FirstNonEmpty(options.Repository, DefaultRepository))
@@ -207,14 +181,6 @@ func Check(ctx context.Context, options Options) (Result, error) {
 	return result, nil
 }
 
-// upgradeSourceFlag returns the flag a caller must repeat on `qg upgrade` to
-// install from the same place this check read, or "" when the default source
-// was used.
-//
-// Only the per-invocation FLAGS need repeating. QG_UPDATE_RELEASE_URL is read
-// from the environment by every Check, including the one inside Apply, so a bare
-// `qg upgrade` already follows it — naming it here would tell the user to
-// repeat something that is not theirs to drop.
 func upgradeSourceFlag(options Options) string {
 	if endpoint := strings.TrimSpace(options.Endpoint); endpoint != "" {
 		return "--endpoint " + shellQuote(endpoint)
@@ -228,16 +194,11 @@ func upgradeSourceFlag(options Options) string {
 	return ""
 }
 
-// shellQuote returns one POSIX-shell argument suitable for the copy/paste
-// commands in human-readable guidance.
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
 func Format(result Result) string {
-	// A legacy npm install is told how to move whether or not an update is
-	// out: the old name gets no more versions, and the plain npm reinstall of
-	// the other branches would fail on it (both names own the qg bin).
 	legacy := result.installMethod == InstallMethodNpm && result.npmLegacy
 	if result.UpdateAvailable {
 		lines := []string{
@@ -263,10 +224,6 @@ func Format(result Result) string {
 	return strings.Join(lines, "\n")
 }
 
-// legacyNpmGuidance is the next step for an npm install still under
-// npmLegacyPackageName: `qg upgrade`, which hands the move to the npm wrapper,
-// or the two npm commands by hand. The old package must go first: both own
-// the qg bin, and npm refuses the second install with EEXIST.
 func legacyNpmGuidance(npmPrefix string) string {
 	return "Esta instalação vem do nome antigo do pacote npm, " + npmLegacyPackageName + ", que não recebe mais versões. " +
 		"`qg upgrade` troca para " + npmPackageName + ", e a chave salva e as configurações continuam. " +
@@ -294,8 +251,6 @@ func releaseAssetTarget(asset AssetCheck) string {
 	return asset.Platform + "-" + asset.Arch
 }
 
-// localReleaseTarget is the release target of the machine running this process,
-// or "" when no release archive is published for it (Termux, for example).
 func localReleaseTarget() string {
 	return publishedReleaseTarget(runtime.GOOS, runtime.GOARCH)
 }
@@ -313,17 +268,6 @@ func publishedReleaseTarget(goos, goarch string) string {
 	return target
 }
 
-// upgradeGuidance returns the next step for an available update.
-//
-// `qg upgrade` is a fresh invocation that installs onto THIS machine from the
-// DEFAULT release source, so it is only the right next step when the check
-// matched both. A cross-target check would otherwise answer a question about one
-// machine with an action that changes another; a custom-source check would send
-// the user to install from a repository they did not ask about, because the
-// flags do not carry over.
-//
-// An asset with no target recorded is the ordinary current-platform check (the
-// target fields are only populated when a target was resolved).
 func upgradeGuidance(asset AssetCheck, sourceFlag string, installMethod InstallMethod, npmPrefix string, latestVersion string) string {
 	target := releaseAssetTarget(asset)
 	local := localReleaseTarget()
@@ -337,23 +281,11 @@ func upgradeGuidance(asset AssetCheck, sourceFlag string, installMethod InstallM
 			return guidance
 		}
 		if local == "" {
-			// No published release target for this host (a source build on an OS
-			// with no release archive, e.g. Termux). Saying what `qg upgrade`
-			// would do here would be worse than saying nothing: it does not work on
-			// this machine at all.
 			return guidance
 		}
 		return guidance + " `qg upgrade` instala nesta máquina (" + local + ")."
 	}
 	if installMethod == InstallMethodHomebrew {
-		// Said before the source-flag branch below: whatever source the check read,
-		// the answer for a keg is the same and `qg upgrade` is never it.
-		//
-		// AFTER the cross-target branch above, which is not an ordering bug and is
-		// pinned by TestUpgradeGuidanceKeepsCrossTargetAnswerForHomebrew. Homebrew
-		// is a property of the binary on THIS machine; when the check was asked
-		// about a different target the answer belongs to that other machine, and
-		// `brew upgrade qg` would change this one instead.
 		return "Esta instalação gerenciada pelo Homebrew é atualizada com `brew upgrade qg`. `qg upgrade` recusa aqui, porque trocar o binário do keg deixaria os registros do Homebrew descrevendo uma versão que não está mais instalada."
 	}
 	if sourceFlag != "" {
@@ -435,10 +367,6 @@ func resolveEndpoint(endpointOrRepository string, repository string) (string, er
 	return value, nil
 }
 
-// requireSecureURL accepts https, and plain http only for a loopback host. The
-// release checksum is served by the same origin as the archive, so TLS is the
-// only thing that authenticates what the updater installs; loopback is exempt
-// because a local mirror or test server is not reachable by a network attacker.
 func requireSecureURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err == nil {
@@ -462,9 +390,6 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// updateHTTPClient is the client for release metadata and release downloads.
-// http.DefaultClient follows a redirect from https to http, which would hand
-// the archive and its checksum to whoever sits on that plaintext hop.
 var updateHTTPClient = &http.Client{CheckRedirect: checkUpdateRedirect}
 
 func checkUpdateRedirect(request *http.Request, via []*http.Request) error {
@@ -538,12 +463,6 @@ func releasePlatform(goos string) (string, error) {
 	case "windows":
 		return "windows", nil
 	default:
-		// No prebuilt release archive is published for this GOOS (e.g.
-		// Android/Termux). This does not mean the platform is unsupported --
-		// Termux runs qg fine via the npm wrapper -- it just has no
-		// self-updating release asset. Point users at `npm update` rather
-		// than a source rebuild, since that's the documented Termux
-		// install/upgrade path and doesn't require a Go toolchain.
 		return "", fmt.Errorf("no published release for %q (release assets: linux, macos, windows). Your build is the current version of record. Upgrade with `npm update -g @quebragalho/cli` to get the latest.", goos) //nolint:staticcheck // Preserve established user-facing error text.
 	}
 }

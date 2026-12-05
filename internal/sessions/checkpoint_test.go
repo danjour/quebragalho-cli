@@ -13,7 +13,7 @@ func newCkStore(t *testing.T) (*Store, string) {
 	if _, err := store.Create(CreateInput{SessionID: "s"}); err != nil {
 		t.Fatal(err)
 	}
-	return store, t.TempDir() // store, workspaceRoot
+	return store, t.TempDir()
 }
 
 func decodeCk(t *testing.T, ev Event) CheckpointPayload {
@@ -82,9 +82,6 @@ func TestCaptureRecordsAbsentForNewFile(t *testing.T) {
 
 func TestCaptureRejectsTraversalTargets(t *testing.T) {
 	store, ws := newCkStore(t)
-	// A file outside the workspace must never be read into a blob or marked
-	// Absent (which would delete it on rewind). Regression for capture-side
-	// path-traversal confinement.
 	outside := filepath.Join(filepath.Dir(ws), "secret.txt")
 	mustWriteFile(t, outside, "top secret")
 	ev, err := store.CaptureToolCheckpoint("s", ws, "write_file", []string{"../secret.txt"})
@@ -157,9 +154,9 @@ func TestRestoreToSequenceRevertsFileContent(t *testing.T) {
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
 	path := filepath.Join(ws, "a.txt")
 	mustWriteFile(t, path, "original")
-	mustCapture(t, store, ws, "write_file", "a.txt") // captures "original"
+	mustCapture(t, store, ws, "write_file", "a.txt")
 	mustWriteFile(t, path, "edited1")
-	mustCapture(t, store, ws, "edit_file", "a.txt") // captures "edited1"
+	mustCapture(t, store, ws, "edit_file", "a.txt")
 	mustWriteFile(t, path, "edited2")
 
 	report, err := store.RestoreToSequence("s", ws, target.Sequence)
@@ -182,7 +179,7 @@ func TestRestoreDeletesFileThatWasAbsent(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
 	path := filepath.Join(ws, "new.txt")
-	mustCapture(t, store, ws, "write_file", "new.txt") // absent before
+	mustCapture(t, store, ws, "write_file", "new.txt")
 	mustWriteFile(t, path, "created")
 
 	report, err := store.RestoreToSequence("s", ws, target.Sequence)
@@ -227,7 +224,6 @@ func TestApplyRewindRestoresAndTruncates(t *testing.T) {
 	if last.Type != EventSessionRewind {
 		t.Fatalf("expected trailing rewind marker, got %s", last.Type)
 	}
-	// kept events through target + the appended rewind marker
 	if events[len(events)-2].Sequence != target.Sequence {
 		t.Fatalf("expected truncation to target seq %d", target.Sequence)
 	}
@@ -237,7 +233,6 @@ func TestApplyRewindRestoresAndTruncates(t *testing.T) {
 func TestRestoreRejectsPathTraversal(t *testing.T) {
 	store, ws := newCkStore(t)
 	target, _ := store.AppendEvent("s", AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
-	// Hand-craft a tampered checkpoint event with a traversal path.
 	outside := filepath.Join(filepath.Dir(ws), "evil.txt")
 	mustWriteFile(t, outside, "keep me")
 	mustAppend(t, store, AppendEventInput{Type: EventSessionCheckpoint, Payload: CheckpointPayload{
@@ -261,10 +256,8 @@ func TestRestoreDedupesEquivalentRawPaths(t *testing.T) {
 	target := mustAppend(t, store, AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
 	path := filepath.Join(ws, "a.txt")
 
-	// Closest-to-target checkpoint captures "closest" via raw path "a.txt".
 	mustWriteFile(t, path, "closest")
 	mustCapture(t, store, ws, "write_file", "a.txt")
-	// A NEWER checkpoint references the SAME file via an equivalent raw path.
 	mustWriteFile(t, path, "newer")
 	mustCapture(t, store, ws, "edit_file", "./a.txt")
 	mustWriteFile(t, path, "current")
@@ -272,8 +265,6 @@ func TestRestoreDedupesEquivalentRawPaths(t *testing.T) {
 	if _, err := store.RestoreToSequence("s", ws, target.Sequence); err != nil {
 		t.Fatal(err)
 	}
-	// The closest-to-target snapshot must win; the newer entry under the
-	// equivalent raw path must not overwrite it.
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read restored file: %v", err)
@@ -286,8 +277,6 @@ func TestRestoreDedupesEquivalentRawPaths(t *testing.T) {
 func TestRestoreFailsOnCorruptCheckpointPayload(t *testing.T) {
 	store, ws := newCkStore(t)
 	target := mustAppend(t, store, AppendEventInput{Type: EventMessage, Payload: map[string]any{}})
-	// A checkpoint event whose payload does not decode into CheckpointPayload must
-	// abort the rewind, not be silently skipped (which could restore a later state).
 	mustAppend(t, store, AppendEventInput{Type: EventSessionCheckpoint, Payload: "corrupt-not-a-checkpoint"})
 	if _, err := store.RestoreToSequence("s", ws, target.Sequence); err == nil {
 		t.Fatal("expected rewind to fail on undecodable checkpoint payload")
@@ -309,9 +298,6 @@ func TestTruncateToZeroProducesEmptyFile(t *testing.T) {
 	}
 }
 
-// mustWriteFile / mustCapture / mustAppend are setup helpers that fail the test
-// immediately on error, so a setup failure is diagnosed at its source instead of
-// surfacing as a confusing downstream assertion.
 func mustWriteFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

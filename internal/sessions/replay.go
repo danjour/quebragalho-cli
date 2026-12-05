@@ -49,9 +49,8 @@ type CompactionPlan struct {
 	CompactableEvents []EventRef `json:"compactableEvents"`
 	PreservedEvents   []EventRef `json:"preservedEvents"`
 	SummaryPrompt     string     `json:"summaryPrompt"`
-	// PromptChars counts prompt text content and excludes provider protocol framing.
-	PromptChars int  `json:"promptChars"`
-	Truncated   bool `json:"truncated,omitempty"`
+	PromptChars       int        `json:"promptChars"`
+	Truncated         bool       `json:"truncated,omitempty"`
 }
 
 type RecordCompactionInput struct {
@@ -59,8 +58,6 @@ type RecordCompactionInput struct {
 	Summary string
 }
 
-// CompactionPayload is the payload of an EventCompaction event. It records the
-// summary that should replace compacted-away events during replay.
 type CompactionPayload struct {
 	Summary                  string     `json:"summary"`
 	PreserveLast             int        `json:"preserveLast"`
@@ -230,9 +227,6 @@ func (store *Store) ReadRehydratedEvents(sessionID string) ([]Event, error) {
 	return events, err
 }
 
-// ReadRehydratedEventsWithPresence carries the underlying event-log presence
-// through compaction projection without changing ReadRehydratedEvents' existing
-// empty-on-missing contract.
 func (store *Store) ReadRehydratedEventsWithPresence(sessionID string) ([]Event, bool, error) {
 	events, present, err := store.ReadEventsWithPresence(sessionID)
 	if err != nil {
@@ -328,11 +322,6 @@ func buildCompactionPrompt(events []Event, maxChars int) (string, bool) {
 	return prompt, false
 }
 
-// CompactionMessages converts durable session events into the same normalized
-// message shape used by the running agent's compaction pipeline. Provider usage
-// and checkpoint blobs are omitted. Message/tool fields rely on the session
-// writer's invariant that tool output is scrubbed before persistence;
-// ask_user answers and generic event previews are redacted here.
 func CompactionMessages(events []Event) []qgruntime.Message {
 	messages := make([]qgruntime.Message, 0, len(events))
 	for _, event := range events {
@@ -471,8 +460,6 @@ func payloadPreview(payload json.RawMessage) string {
 	return value
 }
 
-// cutPromptRuneBoundary truncates to at most n bytes on a rune boundary so
-// prompt and preview truncation can't emit invalid UTF-8.
 func cutPromptRuneBoundary(s string, n int) string {
 	if n <= 0 {
 		return ""

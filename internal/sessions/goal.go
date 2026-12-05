@@ -23,8 +23,6 @@ func validateGoalObjective(objective string) (string, error) {
 	return objective, nil
 }
 
-// CreateGoal persists a new active goal for a session. It refuses to replace an
-// existing goal so callers must make replacement an explicit user decision.
 func (store *Store) CreateGoal(sessionID, objective string, tokenBudget int) (Metadata, Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, Event{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -77,8 +75,6 @@ func (store *Store) CreateGoal(sessionID, objective string, tokenBudget int) (Me
 	return loaded, event, nil
 }
 
-// UpdateGoal changes a goal's lifecycle state. Terminal goals remain available
-// for status/history until the user explicitly clears them.
 func (store *Store) UpdateGoal(sessionID string, status GoalStatus, reason string) (Metadata, Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, Event{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -126,8 +122,6 @@ func (store *Store) UpdateGoal(sessionID string, status GoalStatus, reason strin
 	return loaded, event, nil
 }
 
-// EditGoal replaces the objective and optional budget without resetting usage or
-// lifecycle timestamps. User-facing command handling owns confirmation.
 func (store *Store) EditGoal(sessionID, objective string, tokenBudget int) (Metadata, Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, Event{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -183,8 +177,6 @@ func (store *Store) EditGoal(sessionID, objective string, tokenBudget int) (Meta
 	return loaded, event, nil
 }
 
-// ResetGoalContinuations starts a fresh autonomous-run allowance after explicit
-// user input. It makes the safety bound consecutive rather than lifetime-wide.
 func (store *Store) ResetGoalContinuations(sessionID string) (Metadata, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -221,9 +213,6 @@ func (store *Store) ResetGoalContinuations(sessionID string) (Metadata, error) {
 	return store.reconcileMetadata(sessionID, session), nil
 }
 
-// ReserveGoalContinuation atomically reserves one automatic continuation. Once
-// the persisted consecutive-run limit is exhausted it pauses the goal before
-// another provider request can start, even when the provider reports no usage.
 func (store *Store) ReserveGoalContinuation(sessionID string) (Metadata, *Event, bool, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, nil, false, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -275,8 +264,6 @@ func (store *Store) ReserveGoalContinuation(sessionID string) (Metadata, *Event,
 	return loaded, &event, false, nil
 }
 
-// AddGoalUsage accounts tokens consumed while a goal is active. Reaching the
-// optional budget pauses the goal before another autonomous turn can start.
 func (store *Store) AddGoalUsage(sessionID string, tokens int) (Metadata, *Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, nil, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -327,9 +314,6 @@ func (store *Store) AddGoalUsage(sessionID string, tokens int) (Metadata, *Event
 	return loaded, &event, nil
 }
 
-// PauseGoalIfActive pauses a goal only while it is still active. It is used by
-// cancellation paths where an in-flight agent may have completed or blocked the
-// goal immediately before the cancellation reached the runtime.
 func (store *Store) PauseGoalIfActive(sessionID, reason string) (Metadata, *Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, nil, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -367,7 +351,6 @@ func (store *Store) PauseGoalIfActive(sessionID, reason string) (Metadata, *Even
 	return loaded, &event, nil
 }
 
-// ClearGoal removes the current goal while preserving an audit event.
 func (store *Store) ClearGoal(sessionID string) (Metadata, Event, error) {
 	if !ValidSessionID(sessionID) {
 		return Metadata{}, Event{}, fmt.Errorf("invalid qg session id %q", sessionID)

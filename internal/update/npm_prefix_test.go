@@ -20,8 +20,6 @@ func TestNpmPrefixFromPackageRoot(t *testing.T) {
 		{name: "windows backslashes", root: `C:\npm-global\node_modules\@quebragalho\cli`, wantPrefix: `C:\npm-global`, wantOk: true},
 		{name: "windows forward slashes", root: "C:/npm-global/node_modules/@quebragalho/cli", wantPrefix: "C:/npm-global", wantOk: true},
 		{name: "windows trailing separator", root: `C:\npm-global\node_modules\@quebragalho\cli\`, wantPrefix: `C:\npm-global`, wantOk: true},
-		// An install still under the legacy name lives one package over; the
-		// move to the current name needs its prefix just the same.
 		{name: "legacy name unix global", root: "/opt/qg-test/lib/node_modules/@quebragalho-dev/cli", wantPrefix: "/opt/qg-test", wantOk: true},
 		{name: "legacy name windows backslashes", root: `C:\npm-global\node_modules\@quebragalho-dev\cli`, wantPrefix: `C:\npm-global`, wantOk: true},
 		{name: "legacy name unix local install is not a prefix", root: "/home/user/work/myapp/node_modules/@quebragalho-dev/cli", wantOk: false},
@@ -44,8 +42,6 @@ func TestNpmPrefixFromPackageRoot(t *testing.T) {
 	}
 }
 
-// TestNpmPrefixFromPackageRootRejectsBareLibRoot pins the fail-closed edge: a
-// package straight under the filesystem root has no prefix to pass.
 func TestNpmPrefixFromPackageRootRejectsBareLibRoot(t *testing.T) {
 	if prefix, ok := npmPrefixFromPackageRoot("/lib/node_modules/@quebragalho/cli"); ok {
 		t.Fatalf("expected no prefix, got %q", prefix)
@@ -121,9 +117,6 @@ func TestFindNpmPackageRootRejectsStandaloneDir(t *testing.T) {
 	}
 }
 
-// TestIsNpmPackageDirRejectsRepositoryManifest keeps the repository checkout
-// (same package name, but a bin entry and broad platform lists) out of the
-// prefix inference, mirroring DetectInstallMethod.
 func TestIsNpmPackageDirRejectsRepositoryManifest(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"name":"@quebragalho/cli","bin":{"qg":"bin/qg.js"},"os":["linux","darwin","win32","android"],"cpu":["x64","arm64"]}`

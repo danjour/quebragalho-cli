@@ -6,9 +6,6 @@ import (
 
 func init() { osPreferredLanguage = darwinPreferredLanguage }
 
-// darwinPreferredLanguage reads the first entry of the user's preferred
-// languages (System Settings > Language & Region), e.g. "pt-BR". "" on any
-// failure.
 func darwinPreferredLanguage() string {
 	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
 	if err != nil {
@@ -42,7 +39,7 @@ func darwinPreferredLanguage() string {
 	if arrayCount(arr) < 1 {
 		return ""
 	}
-	const utf8 = 0x08000100 // kCFStringEncodingUTF8
+	const utf8 = 0x08000100
 	buf := make([]byte, 64)
 	if !getCString(arrayAt(arr, 0), &buf[0], len(buf), utf8) {
 		return ""

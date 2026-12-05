@@ -9,12 +9,6 @@ import (
 
 var errTestInvalid = errors.New("invalid continuation")
 
-// Table fixing the whole verdict space (pure refactor). Every
-// hasSnap x valid x fresh x goalMatch x nonEmpty cell maps to exactly one
-// verdict written out below (not derived from production code); the TUI
-// branches mirror these 32 expectations byte-for-byte:
-// exact iff hasSnap && valid && fresh && goalMatch && nonEmpty,
-// invalid iff !valid, else reconstruct.
 func TestContinuationVerdictTable(t *testing.T) {
 	cases := []struct {
 		hasSnap   bool
@@ -66,7 +60,6 @@ func TestContinuationVerdictTable(t *testing.T) {
 			t.Errorf("decide(%v %v %v %v %v) = %s, want %s", tc.hasSnap, tc.valid, tc.fresh, tc.goalMatch, tc.nonEmpty, got, tc.want)
 		}
 	}
-	// Out-of-range verdicts stringify as invalid, never panic.
 	if got := ContVerdict(99).String(); got != "invalid" {
 		t.Errorf("String() = %q, want invalid", got)
 	}
@@ -76,7 +69,6 @@ func TestContinuationVerdictTable(t *testing.T) {
 	if got := ContReconstruct.String(); got != "reconstruct" {
 		t.Errorf("String() = %q, want reconstruct", got)
 	}
-	// Tolerated set is the single source: exactly these six keep freshness.
 	for _, typ := range []EventType{EventUsage, EventError, EventPermission, EventPermissionRequest, EventPermissionDecision, EventSessionCheckpoint} {
 		if !continuationToleratedEvents[typ] {
 			t.Errorf("tolerated set missing %q", typ)
@@ -89,8 +81,6 @@ func TestContinuationVerdictTable(t *testing.T) {
 	}
 }
 
-// DecideResumeVerdict mirrors the TUI branches: invalid on read error,
-// reconstruct on missing/stale/goal/empty, exact only on fresh+goal+nonEmpty.
 func TestDecideResumeVerdictMirrorsTUI(t *testing.T) {
 	mkSnap := func(n int) *ContinuationSnapshot {
 		msgs := make([]qgruntime.Message, n)

@@ -17,9 +17,6 @@ func toolContextPayload(t *testing.T, value map[string]any) json.RawMessage {
 	return json.RawMessage(raw)
 }
 
-// interruptedTurnEvents is a turn that read two files and then died on a
-// provider error, which is the shape #913 reports: no assistant answer was ever
-// produced, so nothing in the conversation describes the work.
 func interruptedTurnEvents(t *testing.T) []Event {
 	t.Helper()
 	return []Event{
@@ -41,14 +38,7 @@ func resumePrompt(t *testing.T, events []Event) string {
 	})
 }
 
-// AN INTERRUPTED TURN HAS TO SAY WHAT IT DID.
-//
-// A turn that ends normally describes its own work in the assistant's answer,
-// so the next turn inherits a prose record. A turn killed by a provider error
-// produces no answer, and the tool events that were the only record of the work
-// were filtered out of the resume context. The next turn was told a request had
-// been made and an error had happened, and nothing else, so it re-read from
-// scratch (#913).
+// Regression test for #913: an interrupted turn must say what it did.
 func TestResumePromptCarriesInterruptedToolWork(t *testing.T) {
 	out := resumePrompt(t, interruptedTurnEvents(t))
 
@@ -57,7 +47,6 @@ func TestResumePromptCarriesInterruptedToolWork(t *testing.T) {
 			t.Errorf("the resume prompt does not name %s, so the next turn cannot know it was already read:\n%s", want, out)
 		}
 	}
-	// The conversation spine is still there.
 	for _, want := range []string{"add retries to the http client", "upstream timeout"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the resume prompt lost conversation context %q:\n%s", want, out)
@@ -65,10 +54,6 @@ func TestResumePromptCarriesInterruptedToolWork(t *testing.T) {
 	}
 }
 
-// AND THE ORDER STAYS THE ORDER IT HAPPENED IN.
-//
-// The sequence number is rendered into each line, so a list that jumps
-// backwards reads as a corrupted history rather than a merge artifact.
 func TestResumePromptKeepsEventsInSequenceOrder(t *testing.T) {
 	out := resumePrompt(t, interruptedTurnEvents(t))
 
@@ -91,17 +76,11 @@ func TestResumePromptKeepsEventsInSequenceOrder(t *testing.T) {
 	}
 }
 
-// TOOL EVENTS MUST NOT EVICT CONVERSATION.
-//
-// This is what the original filter was added for (#460): tool events vastly
-// outnumber messages, so admitting them into the same trailing budget would let
-// one tool-heavy turn push every earlier message out of the context. A separate
-// allowance is what keeps both properties at once.
+// Regression test for #460: tool events must not evict conversation.
 func TestToolEventsNeverEvictConversation(t *testing.T) {
 	var events []Event
 	seq := 0
 	next := func() int { seq++; return seq }
-	// An early message that must survive, then a flood of tool work.
 	events = append(events, Event{Sequence: next(), Type: EventMessage, Payload: toolContextPayload(t, map[string]any{"role": "user", "content": "EARLIEST-REQUEST-MARKER"})})
 	for i := 0; i < 500; i++ {
 		arguments := fmt.Sprintf(`{"path":"noise/%03d.go"}`, i)
@@ -132,7 +111,6 @@ func TestToolEventsNeverEvictConversation(t *testing.T) {
 	}
 }
 
-// A session with no tool work renders exactly as it did before.
 func TestResumePromptUnchangedWithoutToolEvents(t *testing.T) {
 	events := []Event{
 		{Sequence: 1, Type: EventMessage, Payload: toolContextPayload(t, map[string]any{"role": "user", "content": "hello"})},
@@ -144,11 +122,6 @@ func TestResumePromptUnchangedWithoutToolEvents(t *testing.T) {
 	}
 }
 
-// TOOL OUTPUT MUST NOT RIDE ALONG INTO A LATER PROMPT.
-//
-// The tail is there to say what the interrupted turn did, and the call already
-// says that. Carrying the result body would put up to 500 bytes of raw tool
-// output into a prompt on a later turn, and nothing redacts on the way in.
 func TestResumePromptCarriesToolOutcomeWithoutOutput(t *testing.T) {
 	secret := "AKIAIOSFODNN7EXAMPLE-and-more-file-contents"
 	events := []Event{
@@ -161,22 +134,6 @@ func TestResumePromptCarriesToolOutcomeWithoutOutput(t *testing.T) {
 	}
 	out := resumePrompt(t, events)
 
-	// THE TOOL LINES ARE PINNED WHOLE, NOT SEARCHED.
-	//
-	// Two reasons the obvious assertions are too weak to say what the trim
-	// promises. Searching the prompt for the fixture's full secret only rejects
-	// that exact string, so a change that carried a truncated or partly
-	// redacted prefix of the output would pass it. And asking whether "ok" and
-	// "error" each appear somewhere among the result lines passes just as well
-	// when the two statuses are swapped, or both attached to the wrong call.
-	//
-	// Pinning the whole of every tool line covers both: nothing but the tool
-	// name and the outcome survives a result, each outcome sits on its own
-	// line, and the line order pairs each one with the call above it.
-	//
-	// Compared as a set of fields per line rather than as a string, because the
-	// renderer walks the payload map and Go randomizes that order, so the same
-	// events render their fields in a different order on every run.
 	want := []struct {
 		sequence int
 		kind     string
@@ -217,10 +174,6 @@ func TestResumePromptCarriesToolOutcomeWithoutOutput(t *testing.T) {
 				index, sequence, kind, fields, want[index].sequence, want[index].kind, expected, out)
 		}
 	}
-	// Named on its own so a leak reports as a leak rather than as the
-	// formatting drift the comparison above would also catch. A PREFIX, because
-	// the danger is output reaching a later prompt at all, not this exact
-	// fixture string reaching it.
 	if strings.Contains(out, secret[:16]) {
 		t.Errorf("tool output reached the resume prompt:\n%s", out)
 	}

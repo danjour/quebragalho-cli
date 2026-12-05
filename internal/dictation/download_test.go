@@ -16,8 +16,6 @@ import (
 	"testing"
 )
 
-// Tiny tar.bz2 fixtures (generated in-repo): the engine has top/bin/sherpa-onnx-
-// offline + sherpa-onnx; the model has top/tokens.txt.
 const (
 	engineTarB64 = "QlpoOTFBWSZTWX6Z5zcAAR5/gMmACABAA++AAgIgRHNl3kAICDAAuaGDTRpphMTJgIGmDJCaAAANNAAIpIj0IaDQAB6mmmXT970u1vQzqmZgmqpuzRGBQd9SaQb3BgdA2g3ECBIBhdHYjv8oMpHBmCExgBJc5z3hoJN9URzKB6LUiJiMG4MoMKlkMaQtGWxOuRUlUA7TEaHVjCh3piYvRixrsDOWE6Nw1j7PA/C4+/htHHLAgyG+TG6sQP4u5IpwoSD9M85u"
 	engineSHA    = "fdab0b2152b44470039eb7f9169cf843839badefc99215f59de25789e6f2c105"
@@ -25,9 +23,6 @@ const (
 	modelSHA     = "16c6b1dcb40f6b21c0de70bc1a8edab95375e4de90dac7c076fd2cc7a34fc59a"
 )
 
-// fakeReleaseServer serves the GitHub release API + asset bytes for the engine
-// and model, exercising resolveAsset + downloadVerifyExtract against a real HTTP
-// round-trip (with the real coder/websocket-free download path).
 func fakeReleaseServer(t *testing.T, engineDigest, modelDigest string) *httptest.Server {
 	t.Helper()
 	engineBytes, _ := base64.StdEncoding.DecodeString(engineTarB64)
@@ -47,8 +42,6 @@ func fakeReleaseServer(t *testing.T, engineDigest, modelDigest string) *httptest
 		return string(body)
 	}
 	var srv *httptest.Server
-	// Any release tag under this prefix resolves: asr-models → the model, every
-	// other tag → the engine (so the default-version pinned-check test works too).
 	mux.HandleFunc("/repos/k2-fsa/sherpa-onnx/releases/tags/", func(w http.ResponseWriter, r *http.Request) {
 		base = srv.URL
 		if strings.HasSuffix(r.URL.Path, "/asr-models") {
@@ -66,10 +59,6 @@ func fakeReleaseServer(t *testing.T, engineDigest, modelDigest string) *httptest
 }
 
 func TestResolveEnginePathsHonorsTargetPlatform(t *testing.T) {
-	// The engine binary names follow the TARGET platform, not the host: a Windows
-	// engine has ".exe", a Linux one doesn't. Resolution must find each regardless
-	// of the OS the test runs on (this is what makes the cross-platform download
-	// test pass on Windows CI).
 	for _, tc := range []struct {
 		name      string
 		target    bool
@@ -125,8 +114,6 @@ func TestEnsureLocalEngineDownloadsAndExtracts(t *testing.T) {
 	if !fileExists(filepath.Join(comp.ModelPath, "tokens.txt")) {
 		t.Errorf("model tokens.txt missing under %q", comp.ModelPath)
 	}
-	// The extracted binary keeps its exec bit — Unix only; Windows has no
-	// executable permission bit, so os.FileMode never reports 0o100 there.
 	if runtime.GOOS != "windows" {
 		if info, err := os.Stat(comp.BinaryPath); err == nil && info.Mode()&0o100 == 0 {
 			t.Error("engine binary should be executable")
@@ -136,9 +123,6 @@ func TestEnsureLocalEngineDownloadsAndExtracts(t *testing.T) {
 		t.Error("expected progress stages")
 	}
 
-	// Idempotent: a second call reuses the extracted engine + model and downloads
-	// NOTHING (no progress stages) — the fix for re-downloading an already-present
-	// engine whose binary lives in the tarball's flattened subdir.
 	var stages2 []string
 	comp2, err := EnsureLocalEngine(context.Background(), DownloadOptions{
 		DestRoot: dest, EngineVersion: "test", APIBase: srv.URL, platformKey: "linux-amd64", skipPinned: true,
@@ -153,7 +137,6 @@ func TestEnsureLocalEngineDownloadsAndExtracts(t *testing.T) {
 }
 
 func TestEnsureLocalEngineRejectsChecksumMismatch(t *testing.T) {
-	// Serve the engine with a wrong digest → verification must refuse to extract.
 	srv := fakeReleaseServer(t, strings.Repeat("0", 64), modelSHA)
 	_, err := EnsureLocalEngine(context.Background(), DownloadOptions{
 		DestRoot: t.TempDir(), EngineVersion: "test", APIBase: srv.URL, platformKey: "linux-amd64", skipPinned: true,
@@ -164,15 +147,12 @@ func TestEnsureLocalEngineRejectsChecksumMismatch(t *testing.T) {
 }
 
 func TestEnsureLocalEnginePinnedCrossCheckRefusesChangedRelease(t *testing.T) {
-	// Default version + a digest that doesn't match the pinned value → refuse,
-	// even though the download itself would verify against the API digest.
 	srv := fakeReleaseServer(t, engineSHA, modelSHA)
 	_, err := EnsureLocalEngine(context.Background(), DownloadOptions{
 		DestRoot:      t.TempDir(),
-		EngineVersion: DefaultSherpaVersion, // triggers the pinned cross-check
+		EngineVersion: DefaultSherpaVersion,
 		APIBase:       srv.URL,
 		platformKey:   "linux-amd64",
-		// skipPinned false: the pinned digest for linux-amd64 != engineSHA fixture.
 	})
 	if err == nil || !strings.Contains(err.Error(), "pinned known-good") {
 		t.Fatalf("expected pinned cross-check refusal, got %v", err)
@@ -180,8 +160,6 @@ func TestEnsureLocalEnginePinnedCrossCheckRefusesChangedRelease(t *testing.T) {
 }
 
 func TestResolveAssetMissingDigestAllowed(t *testing.T) {
-	// An older asset with no API digest resolves fine (verification against a
-	// pinned value happens later); resolveAsset no longer refuses here.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"assets": []map[string]any{{"name": "x-linux-x64-shared-no-tts.tar.bz2", "browser_download_url": "http://x", "digest": ""}},
@@ -198,8 +176,7 @@ func TestResolveAssetMissingDigestAllowed(t *testing.T) {
 }
 
 func TestUnverifiableDownloadRefused(t *testing.T) {
-	// No API digest AND no pinned digest → refuse to download/extract.
-	srv := fakeReleaseServer(t, "", "") // both assets served with empty digest
+	srv := fakeReleaseServer(t, "", "")
 	_, err := EnsureLocalEngine(context.Background(), DownloadOptions{
 		DestRoot: t.TempDir(), EngineVersion: "test", APIBase: srv.URL, platformKey: "linux-amd64", skipPinned: true,
 	})

@@ -13,13 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The replacement path itself (rename the running binary aside, then rename the
-// staged object into place through its handle) is covered by
-// TestInstallBinaryInstallsVerifiedBytes and
-// TestPromoteInstallsTheStagedObjectNotTheStagedPath in
-// stage_promote_windows_test.go, which exercise it through the staging handle the
-// production code uses rather than a loose pathname.
-
 func TestRenameOpenFileWithRetrySucceedsImmediately(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -41,9 +34,6 @@ func TestRenameOpenFileWithRetrySucceedsImmediately(t *testing.T) {
 	}
 }
 
-// A permanently-failing rename (the destination is held by a conflicting
-// exclusive handle for good) must exhaust its retries and surface the
-// underlying error, rather than retrying forever.
 func TestRenameOpenFileWithRetryFailsAfterExhaustingAttempts(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -69,14 +59,7 @@ func TestRenameOpenFileWithRetryFailsAfterExhaustingAttempts(t *testing.T) {
 	}
 }
 
-// TestRestoreOriginalBinaryFlagsPossibleTamperingWhenRestoreFails is the
-// regression test for a review finding on PR #751: when a promotion attempt
-// fails AND the restore of the preserved original also cannot get past
-// whatever now occupies targetPath, that combination must be reported as a
-// security-relevant condition (ErrTargetPossiblyTampered), not folded into
-// the same generic error a stalled download would produce — the caller needs
-// to be able to tell "try the update again later" apart from "verify what is
-// at this path before running it again".
+// Regression test for a review finding on PR #751: a failed promotion plus a failed restore must report tampering (ErrTargetPossiblyTampered).
 func TestRestoreOriginalBinaryFlagsPossibleTamperingWhenRestoreFails(t *testing.T) {
 	dir := t.TempDir()
 	oldPath := filepath.Join(dir, "qg.exe.old")
@@ -85,8 +68,6 @@ func TestRestoreOriginalBinaryFlagsPossibleTamperingWhenRestoreFails(t *testing.
 		t.Fatalf("WriteFile oldPath: %v", err)
 	}
 
-	// Simulate an attacker occupying targetPath with a lock MOVEFILE_REPLACE_EXISTING
-	// cannot get past: an exclusive, no-share open.
 	pathPtr, err := windows.UTF16PtrFromString(targetPath)
 	if err != nil {
 		t.Fatalf("UTF16PtrFromString: %v", err)
@@ -106,9 +87,6 @@ func TestRestoreOriginalBinaryFlagsPossibleTamperingWhenRestoreFails(t *testing.
 	}
 }
 
-// TestRestoreOriginalBinaryMarksPreservedCopy pins the other half: the path that
-// reports "original preserved at <.old>" is the path that makes that true across
-// runs.
 func TestRestoreOriginalBinaryMarksPreservedCopy(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -119,8 +97,6 @@ func TestRestoreOriginalBinaryMarksPreservedCopy(t *testing.T) {
 	if err := os.WriteFile(targetPath, []byte("unverified"), 0o755); err != nil {
 		t.Fatalf("WriteFile target: %v", err)
 	}
-	// Hold the target with no sharing so the restore rename cannot replace it,
-	// which is the condition ErrTargetPossiblyTampered describes.
 	blocker, err := openWithoutSharing(targetPath)
 	if err != nil {
 		t.Skipf("cannot hold the target exclusively on this filesystem: %v", err)
@@ -129,8 +105,6 @@ func TestRestoreOriginalBinaryMarksPreservedCopy(t *testing.T) {
 
 	recovery := openRecoveryHandle(t, oldPath)
 	err = restoreOriginalBinary(recovery, oldPath, targetPath)
-	// Release the handle promote would hold, so these assertions can read the
-	// files it was keeping unsubstitutable.
 	_ = recovery.Close()
 	if !errors.Is(err, ErrTargetPossiblyTampered) {
 		t.Fatalf("restore error = %v, want ErrTargetPossiblyTampered", err)
@@ -143,11 +117,7 @@ func TestRestoreOriginalBinaryMarksPreservedCopy(t *testing.T) {
 	}
 }
 
-// TestMarkOldBinaryPreservedRefusesPreCreatedLink covers jatmn's #751 finding
-// that the marker was a predictable link-following truncate write: the path is
-// fixed, so a lower-privileged writer in the install directory can pre-create it
-// as a hard link (or reparse point) and have the elevated updater truncate and
-// write through it into a file of their choosing.
+// Covers jatmn's #751 finding: the marker path must not be a predictable link-following truncate write.
 func TestMarkOldBinaryPreservedRefusesPreCreatedLink(t *testing.T) {
 	for _, kind := range []string{"hardlink", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
@@ -174,9 +144,6 @@ func TestMarkOldBinaryPreservedRefusesPreCreatedLink(t *testing.T) {
 				t.Skipf("%s unsupported here: %v", kind, linkErr)
 			}
 
-			// Whatever this returns, the one thing it must not do is write through
-			// the planted object. Reporting the marker as present is the safe
-			// answer: it makes the next run PRESERVE the recovery copy.
 			_ = markOldBinaryPreserved(oldPath)
 
 			got, err := os.ReadFile(victim)
@@ -186,7 +153,6 @@ func TestMarkOldBinaryPreservedRefusesPreCreatedLink(t *testing.T) {
 			if string(got) != victimContent {
 				t.Fatalf("marker write followed the planted %s and wrote into %q: %q", kind, victim, got)
 			}
-			// The recovery copy itself is untouched, which is the marker's purpose.
 			if _, err := os.Stat(oldPath); err != nil {
 				t.Fatalf("recovery copy was removed while planting the marker: %v", err)
 			}
@@ -220,8 +186,6 @@ func TestMarkOldBinaryPreservedRemovesPartialMarkerBeforeRelocation(t *testing.T
 
 	recovery := openRecoveryHandle(t, oldPath)
 	err = restoreOriginalBinary(recovery, oldPath, targetPath)
-	// Release the handle promote would hold, so these assertions can read the
-	// files it was keeping unsubstitutable.
 	_ = recovery.Close()
 	if !errors.Is(err, ErrTargetPossiblyTampered) {
 		t.Fatalf("restore error = %v, want ErrTargetPossiblyTampered", err)
@@ -238,11 +202,6 @@ func TestMarkOldBinaryPreservedRemovesPartialMarkerBeforeRelocation(t *testing.T
 	}
 }
 
-// TestRestoreOriginalBinaryKeepsRecoveryCopyWhenMarkingFails covers the half of
-// CodeRabbit's marker finding that surfacing the failure alone does not: when no
-// marker can be established, nothing on disk tells the next run to keep the
-// copy, so it is moved out from under routine cleanup instead of being left at
-// the ordinary "<target>.old" recovery name.
 func TestRestoreOriginalBinaryKeepsRecoveryCopyWhenMarkingFails(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -253,15 +212,11 @@ func TestRestoreOriginalBinaryKeepsRecoveryCopyWhenMarkingFails(t *testing.T) {
 	if err := os.WriteFile(oldPath, []byte("known-good"), 0o755); err != nil {
 		t.Fatalf("WriteFile old binary: %v", err)
 	}
-	// Hold the target with no sharing so the restore rename fails.
 	blocker, err := openWithoutSharing(targetPath)
 	if err != nil {
 		t.Skipf("cannot hold the target exclusively on this filesystem: %v", err)
 	}
 	defer func() { _ = blocker.Close() }()
-	// Force the marker to be unestablishable. Doing it through the seam rather
-	// than by breaking the filesystem keeps oldPath itself intact, which is the
-	// state this behavior is about.
 	originalMark := markOldBinaryPreserved
 	markOldBinaryPreserved = func(string) error { return errors.New("injected marker failure") }
 	t.Cleanup(func() { markOldBinaryPreserved = originalMark })
@@ -269,8 +224,6 @@ func TestRestoreOriginalBinaryKeepsRecoveryCopyWhenMarkingFails(t *testing.T) {
 
 	recovery := openRecoveryHandle(t, oldPath)
 	err = restoreOriginalBinary(recovery, oldPath, targetPath)
-	// Release the handle promote would hold, so these assertions can read the
-	// files it was keeping unsubstitutable.
 	_ = recovery.Close()
 	if !errors.Is(err, ErrTargetPossiblyTampered) {
 		t.Fatalf("restore error = %v, want ErrTargetPossiblyTampered", err)
@@ -291,17 +244,12 @@ func TestRestoreOriginalBinaryKeepsRecoveryCopyWhenMarkingFails(t *testing.T) {
 	}
 }
 
-// TestOldBinaryPreservedTreatsAnUnreadableMarkerAsPresent pins the conservative
-// side of the marker check: only a definite "not there" allows the copy to be
-// deleted, because deleting it is irreversible and keeping it costs a file.
 func TestOldBinaryPreservedTreatsAnUnreadableMarkerAsPresent(t *testing.T) {
 	dir := t.TempDir()
 	oldPath := filepath.Join(dir, "qg.exe.old")
 	if oldBinaryPreserved(oldPath) {
 		t.Fatal("a genuinely absent marker must report not-preserved")
 	}
-	// A directory at the marker name is an entry Lstat can see; anything other
-	// than a clean not-exist keeps the copy.
 	if err := os.Mkdir(oldPath+oldBinaryPreservedSuffix, 0o700); err != nil {
 		t.Fatalf("Mkdir marker: %v", err)
 	}
@@ -310,10 +258,7 @@ func TestOldBinaryPreservedTreatsAnUnreadableMarkerAsPresent(t *testing.T) {
 	}
 }
 
-// TestRestoreOriginalBinarySurfacesMarkerWriteFailure covers the #751 P3: the
-// error promises the original is preserved at <target>.old, but if the marker
-// cannot be written the next run's cleanup deletes exactly that file. The
-// operator has to be told to act now rather than at their convenience.
+// Covers the #751 P3: if the marker cannot be written, the operator must be told to act now.
 func TestRestoreOriginalBinarySurfacesMarkerWriteFailure(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -325,8 +270,6 @@ func TestRestoreOriginalBinarySurfacesMarkerWriteFailure(t *testing.T) {
 		t.Fatalf("WriteFile old binary: %v", err)
 	}
 	file := openRecoveryHandle(t, oldPath)
-	// Neither the restore nor the marker nor the relocation can succeed, so the
-	// recovery copy stays at oldPath and the operator must be pointed there.
 	originalMark := markOldBinaryPreserved
 	markOldBinaryPreserved = func(string) error { return errors.New("injected marker failure") }
 	t.Cleanup(func() { markOldBinaryPreserved = originalMark })
@@ -363,10 +306,6 @@ func TestKeepUnmarkedRecoveryCopyMovesTheOpenedObject(t *testing.T) {
 
 	originalRename := renameRecoveryFileByHandle
 	renameRecoveryFileByHandle = func(file *os.File, kept string) error {
-		// Try to substitute oldPath after keepUnmarkedRecoveryCopy has opened and
-		// verified it. The exclusive delete sharing normally blocks this. Even
-		// on a filesystem that permits it, the handle-bound rename must still
-		// move the verified object rather than the replacement pathname entry.
 		displaced := oldPath + ".attacker-moved"
 		if err := os.Rename(oldPath, displaced); err == nil {
 			if err := os.WriteFile(oldPath, []byte("attacker"), 0o755); err != nil {
@@ -388,11 +327,6 @@ func TestKeepUnmarkedRecoveryCopyMovesTheOpenedObject(t *testing.T) {
 	}
 }
 
-// TestRestoreOriginalBinaryNamesTheRelocationItCouldNotVerify covers the gap
-// jatmn flagged on the pathname restore and that the handle restore inherited:
-// when the relocation rename succeeds but the post-move verification does not,
-// oldPath has already been vacated, so an error naming oldPath sends the
-// operator to a path that no longer holds anything.
 func TestRestoreOriginalBinaryNamesTheRelocationItCouldNotVerify(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg.exe")
@@ -416,8 +350,6 @@ func TestRestoreOriginalBinaryNamesTheRelocationItCouldNotVerify(t *testing.T) {
 		if destination != kept {
 			return errors.New("injected restore failure")
 		}
-		// The rename reports success but lands somewhere else, so kept is
-		// vacated and verification there fails.
 		return renameOpenFile(handle, elsewhere)
 	}
 	t.Cleanup(func() { renameRecoveryFileByHandle = originalRename })
@@ -434,9 +366,6 @@ func TestRestoreOriginalBinaryNamesTheRelocationItCouldNotVerify(t *testing.T) {
 	}
 }
 
-// openRecoveryHandle opens path the way promote holds the binary it moved
-// aside: with delete access and no delete sharing, so the object cannot be
-// substituted while the restore path works with it.
 func openRecoveryHandle(t *testing.T, path string) *os.File {
 	t.Helper()
 	file, err := openRecoveryCopy(path)
@@ -447,8 +376,6 @@ func openRecoveryHandle(t *testing.T, path string) *os.File {
 	return file
 }
 
-// openWithoutSharing opens an existing file denying every share mode, so a
-// rename onto it fails the way a principal squatting the executable path does.
 func openWithoutSharing(path string) (*os.File, error) {
 	pathPtr, err := windows.UTF16PtrFromString(path)
 	if err != nil {

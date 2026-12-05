@@ -9,12 +9,8 @@ import (
 	"testing"
 )
 
-// TestPromoteRefusesASubstitutedStagingEntry is the regression test for the live
-// handoff half of #742: randomizing the staging name and creating it exclusively
-// stops PRE-creation, but not substitution after the verified bytes are written.
-// POSIX cannot rename by descriptor, so staging happens inside a private 0700
-// directory the attacker cannot write to, and promote additionally verifies the
-// entry still names the object it wrote before renaming it into place.
+// Regression test for the live handoff half of #742 (substitution after the verified bytes are written).
+// POSIX cannot rename by descriptor, so staging uses a private 0700 directory.
 func TestPromoteRefusesASubstitutedStagingEntry(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg")
@@ -32,8 +28,6 @@ func TestPromoteRefusesASubstitutedStagingEntry(t *testing.T) {
 	}
 	defer staged.discard()
 
-	// First line of defence: the staging directory is private, so a principal who
-	// can write in the installation directory cannot reach the entry at all.
 	info, err := os.Stat(staged.dir)
 	if err != nil {
 		t.Fatalf("Stat staging directory: %v", err)
@@ -42,9 +36,6 @@ func TestPromoteRefusesASubstitutedStagingEntry(t *testing.T) {
 		t.Fatalf("staging directory mode = %#o, want 0700", perm)
 	}
 
-	// Second line of defence: rehearse the substitution anyway (the test runs as
-	// the directory's owner, so it can do what an attacker cannot) and require
-	// promote to refuse instead of installing the substitute.
 	substitute := filepath.Join(staged.dir, "substitute")
 	if err := os.WriteFile(substitute, []byte("attacker-binary"), 0o755); err != nil {
 		t.Fatalf("WriteFile substitute: %v", err)
@@ -65,17 +56,7 @@ func TestPromoteRefusesASubstitutedStagingEntry(t *testing.T) {
 	}
 }
 
-// TestPromoteSurvivesAncestorDirectoryReplacement is the regression test for a
-// review finding on PR #751: the private staging directory's 0700 mode
-// protects its CONTENTS from a principal who can write in the installation
-// directory, but not its own directory ENTRY — that principal can still
-// rename the staging directory itself out of the way and recreate a
-// look-alike at the same path, with an attacker file at the same basename,
-// in the gap between verifyStagedIdentity returning and the final rename
-// running. A plain pathname rename would re-resolve through the impostor at
-// that point; promote must instead stay bound to the exact directory whose
-// identity was already checked, via the directory descriptor opened when the
-// staging directory was created.
+// Regression test for a review finding on PR #751: the staging directory's 0700 mode does not protect its own directory entry.
 func TestPromoteSurvivesAncestorDirectoryReplacement(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg")
@@ -98,11 +79,6 @@ func TestPromoteSurvivesAncestorDirectoryReplacement(t *testing.T) {
 		}
 	}()
 
-	// Rehearse the ancestor swap: move the real staging directory aside (the
-	// test runs as its owner, so it can do what a merely writable-parent
-	// attacker — who only needs rename rights on dir, not on the staging
-	// directory's own contents — can also do), then recreate a look-alike at
-	// the original path with an attacker file at the same basename.
 	base := filepath.Base(staged.path)
 	movedDir := staged.dir + "-moved"
 	if err := os.Rename(staged.dir, movedDir); err != nil {
@@ -128,8 +104,6 @@ func TestPromoteSurvivesAncestorDirectoryReplacement(t *testing.T) {
 	}
 	staged.discard()
 	discarded = true
-	// The impostor must be left untouched: promote should never have looked at
-	// it, let alone consumed or removed it during deferred cleanup.
 	if impostor, err := os.ReadFile(impostorFile); err != nil {
 		t.Fatalf("ReadFile impostor file: %v", err)
 	} else if string(impostor) != "attacker-binary" {
@@ -185,8 +159,6 @@ func TestCreateStagedBinaryCleansUpAfterDirectoryOpenFailure(t *testing.T) {
 	assertNoStagingLeftovers(t, dir)
 }
 
-// TestInstallBinaryInstallsVerifiedBytes is the success control: the ordinary
-// path must still install the staged bytes, executable, with nothing left over.
 func TestInstallBinaryInstallsVerifiedBytes(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg")
@@ -218,9 +190,6 @@ func TestInstallBinaryInstallsVerifiedBytes(t *testing.T) {
 	assertNoStagingLeftovers(t, dir)
 }
 
-// TestInstallBinaryCleansUpWhenStagingFails covers the cleanup ordering: a
-// failure after the staging object exists must not leave it behind, because each
-// attempt now uses a fresh random name that the next attempt never reuses.
 func TestInstallBinaryCleansUpWhenStagingFails(t *testing.T) {
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "qg")

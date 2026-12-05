@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// Repro for the spec-lifecycle defect (commit A): the store accepts any
-// SpecStatus transition. These two must FAIL on untouched dev (no error
-// today) and pass once the explicit matrix lands.
 func TestSpecLifecycleReproRejectedToApprovedIsRefused(t *testing.T) {
 	store := NewStore(StoreOptions{RootDir: t.TempDir(), Now: sequenceClock([]time.Time{
 		time.Date(2026, 6, 8, 12, 0, 0, 0, time.UTC),
@@ -54,8 +51,6 @@ func TestSpecLifecycleReproApprovedWithImplToRejectedIsRefused(t *testing.T) {
 	}
 }
 
-// Characterization of current (pre-matrix) behavior. Passes before and after
-// without edits: every legal production write lands with its mirror event.
 func TestSpecLifecycleCharLegalWrites(t *testing.T) {
 	newStore := func(t *testing.T) *Store {
 		t.Helper()

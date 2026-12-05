@@ -38,9 +38,6 @@ func TestContinuationWriteReadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat snapshot: %v", err)
 	}
-	// Unix permission bits do not exist on Windows (Go reports 0666/0444
-	// there), so the 0600 assertion is Unix-only. The write/read round-trip
-	// below still runs everywhere.
 	if runtime.GOOS != "windows" {
 		if perm := info.Mode().Perm(); perm != 0o600 {
 			t.Fatalf("snapshot perm = %o, want 600", perm)
@@ -110,7 +107,6 @@ func TestContinuationFreshness(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatalf("expected fresh, got fresh=%v err=%v", fresh, err)
 	}
-	// Usage-only delta stays fresh.
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{Type: EventUsage, Payload: map[string]any{"inputTokens": 1}}); err != nil {
 		t.Fatalf("AppendEvent usage: %v", err)
 	}
@@ -118,7 +114,6 @@ func TestContinuationFreshness(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatalf("usage-only delta must stay fresh, got fresh=%v err=%v", fresh, err)
 	}
-	// New conversation event makes it stale.
 	if _, err := store.AppendEvent(session.SessionID, AppendEventInput{Type: EventMessage, Payload: map[string]any{"role": "user", "content": "later"}}); err != nil {
 		t.Fatalf("AppendEvent: %v", err)
 	}

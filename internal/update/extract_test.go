@@ -149,9 +149,6 @@ func TestExtractZipRejectsPathTraversal(t *testing.T) {
 	}
 }
 
-// A zip entry with the Unix symlink mode bit set must be rejected, not
-// silently written out as an ordinary file containing the link-target
-// string — mirroring extractTarGz's rejection of non-regular tar entries.
 func TestExtractZipRejectsSymlinkEntry(t *testing.T) {
 	dir := t.TempDir()
 	archivePath := filepath.Join(dir, "archive.zip")
@@ -258,9 +255,6 @@ func TestExtractTarGzAllowsSafeSymlink(t *testing.T) {
 		t.Fatalf("Write target: %v", err)
 	}
 
-	// Cover a linked subdirectory with a file extracted through the link.
-	// Windows Root.Symlink needs the directory target to exist first so the
-	// link is created as a directory junction rather than a file symlink.
 	h3 := &tar.Header{
 		Name:     "subdir",
 		Typeflag: tar.TypeDir,
@@ -363,8 +357,6 @@ func TestExtractTarGzRejectsChainedSymlinkEscapingFile(t *testing.T) {
 	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
 		t.Fatalf("Mkdir outside: %v", err)
 	}
-	// chain -> mid -> outsideDir. Lexical path destDir/chain/pwned.txt stays
-	// under destDir; EvalSymlinks of the chain does not.
 	if err := os.Symlink(outsideDir, filepath.Join(destDir, "mid")); err != nil {
 		t.Fatalf("symlink mid: %v", err)
 	}
@@ -429,10 +421,6 @@ func writeTestTarGzEntries(t *testing.T, archivePath string, entries []testTarEn
 	}
 }
 
-// A tar can plant d -> ., then d/s -> .. (physically destDir/s -> .. because
-// d is already a link), then l -> d/s/missing, then a regular file named l.
-// EvalSymlinks(l) is ENOENT; lexical Join would accept destDir/d/s/missing
-// while open follows d and s and writes missing beside destDir.
 func TestExtractTarGzRejectsDanglingSymlinkChainEscape(t *testing.T) {
 	if !symlinksSupported(t) {
 		t.Skip("symlinks not supported")
@@ -483,10 +471,6 @@ func TestExtractTarGzAllowsSafeDanglingRelative(t *testing.T) {
 	}
 }
 
-// Tar entry d -> . followed by d/s -> .. creates destDir/s -> .. if the
-// symlink entry's link-target check uses lexical filepath.Dir instead of the
-// physical parent that will create it. The symlink entry itself must be
-// rejected before an outbound link can be planted.
 func TestExtractTarGzRejectsSymlinkParentEscape(t *testing.T) {
 	if !symlinksSupported(t) {
 		t.Skip("symlinks not supported")
@@ -508,8 +492,6 @@ func TestExtractTarGzRejectsSymlinkParentEscape(t *testing.T) {
 	}
 }
 
-// An archive attempting to plant qg -> d/s/outside-file through a symlink parent
-// must not create the target outside destDir and extractArchive must fail.
 func TestExtractTarGzRejectsSymlinkThroughSymlinkParentOutsideTarget(t *testing.T) {
 	if !symlinksSupported(t) {
 		t.Skip("symlinks not supported")

@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-// fakeProcess is a processHandle whose stdout is driven from an in-memory
-// buffer, mirroring how internal/lsp/manager_test.go stubs its subprocess over
-// in-memory pipes rather than spawning a real one.
 type fakeProcess struct {
 	stopped   bool
 	killed    bool
@@ -44,15 +41,10 @@ func (f *fakeProcess) Kill() error {
 	return nil
 }
 
-// captured records the last spec a starter was asked to launch, so tests can
-// assert the exact discrete argv per platform.
 type captured struct {
 	spec commandSpec
 }
 
-// fileWritingStarter simulates a record-to-file batch tool: on Start it writes
-// fixture bytes to the output path (last positional arg for arecord/sox, or the
-// -y target for ffmpeg) and returns a process that "records" until stopped.
 func fileWritingStarter(t *testing.T, cap *captured, fixture []byte) processStarter {
 	t.Helper()
 	return func(spec commandSpec) (processHandle, io.ReadCloser, error) {
@@ -74,8 +66,6 @@ func outputPath(spec commandSpec) string {
 			return spec.args[i+1]
 		}
 	}
-	// arecord/sox: the path is the last arg (sox appends trim/silence effects
-	// after it, so scan from the front for the first existing-dir target).
 	last := spec.args[len(spec.args)-1]
 	if filepath.IsAbs(last) {
 		return last
@@ -89,7 +79,6 @@ func outputPath(spec commandSpec) string {
 }
 
 func wavFixture() []byte {
-	// Minimal valid RIFF/WAVE header + a little data, enough for SniffFormat.
 	var b bytes.Buffer
 	b.WriteString("RIFF")
 	binary.Write(&b, binary.LittleEndian, uint32(36))
@@ -139,12 +128,10 @@ func TestBatchRecordDarwinArgv(t *testing.T) {
 	r := NewRecorder(RecorderOptions{
 		Platform:        PlatformDarwin,
 		SilenceAutoStop: true,
-		// The native microphone would open a real device: force the fallback
-		// so this pins the program argv.
-		openMic:  failingOpenMic(),
-		lookPath: okLookPath,
-		starter:  fileWritingStarter(t, cap, wavFixture()),
-		tempDir:  testTempDir(t),
+		openMic:         failingOpenMic(),
+		lookPath:        okLookPath,
+		starter:         fileWritingStarter(t, cap, wavFixture()),
+		tempDir:         testTempDir(t),
 	})
 	if err := r.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -165,11 +152,9 @@ func TestBatchRecordWindowsArgv(t *testing.T) {
 	r := NewRecorder(RecorderOptions{
 		Platform:           PlatformWindows,
 		WindowsAudioDevice: "Microphone (Realtek)",
-		// A named device keeps the FFmpeg path even with a working
-		// microphone: openMic must never be consulted.
-		openMic: refuseOpenMic(t),
-		starter: fileWritingStarter(t, cap, wavFixture()),
-		tempDir: testTempDir(t),
+		openMic:            refuseOpenMic(t),
+		starter:            fileWritingStarter(t, cap, wavFixture()),
+		tempDir:            testTempDir(t),
 	})
 	if err := r.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -192,7 +177,6 @@ func TestBatchRecordTermuxUsesCommandRunner(t *testing.T) {
 	runOutput := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		calls = append(calls, append([]string{name}, args...))
 		if len(args) > 0 && args[0] == "-l" {
-			// The -f target is the last arg; write the fixture there.
 			path := args[len(args)-1]
 			_ = os.WriteFile(path, m4aFixture(), 0o600)
 		}
@@ -255,7 +239,6 @@ func TestDoubleStartRejected(t *testing.T) {
 }
 
 func TestStreamingChunksAndStop(t *testing.T) {
-	// 300ms of PCM16 @16kHz = 6 chunks of 50ms. Feed a fixed buffer, then EOF.
 	pcm := make([]byte, chunkSizeBytes(16000)*6)
 	starter := func(spec commandSpec) (processHandle, io.ReadCloser, error) {
 		if !spec.wantStdout {
@@ -283,7 +266,6 @@ func TestStreamingChunksAndStop(t *testing.T) {
 }
 
 func TestStreamingStopIdempotent(t *testing.T) {
-	// A blocking reader so the capture goroutine parks until we stop it.
 	pr, pw := io.Pipe()
 	defer pw.Close()
 	starter := func(commandSpec) (processHandle, io.ReadCloser, error) {
@@ -300,7 +282,6 @@ func TestStreamingStopIdempotent(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Fatalf("second stop should be a no-op, got %v", err)
 	}
-	// Draining the channel must terminate now that we've stopped.
 	drained := make(chan struct{})
 	go func() {
 		for range chunks {
@@ -328,7 +309,6 @@ func TestBatchMaxDurationCapInArgv(t *testing.T) {
 	if _, err := r.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	// arecord's -d bounds a runaway recording even if Stop is never called.
 	assertArgs(t, cap.spec.args, "-d", "90")
 }
 
@@ -353,14 +333,13 @@ func TestRecordedTempFileDeletedAfterStop(t *testing.T) {
 }
 
 func TestStreamingSilenceAutoStop(t *testing.T) {
-	// Speech (loud) then a run of silence longer than silenceHold must auto-stop.
 	rate := 16000
 	chunk := chunkSizeBytes(rate)
 	loud := make([]byte, chunk)
 	for i := 0; i+1 < len(loud); i += 2 {
-		loud[i], loud[i+1] = 0x00, 0x40 // +16384, well above threshold
+		loud[i], loud[i+1] = 0x00, 0x40
 	}
-	silence := make([]byte, chunk) // zeros
+	silence := make([]byte, chunk)
 	var buf []byte
 	buf = append(buf, loud...)
 	silentChunks := int(silenceHold/chunkInterval) + 3
@@ -382,7 +361,6 @@ func TestStreamingSilenceAutoStop(t *testing.T) {
 		t.Fatalf("StartStreaming: %v", err)
 	}
 	defer stop()
-	// Draining must terminate on its own once silence auto-stop fires.
 	drained := make(chan struct{})
 	go func() {
 		for range chunks {
@@ -397,15 +375,15 @@ func TestStreamingSilenceAutoStop(t *testing.T) {
 }
 
 func TestChunkPeak(t *testing.T) {
-	loud := []byte{0x00, 0x40} // +16384
+	loud := []byte{0x00, 0x40}
 	if got := chunkPeak(loud); got != 16384 {
 		t.Errorf("peak = %d, want 16384", got)
 	}
-	quiet := []byte{0x10, 0x00} // +16
+	quiet := []byte{0x10, 0x00}
 	if got := chunkPeak(quiet); got != 16 {
 		t.Errorf("peak = %d, want 16", got)
 	}
-	min := []byte{0x00, 0x80} // -32768 -> clamped to 32767
+	min := []byte{0x00, 0x80}
 	if got := chunkPeak(min); got != 32767 {
 		t.Errorf("peak = %d, want 32767 (clamp)", got)
 	}
@@ -476,29 +454,24 @@ func equalSlice(a, b []string) bool {
 }
 
 func TestChunkLevel(t *testing.T) {
-	// Silence → ~0.
 	silence := make([]byte, 640)
 	if lvl := ChunkLevel(silence); lvl > 0.01 {
 		t.Errorf("silence level = %f, want ~0", lvl)
 	}
-	// A loud full-scale tone → clamped to 1.
 	loud := make([]byte, 640)
 	for i := 0; i+1 < len(loud); i += 2 {
-		loud[i], loud[i+1] = 0xFF, 0x7F // +32767
+		loud[i], loud[i+1] = 0xFF, 0x7F
 	}
 	if lvl := ChunkLevel(loud); lvl < 0.99 {
 		t.Errorf("full-scale level = %f, want ~1", lvl)
 	}
-	// A normal speech-level signal (~-30 dBFS) should land mid-meter, not pinned
-	// to the bottom (the whole point of the dB mapping).
 	mid := make([]byte, 640)
 	for i := 0; i+1 < len(mid); i += 2 {
-		mid[i], mid[i+1] = byte(1000&0xFF), byte(1000>>8) // ≈ -30 dBFS
+		mid[i], mid[i+1] = byte(1000&0xFF), byte(1000>>8)
 	}
 	if lvl := ChunkLevel(mid); lvl < 0.4 || lvl > 0.75 {
 		t.Errorf("normal-speech level = %f, want a visible mid-range value", lvl)
 	}
-	// A quiet signal (~-45 dBFS) should be low but non-zero.
 	quiet := make([]byte, 640)
 	for i := 0; i+1 < len(quiet); i += 2 {
 		quiet[i], quiet[i+1] = byte(180&0xFF), byte(180>>8)
@@ -511,7 +484,6 @@ func TestChunkLevel(t *testing.T) {
 func TestCheckCaptureTool(t *testing.T) {
 	found := func(string) (string, error) { return "/usr/bin/tool", nil }
 	missing := func(string) (string, error) { return "", exec.ErrNotFound }
-	// macOS and Windows record from inside the binary: nothing to install.
 	for _, platform := range []Platform{PlatformDarwin, PlatformWindows} {
 		if err := CheckCaptureTool(platform, missing); err != nil {
 			t.Errorf("%s with no program should be nil, got %v", platform, err)

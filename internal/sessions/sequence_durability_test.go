@@ -21,18 +21,14 @@ func appendN(t *testing.T, store *Store, sid string, n int) {
 	}
 }
 
-// The reported repro: a crash between the event append and the metadata write
-// leaves EventCount BEHIND the log; the next append must derive the sequence from
-// the log and NOT reuse a number (which would mis-target /rewind).
 func TestAppendDerivesSequenceFromLogAfterStaleMetadata(t *testing.T) {
 	store := seqTestStore(t)
 	s, err := store.Create(CreateInput{SessionID: "qg_seq_1", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	appendN(t, store, s.SessionID, 3) // log + metadata both at seq 3
+	appendN(t, store, s.SessionID, 3)
 
-	// Simulate the crash: rewind metadata.EventCount to 2 while the log keeps 1,2,3.
 	meta, err := store.readMetadata(s.SessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -62,15 +58,13 @@ func TestAppendDerivesSequenceFromLogAfterStaleMetadata(t *testing.T) {
 	}
 }
 
-// The mirror case (stale-HIGH EventCount, e.g. an interrupted truncate) must
-// leave a benign gap, never a duplicate.
 func TestAppendWithStaleHighMetadataLeavesGapNotDuplicate(t *testing.T) {
 	store := seqTestStore(t)
 	s, _ := store.Create(CreateInput{SessionID: "qg_seq_2", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
 	appendN(t, store, s.SessionID, 2)
 
 	meta, _ := store.readMetadata(s.SessionID)
-	meta.EventCount = 5 // stale-high; the log only has 1,2
+	meta.EventCount = 5
 	if err := store.writeMetadata(meta); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +93,6 @@ func TestLastEventSequence_IgnoresTornTail(t *testing.T) {
 	store := seqTestStore(t)
 	s, _ := store.Create(CreateInput{SessionID: "qg_tail_2", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
 	appendN(t, store, s.SessionID, 3)
-	// Append a torn partial line (interrupted write: no trailing newline).
 	f, err := os.OpenFile(filepath.Join(store.RootDir, s.SessionID, EventsFile), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -116,8 +109,6 @@ func TestLastEventSequence_IgnoresTornTail(t *testing.T) {
 func TestLastEventSequence_LargeLastEvent(t *testing.T) {
 	store := seqTestStore(t)
 	s, _ := store.Create(CreateInput{SessionID: "qg_tail_3", Title: "t", Cwd: "/repo", ModelID: "m", Provider: "p"})
-	// A single event larger than the 64 KiB initial tail window forces the read
-	// to grow its window; the sequence must still be found.
 	big := strings.Repeat("x", 100*1024)
 	if _, err := store.AppendEvent(s.SessionID, AppendEventInput{Type: EventMessage, Payload: map[string]any{"content": big}}); err != nil {
 		t.Fatal(err)

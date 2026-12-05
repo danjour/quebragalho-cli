@@ -12,12 +12,6 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// Native microphone capture on macOS through AudioToolbox's AudioQueue input,
-// with no cgo (purego). One stream per open: the callback routes through an
-// integer handle, never a Go pointer.
-
-// audioStreamBasicDescription mirrors AudioStreamBasicDescription for 16-bit
-// mono PCM.
 type audioStreamBasicDescription struct {
 	SampleRate       float64
 	FormatID         uint32
@@ -30,8 +24,6 @@ type audioStreamBasicDescription struct {
 	Reserved         uint32
 }
 
-// audioQueueBuffer mirrors the AudioQueueBuffer header: capacity, data
-// pointer, and the currently filled byte count.
 type audioQueueBuffer struct {
 	Capacity  uint32
 	_         uint32
@@ -46,7 +38,7 @@ type audioQueueBuffer struct {
 }
 
 const (
-	darwinFormatLinearPCM  = 0x6C70636D // 'lpcm'
+	darwinFormatLinearPCM  = 0x6C70636D
 	darwinFormatIsSigned   = 4
 	darwinFormatIsPacked   = 8
 	darwinInputBufferCount = 3
@@ -64,8 +56,6 @@ var (
 	darwinDispose     func(q uintptr, immediate bool) int32
 )
 
-// loadDarwinAudioToolbox opens the framework once per process. A failed
-// Dlopen or a missing symbol is an error from openNativeMic, never a panic.
 func loadDarwinAudioToolbox() error {
 	darwinLoadOnce.Do(func() {
 		lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
@@ -103,12 +93,8 @@ func darwinStatus(call string, st int32) error {
 	return nil
 }
 
-// darwinStreams routes the single process-wide input callback to its stream.
-// The AudioQueue user-data slot carries the integer handle, never a Go
-// pointer. Entries are removed on Close so no callback touches a stream after
-// Close returns.
 var (
-	darwinStreams      sync.Map // uintptr(handle) -> *darwinMicStream
+	darwinStreams      sync.Map
 	darwinNextHandle   atomic.Uintptr
 	darwinCallbackOnce sync.Once
 	darwinCallbackFn   uintptr
@@ -121,9 +107,6 @@ func darwinInputCallback() uintptr {
 	return darwinCallbackFn
 }
 
-// darwinInputProc is the AudioQueueInputCallback: copy the bytes, re-enqueue
-// the buffer, never block. The buffer arrives as a pointer so no
-// uintptr-to-pointer conversion is needed.
 func darwinInputProc(user, aq uintptr, buf *audioQueueBuffer, _ uintptr, _ uint32, _ uintptr) {
 	v, ok := darwinStreams.Load(user)
 	if !ok {
@@ -136,12 +119,9 @@ func darwinInputProc(user, aq uintptr, buf *audioQueueBuffer, _ uintptr, _ uint3
 	if buf.ByteSize > 0 {
 		s.audio.push(unsafe.Slice((*byte)(buf.Data), buf.ByteSize))
 	}
-	// Re-enqueue so capture continues; a failure here (queue stopping) just
-	// ends this buffer's cycle. Never blocks.
 	_ = darwinStatus("AudioQueueEnqueueBuffer", darwinEnqueue(aq, uintptr(unsafe.Pointer(buf)), 0, 0))
 }
 
-// darwinMicStream is one open macOS microphone.
 type darwinMicStream struct {
 	handle   uintptr
 	queue    uintptr
@@ -165,8 +145,6 @@ func (s *darwinMicStream) Close() error {
 
 func (s *darwinMicStream) shutdown() error {
 	s.stopping.Store(true)
-	// Remove first so no callback touches the stream after Close returns;
-	// in-flight callbacks see stopping or a closed buffer and drop out.
 	darwinStreams.Delete(s.handle)
 	var first error
 	if err := darwinStatus("AudioQueueStop", darwinStop(s.queue, true)); err != nil && first == nil {
@@ -202,7 +180,6 @@ func openNativeMic(sampleRate int) (micStream, error) {
 		return nil, err
 	}
 	s.queue = q
-	// 50ms buffers, matching the recorder's chunk size.
 	bufSize := uint32(sampleRate * 2 / int(time.Second/chunkInterval))
 	for i := 0; i < darwinInputBufferCount; i++ {
 		var buf uintptr

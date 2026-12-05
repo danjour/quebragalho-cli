@@ -15,7 +15,6 @@ import (
 
 var errFakeMic = errors.New("fake microphone failure")
 
-// bytesMicStream delivers data then EOF, like a microphone that stops.
 type bytesMicStream struct {
 	r      *bytes.Reader
 	closed atomic.Bool
@@ -34,7 +33,6 @@ func (m *bytesMicStream) Close() error {
 	return nil
 }
 
-// infiniteMicStream delivers non-zero audio forever until closed.
 type infiniteMicStream struct {
 	closed atomic.Bool
 	closes atomic.Int32
@@ -56,9 +54,6 @@ func (m *infiniteMicStream) Close() error {
 	return nil
 }
 
-// loudThenSilentMicStream delivers one loud chunk, then digital silence
-// forever. It keeps delivering after Close so silence tests isolate the
-// auto-stop logic from the close race; Close only records that it ran.
 type loudThenSilentMicStream struct {
 	chunk  int
 	loud   []byte
@@ -101,7 +96,7 @@ func loudPCM(t *testing.T, chunks int) []byte {
 	chunk := chunkSizeBytes(DefaultSampleRate)
 	pcm := make([]byte, chunk*chunks)
 	for i := 0; i+1 < len(pcm); i += 2 {
-		pcm[i], pcm[i+1] = 0x00, 0x40 // +16384, well above the silence threshold
+		pcm[i], pcm[i+1] = 0x00, 0x40
 	}
 	return pcm
 }
@@ -189,8 +184,6 @@ func TestNativeStreamingSilenceAutoStop(t *testing.T) {
 	silence := make([]byte, chunkSizeBytes(rate))
 	var buf []byte
 	buf = append(buf, loud...)
-	// Far more silence than the 2s hold: auto-stop must end the capture
-	// early instead of draining everything.
 	const totalSilent = 200
 	for i := 0; i < totalSilent; i++ {
 		buf = append(buf, silence...)
@@ -220,8 +213,6 @@ func TestNativeStreamingSilenceAutoStop(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("silence auto-stop did not end the native stream")
 	}
-	// Speech + the 2s hold, plus a few chunks of scheduling slack — but far
-	// from the whole buffer. Without auto-stop every chunk would arrive.
 	limit := (1 + int(silenceHold/chunkInterval) + 20) * chunkSizeBytes(rate)
 	if total > limit {
 		t.Errorf("auto-stop delivered %d bytes, want under %d (early close)", total, limit)
@@ -326,7 +317,6 @@ func TestNativeBatchDoubleStart(t *testing.T) {
 }
 
 func TestNativeBatchMaxDurationBound(t *testing.T) {
-	// More audio than the 1s cap: the bound, not EOF, must end the take.
 	over := loudPCM(t, 3*DefaultSampleRate*2/chunkSizeBytes(DefaultSampleRate))
 	r := NewRecorder(RecorderOptions{
 		Platform:    PlatformWindows,
@@ -394,8 +384,6 @@ func TestNativeBatchStopUnblocksAccumulation(t *testing.T) {
 	go func() { _, err := r.Stop(); done <- err }()
 	select {
 	case err := <-done:
-		// Either some audio arrived or none did yet — both are honest.
-		// Anything else (or a hang) means Close did not release the reader.
 		if err != nil && !strings.Contains(err.Error(), "no audio was captured") {
 			t.Errorf("Stop: %v", err)
 		}
@@ -513,7 +501,6 @@ func TestWindowsAudioDeviceKeepsProgramPath(t *testing.T) {
 }
 
 func TestProgramPlatformsNeverOpenMic(t *testing.T) {
-	// Linux batch + streaming.
 	linux := NewRecorder(RecorderOptions{
 		Platform: PlatformLinux,
 		openMic:  refuseOpenMic(t),
@@ -542,7 +529,6 @@ func TestProgramPlatformsNeverOpenMic(t *testing.T) {
 	}
 	_ = stop()
 
-	// Termux batch.
 	dir := t.TempDir()
 	termuxRun := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		if name != "termux-microphone-record" {

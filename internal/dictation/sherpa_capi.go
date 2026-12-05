@@ -17,8 +17,6 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// FindSherpaCAPILibrary locates the sherpa-onnx C API shared library next to
-// the online binary (or in ../lib relative to it), returning "" when absent.
 func FindSherpaCAPILibrary(binaryHint string) string {
 	libName := sherpaCAPILibName()
 	if libName == "" {
@@ -55,17 +53,10 @@ func FindSherpaCAPILibrary(binaryHint string) string {
 	return ""
 }
 
-// CanUseSherpaCAPI returns the C API shared library path when modelPath is an
-// online/streaming model supported by SherpaOnnxOnlineRecognizer and the shared
-// library exists alongside binaryHint; otherwise it returns "".
 func CanUseSherpaCAPI(modelPath, binaryHint string) string {
 	if !StreamingModelDir(modelPath) {
 		return ""
 	}
-	// If the directory is readable and belongs to a CLI-only online family
-	// (such as wenet), fall back to the rolling file runner. Unreadable or
-	// missing directories keep the C API path so errors surface lazily at use
-	// time, matching NewLocalTranscriber.
 	if _, ok, err := detectOnlineModelSpec(modelPath); err == nil && !ok {
 		return ""
 	}
@@ -89,9 +80,6 @@ type onlineModelSpec struct {
 	modelType   string
 }
 
-// detectOnlineModelSpec inspects dir for the online model families supported by
-// SherpaOnnxOnlineModelConfig. Returns (spec, false, nil) when the directory is
-// a valid model that the online C API does not configure (e.g. wenet).
 func detectOnlineModelSpec(dir string) (onlineModelSpec, bool, error) {
 	dirName, files, tokens, err := scanModelDir(dir)
 	if err != nil {
@@ -132,8 +120,6 @@ func detectOnlineModelSpec(dir string) (onlineModelSpec, bool, error) {
 	return onlineModelSpec{}, false, nil
 }
 
-// C struct layouts mirroring SherpaOnnxOnlineRecognizerConfig in c-api.h.
-// Verified by TestSherpaCAPIOnlineConfigLayout.
 type (
 	cOnlineTransducerModelConfig struct {
 		encoder *byte
@@ -160,12 +146,12 @@ type (
 		tokens        *byte
 		numThreads    int32
 		provider      *byte
-		_             int32 // debug
+		_             int32
 		modelType     *byte
-		_             *byte // modeling_unit
-		_             *byte // bpe_vocab
-		_             *byte // tokens_buf
-		_             int32 // tokens_buf_size
+		_             *byte
+		_             *byte
+		_             *byte
+		_             int32
 		nemoCtc       cOnlineNemoCtcModelConfig
 		tOneCtc       cOnlineToneCtcModelConfig
 	}
@@ -174,31 +160,31 @@ type (
 		featureDim int32
 	}
 	cOnlineCtcFstDecoderConfig struct {
-		_ *byte // graph
-		_ int32 // max_active
+		_ *byte
+		_ int32
 	}
 	cHomophoneReplacerConfig struct {
-		_ *byte // dict_dir
-		_ *byte // lexicon
-		_ *byte // rule_fsts
+		_ *byte
+		_ *byte
+		_ *byte
 	}
 	cOnlineRecognizerConfig struct {
 		featConfig     cFeatureConfig
 		modelConfig    cOnlineModelConfig
 		decodingMethod *byte
 		maxActivePaths int32
-		_              int32   // enable_endpoint
-		_              float32 // rule1_min_trailing_silence
-		_              float32 // rule2_min_trailing_silence
-		_              float32 // rule3_min_utterance_length
-		_              *byte   // hotwords_file
-		_              float32 // hotwords_score
+		_              int32
+		_              float32
+		_              float32
+		_              float32
+		_              *byte
+		_              float32
 		_              cOnlineCtcFstDecoderConfig
-		_              *byte   // rule_fsts
-		_              *byte   // rule_fars
-		_              float32 // blank_penalty
-		_              *byte   // hotwords_buf
-		_              int32   // hotwords_buf_size
+		_              *byte
+		_              *byte
+		_              float32
+		_              *byte
+		_              int32
 		_              cHomophoneReplacerConfig
 	}
 )
@@ -611,10 +597,6 @@ type localStreamingTranscriber struct {
 	acquire         func() (onlineRecognizer, error)
 }
 
-// NewLocalStreamingTranscriber builds an in-process streaming transcriber backed
-// by sherpa-onnx's shared C API library (no network ports or per-partial
-// subprocesses). Whole-clip Transcribe delegates to NewLocalTranscriber, and any
-// C API load/init failure falls back seamlessly to rollingTranscriber.
 func NewLocalStreamingTranscriber(cfg LocalConfig, libPath string) (Transcriber, error) {
 	cfg.Online = true
 	fallback, err := NewLocalTranscriber(cfg)
@@ -820,9 +802,6 @@ func (s *localStreamingTranscriber) StreamTranscribe(ctx context.Context, chunks
 		}
 	}
 
-	// Pad ~0.5s of trailing silence before InputFinished so streaming models
-	// with chunk lookahead (e.g. Zipformer) flush the last spoken syllables
-	// when the user stops immediately after speaking.
 	if tailSamples := s.sampleRate / 2; tailSamples > 0 {
 		stream.AcceptWaveform(s.sampleRate, make([]float32, tailSamples))
 		for stream.IsReady() {

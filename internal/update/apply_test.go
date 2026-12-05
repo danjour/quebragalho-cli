@@ -34,8 +34,6 @@ func TestApplyReturnsNoopWhenUpToDate(t *testing.T) {
 
 func TestApplyStandaloneUpdateReplacesBinary(t *testing.T) {
 	binaryName := "qg"
-	// macOS ships no optional helper binaries (matching scripts/postinstall.mjs),
-	// so there's nothing to refresh there; only linux/windows have one to check.
 	optionalName := ""
 	switch runtime.GOOS {
 	case "windows":
@@ -50,8 +48,6 @@ func TestApplyStandaloneUpdateReplacesBinary(t *testing.T) {
 	if err := os.WriteFile(executablePath, []byte("old-binary"), 0o755); err != nil {
 		t.Fatalf("WriteFile executable: %v", err)
 	}
-	// Only pre-existing optional helpers should be refreshed; an absent one
-	// (e.g. the platform's other optional helper) must not be introduced.
 	var existingHelperPath string
 	if optionalName != "" {
 		existingHelperPath = filepath.Join(installDir, optionalName)
@@ -140,8 +136,6 @@ func TestApplyStandaloneUpdateReplacesBinary(t *testing.T) {
 	if entries, err := os.ReadDir(installDir); err == nil {
 		for _, entry := range entries {
 			name := entry.Name()
-			// On Windows, replacement leaves a namespaced recovery copy of each
-			// replaced binary for identity-bound cleanup by a later update.
 			windowsRecovery := runtime.GOOS == "windows" && strings.HasSuffix(name, ".old") &&
 				(strings.HasPrefix(name, binaryName+".qg-update-") ||
 					optionalName != "" && strings.HasPrefix(name, optionalName+".qg-update-"))
@@ -169,15 +163,10 @@ func TestApplyStandaloneUpdateWarnsWhenHelperRefreshFails(t *testing.T) {
 	if err := os.WriteFile(executablePath, []byte("old-binary"), 0o755); err != nil {
 		t.Fatalf("WriteFile executable: %v", err)
 	}
-	// The helper must already exist for a refresh to be attempted at all.
 	existingHelperPath := filepath.Join(installDir, optionalName)
 	if err := os.WriteFile(existingHelperPath, []byte("old-helper"), 0o755); err != nil {
 		t.Fatalf("WriteFile helper: %v", err)
 	}
-	// Force the helper's staging to fail. It cannot be provoked from outside any
-	// more: the staging location is created exclusively under a name (POSIX: a
-	// private directory) that nothing else can predict or occupy, which is the
-	// point of the fix. So fail it through the seam instead.
 	stubStageBinaryFailure(t, existingHelperPath, errors.New("staging is unavailable in this test"))
 
 	archiveName := "qg-v0.2.0-linux-x64.tar.gz"
@@ -249,13 +238,7 @@ func TestApplyStandaloneUpdateWarnsWhenHelperRefreshFails(t *testing.T) {
 	}
 }
 
-// TestApplyStandaloneUpdateFailsWhenHelperRefreshReportsTampering covers
-// jatmn's #751 P2. An optional helper that merely fails to refresh stays a
-// warning — the sandbox degrades fine on a stale helper. Possible tampering is
-// different in kind: the helper's path may now hold content the updater could
-// not verify, and helpers are resolved from the install directory and executed
-// by the sandbox runner, so reporting Applied: true and exiting 0 would hand
-// the operator a success while a sibling executable is suspect.
+// jatmn's #751 P2: a helper that fails to refresh stays a warning; possible tampering fails the update.
 func TestApplyStandaloneUpdateFailsWhenHelperRefreshReportsTampering(t *testing.T) {
 	binaryName := "qg"
 	optionalName := "qg-seccomp"
@@ -402,11 +385,6 @@ func TestApplyStandaloneUpdateRejectsChecksumMismatch(t *testing.T) {
 	}
 }
 
-// VerifySHA256Checksum hashes whichever file the checksum text names, which
-// isn't necessarily the archive the caller asked to verify. A checksum file
-// that correctly verifies against a DIFFERENT (but real, correctly-hashed)
-// file must still be rejected, not treated as vouching for the requested
-// archive.
 func TestVerifyArchiveChecksumRejectsFilenameMismatch(t *testing.T) {
 	dir := t.TempDir()
 
