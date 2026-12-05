@@ -398,7 +398,11 @@ func (t *GenerateVideoTool) resolveFirstFrame(args map[string]any) (relPath, dat
 		return "", "", "", fmt.Errorf("quadro inicial %s: tipo de imagem não suportado (use png, jpeg ou webp)", rel)
 	}
 	sum := sha256.Sum256(data)
-	return rel, "data:image/" + subtype + ";base64," + base64.StdEncoding.EncodeToString(data), fmt.Sprintf("%x", sum), nil
+	// Slash form for the approval card and the quote key: filepath.Clean
+	// spells nested paths with backslashes on Windows, which would leak
+	// into the card and split the key by platform. os.Root keeps using
+	// the native path (the read above already happened with it).
+	return filepath.ToSlash(rel), "data:image/" + subtype + ";base64," + base64.StdEncoding.EncodeToString(data), fmt.Sprintf("%x", sum), nil
 }
 
 // videoFrameRelPath canonicalizes a first_frame argument to a workspace-
