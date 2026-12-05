@@ -39,6 +39,21 @@ jobs:
       - name: golangci-lint
         run: make lint-static
 
+      - name: Diff hygiene
+        run: |
+          base="${{ github.base_ref }}"
+          if [ -z "$base" ]; then
+            before="${{ github.event.before }}"
+            case "$before" in
+              0000000000000000000000000000000000000000|"") exit 0 ;;
+            esac
+            git fetch --no-tags --depth=1 origin "$before"
+            make diff-check BASE="$before"
+          else
+            git fetch --no-tags --depth=100 origin "$base"
+            make diff-check BASE="origin/$base"
+          fi
+
   test:
     name: Unit Tests & Coverage
     runs-on: ubuntu-latest
