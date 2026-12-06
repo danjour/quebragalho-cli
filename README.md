@@ -97,6 +97,12 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   mostrados. Na abertura interativa, `QG_NO_BROWSER=1` tem o mesmo efeito.
 - Precedência da chave: chave inline do perfil (e `qg exec --api-key`, só naquela
   execução) > `QG_API_KEY` / `QUEBRAGALHO_API_KEY` > chave salva.
+- Outro endpoint compatível com OpenAI (proxy, OpenRouter, LiteLLM, Ollama):
+  `qg login --base-url <url> --name <perfil> [--model <modelo>]`. A chave é conferida
+  nesse endereço e guardada no cofre de credenciais (não no `config.json`) com o nome
+  do perfil. A URL precisa ser https (http só para localhost e redes privadas) e não
+  pode ter usuário:senha. A chave desse perfil nunca é enviada ao gateway do Quebra
+  Galho, e `qg logout` não a remove.
 
 ## No dia a dia
 

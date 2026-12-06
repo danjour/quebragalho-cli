@@ -5,6 +5,10 @@ o CLI. A versão mais nova está no topo.
 
 ## Não lançado
 
+### Novidades
+
+- `qg login --base-url <url> --name <perfil>` conecta o qg a outro endpoint compatível com OpenAI (gateway próprio, proxy, OpenRouter, LiteLLM, Ollama): a chave é conferida nesse endereço e guardada no cofre de credenciais com o nome do perfil, e `--model` define o modelo padrão dele. O endereço precisa ser https (http só para localhost e redes privadas) e não pode trazer usuário e senha. A chave desse perfil nunca vai para o gateway do Quebra Galho: os comandos da conta (saldo, chave, modelos) e o `qg logout` só mexem no perfil do Quebra Galho.
+
 ### Correções
 
 - Atualizar logo depois de uma versão nova sair não mostra mais erro do npm quando o pacote ainda está sendo liberado; o qg explica para tentar de novo em alguns minutos e abre a versão atual. A publicação também espera os pacotes de plataforma e o pacote principal ficarem disponíveis antes de terminar.
