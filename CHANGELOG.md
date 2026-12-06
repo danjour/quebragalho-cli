@@ -3,7 +3,7 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Unreleased
+## Não lançado
 
 ### Novidades
 
