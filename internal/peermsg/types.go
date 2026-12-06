@@ -3,9 +3,11 @@ package peermsg
 import "time"
 
 const (
-	ProtocolVersion = 1
-	maxMessageBytes = 64 * 1024
-	maxFrameBytes   = 128 * 1024
+	ProtocolVersion   = 1
+	maxMessageBytes   = 64 * 1024
+	maxFrameBytes     = 128 * 1024
+	DefaultAskTimeout = 120 * time.Second
+	MaxAskTimeout     = 600 * time.Second
 )
 
 type PermissionClass string
@@ -61,6 +63,8 @@ type Peer struct {
 
 type InboundMessage struct {
 	ID               string
+	InReplyTo        string
+	ExpectsReply     bool
 	From             Peer
 	Body             string
 	Summary          string
@@ -71,16 +75,18 @@ type InboundMessage struct {
 }
 
 type sendFrame struct {
-	Version  int            `json:"version"`
-	Type     string         `json:"type"`
-	ID       string         `json:"id"`
-	From     Peer           `json:"from"`
-	To       string         `json:"to"`
-	Summary  string         `json:"summary"`
-	Body     string         `json:"body"`
-	HopChain []string       `json:"hopChain,omitempty"`
-	OrigID   string         `json:"origMessageId,omitempty"`
-	Status   DeliveryStatus `json:"status,omitempty"`
+	Version      int            `json:"version"`
+	Type         string         `json:"type"`
+	ID           string         `json:"id"`
+	InReplyTo    string         `json:"inReplyTo,omitempty"`
+	ExpectsReply bool           `json:"expectsReply,omitempty"`
+	From         Peer           `json:"from"`
+	To           string         `json:"to"`
+	Summary      string         `json:"summary"`
+	Body         string         `json:"body"`
+	HopChain     []string       `json:"hopChain,omitempty"`
+	OrigID       string         `json:"origMessageId,omitempty"`
+	Status       DeliveryStatus `json:"status,omitempty"`
 }
 
 type responseFrame struct {
@@ -89,6 +95,31 @@ type responseFrame struct {
 	ID      string         `json:"id"`
 	Status  DeliveryStatus `json:"status"`
 	Error   string         `json:"error,omitempty"`
+}
+
+type SendOptions struct {
+	InReplyTo    string
+	ExpectsReply bool
+}
+
+type AskStatus string
+
+const (
+	AskReplied AskStatus = "replied"
+	AskHeld    AskStatus = "held"
+	AskRefused AskStatus = "refused"
+	AskDenied  AskStatus = "denied"
+	AskExpired AskStatus = "expired"
+	AskTimeout AskStatus = "timeout"
+)
+
+type AskResult struct {
+	MessageID         string
+	Peer              Peer
+	Status            AskStatus
+	RequestStatus     DeliveryStatus
+	DeliveryUncertain bool
+	Reply             InboundMessage
 }
 
 type SendResult struct {

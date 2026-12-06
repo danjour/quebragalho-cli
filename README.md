@@ -117,6 +117,10 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
 | `/permissions` | Conferir as permissões da sessão. |
 | `/help` | Ver os outros comandos. |
 
+Também dá para anexar imagens e documentos com `/image <arquivo>` ou arrastando
+o arquivo para o terminal: PDF, DOCX e XLSX têm o texto extraído e entram como
+`[Doc #N]` na próxima mensagem.
+
 Para voltar a uma conversa depois de fechar o terminal, anote o id mostrado
 na saída (`Para continuar: qg --continue <id>`):
 
@@ -129,6 +133,9 @@ qg --resume <id>         # aquela sessão
 
 O retorno volta exatamente aonde estava: a conversa, o modelo e o esforço
 são restaurados e o turno seguinte continua do histórico real, sem resumo.
+
+Para retomar em outro modelo, junte `-m` (`qg -m <modelo> --continue <id>`):
+o modelo pedido vence o gravado na sessão, e o qg avisa da troca ao abrir.
 
 Nos painéis de modelo e esforço, Enter salva a escolha como padrão, `s` aplica
 só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão.

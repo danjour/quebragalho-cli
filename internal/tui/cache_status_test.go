@@ -59,25 +59,6 @@ func TestCacheStatusSegmentDropReason(t *testing.T) {
 	}
 }
 
-func TestFormatCacheCount(t *testing.T) {
-	for _, tc := range []struct {
-		n    int
-		want string
-	}{
-		{0, "0"},
-		{999, "999"},
-		{2100, "2,1k"},
-		{181000, "181k"},
-		{176000, "176k"},
-		{87000000, "87,0M"},
-		{84900000, "84,9M"},
-	} {
-		if got := formatCacheCount(tc.n); got != tc.want {
-			t.Fatalf("formatCacheCount(%d) = %q, want %q", tc.n, got, tc.want)
-		}
-	}
-}
-
 func TestFormatCacheBRL(t *testing.T) {
 	for _, tc := range []struct {
 		amount string

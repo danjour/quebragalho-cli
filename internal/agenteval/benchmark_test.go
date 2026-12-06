@@ -456,7 +456,7 @@ func TestHarnessTimeoutCancelsBlockedAgent(t *testing.T) {
 	report := harness.Run(context.Background(), suitePath, suite, BenchmarkInput{
 		TaskID:   "document-stream-json-verify-events",
 		WorkRoot: t.TempDir(),
-		Timeout:  30 * time.Second,
+		Timeout:  2 * time.Second,
 	})
 
 	if !agentReached {

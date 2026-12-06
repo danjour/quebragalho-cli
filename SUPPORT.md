@@ -2,9 +2,7 @@
 
 ## Questions, setup help, configuration
 
-Ask in [GitHub Discussions](https://github.com/quebragalho-dev/quebragalho-cli/discussions). Use
-[Q&A](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/q-a) so answers can
-be marked and found by the next person.
+Open a [question issue](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=question.yml). If you are not sure whether it is a bug or a setup problem, open a question anyway.
 
 The fastest way to a useful answer is to include:
 
@@ -18,19 +16,16 @@ The fastest way to a useful answer is to include:
 ## Bugs
 
 If QG does something wrong (crashes, wrong output, broken behavior), file a
-[bug report](https://github.com/quebragalho-dev/quebragalho-cli/issues/new/choose). If you are not
-sure whether it is a bug or a setup problem, start in Discussions and we will
-promote it to an issue if it is one.
+[bug report](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=bug_report.yml). If you are not
+sure whether it is a bug or a setup problem, start with a question issue and we
+will promote it to a bug if it is one.
 
 ## Feature ideas
 
-Start a thread in
-[Ideas](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/ideas). QG is
-in controlled development (see CONTRIBUTING.md), so discussing an idea first is
-also the path to getting a PR accepted.
+File a [feature request](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=feature_request.yml), describing the problem, the behavior you want, and the alternatives you considered.
 
 ## Security issues
 
-Never file a public issue or discussion. Report privately via
+Never file a public issue. Report privately via
 [GitHub Security Advisories](https://github.com/quebragalho-dev/quebragalho-cli/security/advisories/new)
-(see SECURITY.md).
+(see [SECURITY.md](SECURITY.md)).

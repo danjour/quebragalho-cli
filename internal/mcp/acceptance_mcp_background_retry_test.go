@@ -108,8 +108,9 @@ func newLateSSEServer(t *testing.T) *lateSSEServer {
 }
 
 func TestAcceptanceMCPServerAdoptedInTheBackgroundKeepsItsSSEStream(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	acceptanceHermeticEnv(t)
-	t.Setenv("MCP_TIMEOUT", "1500")
+	t.Setenv("MCP_TIMEOUT", "300")
 	server := newLateSSEServer(t)
 	registry, runtime := acceptanceRegister(t, acceptanceConfig(t, `{"s":{"type":"sse","url":"`+server.URL+`/sse"}}`))
 	server.down.Store(false)
@@ -117,10 +118,10 @@ func TestAcceptanceMCPServerAdoptedInTheBackgroundKeepsItsSSEStream(t *testing.T
 		reason, _ := acceptanceSkippedReason(runtime, "s")
 		t.Fatalf("server that came back was not adopted within %v (reason %q)", lateServerBound, reason)
 	}
-	const idle = 2500 * time.Millisecond
+	const idle = 700 * time.Millisecond
 	time.Sleep(idle)
 	if closes := server.closes.Load(); closes != 0 {
-		t.Fatalf("the SSE stream of a server adopted in the background was closed %d time(s) within %v of adoption, with the session still open: MCP_TIMEOUT (1.5s) must bound the connect, not the stream", closes, idle)
+		t.Fatalf("the SSE stream of a server adopted in the background was closed %d time(s) within %v of adoption, with the session still open: MCP_TIMEOUT (300ms) must bound the connect, not the stream", closes, idle)
 	}
 	result, ok := acceptanceRun(t, registry, "mcp_s_lookup", 30*time.Second)
 	if !ok || result.Status != tools.StatusOK {
@@ -162,8 +163,9 @@ func TestAcceptanceMCPManualReconnectEndsTheBackgroundRetry(t *testing.T) {
 }
 
 func TestAcceptanceMCPHungAttemptDoesNotEndTheBackgroundRetry(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	acceptanceHermeticEnv(t)
-	t.Setenv("MCP_TIMEOUT", "1500")
+	t.Setenv("MCP_TIMEOUT", "300")
 	var initializes atomic.Int32
 	server := newAcceptanceHTTPServer(t, func(server *acceptanceHTTPServer, message rpcMessage, w http.ResponseWriter, r *http.Request) bool {
 		if message.Method != "initialize" {
@@ -182,7 +184,7 @@ func TestAcceptanceMCPHungAttemptDoesNotEndTheBackgroundRetry(t *testing.T) {
 	registry, runtime := acceptanceRegister(t, acceptanceConfig(t, `{"s":{"type":"http","url":"`+server.URL+`"}}`))
 	if !waitForLateTool(registry, "mcp_s_lookup", lateServerBound) {
 		reason, _ := acceptanceSkippedReason(runtime, "s")
-		t.Fatalf("one background attempt hung past MCP_TIMEOUT (1.5s) and the server answered every request after it, but it was not adopted within %v (%d initialize requests, reason %q): a hung attempt must not end the retry", lateServerBound, initializes.Load(), reason)
+		t.Fatalf("one background attempt hung past MCP_TIMEOUT (300ms) and the server answered every request after it, but it was not adopted within %v (%d initialize requests, reason %q): a hung attempt must not end the retry", lateServerBound, initializes.Load(), reason)
 	}
 }
 
@@ -213,6 +215,7 @@ func TestAcceptanceMCPCertificateErrorIsNeverRetriedInTheBackground(t *testing.T
 }
 
 func TestAcceptanceMCPBackgroundRetryStopsAtAnErrorThatWillNotHeal(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	acceptanceHermeticEnv(t)
 	var initializes atomic.Int32
 	server := newAcceptanceHTTPServer(t, func(_ *acceptanceHTTPServer, message rpcMessage, w http.ResponseWriter, _ *http.Request) bool {
@@ -227,7 +230,7 @@ func TestAcceptanceMCPBackgroundRetryStopsAtAnErrorThatWillNotHeal(t *testing.T)
 		return true
 	})
 	_, runtime := acceptanceRegister(t, acceptanceConfig(t, `{"s":{"type":"http","url":"`+server.URL+`"}}`))
-	const after = 3500 * time.Millisecond
+	const after = 250 * time.Millisecond
 	time.Sleep(after)
 	if got := initializes.Load(); got != 2 {
 		t.Fatalf("the server got %d initialize requests in the %v after startup, want 2 (startup and one background attempt): a 400 will not heal, so the retry must stop there", got, after)

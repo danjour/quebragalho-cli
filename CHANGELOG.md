@@ -9,6 +9,42 @@ o CLI. A versão mais nova está no topo.
 
 - `qg login --base-url <url> --name <perfil>` conecta o qg a outro endpoint compatível com OpenAI (gateway próprio, proxy, OpenRouter, LiteLLM, Ollama): a chave é conferida nesse endereço e guardada no cofre de credenciais com o nome do perfil, e `--model` define o modelo padrão dele. O endereço precisa ser https (http só para localhost e redes privadas) e não pode trazer usuário e senha. A chave desse perfil nunca vai para o gateway do Quebra Galho: os comandos da conta (saldo, chave, modelos) e o `qg logout` só mexem no perfil do Quebra Galho.
 
+### Correções
+
+- Atualizar logo depois de uma versão nova sair não mostra mais erro do npm quando o pacote ainda está sendo liberado; o qg explica para tentar de novo em alguns minutos e abre a versão atual. A publicação também espera os pacotes de plataforma e o pacote principal ficarem disponíveis antes de terminar.
+- Skills instaladas como atalho (symlink), como as do `~/.agents/skills`, agora aparecem no qg. Os atalhos das pastas pessoais podem apontar para fora da pasta de skills; os de plugins continuam confinados à pasta do plugin por segurança.
+- Instalar uma skill de um repositório git não segue mais atalhos que apontem para fora do clone, evitando copiar arquivos pessoais por acidente. Fontes locais escolhidas pelo usuário continuam podendo usar atalhos.
+
+## 0.0.24 — 2026-12-06
+
+### Novidades
+
+- Geração de imagens pelo QG: `/imagem` lista os modelos com preço por imagem em 1K, e `/imagem <modelo> <descrição>` faz o pedido. Também dá para pedir na conversa nomeando o modelo. Antes de gastar, o qg sempre mostra modelo, resolução, preço e saldo e espera sua aprovação. A imagem é salva em `qg-media/` dentro do projeto, aparece como miniatura na conversa e, se algo falhar depois da cobrança, o aviso deixa claro que a geração foi cobrada.
+- Geração de vídeos pelo QG: `/video` lista os modelos com preço por segundo, e `/video <modelo> <descrição>` começa a geração com aprovação de modelo, duração, resolução, preço e saldo. O andamento fica em segundo plano, com progresso no rodapé e aviso quando o arquivo é salvo em `qg-media/`; `/video cancelar` interrompe o que ainda pode ser cancelado. Dá para usar uma imagem do projeto como primeiro quadro, inclusive uma imagem gerada antes.
+- Documentos do Word e do Excel no chat: dá para arrastar, colar ou anexar com `/image` arquivos `.docx` e `.xlsx`; o qg extrai o texto no próprio programa, incluindo tabelas, planilhas, datas e o valor salvo das fórmulas, e mostra o anexo como `[Doc #N]`. Arquivos protegidos por senha, corrompidos ou grandes demais são recusados com explicação.
+- `qg --model <modelo>` (ou `-m`) abre a interface interativa já naquele modelo só para a sessão, sem mudar sua configuração. Ao retomar uma conversa, o modelo pedido vence o gravado e o qg avisa a troca.
+- Mensagens entre sessões do qg agora podem ser marcadas como resposta a uma mensagem anterior: a sessão que recebe vê o identificador da pergunta, e respostas iguais a perguntas diferentes não são descartadas como repetidas.
+- Nova ferramenta `ask_session` para uma sessão perguntar a outra e esperar uma resposta associada à pergunta, com tempo limite, proteção contra esperas cruzadas e aviso de que a resposta é entrada de outro agente, não autoridade do usuário.
+
+### Mudanças
+
+- Modelos que não servem para conversa — como os de imagem e vídeo — saíram das listas de modelo de conversa (`qg models`, `/model`, configuração inicial e retomada); eles aparecem nos comandos próprios de mídia.
+- Os arquivos de mídia salvos em `qg-media/` são criados sem seguir links simbólicos ou junções no caminho e sem substituir um arquivo existente.
+- A leitura de arquivos pelo agente ficou mais rápida, e a rolagem da conversa ficou mais leve em sessões longas.
+
+### Correções
+
+- Anexos de imagem passam a ser aceitos em modelos que o provedor informa como capazes de enxergar imagens (por exemplo, minimax-m4); antes alguns eram recusados por não constarem no catálogo local.
+- A proteção contra gasto com mídia sem pedido explícito entende negações: "não use o modelo tal" não libera mais esse modelo. Quando o agente pergunta qual modelo usar, a resposta que você digita passa a contar como escolha explícita.
+- Cancelar vídeo ficou mais confiável: o qg confirma o estado antes de cancelar, baixa o que já ficou pronto em vez de apagar um vídeo cobrado, diz exatamente o que foi cancelado e não deixa arquivo parcial ao sair no meio de um download.
+- Se a resposta da criação de um vídeo vier incompleta, o agente é orientado a perguntar antes de tentar de novo, em vez de arriscar reservar ou cobrar duas vezes.
+- Os contadores de tokens não estouram mais em sessões extremamente longas, evitando totais sem sentido.
+- O ditado por voz acompanha melhor a fala no texto parcial quando o reconhecimento atrasa; o texto final continua o mesmo.
+- A espera com uma ferramenta rodando mostra a ação e "aguardando a ferramenta" em português, em vez do texto genérico "still generating"; os avisos de espera foram traduzidos.
+- No Windows, quando o isolamento bloqueia o redirecionamento `2>&1`, o qg orienta o modelo a retirar esse redirecionamento porque a saída de erro já é capturada, em vez de repetir o comando.
+- Digitar `/imagem` não tropeça mais em `/image`: o espaço para argumentos só entra quando o nome do comando terminou.
+- O cartão de aprovação de vídeo mostra o caminho do quadro inicial com barras `/` também no Windows.
+
 ## 0.0.23 — 2026-12-03
 
 ### Novidades

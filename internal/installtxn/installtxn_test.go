@@ -1160,3 +1160,37 @@ func TestRemoveDirKeepsTheBackupWholeWhileItIsStillAttributed(t *testing.T) {
 		t.Fatalf("recovery did not put the whole tree back: got %q err %v", data, readErr)
 	}
 }
+
+func TestCommitDirTreatsABrokenLinkAsAnExistingTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("broken symlink creation needs privileges on windows")
+	}
+	root := t.TempDir()
+	target := filepath.Join(root, "demo")
+	missing := filepath.Join(root, "missing-target")
+	if err := os.Symlink(missing, target); err != nil {
+		t.Fatal(err)
+	}
+	staged, cleanup, err := StageDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if err := os.MkdirAll(staged, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CommitDir(target, staged, func() error { return nil }); err != nil {
+		t.Fatalf("CommitDir: %v", err)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatalf("replacement missing: %v", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("broken link was not replaced by the staged directory, mode=%v", info.Mode())
+	}
+	if _, err := os.Lstat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the broken link target must not be created, lstat err=%v", err)
+	}
+}

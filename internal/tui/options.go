@@ -39,6 +39,7 @@ type Options struct {
 	ProjectConfigPath           string
 	ProviderName                string
 	ModelName                   string
+	ResumeKeepsFlagModel        bool
 	ProviderProfile             config.ProviderProfile
 	SavedProviders              []config.ProviderProfile
 	FavoriteModels              []string

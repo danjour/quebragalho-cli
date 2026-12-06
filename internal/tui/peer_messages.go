@@ -238,9 +238,26 @@ func (m model) launchQueuedPeerIfReady() (model, tea.Cmd) {
 
 func (m model) launchPeerMessage(message peermsg.InboundMessage) (model, tea.Cmd) {
 	from := peerDisplayName(message.From)
-	prompt := fmt.Sprintf("<cross-session-message from=\"%s\" message-id=\"%s\">\n%s\n</cross-session-message>\n\n%s",
-		html.EscapeString(from), html.EscapeString(message.ID), html.EscapeString(message.Body), peerTurnMessageGuidance)
+	attributes := fmt.Sprintf("from=\"%s\" message-id=\"%s\"", html.EscapeString(from), html.EscapeString(message.ID))
+	if message.InReplyTo != "" {
+		attributes += fmt.Sprintf(" in-reply-to=\"%s\"", html.EscapeString(message.InReplyTo))
+	}
+	if message.ExpectsReply {
+		attributes += " expects-reply=\"true\""
+	}
+	guidance := peerTurnMessageGuidance
+	if message.ExpectsReply {
+		guidance = fmt.Sprintf("%s The sender is blocked waiting for exactly one final response. After completing the work, call send_message once with in_reply_to=\"%s\" containing the final answer. Do not send interim replies.", peerTurnMessageGuidance, html.EscapeString(message.ID))
+	}
+	prompt := fmt.Sprintf("<cross-session-message %s>\n%s\n</cross-session-message>\n\n%s",
+		attributes, html.EscapeString(message.Body), guidance)
 	return m.launchPromptInternal(prompt, &message)
+}
+
+func (m model) handlePeerAskReply(message peermsg.InboundMessage) model {
+	text := fmt.Sprintf("Reply from %s to ask %s.", peerDisplayName(message.From), message.InReplyTo)
+	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "peer-status", text: text})
+	return m
 }
 
 func peerDisplayName(peer peermsg.Peer) string {
@@ -267,10 +284,16 @@ func peerTranscriptRow(from string, body string) transcriptRow {
 
 func (m model) sessionContainsPeerMessages() bool {
 	for _, event := range m.sessionEvents {
+		var payload map[string]any
+		if event.Type == sessions.EventToolResult {
+			if json.Unmarshal(event.Payload, &payload) == nil && payloadString(payload, "name") == "ask_session" && payloadStringMap(payload, "meta")["status"] == string(peermsg.AskReplied) && strings.Contains(payloadString(payload, "output"), "<cross-session-reply") {
+				return true
+			}
+			continue
+		}
 		if event.Type != sessions.EventMessage {
 			continue
 		}
-		var payload map[string]any
 		if json.Unmarshal(event.Payload, &payload) == nil && payloadString(payload, "origin") == "cross_session" {
 			return true
 		}

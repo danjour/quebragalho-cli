@@ -72,9 +72,7 @@ func Run(ctx context.Context, options Options) int {
 			return 1
 		}
 	} else if options.ShowResumePicker {
-		if picker := initialModel.newSessionPicker(); picker != nil {
-			initialModel.picker = picker
-		}
+		initialModel, _ = initialModel.openSessionPicker()
 	}
 	applyTheme(initialModel.themeMode, initialModel.hasDarkBg)
 	initialModel.attachmentRenderers = attachmentRenderers
@@ -127,6 +125,9 @@ func startPeerService(service *peermsg.Service, forward func(tea.Msg)) bool {
 	})
 	service.SetHeldReleaseHandler(func(message peermsg.InboundMessage) {
 		forward(peerHeldReleasedMsg{message: message})
+	})
+	service.SetAskReplyHandler(func(message peermsg.InboundMessage) {
+		forward(peerAskReplyMsg{message: message})
 	})
 	if err := service.Start(func(message peermsg.InboundMessage) bool {
 		admit := make(chan bool, 1)

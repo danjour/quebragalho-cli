@@ -236,7 +236,18 @@ func TestStatusLineAcceptance_DryRunCopyNeverLeftBehind(t *testing.T) {
 					p.key(tea.KeyEnter)
 				}
 			}
-			p.runFor(1500 * time.Millisecond)
+			if tc.key != "" {
+				outcome := "proposta descartada"
+				if tc.key == "enter" {
+					outcome = "atualizada"
+				}
+				if frame, ok := p.waitFor(2*time.Second, containsPlain(outcome)); !ok {
+					t.Fatalf("%s never reached %q:\n%s", tc.name, outcome, plainFrame(frame))
+				}
+			} else if !strings.Contains(plainFrame(frame), "rejeitado") {
+				t.Fatalf("failing script was not rejected:\n%s", plainFrame(frame))
+			}
+			p.runFor(100 * time.Millisecond)
 			if got := slDirNames(t, env.scriptsDir); strings.Join(got, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("scripts dir holds %v after the turn, want %v", got, tc.want)
 			}

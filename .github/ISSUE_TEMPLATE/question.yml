@@ -1,0 +1,53 @@
+name: Question or setup help
+description: Ask a question or get help setting up QG
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for asking. Please do **not** report security vulnerabilities here — see SECURITY.md.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Tell us what you want QG to do, or what you are setting up.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: qg --version output
+      description: Paste the exact output of `qg --version`.
+      placeholder: "qg 0.0.0"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS and installation method
+      description: Operating system and how you installed QG (npm, install script, source).
+      placeholder: "macOS 14 / npm install -g"
+    validations:
+      required: false
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and model
+      description: The provider and model you are using, if relevant (`qg providers list`).
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: qg doctor output
+      description: Paste the output for setup problems. Redact any secrets before pasting.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you already tried and the exact error
+      description: Include the exact command you ran and the exact error text.
+    validations:
+      required: false

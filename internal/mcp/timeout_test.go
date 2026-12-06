@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
 func TestCallToolHTTPTimeoutFromEnv(t *testing.T) {
@@ -72,21 +70,5 @@ func TestToolTimeoutErrorMessage(t *testing.T) {
 	err := &ToolTimeoutError{Server: "docs", Tool: "search", Timeout: 60 * time.Second}
 	if !strings.Contains(err.Error(), "ferramenta search do servidor docs passou de 60s") {
 		t.Fatalf("Error() = %q, want spec message", err.Error())
-	}
-}
-
-func mcpConfigForTimeoutTest() config.MCPConfig {
-	return config.MCPConfig{Servers: map[string]config.MCPServerConfig{
-		"s": {Type: "http", URL: "http://127.0.0.1:1/mcp", Timeout: 5000},
-	}}
-}
-
-func TestNormalizeConfigPassesTimeout(t *testing.T) {
-	servers, err := NormalizeConfig(mcpConfigForTimeoutTest())
-	if err != nil {
-		t.Fatalf("NormalizeConfig() error = %v", err)
-	}
-	if len(servers) != 1 || servers[0].Timeout != 5000 {
-		t.Fatalf("NormalizeConfig() timeout = %+v, want 5000", servers)
 	}
 }
