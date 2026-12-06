@@ -4,8 +4,7 @@
 
 ## Linked issue
 
-<!-- Parent issue; see CONTRIBUTING.md for the approval rule. -->
-Fixes #
+<!-- If this PR resolves an issue, write `Fixes #123`. Open an issue first for large changes (see CONTRIBUTING.md). -->
 
 ## Checklist
 
