@@ -12,7 +12,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows replace does not carry the DACL over, so copy it to the staging file first.
 func prepareStatusReplacement(root *os.Root, src, dst string) (returnErr error) {
 	if filepath.Base(src) != src || filepath.Base(dst) != dst {
 		return fmt.Errorf("status replacement names must be root-relative base names")
