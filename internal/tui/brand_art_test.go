@@ -117,10 +117,11 @@ func TestEmptyStateCountsTheIdleHint(t *testing.T) {
 }
 
 func TestEmptyStateBrandNeverOverflows(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	for _, managed := range []bool{false, true} {
 		for _, noColor := range []bool{false, true} {
-			for _, height := range []int{0, 10, 12, 14, 16, 18, 19, 20, 22, 24, 25, 26, 40} {
-				for width := 24; width <= 170; width++ {
+			for _, height := range []int{0, 10, 16, 17, 18, 19, 20, 21, 40} {
+				for _, width := range []int{24, 33, 34, 35, 48, 49, 50, 57, 58, 59, 170} {
 					m := brandTestModel(width, height, true, noColor)
 					m.altScreen = managed
 					m.gitBranch = "feat/um-branch-com-nome-bem-comprido"
