@@ -121,9 +121,14 @@ one is user-visible immediately.
    bootstrap publish) — a missing value must not abort the job between the
    platform and wrapper publishes, which would strand a half-published
    release.
-2. **Platform versions publish before the wrapper.** The wrapper's
-   `optionalDependencies` pin exact suffixed versions; publishing the wrapper
-   first would create a window where installs resolve aliases that 404.
+2. **Platform versions publish before the wrapper, and must download before
+   it publishes.** The wrapper's `optionalDependencies` pin exact suffixed
+   versions; publishing the wrapper first — or as soon as `npm view` can see
+   those versions, before their tarballs propagate — creates a window where
+   installs resolve aliases that fail with ETARGET/404. The publish script
+   waits until every platform version both answers `npm view` and has its
+   tarball download successfully, and it applies the same download check to
+   the wrapper before the job can succeed.
 3. **Exact-version pinning.** The wrapper at `X.Y.Z` references platform
    versions `X.Y.Z-<platform>-<arch>` exactly — never ranges — so a wrapper
    and its binaries can never skew.

@@ -559,6 +559,7 @@ func (timeoutError) Timeout() bool   { return true }
 func (timeoutError) Temporary() bool { return true }
 
 func TestPreSendBudgetResetsAfterSuccessfulHop(t *testing.T) {
+	shrinkBackoff(t)
 	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	var calls int32
 	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {

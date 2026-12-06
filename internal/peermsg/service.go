@@ -30,6 +30,8 @@ type HeldEvictionHandler func(string)
 
 type HeldReleaseHandler func(InboundMessage)
 
+type AskReplyHandler func(InboundMessage)
+
 const (
 	peerBucketCapacity    = 30.0
 	peerRefillPerSecond   = 0.5
@@ -54,16 +56,34 @@ const (
 type inboundContextKey struct{}
 
 type senderGuard struct {
-	tokens       float64
-	lastRefill   time.Time
-	lastBody     string
-	lastBodyAt   time.Time
-	lastActivity time.Time
+	tokens        float64
+	lastRefill    time.Time
+	lastBody      string
+	lastInReplyTo string
+	lastBodyAt    time.Time
+	lastActivity  time.Time
 }
 
 type outstandingMessage struct {
 	peer      Peer
 	createdAt time.Time
+}
+
+type preparedMessage struct {
+	id    string
+	peer  Peer
+	frame sendFrame
+}
+
+type askOutcome struct {
+	result AskResult
+	err    error
+}
+
+type askWaiter struct {
+	peer          Peer
+	outcomes      chan askOutcome
+	requestStatus DeliveryStatus
 }
 
 type Options struct {
@@ -89,8 +109,10 @@ type Service struct {
 	statusHandler   StatusHandler
 	evictionHandler HeldEvictionHandler
 	releaseHandler  HeldReleaseHandler
+	askReplyHandler AskReplyHandler
 	policy          InboundPolicy
 	outstanding     map[string]outstandingMessage
+	askWaiters      map[string]*askWaiter
 	held            map[string]InboundMessage
 	heldOrder       []string
 	guards          map[string]*senderGuard
@@ -147,6 +169,7 @@ func New(options Options) (*Service, error) {
 		nonce:        nonce,
 		policy:       normalizeInboundPolicy(options.InboundPolicy),
 		outstanding:  make(map[string]outstandingMessage),
+		askWaiters:   make(map[string]*askWaiter),
 		held:         make(map[string]InboundMessage),
 		guards:       make(map[string]*senderGuard),
 		done:         make(chan struct{}),
@@ -265,6 +288,12 @@ func (service *Service) SetHeldReleaseHandler(handler HeldReleaseHandler) {
 	service.releaseHandler = handler
 }
 
+func (service *Service) SetAskReplyHandler(handler AskReplyHandler) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	service.askReplyHandler = handler
+}
+
 func (service *Service) Close() error {
 	service.mu.Lock()
 	if service.closed {
@@ -282,6 +311,7 @@ func (service *Service) Close() error {
 	service.held = make(map[string]InboundMessage)
 	service.heldOrder = nil
 	service.outstanding = make(map[string]outstandingMessage)
+	service.askWaiters = make(map[string]*askWaiter)
 	service.listener = nil
 	service.mu.Unlock()
 
@@ -491,28 +521,43 @@ func (service *Service) registeredPeer(claimed Peer) (Peer, error) {
 }
 
 func (service *Service) Send(ctx context.Context, to, summary, body string) (SendResult, error) {
+	return service.SendWithOptions(ctx, to, summary, body, SendOptions{})
+}
+
+func (service *Service) SendWithOptions(ctx context.Context, to, summary, body string, options SendOptions) (SendResult, error) {
+	prepared, err := service.prepareSend(ctx, to, summary, body, options)
+	if err != nil {
+		return SendResult{}, err
+	}
+	return service.sendPrepared(ctx, prepared)
+}
+
+func (service *Service) prepareSend(ctx context.Context, to, summary, body string, options SendOptions) (preparedMessage, error) {
 	body = normalizeBody(body)
 	summary = normalizeSummary(summary)
 	if body == "" {
-		return SendResult{}, errors.New("peer messaging: message must not be empty")
+		return preparedMessage{}, errors.New("peer messaging: message must not be empty")
 	}
 	if len(body) > maxMessageBytes {
-		return SendResult{}, fmt.Errorf("peer messaging: message exceeds %d bytes", maxMessageBytes)
+		return preparedMessage{}, fmt.Errorf("peer messaging: message exceeds %d bytes", maxMessageBytes)
 	}
 	if summary == "" {
-		return SendResult{}, errors.New("peer messaging: summary is required")
+		return preparedMessage{}, errors.New("peer messaging: summary is required")
+	}
+	if options.InReplyTo != "" && !validMessageID(options.InReplyTo) {
+		return preparedMessage{}, errors.New("peer messaging: in_reply_to must be a 32-character lowercase hex message id")
 	}
 	peers, err := service.List(ctx)
 	if err != nil {
-		return SendResult{}, err
+		return preparedMessage{}, err
 	}
 	peer, err := resolvePeer(peers, to)
 	if err != nil {
-		return SendResult{}, err
+		return preparedMessage{}, err
 	}
 	id, err := randomHex(16)
 	if err != nil {
-		return SendResult{}, fmt.Errorf("peer messaging: generate message id: %w", err)
+		return preparedMessage{}, fmt.Errorf("peer messaging: generate message id: %w", err)
 	}
 	self := service.Self()
 	hopChain := inboundHopChain(ctx)
@@ -520,21 +565,30 @@ func (service *Service) Send(ctx context.Context, to, summary, body string) (Sen
 		hopChain = append(hopChain, self.Ref)
 	}
 	if err := validateHopChain(hopChain); err != nil {
-		return SendResult{}, err
+		return preparedMessage{}, err
 	}
-	frame := sendFrame{
-		Version:  ProtocolVersion,
-		Type:     "message",
-		ID:       id,
-		From:     self,
-		To:       peer.SessionID,
-		Summary:  summary,
-		Body:     body,
-		HopChain: hopChain,
-	}
+	return preparedMessage{
+		id:   id,
+		peer: peer,
+		frame: sendFrame{
+			Version:      ProtocolVersion,
+			Type:         "message",
+			ID:           id,
+			InReplyTo:    options.InReplyTo,
+			ExpectsReply: options.ExpectsReply,
+			From:         self,
+			To:           peer.SessionID,
+			Summary:      summary,
+			Body:         body,
+			HopChain:     hopChain,
+		},
+	}, nil
+}
+
+func (service *Service) sendPrepared(ctx context.Context, prepared preparedMessage) (SendResult, error) {
 	service.mu.Lock()
 	service.pruneOutstandingLocked(service.now())
-	service.outstanding[id] = outstandingMessage{peer: peer, createdAt: service.now()}
+	service.outstanding[prepared.id] = outstandingMessage{peer: prepared.peer, createdAt: service.now()}
 	service.mu.Unlock()
 	keepOutstanding := false
 	defer func() {
@@ -542,23 +596,23 @@ func (service *Service) Send(ctx context.Context, to, summary, body string) (Sen
 			return
 		}
 		service.mu.Lock()
-		delete(service.outstanding, id)
+		delete(service.outstanding, prepared.id)
 		service.mu.Unlock()
 	}()
-	conn, err := service.transport.Dial(ctx, peer.Endpoint)
+	conn, err := service.transport.Dial(ctx, prepared.peer.Endpoint)
 	if err != nil {
-		return SendResult{}, fmt.Errorf("peer messaging: connect to %s: %w", displayPeer(peer), err)
+		return SendResult{}, fmt.Errorf("peer messaging: connect to %s: %w", displayPeer(prepared.peer), err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadlineFromContext(ctx, peerFrameTimeout))
-	if err := json.NewEncoder(conn).Encode(frame); err != nil {
-		return SendResult{}, fmt.Errorf("peer messaging: send to %s: %w", displayPeer(peer), err)
+	if err := json.NewEncoder(conn).Encode(prepared.frame); err != nil {
+		return SendResult{}, fmt.Errorf("peer messaging: send to %s: %w", displayPeer(prepared.peer), err)
 	}
 	var response responseFrame
 	if err := decodeFrame(conn, &response); err != nil {
-		return SendResult{}, fmt.Errorf("peer messaging: receive delivery status from %s: %w", displayPeer(peer), err)
+		return SendResult{}, fmt.Errorf("peer messaging: receive delivery status from %s: %w", displayPeer(prepared.peer), err)
 	}
-	if response.Version != ProtocolVersion || response.Type != "delivery" || response.ID != id {
+	if response.Version != ProtocolVersion || response.Type != "delivery" || response.ID != prepared.id {
 		return SendResult{}, errors.New("peer messaging: invalid delivery response")
 	}
 	if response.Error != "" {
@@ -568,7 +622,156 @@ func (service *Service) Send(ctx context.Context, to, summary, body string) (Sen
 		return SendResult{}, errors.New("peer messaging: invalid delivery status")
 	}
 	keepOutstanding = response.Status == DeliveryHeld
-	return SendResult{MessageID: id, Peer: peer, Status: response.Status}, nil
+	return SendResult{MessageID: prepared.id, Peer: prepared.peer, Status: response.Status}, nil
+}
+
+func (service *Service) Ask(ctx context.Context, to, summary, body string, timeout time.Duration) (AskResult, error) {
+	if len(inboundHopChain(ctx)) != 0 {
+		return AskResult{}, errors.New("peer messaging: ask_session cannot be used inside a peer turn")
+	}
+	if timeout == 0 {
+		timeout = DefaultAskTimeout
+	}
+	if timeout < 0 || timeout > MaxAskTimeout {
+		return AskResult{}, fmt.Errorf("peer messaging: ask timeout must be between 0 and %s", MaxAskTimeout)
+	}
+	service.mu.RLock()
+	policy := service.policy
+	closed := service.closed
+	asksInFlight := len(service.askWaiters)
+	service.mu.RUnlock()
+	if closed {
+		return AskResult{}, errors.New("peer messaging: service is closed")
+	}
+	if asksInFlight != 0 {
+		return AskResult{}, errors.New("peer messaging: an ask is already in flight")
+	}
+	if policy == InboundPolicyRefuse {
+		return AskResult{}, errors.New("peer messaging: own inbound policy refuses replies")
+	}
+	askCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	prepared, err := service.prepareSend(askCtx, to, summary, body, SendOptions{ExpectsReply: true})
+	if err != nil {
+		return AskResult{}, err
+	}
+	waiter, err := service.registerAskWaiter(prepared.id, prepared.peer)
+	if err != nil {
+		return AskResult{}, err
+	}
+	sent, sendErr := service.sendPrepared(askCtx, prepared)
+	if sendErr != nil {
+		removed, ok := service.removeAskWaiter(prepared.id)
+		if !ok {
+			if result, outcomeErr := service.waitForConsumedAskOutcome(waiter); outcomeErr == nil {
+				return result, nil
+			}
+		} else if ctx.Err() == nil && isNetworkTimeout(sendErr) {
+			result := askTimeoutResult(prepared.id, prepared.peer, removed, "")
+			result.DeliveryUncertain = true
+			return result, nil
+		}
+		return AskResult{}, sendErr
+	}
+	if sent.Status == DeliveryRefused {
+		service.removeAskWaiter(prepared.id)
+		return AskResult{MessageID: prepared.id, Peer: prepared.peer, Status: AskRefused, RequestStatus: sent.Status}, nil
+	}
+	service.noteAskRequestStatus(prepared.id, sent.Status)
+	select {
+	case outcome := <-waiter.outcomes:
+		if outcome.err != nil {
+			return AskResult{}, outcome.err
+		}
+		return outcome.result, nil
+	case <-askCtx.Done():
+		removed, ok := service.removeAskWaiter(prepared.id)
+		if !ok {
+			if result, outcomeErr := service.waitForConsumedAskOutcome(waiter); outcomeErr == nil {
+				return result, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return AskResult{}, fmt.Errorf("peer messaging: ask_session canceled: %w", ctx.Err())
+		}
+		if !ok {
+			return AskResult{}, errors.New("peer messaging: ask waiter disappeared before a result")
+		}
+		return askTimeoutResult(prepared.id, prepared.peer, removed, sent.Status), nil
+	case <-service.done:
+		service.removeAskWaiter(prepared.id)
+		return AskResult{}, errors.New("peer messaging: service closed while waiting for ask reply")
+	}
+}
+
+func (service *Service) registerAskWaiter(id string, peer Peer) (*askWaiter, error) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.closed {
+		return nil, errors.New("peer messaging: service is closed")
+	}
+	if len(service.askWaiters) != 0 {
+		return nil, errors.New("peer messaging: an ask is already in flight")
+	}
+	waiter := &askWaiter{peer: peer, outcomes: make(chan askOutcome, 1)}
+	service.askWaiters[id] = waiter
+	return waiter, nil
+}
+
+func (service *Service) removeAskWaiter(id string) (*askWaiter, bool) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	waiter, ok := service.askWaiters[id]
+	if ok {
+		delete(service.askWaiters, id)
+	}
+	return waiter, ok
+}
+
+func (service *Service) noteAskRequestStatus(id string, status DeliveryStatus) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if waiter := service.askWaiters[id]; waiter != nil && waiter.requestStatus == "" {
+		waiter.requestStatus = status
+	}
+}
+
+func askTimeoutResult(id string, peer Peer, waiter *askWaiter, fallback DeliveryStatus) AskResult {
+	status := fallback
+	if waiter != nil && waiter.requestStatus != "" {
+		status = waiter.requestStatus
+	}
+	return AskResult{MessageID: id, Peer: peer, Status: AskTimeout, RequestStatus: status}
+}
+
+func (service *Service) waitForConsumedAskOutcome(waiter *askWaiter) (AskResult, error) {
+	select {
+	case outcome := <-waiter.outcomes:
+		if outcome.err != nil {
+			return AskResult{}, outcome.err
+		}
+		return outcome.result, nil
+	case <-service.done:
+		return AskResult{}, errors.New("peer messaging: service closed while waiting for ask reply")
+	}
+}
+
+func deliverAskOutcome(waiter *askWaiter, outcome askOutcome) {
+	select {
+	case waiter.outcomes <- outcome:
+	default:
+	}
+}
+
+func (service *Service) waitingForPeer(peer Peer) bool {
+	service.mu.RLock()
+	defer service.mu.RUnlock()
+	for _, waiter := range service.askWaiters {
+		if waiter.peer.Endpoint == peer.Endpoint && waiter.peer.SessionID == peer.SessionID {
+			return true
+		}
+	}
+	return false
 }
 
 func (service *Service) acceptLoop(listener net.Listener) {
@@ -647,6 +850,11 @@ func (service *Service) handleConn(conn net.Conn) {
 		return
 	}
 	frame.From = trustedSender
+	if frame.InReplyTo != "" && !validMessageID(frame.InReplyTo) {
+		response.Error = "peer messaging: invalid in_reply_to message id"
+		_ = json.NewEncoder(conn).Encode(response)
+		return
+	}
 	if len(frame.Body) == 0 || len(frame.Body) > maxMessageBytes {
 		response.Error = "peer messaging: invalid message size"
 		_ = json.NewEncoder(conn).Encode(response)
@@ -675,8 +883,13 @@ func (service *Service) handleConn(conn net.Conn) {
 		_ = json.NewEncoder(conn).Encode(response)
 		return
 	}
-	if reason := service.admitMessage(frame.From, body, frame.HopChain, self.Ref); reason != "" {
+	if reason := service.admitMessage(frame.From, body, frame.InReplyTo, frame.HopChain, self.Ref); reason != "" {
 		response.Error = "peer messaging: message dropped: " + reason
+		_ = json.NewEncoder(conn).Encode(response)
+		return
+	}
+	if frame.ExpectsReply && service.waitingForPeer(frame.From) {
+		response.Error = "peer messaging: ask deadlock detected: already waiting for this peer"
 		_ = json.NewEncoder(conn).Encode(response)
 		return
 	}
@@ -694,6 +907,8 @@ func (service *Service) handleConn(conn net.Conn) {
 	}
 	message := InboundMessage{
 		ID:               frame.ID,
+		InReplyTo:        frame.InReplyTo,
+		ExpectsReply:     frame.ExpectsReply,
 		From:             frame.From,
 		Body:             body,
 		Summary:          normalizeSummary(frame.Summary),
@@ -701,6 +916,32 @@ func (service *Service) handleConn(conn net.Conn) {
 		RequiresApproval: status == DeliveryHeld,
 		HoldCause:        holdCause,
 		HopChain:         append([]string(nil), frame.HopChain...),
+	}
+	var matched *askWaiter
+	var replyHandler AskReplyHandler
+	service.mu.Lock()
+	if frame.InReplyTo != "" {
+		if waiter, ok := service.askWaiters[frame.InReplyTo]; ok && waiter.peer.Endpoint == frame.From.Endpoint && waiter.peer.SessionID == frame.From.SessionID {
+			delete(service.askWaiters, frame.InReplyTo)
+			matched = waiter
+		}
+	}
+	if matched != nil && status == DeliveryAccepted {
+		replyHandler = service.askReplyHandler
+	}
+	service.mu.Unlock()
+	if matched != nil && status == DeliveryAccepted {
+		deliverAskOutcome(matched, askOutcome{result: AskResult{
+			MessageID: frame.InReplyTo,
+			Peer:      matched.peer,
+			Status:    AskReplied,
+			Reply:     message,
+		}})
+		if replyHandler != nil {
+			replyHandler(message)
+		}
+		_ = json.NewEncoder(conn).Encode(response)
+		return
 	}
 	if status == DeliveryHeld {
 		var evicted InboundMessage
@@ -728,10 +969,20 @@ func (service *Service) handleConn(conn net.Conn) {
 			service.removeHeldOrderLocked(message.ID)
 			service.mu.Unlock()
 		}
+		if matched != nil {
+			deliverAskOutcome(matched, askOutcome{err: errors.New("peer messaging: held reply was dropped: receiver queue is full or unavailable")})
+		}
 		response.Status = DeliveryRefused
 		response.Error = "peer messaging: message dropped: receiver queue is full or unavailable"
 		_ = json.NewEncoder(conn).Encode(response)
 		return
+	}
+	if matched != nil && status == DeliveryHeld {
+		deliverAskOutcome(matched, askOutcome{result: AskResult{
+			MessageID: frame.InReplyTo,
+			Peer:      matched.peer,
+			Status:    AskHeld,
+		}})
 	}
 	_ = json.NewEncoder(conn).Encode(response)
 }
@@ -755,7 +1006,29 @@ func (service *Service) handleStatusFrame(frame sendFrame) {
 	}
 	delete(service.outstanding, frame.OrigID)
 	handler := service.statusHandler
+	var wake *askWaiter
+	var outcome askOutcome
+	if waiter := service.askWaiters[frame.OrigID]; waiter != nil {
+		waiter.requestStatus = frame.Status
+		if frame.Status == DeliveryDenied || frame.Status == DeliveryExpired {
+			delete(service.askWaiters, frame.OrigID)
+			status := AskDenied
+			if frame.Status == DeliveryExpired {
+				status = AskExpired
+			}
+			outcome = askOutcome{result: AskResult{
+				MessageID:     frame.OrigID,
+				Peer:          outstanding.peer,
+				Status:        status,
+				RequestStatus: frame.Status,
+			}}
+			wake = waiter
+		}
+	}
 	service.mu.Unlock()
+	if wake != nil {
+		deliverAskOutcome(wake, outcome)
+	}
 	if handler != nil {
 		handler(StatusEvent{MessageID: frame.OrigID, Peer: outstanding.peer, Status: frame.Status})
 	}
@@ -874,7 +1147,7 @@ func (service *Service) inboundDecision(sender, receiver PermissionClass) (Deliv
 	}
 }
 
-func (service *Service) admitMessage(sender Peer, body string, chain []string, selfRef string) string {
+func (service *Service) admitMessage(sender Peer, body string, inReplyTo string, chain []string, selfRef string) string {
 	if len(chain) > peerMaxChainLength {
 		return "relay chain is too long"
 	}
@@ -915,11 +1188,12 @@ func (service *Service) admitMessage(sender Peer, body string, chain []string, s
 		return "sender exceeded the peer message rate limit"
 	}
 	guard.tokens--
-	if guard.lastBody == body && now.Sub(guard.lastBodyAt) < peerDedupWindow {
+	if guard.lastBody == body && guard.lastInReplyTo == inReplyTo && now.Sub(guard.lastBodyAt) < peerDedupWindow {
 		return "duplicate of a recent message from this sender"
 	}
 	guard.lastActivity = now
 	guard.lastBody = body
+	guard.lastInReplyTo = inReplyTo
 	guard.lastBodyAt = now
 	return ""
 }
@@ -976,6 +1250,23 @@ func validateHopChain(chain []string) error {
 		}
 	}
 	return nil
+}
+
+func isNetworkTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func validMessageID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for _, char := range id {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func terminalDeliveryStatus(status DeliveryStatus) bool {

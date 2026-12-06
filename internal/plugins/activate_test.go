@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -295,7 +296,7 @@ func TestActivateExposesSkillDirInLoaderRoots(t *testing.T) {
 	if result.SkillRoots[0] != wantRoot {
 		t.Fatalf("skill root = %q, want %q", result.SkillRoots[0], wantRoot)
 	}
-	loaded, err := skills.Load(result.SkillRoots[0])
+	loaded, err := skills.LoadConfined(result.SkillRoots[0])
 	if err != nil {
 		t.Fatalf("skills.Load: %v", err)
 	}
@@ -384,6 +385,41 @@ func TestMergeSkillRootsListsPluginSkillInAgentList(t *testing.T) {
 	}
 	if !names["core-skill"] || !names["plugin-skill"] {
 		t.Fatalf("agent skill list missing entries: %#v", listed)
+	}
+}
+
+func TestMergedSkillsFollowsUserDirectoryLinkOutsideRoot(t *testing.T) {
+	isolateAgentsHome(t)
+	defaultDir := t.TempDir()
+	outside := t.TempDir()
+	writeTestSkill(t, outside, "linked-user", "user body")
+	linkTestSkillDir(t, filepath.Join(outside, "linked-user"), filepath.Join(defaultDir, "shortcut"))
+
+	listed, dups := MergedSkills(defaultDir, nil)
+	if len(dups) != 0 {
+		t.Fatalf("unexpected dups: %#v", dups)
+	}
+	if len(listed) != 1 || listed[0].Name != "linked-user" {
+		t.Fatalf("user skill directory link should load through MergedSkills: %#v", listed)
+	}
+	if !strings.Contains(listed[0].Path, filepath.Join(defaultDir, "shortcut")) {
+		t.Fatalf("the displayed path must keep the shortcut spelling, got %q", listed[0].Path)
+	}
+}
+
+func TestMergedSkillsKeepsPluginDirectoryLinkConfined(t *testing.T) {
+	isolateAgentsHome(t)
+	defaultDir := t.TempDir()
+	pluginRoot := t.TempDir()
+	outside := t.TempDir()
+	writeTestSkill(t, outside, "plugin-escape", "TOP SECRET")
+	linkTestSkillDir(t, filepath.Join(outside, "plugin-escape"), filepath.Join(pluginRoot, "plugin-escape"))
+
+	listed, _ := MergedSkills(defaultDir, []string{pluginRoot})
+	for _, skill := range listed {
+		if skill.Name == "plugin-escape" {
+			t.Fatalf("plugin skill root followed a directory link outside the root: %#v", skill)
+		}
 	}
 }
 
@@ -585,6 +621,24 @@ func TestActivateHookEventMappingCoversAllEvents(t *testing.T) {
 	}
 	if _, ok := mapHookEvent(HookEvent("bogus")); ok {
 		t.Fatal("unknown hook event must not map")
+	}
+}
+
+func linkTestSkillDir(t *testing.T, target string, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		symlinkErr := os.Symlink(target, link)
+		if symlinkErr == nil {
+			return
+		}
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err == nil {
+			return
+		} else {
+			t.Skipf("cannot create a directory link (symlink: %v; junction: %v %s)", symlinkErr, err, out)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
 	}
 }
 

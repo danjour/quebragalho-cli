@@ -5,17 +5,19 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 )
 
 type fakePeerSessionService struct {
-	peers   []peermsg.Peer
-	sentTo  string
-	summary string
-	body    string
-	result  peermsg.SendResult
-	err     error
+	peers     []peermsg.Peer
+	sentTo    string
+	summary   string
+	body      string
+	inReplyTo string
+	result    peermsg.SendResult
+	err       error
 }
 
 func (service *fakePeerSessionService) List(context.Context) ([]peermsg.Peer, error) {
@@ -27,6 +29,18 @@ func (service *fakePeerSessionService) Send(_ context.Context, to, summary, body
 	service.summary = summary
 	service.body = body
 	return service.result, service.err
+}
+
+func (service *fakePeerSessionService) SendWithOptions(_ context.Context, to, summary, body string, options peermsg.SendOptions) (peermsg.SendResult, error) {
+	service.sentTo = to
+	service.summary = summary
+	service.body = body
+	service.inReplyTo = options.InReplyTo
+	return service.result, service.err
+}
+
+func (service *fakePeerSessionService) Ask(context.Context, string, string, string, time.Duration) (peermsg.AskResult, error) {
+	return peermsg.AskResult{}, service.err
 }
 
 func TestListSessionsToolFormatsAddressWithoutTransportDetails(t *testing.T) {
@@ -64,11 +78,48 @@ func TestSendMessageToolPassesPlainTextEnvelope(t *testing.T) {
 	}
 }
 
+func TestSendMessageToolPassesOptionalInReplyTo(t *testing.T) {
+	service := &fakePeerSessionService{result: peermsg.SendResult{
+		MessageID: "0123456789abcdef0123456789abcdef",
+		Status:    peermsg.DeliveryAccepted,
+		Peer:      peermsg.Peer{Identity: peermsg.Identity{SessionID: "s1", Name: "reviewer"}, Ref: "abcd1234"},
+	}}
+	tool := NewPeerSessionTools(service)[1]
+	replyTo := "fedcba0987654321fedcba0987654321"
+	result := tool.Run(context.Background(), map[string]any{
+		"to": "reviewer", "summary": "answer", "message": "ok", "in_reply_to": replyTo,
+	})
+	if result.Status != StatusOK {
+		t.Fatalf("result = %#v", result)
+	}
+	if service.inReplyTo != replyTo {
+		t.Fatalf("in-reply-to passed to service = %q, want %q", service.inReplyTo, replyTo)
+	}
+}
+
+func TestSendMessageToolTreatsEmptyInReplyToAsAbsent(t *testing.T) {
+	service := &fakePeerSessionService{result: peermsg.SendResult{
+		MessageID: "0123456789abcdef0123456789abcdef",
+		Status:    peermsg.DeliveryAccepted,
+		Peer:      peermsg.Peer{Identity: peermsg.Identity{SessionID: "s1", Name: "reviewer"}, Ref: "abcd1234"},
+	}}
+	tool := NewPeerSessionTools(service)[1]
+	result := tool.Run(context.Background(), map[string]any{
+		"to": "reviewer", "summary": "answer", "message": "ok", "in_reply_to": "",
+	})
+	if result.Status != StatusOK {
+		t.Fatalf("result = %#v", result)
+	}
+	if service.sentTo != "reviewer" || service.inReplyTo != "" {
+		t.Fatalf("sent = %q in-reply-to %q", service.sentTo, service.inReplyTo)
+	}
+}
+
 func TestPeerReplyToolIsEagerOnlyForPeerAwareTurns(t *testing.T) {
 	service := &fakePeerSessionService{}
 	ordinary := NewPeerSessionTools(service)
-	if len(ordinary) != 2 || !IsDeferred(ordinary[1]) {
-		t.Fatalf("ordinary send_message should remain deferred: %#v", ordinary)
+	if len(ordinary) != 3 || !IsDeferred(ordinary[1]) || !IsDeferred(ordinary[2]) {
+		t.Fatalf("ordinary peer tools should remain deferred: %#v", ordinary)
 	}
 	reply := NewPeerReplyTool(service)
 	if reply == nil || IsDeferred(reply) || reply.Name() != "send_message" {

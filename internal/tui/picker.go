@@ -70,6 +70,7 @@ type commandPicker struct {
 	effortModel    string
 	header         string
 	voiceFirstUse  bool
+	keepsFlagModel bool
 }
 
 func (p *commandPicker) wrappedHeader(innerWidth int) []string {

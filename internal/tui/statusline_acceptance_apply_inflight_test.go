@@ -128,7 +128,13 @@ func TestStatusLineAcceptance_ApplyAndResetKillInFlightRun(t *testing.T) {
 				p.key(tea.KeyEnter)
 			}
 			done := time.Now()
-			log.pumpFor(p, 4*time.Second)
+			deadline := time.Now().Add(3 * time.Second)
+			for (statuslineTestProcessAlive(old.pid) || statuslineTestProcessAlive(child)) && time.Now().Before(deadline) {
+				p.runFor(50 * time.Millisecond)
+			}
+			if tc.name == "apply" {
+				log.pumpUntil(p, 4, 4*time.Second)
+			}
 			log.requireStamps(t)
 
 			runs := slInflightRuns(log)
@@ -138,7 +144,7 @@ func TestStatusLineAcceptance_ApplyAndResetKillInFlightRun(t *testing.T) {
 				}
 			}
 			if statuslineTestProcessAlive(old.pid) || statuslineTestProcessAlive(child) {
-				t.Errorf("%s did not kill the in-flight run: script pid %d alive=%v, its sleep pid %d alive=%v, 4s later",
+				t.Errorf("%s did not kill the in-flight run: script pid %d alive=%v, its sleep pid %d alive=%v, after the kill wait",
 					tc.name, old.pid, statuslineTestProcessAlive(old.pid), child, statuslineTestProcessAlive(child))
 			}
 			var after []time.Duration

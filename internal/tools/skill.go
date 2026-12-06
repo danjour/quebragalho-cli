@@ -50,7 +50,7 @@ func (tool *skillTool) Run(_ context.Context, args map[string]any) Result {
 		return errorResult("Error: Invalid arguments for skill: " + err.Error())
 	}
 
-	loaded, err := skills.Load(tool.dir)
+	loaded, err := skills.LoadUser(tool.dir)
 	if err != nil {
 		return errorResult("Error: failed to load skills: " + err.Error())
 	}

@@ -94,6 +94,7 @@ type model struct {
 	lspManager                      *lsp.Manager
 	sessionStore                    *sessions.Store
 	sessionLock                     *sessions.SessionLock
+	resumeKeepsFlagModel            bool
 	peerService                     *peermsg.Service
 	peerInbox                       []peermsg.InboundMessage
 	peerApprovalQueue               []peermsg.InboundMessage
@@ -274,17 +275,23 @@ type model struct {
 	chatScrollOffset                int
 	chatBodyLines                   int
 
-	flushed                  int
-	flushedAny               bool
-	flushedPreviousKind      rowKind
-	flushedHavePreviousKind  bool
-	flushQueue               []string
-	printInFlight            bool
-	headerPrinted            bool
-	altScreenSettledItems    []transcriptBodyItem
-	altScreenSettledWidth    int
-	altScreenSettledFrontier int
-	altScreenSettledDetailed *transcriptDetailedSnapshot
+	flushed                                  int
+	flushedAny                               bool
+	flushedPreviousKind                      rowKind
+	flushedHavePreviousKind                  bool
+	flushQueue                               []string
+	printInFlight                            bool
+	headerPrinted                            bool
+	altScreenSettledItems                    []transcriptBodyItem
+	altScreenSettledWidth                    int
+	altScreenSettledFrontier                 int
+	altScreenSettledRebuildBase              int
+	altScreenSettledPreviousKind             rowKind
+	altScreenSettledHavePreviousKind         bool
+	altScreenSettledSpecialistSummaryEmitted bool
+	altScreenSettledSpecialistRevision       int
+	altScreenSettledThemeRevision            int
+	altScreenSettledDetailed                 *transcriptDetailedSnapshot
 
 	lastPrompt        string
 	lastPrompts       []string
@@ -488,6 +495,8 @@ type peerMessageMsg struct {
 type peerStatusMsg struct{ event peermsg.StatusEvent }
 
 type peerHeldReleasedMsg struct{ message peermsg.InboundMessage }
+
+type peerAskReplyMsg struct{ message peermsg.InboundMessage }
 
 type peerDecisionMsg struct {
 	message peermsg.InboundMessage
@@ -883,6 +892,7 @@ func newModel(ctx context.Context, options Options) model {
 		gitBranch:                   gitBranch(cwd),
 		providerName:                options.ProviderName,
 		modelName:                   options.ModelName,
+		resumeKeepsFlagModel:        options.ResumeKeepsFlagModel,
 		modelCatalog:                modelCatalog,
 		providerProfile:             options.ProviderProfile,
 		favoriteModels:              favoriteModelSet(options.FavoriteModels),
@@ -1269,6 +1279,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handlePeerStatus(msg.event), nil
 	case peerHeldReleasedMsg:
 		return m.handleReleasedPeerMessage(msg.message)
+	case peerAskReplyMsg:
+		return m.handlePeerAskReply(msg.message), nil
 	case peerDecisionMsg:
 		return m.handlePeerDecision(msg.message, msg.allow)
 	case peerApprovalExpiredMsg:
@@ -4106,6 +4118,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	case pickerSession:
 		text := ""
+		m.resumeKeepsFlagModel = picker.keepsFlagModel
 		m, text = m.handleResumeCommand(item.Value)
 		if text != "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})

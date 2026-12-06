@@ -38,7 +38,7 @@ func CommitDir(target string, staged string, publish func() error) error {
 	workspace := filepath.Dir(staged)
 	backup := filepath.Join(workspace, "previous")
 	hadPrevious := false
-	if _, err := os.Stat(target); err == nil {
+	if _, err := os.Lstat(target); err == nil {
 		if err := os.WriteFile(filepath.Join(workspace, markerFileName), []byte(markerMagic+"\ntarget "+filepath.Base(target)+"\n"), 0o600); err != nil {
 			return fmt.Errorf("record install target: %w", err)
 		}

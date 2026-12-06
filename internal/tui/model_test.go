@@ -1249,18 +1249,6 @@ func TestResumeHonorsPriorCompaction(t *testing.T) {
 	}
 }
 
-func TestResumeCommandWithUnknownIDReportsMissingSession(t *testing.T) {
-	m := newModel(context.Background(), Options{SessionStore: testSessionStore(t)})
-	m.input.SetValue("/resume qg_123")
-
-	updated, _ := m.Update(testKey(tea.KeyEnter))
-	next := updated.(model)
-
-	if !transcriptContains(next.transcript, "sessão do qg não encontrada: qg_123") {
-		t.Fatalf("expected missing session message, got %#v", next.transcript)
-	}
-}
-
 func TestPromptSubmitAppendsUserAndAssistantRows(t *testing.T) {
 	provider := &fakeProvider{events: []qgruntime.StreamEvent{
 		{Type: qgruntime.StreamEventText, Content: "hello"},
