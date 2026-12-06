@@ -328,21 +328,53 @@ function npmPrefixFromPackageRoot(root, packageName) {
 // stdout clean for the reopened process's single final JSON. Resolves npm the
 // same way npm's own shims do: directly off PATH on POSIX, through ComSpec on
 // Windows.
-function runNpm(args) {
-  const stdio = ['inherit', 2, 2];
-  if (process.platform === 'win32') {
-    return spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm', ...args], { stdio });
+function runNpm(args, captureOutput = false) {
+  const stdio = captureOutput ? ['inherit', 'pipe', 'pipe'] : ['inherit', 2, 2];
+  const options = { stdio };
+  if (captureOutput) {
+    options.encoding = 'utf8';
+    options.maxBuffer = 8 * 1024 * 1024;
   }
-  return spawnSync('npm', args, { stdio });
+  if (process.platform === 'win32') {
+    return spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm', ...args], options);
+  }
+  return spawnSync('npm', args, options);
+}
+
+function npmOutputPart(value) {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'string' ? value : value.toString();
+}
+
+function npmOutputText(result) {
+  return `${npmOutputPart(result.stdout)}${npmOutputPart(result.stderr)}`;
+}
+
+function replayNpmOutput(result) {
+  const output = npmOutputText(result);
+  if (output) process.stderr.write(output);
+}
+
+function npmFailureIsVersionPropagation(result) {
+  const output = npmOutputText(result).toLowerCase();
+  return (
+    output.includes('code etarget') ||
+    output.includes('notarget') ||
+    output.includes('code e404') ||
+    output.includes('404 not found')
+  );
 }
 
 function npmSucceeded(result) {
   return !result.error && result.status === 0;
 }
 
-// Installs the new version in the given global prefix.
+// Installs the new version in the given global prefix. Its output is captured
+// so the just-published-registry-lag case can be explained in plain Portuguese
+// instead of showing ETARGET; ordinary outcomes replay the output below.
 function installNpmUpdate(version, prefix) {
-  return runNpm(['install', '-g', '--prefix', prefix, `${ownPackageName}@${version}`]);
+  console.error(`[qg] Instalando a versão ${version} pelo npm...`);
+  return runNpm(['install', '-g', '--prefix', prefix, `${ownPackageName}@${version}`], true);
 }
 
 function quotedPrefixFlag(prefix) {
@@ -524,7 +556,12 @@ if (handoffVersion !== null && child.status === 0) {
     process.exit(moved.kept ? reopenAfterNpmInstall(handoffVersion, process.argv[1], true) : 1);
   }
   const installed = installNpmUpdate(handoffVersion, prefix);
-  if (!npmSucceeded(installed)) {
+  if (npmSucceeded(installed)) {
+    replayNpmOutput(installed);
+  } else if (npmFailureIsVersionPropagation(installed)) {
+    console.error(`[qg] A versão ${handoffVersion} acabou de sair e ainda está sendo liberada no npm. Tente atualizar de novo em alguns minutos; abrindo a versão atual.`);
+  } else {
+    replayNpmOutput(installed);
     console.error(`[qg] Não foi possível instalar a versão ${handoffVersion} via npm; abrindo a versão atual. Para atualizar à mão, rode: npm install -g ${quotedPrefixFlag(prefix)} ${ownPackageName}@${handoffVersion}`);
   }
   process.exit(reopenAfterNpmInstall(handoffVersion));

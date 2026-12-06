@@ -18,6 +18,7 @@ func startupTestServer(url string) config.MCPConfig {
 }
 
 func TestStartupBackgroundRetryAdoptsRecoveredServer(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {
 		if calls.Add(1) <= 2 {
@@ -57,6 +58,7 @@ func TestStartupBackgroundRetryAdoptsRecoveredServer(t *testing.T) {
 }
 
 func TestStartupBackgroundRetryAdoptsAfterConnectBudgetError(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {
 		if calls.Add(1) == 1 {
@@ -92,6 +94,7 @@ func TestStartupBackgroundRetryAdoptsAfterConnectBudgetError(t *testing.T) {
 }
 
 func TestBackgroundRetryContinuesAfterConnectBudgetError(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	var calls atomic.Int32
 	factory := func(context.Context, Server) (ToolClient, error) {
 		switch calls.Add(1) {
