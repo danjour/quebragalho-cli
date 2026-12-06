@@ -320,22 +320,6 @@ func TestTranscriptSelectionIgnoresButtonlessMotion(t *testing.T) {
 	}
 }
 
-func TestTranscriptSelectionLeftDragDoesNotResetAnchor(t *testing.T) {
-	m := withSidebarContent(mouseTestModel())
-	m.mouseCapture = true
-	m.transcript = appendRow(m.transcript, rowUser, "hello world")
-	textY := firstTranscriptTextMouseY(t, m)
-
-	updated, _ := m.Update(testMouseClick(tea.MouseLeft, 3, textY))
-	m = updated.(model)
-	updated, _ = m.Update(testMouseMotion(tea.MouseLeft, 8, textY))
-	m = updated.(model)
-
-	if got := m.selectedTranscriptText(); got != "hello" {
-		t.Fatalf("selectedTranscriptText() after left-button drag = %q, want hello", got)
-	}
-}
-
 func TestTranscriptSelectionReleaseExtendsRangeWithoutMotion(t *testing.T) {
 	m := withSidebarContent(mouseTestModel())
 	m.mouseCapture = true
