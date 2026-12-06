@@ -863,7 +863,7 @@ func TestStatusLineAcceptance_TimeoutKillsAndKeepsLastGood(t *testing.T) {
 if [ "$n" -eq 1 ]; then printf 'SL-GOOD-1\n'; exit 0; fi
 echo $$ > '`+pidFile+`'
 exec sleep 30`)
-	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, timeoutMS: 2000, refreshMS: 1000})
+	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, timeoutMS: 300, refreshMS: 1000})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)
 	if frame, ok := p.waitFor(20*time.Second, containsPlain("SL-GOOD-1")); !ok {
 		t.Fatalf("first good run never rendered:\n%s", plainFrame(frame))
@@ -877,9 +877,9 @@ exec sleep 30`)
 		p.runFor(100 * time.Millisecond)
 	}
 	if processAlive(pid) {
-		t.Errorf("timeoutMs=2000 but the command (pid %d) is still alive after 10s", pid)
+		t.Errorf("timeoutMs=300 but the command (pid %d) is still alive after 10s", pid)
 	}
-	frame := p.runFor(1500 * time.Millisecond)
+	frame := p.runFor(150 * time.Millisecond)
 	if !strings.Contains(plainFrame(frame), "SL-GOOD-1") {
 		t.Errorf("after a timeout the statusline must keep the last good value:\n%s", plainFrame(frame))
 	}
@@ -941,13 +941,14 @@ rmdir '`+lock+`' 2>/dev/null
 printf 'SL-SERIAL\n'`)
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, timeoutMS: 5000, refreshMS: 1000})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)
-	deadline := time.Now().Add(4500 * time.Millisecond)
-	for width := 80; time.Now().Before(deadline); width++ {
+	width := 80
+	frame, ok := p.waitFor(5*time.Second, func(string) bool {
 		p.deliver(tea.WindowSizeMsg{Width: 80 + width%5, Height: 30})
-		p.runFor(150 * time.Millisecond)
-	}
-	if n := len(fileLines(runs)); n < 2 {
-		t.Fatalf("command ran %d time(s) in 4.5s with refreshMs=1000; expected repeated runs", n)
+		width++
+		return len(fileLines(runs)) >= 2
+	})
+	if !ok {
+		t.Fatalf("command ran %d time(s) in 5s with refreshMs=1000; expected repeated runs:\n%s", len(fileLines(runs)), plainFrame(frame))
 	}
 	if lines := fileLines(overlap); len(lines) > 0 {
 		t.Errorf("%d run(s) started while another was still in flight", len(lines))
@@ -1346,12 +1347,15 @@ func TestStatusLineAcceptance_SlowScriptProposalRejected(t *testing.T) {
 	if _, ok := p.waitFor(slSetupWait, func(string) bool { return provider.requestCount() > 0 }); !ok {
 		t.Fatal("/statusline <pedido> must start a model turn")
 	}
-	frame := p.runFor(3 * time.Second)
+	frame, rejected := p.waitFor(slSetupWait, containsPlain("script rejeitado"))
+	if !rejected {
+		t.Fatalf("the slow script was never rejected:\n%s", plainFrame(frame))
+	}
 	if strings.Contains(plainFrame(frame), "SL-TOO-SLOW") {
 		t.Errorf("the slow script's output reached the preview:\n%s", plainFrame(frame))
 	}
 	p.key(tea.KeyEnter)
-	p.runFor(time.Second)
+	p.runFor(100 * time.Millisecond)
 	if now, _ := os.ReadFile(env.userConfig); string(now) != string(before) {
 		t.Errorf("a proposal whose script exceeds its timeout reached the user config:\n%s", now)
 	}

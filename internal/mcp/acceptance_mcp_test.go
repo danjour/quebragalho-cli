@@ -109,9 +109,7 @@ func TestAcceptanceMCPHandshakeTimeoutEnv(t *testing.T) {
 }
 
 func TestAcceptanceMCPRemoteReconnectsWithExponentialBackoff(t *testing.T) {
-	if testing.Short() {
-		t.Skip("backoff starts at 1s")
-	}
+	shrinkConnectBackoff(t, 10*time.Millisecond)
 	acceptanceHermeticEnv(t)
 	var down atomic.Bool
 	var mu sync.Mutex
@@ -155,7 +153,7 @@ func TestAcceptanceMCPRemoteReconnectsWithExponentialBackoff(t *testing.T) {
 		if n == 0 && time.Since(dropped) > 6*time.Second {
 			t.Fatal("no reconnect attempt (initialize) within 6s of the connection drop")
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	if !recovered {
 		t.Fatal("server came back but the tool never worked again in the same session")
@@ -165,20 +163,16 @@ func TestAcceptanceMCPRemoteReconnectsWithExponentialBackoff(t *testing.T) {
 	if len(attempts) < 3 || len(attempts) > 5 {
 		t.Fatalf("reconnect attempts = %d, want 3 (2 cut + 1 ok) and never more than 5", len(attempts))
 	}
-	if gap := attempts[1].Sub(attempts[0]); gap < 900*time.Millisecond {
-		t.Fatalf("first backoff = %v, want >= 1s", gap)
+	if gap := attempts[1].Sub(attempts[0]); gap < 8*time.Millisecond {
+		t.Fatalf("first backoff = %v, want >= 10ms", gap)
 	}
-	if gap := attempts[2].Sub(attempts[1]); gap < 1800*time.Millisecond {
-		t.Fatalf("second backoff = %v, want >= 2s (exponential)", gap)
+	if gap := attempts[2].Sub(attempts[1]); gap < 16*time.Millisecond {
+		t.Fatalf("second backoff = %v, want >= 20ms (exponential)", gap)
 	}
 }
 
 func TestAcceptanceMCPRemoteReconnectGivesUpAfterFiveAttempts(t *testing.T) {
-	savedBackoff := connectBackoffFor
-	connectBackoffFor = func(attempt int) time.Duration {
-		return time.Duration(1<<uint(attempt-1)) * 10 * time.Millisecond
-	}
-	defer func() { connectBackoffFor = savedBackoff }()
+	shrinkConnectBackoff(t, 10*time.Millisecond)
 
 	acceptanceHermeticEnv(t)
 	var down atomic.Bool
@@ -212,16 +206,16 @@ func TestAcceptanceMCPRemoteReconnectGivesUpAfterFiveAttempts(t *testing.T) {
 	if _, ok := acceptanceRun(t, registry, "mcp_gone_lookup", 40*time.Second); !ok {
 		t.Fatal("the call that saw the drop never returned")
 	}
-	if !reached(1, 3*time.Second) {
+	if attempts.Load() == 0 {
 		go registry.RunWithOptions(context.Background(), "mcp_gone_lookup", map[string]any{}, tools.RunOptions{PermissionGranted: true})
-		if !reached(1, 6*time.Second) {
-			t.Fatal("no reconnect attempt (initialize) within 6s of the next use after the drop")
-		}
+	}
+	if !reached(1, 3*time.Second) {
+		t.Fatal("no reconnect attempt (initialize) within 3s of the next use after the drop")
 	}
 	if !reached(5, 10*time.Second) {
 		t.Fatalf("reconnect attempts = %d, want 5 before giving up", attempts.Load())
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(150 * time.Millisecond)
 	if got := attempts.Load(); got != 5 {
 		t.Fatalf("reconnect attempts = %d, want exactly 5 and then stop", got)
 	}

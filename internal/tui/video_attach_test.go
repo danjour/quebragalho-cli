@@ -95,6 +95,7 @@ func attachVideoAndFinish(t *testing.T, m model, path string) model {
 	if !ok {
 		t.Fatalf("esperava videoFramesMsg, veio %T", msg)
 	}
+	next.transientNotice = transientNotice{}
 	updated, thumbCmd := next.Update(msg)
 	return settleThumbnails(t, updated.(model), thumbCmd)
 }

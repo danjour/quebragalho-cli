@@ -45,6 +45,15 @@ func acceptanceHermeticEnv(t *testing.T) string {
 	return root
 }
 
+func shrinkConnectBackoff(t *testing.T, base time.Duration) {
+	t.Helper()
+	saved := connectBackoffFor
+	connectBackoffFor = func(attempt int) time.Duration {
+		return base * time.Duration(1<<uint(attempt-1))
+	}
+	t.Cleanup(func() { connectBackoffFor = saved })
+}
+
 func acceptanceConfig(t *testing.T, servers string) config.MCPConfig {
 	t.Helper()
 	var cfg config.MCPConfig
