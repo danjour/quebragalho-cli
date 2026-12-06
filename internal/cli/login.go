@@ -81,12 +81,12 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return runLoginOAuth(parsed, stdout, stderr, deps)
 	}
 	key := strings.TrimSpace(parsed.apiKey)
-	keyLabel := "Quebra Galho"
+	keyPrompt := "Chave de API do Quebra Galho: "
 	if parsed.baseURL != "" {
-		keyLabel = parsed.name
+		keyPrompt = "Chave de API de " + parsed.name + ": "
 	}
 	if key == "" {
-		key, err = readLoginKeyPrompt(stdout, deps.stdin, keyLabel)
+		key, err = readLoginKeyPrompt(stdout, deps.stdin, keyPrompt)
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -387,7 +387,7 @@ func (a loginArgs) validateEndpoint() error {
 	u, err := neturl.Parse(a.baseURL)
 	switch {
 	case err != nil:
-		return execUsageError{"invalid --base-url: " + redaction.RedactString(err.Error(), redaction.Options{})}
+		return execUsageError{"invalid --base-url: not a valid URL (expected e.g. https://gateway.example.com/v1)"}
 	case u.User != nil:
 		return execUsageError{"--base-url must not embed credentials (user:password@); use --api-key or the prompt"}
 	case u.Hostname() == "":
@@ -403,12 +403,12 @@ func (a loginArgs) validateEndpoint() error {
 	}
 }
 
-func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, label string) (string, error) {
+func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, prompt string) (string, error) {
 	if stdin == nil {
 		return "", nil
 	}
 	if file, ok := stdin.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		if _, err := fmt.Fprintf(stdout, "Chave de API de %s: ", label); err != nil {
+		if _, err := fmt.Fprint(stdout, prompt); err != nil {
 			return "", err
 		}
 		hidden, err := term.ReadPassword(int(file.Fd()))
@@ -418,7 +418,7 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, label string) (string
 		}
 		return strings.TrimSpace(string(hidden)), nil
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API de %s: ", label); err != nil {
+	if _, err := fmt.Fprint(stdout, prompt); err != nil {
 		return "", err
 	}
 	line, err := bufio.NewReader(stdin).ReadString('\n')

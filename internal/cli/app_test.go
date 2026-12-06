@@ -361,8 +361,8 @@ func TestRunNoArgsFallsBackToQGProviderWhenNoneMarkedActive(t *testing.T) {
 	usable := config.ProviderProfile{
 		Name:         "qg",
 		CatalogID:    "qg",
-		ProviderKind: config.ProviderKindOpenAI,
-		BaseURL:      config.OpenAIBaseURL,
+		ProviderKind: config.ProviderKindOpenAICompatible,
+		BaseURL:      "https://api.quebragalho.dev/v1",
 		APIKey:       "sk-test",
 		Model:        "gpt-test",
 	}
@@ -784,8 +784,8 @@ func TestRunNoArgsLaunchesTUIWithResolvedProviderMetadata(t *testing.T) {
 				Provider: config.ProviderProfile{
 					Name:         "qg",
 					CatalogID:    "qg",
-					ProviderKind: config.ProviderKindOpenAI,
-					BaseURL:      config.OpenAIBaseURL,
+					ProviderKind: config.ProviderKindOpenAICompatible,
+					BaseURL:      "https://api.quebragalho.dev/v1",
 					APIKey:       "sk-test",
 					Model:        "gpt-test",
 				},

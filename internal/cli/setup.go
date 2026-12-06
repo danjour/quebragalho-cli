@@ -321,13 +321,9 @@ func setupUnavailableMessage() string {
 	return "interactive setup is not available: configure the provider with `qg setup qg` (see `qg setup --help`)"
 }
 
-func isQGProfile(p config.ProviderProfile) bool {
-	return providercatalog.NormalizeID(p.CatalogID) == providercatalog.QGID || providercatalog.NormalizeID(p.Name) == providercatalog.QGID
-}
-
 func qgCredentialProfile(resolved config.ResolvedConfig) (config.ProviderProfile, bool) {
 	for _, profile := range append([]config.ProviderProfile{resolved.Provider}, resolved.Providers...) {
-		if isQGProfile(profile) && !setupRequired(config.ResolvedConfig{Provider: profile}) {
+		if profile.IsQGProfile() && !setupRequired(config.ResolvedConfig{Provider: profile}) {
 			return profile, true
 		}
 	}

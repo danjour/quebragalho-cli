@@ -161,7 +161,7 @@ func TestCompletionTreeCoversAliasesNestingAndCommonFlags(t *testing.T) {
 	assertCandidates(t, byPath["mcp oauth"], "login", "logout", "status")
 	assertCandidates(t, byPath["auth"], "logout", "status", "refresh", "reset")
 	assertCandidates(t, byPath["auth reset"], "--confirm", "--json", "--help")
-	assertCandidates(t, byPath["login"], "--api-key", "--device", "--no-browser", "--help")
+	assertCandidates(t, byPath["login"], "--api-key", "--base-url", "--name", "--model", "--device", "--no-browser", "--help")
 	assertCandidates(t, byPath["logout"], "--json", "--help")
 	assertCandidates(t, byPath[""], "logout", "--no-browser")
 	assertCandidates(t, byPath["sandbox grants"], "list", "allow", "deny", "revoke", "clear")

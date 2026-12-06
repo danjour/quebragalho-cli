@@ -247,11 +247,23 @@ func (profile ProviderProfile) targetsQGGateway() bool {
 	if !ok || descriptor.ID != providercatalog.QGID {
 		return false
 	}
+	return profile.usesQGGatewayBaseURL()
+}
+
+func (profile ProviderProfile) IsQGProfile() bool {
+	if providercatalog.NormalizeID(profile.CatalogID) != providercatalog.QGID && providercatalog.NormalizeID(profile.Name) != providercatalog.QGID {
+		return false
+	}
+	return profile.usesQGGatewayBaseURL()
+}
+
+func (profile ProviderProfile) usesQGGatewayBaseURL() bool {
 	baseURL := strings.TrimSpace(profile.BaseURL)
 	if baseURL == "" {
 		return true
 	}
-	return SameBaseURL(baseURL, descriptor.DefaultBaseURL)
+	descriptor, ok := providercatalog.Get(providercatalog.QGID)
+	return ok && SameBaseURL(baseURL, descriptor.DefaultBaseURL)
 }
 
 func ApplyStoredAPIKey(profile ProviderProfile, store APIKeyGetter) ProviderProfile {

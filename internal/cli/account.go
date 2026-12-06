@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -55,11 +54,11 @@ func codeForQuiet(quiet bool, fallbackExit int, writtenExit int) int {
 
 func findQGProfile(resolved config.ResolvedConfig) (config.ProviderProfile, error) {
 	for _, profile := range resolved.Providers {
-		if profile.CatalogID == providercatalog.QGID || profile.Name == providercatalog.QGID {
+		if profile.IsQGProfile() {
 			return profile, nil
 		}
 	}
-	if resolved.Provider.CatalogID == providercatalog.QGID || resolved.Provider.Name == providercatalog.QGID {
+	if resolved.Provider.IsQGProfile() {
 		return resolved.Provider, nil
 	}
 	return config.ProviderProfile{}, fmt.Errorf("nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)")
