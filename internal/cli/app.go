@@ -655,11 +655,18 @@ func fillAppDeps(deps appDeps) appDeps {
 	baseNewProvider := deps.newProvider
 	userConfigPath := deps.userConfigPath
 	deps.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-		return baseNewProvider(applyStoredProviderKeyAt(profile, userConfigPath))
+		profile, err := applyOAuthToken(applyStoredProviderKeyAt(profile, userConfigPath), deps)
+		if err != nil {
+			return nil, err
+		}
+		return baseNewProvider(profile)
 	}
 	baseProbeProviderHealth := deps.probeProviderHealth
 	deps.probeProviderHealth = func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
 		options.Profile = applyStoredProviderKeyAt(options.Profile, userConfigPath)
+		if withToken, err := applyOAuthToken(options.Profile, deps); err == nil {
+			options.Profile = withToken
+		}
 		return baseProbeProviderHealth(ctx, options)
 	}
 	if deps.openBrowser == nil {

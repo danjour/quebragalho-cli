@@ -249,6 +249,7 @@ func parseSetupArgs(args []string) (setupOptions, bool, error) {
 }
 
 type setupSaveOptions struct {
+	keyless   bool
 	name      string
 	baseURL   string
 	apiKeyEnv string
@@ -268,6 +269,8 @@ func saveSetupProvider(deps appDeps, selection tui.SetupSelection, options setup
 	}
 	if apiKey := strings.TrimSpace(selection.APIKey); apiKey != "" {
 		profile.APIKey = apiKey
+		profile.APIKeyEnv = ""
+	} else if options.keyless {
 		profile.APIKeyEnv = ""
 	}
 	configPath, err := deps.userConfigPath()
