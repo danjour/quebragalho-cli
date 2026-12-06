@@ -113,7 +113,9 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   recusa usá-lo e pede novo login. Renova sozinho ao abrir o provedor (cada `qg exec`,
   abertura do TUI), sem variáveis de ambiente, mas não no meio de uma sessão longa.
   `qg logout` só mexe no perfil do Quebra Galho; `qg auth logout <perfil>` remove o login
-  OAuth.
+  OAuth. `qg providers remove <perfil>` também apaga o login, e `qg providers rename
+  <antigo> <novo>` leva o login para o nome novo (se já existir um login com esse nome,
+  ele é mantido e o qg avisa).
 
 ## No dia a dia
 

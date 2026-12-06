@@ -34,6 +34,17 @@ func TestOAuthLoggedInProvidersMatchesAuthManagerBackend(t *testing.T) {
 
 func TestOAuthLoggedInProvidersIsEmptyForAnInvalidBackend(t *testing.T) {
 	t.Setenv("QG_OAUTH_TOKENS_PATH", filepath.Join(t.TempDir(), "oauth-tokens.json"))
+	t.Setenv("QG_OAUTH_STORAGE", "file")
+	manager, err := newAuthManager(appDeps{})
+	if err != nil {
+		t.Fatalf("newAuthManager: %v", err)
+	}
+	if err := manager.Save("demo", oauth.Token{AccessToken: "at"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if !oauthLoggedInProviders()["demo"] {
+		t.Fatal("precondition: the saved login must be visible with a valid backend")
+	}
 	t.Setenv("QG_OAUTH_STORAGE", "bogus")
 	if logins := oauthLoggedInProviders(); len(logins) != 0 {
 		t.Fatalf("logins = %v, want none for an invalid QG_OAUTH_STORAGE", logins)
@@ -106,6 +117,22 @@ func TestAuthHelpDescribesEncryptedStorage(t *testing.T) {
 	}
 	flat := strings.Join(strings.Fields(auth.String()), " ")
 	for _, want := range []string{"criptografados em repouso por padrão", "QG_OAUTH_STORAGE=file grava em texto puro", "criptografado na próxima gravação", "QG_OAUTH_STORAGE=encrypted-file"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("auth help lacks %q", want)
+		}
+	}
+}
+
+func TestAuthHelpDoesNotClaimOAuthLoginIsGone(t *testing.T) {
+	var auth bytes.Buffer
+	if err := writeAuthHelp(&auth); err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(auth.String()), " ")
+	if strings.Contains(flat, "O login OAuth saiu") {
+		t.Error("auth help still says the OAuth login is gone")
+	}
+	for _, want := range []string{"`qg login --oauth <perfil> --base-url <url>`", "gerenciam esses logins"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("auth help lacks %q", want)
 		}

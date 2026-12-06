@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -44,6 +45,7 @@ func TestQGLogoutLeavesCustomEndpointOAuthLogin(t *testing.T) {
 }
 
 func TestAuthLogoutRemovesOAuthLoginAndBinding(t *testing.T) {
+	isolateCLIUserState(t)
 	deps, configPath := logoutEnv(t)
 	manager, err := newAuthManager(deps)
 	if err != nil {
@@ -186,5 +188,154 @@ func TestLoginHelpDescribesBindingAndRenewal(t *testing.T) {
 		if !strings.Contains(flat, want) {
 			t.Errorf("login help lacks %q", want)
 		}
+	}
+}
+
+func TestProvidersRemoveDeletesTheOAuthLogin(t *testing.T) {
+	for _, jsonOutput := range []bool{false, true} {
+		t.Run(map[bool]string{false: "text", true: "json"}[jsonOutput], func(t *testing.T) {
+			isolateCLIUserState(t)
+			deps, configPath := logoutEnv(t)
+			saveBoundLogin(t, deps, "corp", boundGW, "https://idp.example.com/token", time.Now().Add(time.Hour))
+			saveBoundLogin(t, deps, "other", "https://other.example.com/v1", "https://idp.example.com/token", time.Now().Add(time.Hour))
+
+			args := []string{"providers", "remove", "CORP"}
+			if jsonOutput {
+				args = append(args, "--json")
+			}
+			var stdout, stderr bytes.Buffer
+			if code := runWithDeps(args, &stdout, &stderr, deps); code != exitSuccess {
+				t.Fatalf("providers remove exit = %d: %s", code, stderr.String())
+			}
+			if jsonOutput {
+				var payload struct {
+					OAuthRemoved bool   `json:"oauthRemoved"`
+					OAuthError   string `json:"oauthError"`
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil || !payload.OAuthRemoved || payload.OAuthError != "" {
+					t.Fatalf("payload = %+v (%v), want oauthRemoved from %s", payload, err, stdout.String())
+				}
+			} else if !strings.Contains(stdout.String(), "Login OAuth apagado.") {
+				t.Fatalf("stdout = %q, want the OAuth removal reported", stdout.String())
+			}
+			if _, ok := storedOAuthToken(t, "corp"); ok || oauthLoggedInProviders()["corp"] {
+				t.Fatal("the OAuth login survived providers remove")
+			}
+			raw, _ := os.ReadFile(os.Getenv("QG_OAUTH_TOKENS_PATH"))
+			if bytes.Contains(raw, []byte("gw.example.com")) {
+				t.Fatalf("the token file still holds the removed login's binding: %s", raw)
+			}
+			if _, ok := storedOAuthToken(t, "other"); !ok {
+				t.Fatal("providers remove deleted another profile's login")
+			}
+			if cfg, _ := os.ReadFile(configPath); strings.Contains(string(cfg), `"corp"`) {
+				t.Fatalf("the corp profile is still in the config: %s", cfg)
+			}
+		})
+	}
+}
+
+func TestProvidersRemoveWarnsWhenTheOAuthStoreIsUnusable(t *testing.T) {
+	isolateCLIUserState(t)
+	deps, configPath := logoutEnv(t)
+	saveBoundLogin(t, deps, "corp", boundGW, "https://idp.example.com/token", time.Now().Add(time.Hour))
+	t.Setenv("QG_OAUTH_STORAGE", "bogus")
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"providers", "remove", "corp"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("providers remove exit = %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Provedor corp removido") || strings.Contains(stdout.String(), "Login OAuth apagado.") {
+		t.Fatalf("stdout = %q, want the profile removed and no claim about the login", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "aviso") || !strings.Contains(stderr.String(), "qg auth logout corp") {
+		t.Fatalf("stderr = %q, want a warning that names qg auth logout corp", stderr.String())
+	}
+	if cfg, _ := os.ReadFile(configPath); strings.Contains(string(cfg), `"corp"`) {
+		t.Fatalf("the corp profile is still in the config: %s", cfg)
+	}
+	t.Setenv("QG_OAUTH_STORAGE", "file")
+	if _, ok := storedOAuthToken(t, "corp"); !ok {
+		t.Fatal("the login should still be stored after the failed cleanup")
+	}
+}
+
+func TestProvidersRenameMovesTheOAuthLogin(t *testing.T) {
+	isolateCLIUserState(t)
+	deps, configPath := logoutEnv(t)
+	saveBoundLogin(t, deps, "corp", boundGW, "https://idp.example.com/token", time.Now().Add(time.Hour))
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"providers", "rename", "corp", "prod"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("providers rename exit = %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Login OAuth movido") || stderr.Len() != 0 {
+		t.Fatalf("stdout = %q stderr = %q, want the move reported without warnings", stdout.String(), stderr.String())
+	}
+	if _, ok := storedOAuthToken(t, "corp"); ok {
+		t.Fatal("the old login name survived the rename")
+	}
+	moved, ok := storedOAuthToken(t, "prod")
+	if !ok || moved.AccessToken != "at-live" || moved.Binding == nil || moved.Binding.BaseURL != boundGW {
+		t.Fatalf("moved login = (%+v, %v), want the same token and binding under prod", moved, ok)
+	}
+
+	resolved, err := config.Resolve(config.ResolveOptions{UserConfigPath: configPath, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	wrapped, capture := captureDeps(deps)
+	if _, err := wrapped.newProvider(resolved.Provider); err != nil {
+		t.Fatalf("newProvider: %v", err)
+	}
+	if resolved.Provider.Name != "prod" || len(capture.built) != 1 || capture.built[0].APIKey != "at-live" {
+		t.Fatalf("renamed profile %q built as %+v, want it to keep authenticating with the OAuth token", resolved.Provider.Name, capture.built)
+	}
+}
+
+func TestProvidersRenameKeepsTheLoginOnACaseOnlyRename(t *testing.T) {
+	isolateCLIUserState(t)
+	deps, _ := logoutEnv(t)
+	saveBoundLogin(t, deps, "corp", boundGW, "https://idp.example.com/token", time.Now().Add(time.Hour))
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"providers", "rename", "corp", "Corp"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("providers rename exit = %d: %s", code, stderr.String())
+	}
+	if stderr.Len() != 0 || strings.Contains(stdout.String(), "Login OAuth") {
+		t.Fatalf("stdout = %q stderr = %q, want a case-only rename to leave the login out of the report", stdout.String(), stderr.String())
+	}
+	if token, ok := storedOAuthToken(t, "corp"); !ok || token.AccessToken != "at-live" {
+		t.Fatalf("login after a case-only rename = (%+v, %v), want it untouched", token, ok)
+	}
+}
+
+func TestProvidersRenameNeverOverwritesAnExistingLogin(t *testing.T) {
+	isolateCLIUserState(t)
+	deps, _ := logoutEnv(t)
+	saveBoundLogin(t, deps, "corp", boundGW, "https://idp.example.com/token", time.Now().Add(time.Hour))
+	manager, err := newAuthManager(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Save("prod", oauth.Token{AccessToken: "at-prod"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"providers", "rename", "corp", "prod"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("providers rename exit = %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "aviso") || !strings.Contains(stderr.String(), "já existe um login OAuth chamado prod") {
+		t.Fatalf("stderr = %q, want a warning that the target login exists", stderr.String())
+	}
+	if strings.Contains(stdout.String(), "Login OAuth movido") {
+		t.Fatalf("stdout = %q claims a move that did not happen", stdout.String())
+	}
+	if token, ok := storedOAuthToken(t, "prod"); !ok || token.AccessToken != "at-prod" {
+		t.Fatalf("prod login = (%+v, %v), want it left alone", token, ok)
+	}
+	if token, ok := storedOAuthToken(t, "corp"); !ok || token.AccessToken != "at-live" {
+		t.Fatalf("corp login = (%+v, %v), want it kept under the old name", token, ok)
 	}
 }

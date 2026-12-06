@@ -355,10 +355,11 @@ Comandos:
                                                   e tokens MCP compartilhados
                                                   (repara stores corrompidos)
 
-O login OAuth saiu: rode `+"`qg login`"+` para salvar a chave — QG_API_KEY
-(ou QUEBRAGALHO_API_KEY) do ambiente também funciona; veja
-`+"`qg setup --help`"+`. Estes comandos mantêm os tokens gravados por versões
-anteriores.
+O login do Quebra Galho usa chave de API: rode `+"`qg login`"+` para salvá-la —
+QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente também funciona; veja
+`+"`qg setup --help`"+`. Para um endpoint próprio,
+`+"`qg login --oauth <perfil> --base-url <url>`"+` faz login OAuth. Estes comandos
+gerenciam esses logins e os tokens gravados por versões anteriores.
 
 Nota: `+"`qg auth status`"+` cobre só os stores de tokens OAuth. Não inclui
 a chave de API do provedor Quebra Galho (cofre de credenciais / QG_API_KEY); use

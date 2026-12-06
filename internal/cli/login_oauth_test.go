@@ -238,3 +238,55 @@ func TestApplyOAuthTokenExpiredWithFailedRefreshAsksForRelogin(t *testing.T) {
 		t.Fatalf("expired token leaked (key=%q, err=%v)", got.APIKey, err)
 	}
 }
+
+func TestLoginOAuthNoBrowserPrintsTheLinkWithoutOpeningIt(t *testing.T) {
+	oauthTestEnv(t)
+	deps, _ := loginTestDeps(t, strings.NewReader(""))
+	deps.validateEndpointKey = func(context.Context, string, string) error { return nil }
+	deps.openBrowser = func(context.Context, string) error {
+		t.Error("browser opened despite --no-browser")
+		return nil
+	}
+
+	var stdout, stderr syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- runWithDeps([]string{"login", "--oauth", "my-gw", "--base-url", "https://gw.example.com/v1", "--no-browser"}, &stdout, &stderr, deps)
+	}()
+
+	var authURL string
+	deadline := time.Now().Add(10 * time.Second)
+	for authURL == "" && time.Now().Before(deadline) {
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, "https://idp.example.com/authorize?") {
+				authURL = line
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if authURL == "" {
+		t.Fatalf("the authorization URL was never printed: stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+	parsed, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	resp, err := http.Get(query.Get("redirect_uri") + "?" + url.Values{"code": {"code-1"}, "state": {query.Get("state")}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	select {
+	case code := <-done:
+		if code != exitSuccess {
+			t.Fatalf("exit = %d, want %d: %s", code, exitSuccess, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("login did not finish after the callback")
+	}
+	if token, ok := storedOAuthToken(t, "my-gw"); !ok || token.AccessToken != "at-1" {
+		t.Fatalf("stored token = (%+v, %v), want the login to complete from the manual callback", token, ok)
+	}
+}

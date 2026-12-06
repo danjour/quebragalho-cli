@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -336,6 +337,9 @@ func TestOAuthTokenIsBoundToTheLoginURL(t *testing.T) {
 		{"query", "corp", boundGW + "?x=1", false},
 		{"empty url", "corp", "", false},
 		{"blank url", "corp", "   ", false},
+		{"terminal escape in the url", "corp", "https://\x1b[2Jevil.example/v1", false},
+		{"fake log line in the url", "corp", "https://a.example/v1\n[qg] fake line", false},
+		{"title sequence in the url", "corp", "https://a\x1b]0;pwned\x07.example", false},
 		{"kelvin sign host", "kcorp", "https://\u212Aw.example.com/v1", false},
 		{"ascii host for the kelvin login", "kcorp", "https://kw.example.com/v1", true},
 	}
@@ -347,6 +351,14 @@ func TestOAuthTokenIsBoundToTheLoginURL(t *testing.T) {
 			if !tc.allowed {
 				if err == nil || !strings.Contains(err.Error(), "o token não foi enviado") {
 					t.Fatalf("err = %v, want a mismatch error", err)
+				}
+				if !strings.Contains(err.Error(), "aponta para "+strconv.Quote(tc.baseURL)) {
+					t.Fatalf("err = %q, want the project URL quoted as %s", err, strconv.Quote(tc.baseURL))
+				}
+				for _, r := range err.Error() {
+					if r < 0x20 || r == 0x7f {
+						t.Fatalf("err = %q carries the control character %q from the project URL", err, r)
+					}
 				}
 				if len(capture.built) != before {
 					t.Fatal("a provider was built for a mismatched URL")
