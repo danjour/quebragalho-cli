@@ -328,6 +328,30 @@ func BenchmarkLargeSessionLiveTurn(b *testing.B) {
 	}
 }
 
+func BenchmarkLargeSessionResumeRebuild(b *testing.B) {
+	for _, turns := range []int{200, 800} {
+		events := largeSessionEvents(turns)
+		b.Run(fmt.Sprintf("turns=%d", turns), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				m := newModel(context.Background(), Options{Cwd: "/work/qg"})
+				m.altScreen = true
+				next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+				m = next.(model)
+				rows := initialTranscript()
+				rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
+				m.transcript = rows
+				m.resetFlushFrontier("")
+				m, _ = m.settleTranscript()
+				_ = m.View()
+			}
+		})
+	}
+}
+
+// BenchmarkLargeSessionEvents reports the cost of one user event on a resumed
+// session of growing size. Each op is one Update plus the View Bubble Tea draws
+// after it. The cost must stay flat as the session grows.
 func BenchmarkLargeSessionEvents(b *testing.B) {
 	for _, turns := range []int{50, 200, 800} {
 		base := largeSessionModel(b, turns)
