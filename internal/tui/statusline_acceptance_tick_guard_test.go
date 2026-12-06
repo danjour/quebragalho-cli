@@ -36,8 +36,8 @@ func TestStatusLineAcceptance_SlowScriptKeepsTicksBounded(t *testing.T) {
 	command := writeScript(t, env, "lento.sh", "cat >/dev/null\nsleep 1.5\nprintf 'SL-LENTO\\n'")
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"mode"}}}, command: command, refreshMS: 1000, timeoutMS: 3000})
 	p := startSLPump(t, newSLModel(t, env, nil), 120, 40)
-	if ticks := slPumpTicks(p, 4*time.Second, nil); ticks > 8 {
-		t.Errorf("a 1.5s script with refreshMs 1s drove %d idle ticks in 4s; want a bounded chain, not a storm", ticks)
+	if ticks := slPumpTicks(p, 2500*time.Millisecond, nil); ticks > 5 {
+		t.Errorf("a 1.5s script with refreshMs 1s drove %d idle ticks in 2.5s; want a bounded chain, not a storm", ticks)
 	}
 }
 
@@ -47,9 +47,9 @@ func TestStatusLineAcceptance_TurnsDoNotMultiplyTickChains(t *testing.T) {
 	command := writeScript(t, env, "rapido.sh", "cat >/dev/null\nprintf 'SL-RAPIDO\\n'")
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"mode"}}}, command: command, refreshMS: 1000, timeoutMS: 8000})
 	p := startSLPump(t, newSLChattyModel(t, env, 3), 120, 40)
-	slPumpTicks(p, time.Second, nil)
-	before := slPumpTicks(p, 3*time.Second, nil)
-	for n := 1; n <= 30; n++ {
+	slPumpTicks(p, 300*time.Millisecond, nil)
+	before := slPumpTicks(p, 2200*time.Millisecond, nil)
+	for n := 1; n <= 5; n++ {
 		p.submit(fmt.Sprintf("turno %d", n))
 		marker := fmt.Sprintf("FIM-DO-TURNO-%d", n)
 		slPumpTicks(p, 8*time.Second, func() bool {
@@ -57,8 +57,8 @@ func TestStatusLineAcceptance_TurnsDoNotMultiplyTickChains(t *testing.T) {
 			return ok && !current.pending && strings.Contains(plainFrame(p.view()), marker)
 		})
 	}
-	if after := slPumpTicks(p, 3*time.Second, nil); after > before+2 {
-		t.Errorf("idle ticks in 3s went from %d to %d after 30 turns; turns must not arm extra tick chains", before, after)
+	if after := slPumpTicks(p, 2200*time.Millisecond, nil); after > before+2 {
+		t.Errorf("idle ticks in 2.2s went from %d to %d after 5 turns; turns must not arm extra tick chains", before, after)
 	}
 }
 

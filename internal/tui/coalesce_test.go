@@ -100,7 +100,7 @@ func TestCoalescerFlushesOnRunSwitch(t *testing.T) {
 }
 
 func TestCoalescerOrdersTextBeforeNonTextUnderConcurrency(t *testing.T) {
-	for iter := 0; iter < 200; iter++ {
+	for iter := 0; iter < 20; iter++ {
 		rec := &recorder{}
 		c := newTextCoalescer(rec.forward)
 

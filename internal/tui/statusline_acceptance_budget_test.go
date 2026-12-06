@@ -222,7 +222,9 @@ printf 'SL-USED-%s\n' "$u"`)
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runs.pumpFor(p, 1500*time.Millisecond)
+	if !runs.pumpUntil(p, 2, 2*time.Second) {
+		t.Fatalf("turn 1 landed during a run: the follow-up never started (runs %q)", runs.vals)
+	}
 	if len(runs.vals) != 2 {
 		t.Fatalf("turn 1 landed during a run: want the startup run plus exactly one follow-up, got %d runs %q", len(runs.vals), runs.vals)
 	}
@@ -234,7 +236,9 @@ printf 'SL-USED-%s\n' "$u"`)
 	}
 
 	slSubmitTurn(t, p, runs, 2)
-	runs.pumpFor(p, 1500*time.Millisecond)
+	if !runs.pumpUntil(p, 3, 2*time.Second) {
+		t.Fatalf("turn 2 landed with no run in flight: the follow-up never started (runs %q)", runs.vals)
+	}
 	if len(runs.vals) != 3 {
 		t.Fatalf("turn 2 landed with no run in flight: want exactly one more run, got %d runs %q", len(runs.vals), runs.vals)
 	}
@@ -322,7 +326,13 @@ func TestStatusLineAcceptance_DefaultStatusLineSpawnsNoProcess(t *testing.T) {
 			}
 			p := startSLPump(t, newSLChattyModel(t, env, 5), 120, 40)
 			slSubmitTurn(t, p, nil, 1)
-			p.runFor(2500 * time.Millisecond)
+			if configured {
+				if !waitForFile(p, spawned, 2*time.Second) {
+					t.Fatal("control: the shim saw no statusline run, so it cannot see a spawn")
+				}
+			} else {
+				p.runFor(1200 * time.Millisecond)
+			}
 			n := len(fileLines(spawned))
 			if configured && n == 0 {
 				t.Fatal("control: the shim saw no statusline run, so it cannot see a spawn")

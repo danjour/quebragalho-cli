@@ -55,6 +55,7 @@ func TestConnectBackoffSchedule(t *testing.T) {
 }
 
 func TestConnectWithRetrySucceedsAfterTransient(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	attempts := 0
 	factory := func(context.Context, Server) (ToolClient, error) {
 		attempts++

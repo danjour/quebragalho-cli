@@ -215,8 +215,9 @@ func TestAcceptanceMCPBackgroundConnectCompletingAfterAManualReconnectIsDropped(
 }
 
 func TestAcceptanceMCPConnectSucceedingAfterTheBoundIsDiscarded(t *testing.T) {
+	shrinkConnectBackoff(t, 5*time.Millisecond)
 	acceptanceHermeticEnv(t)
-	t.Setenv("MCP_TIMEOUT", "1500")
+	t.Setenv("MCP_TIMEOUT", "300")
 	var calls atomic.Int32
 	late := &labeledClient{label: "late"}
 	fresh := &labeledClient{label: "fresh"}
