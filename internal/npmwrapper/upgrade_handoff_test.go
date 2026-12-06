@@ -83,6 +83,9 @@ func TestWrapperUpgradeJSONFlowEmitsSingleJSON(t *testing.T) {
 	if strings.Contains(trimmed, "\n") {
 		t.Fatalf("stdout must hold a single JSON document, got %q", stdout)
 	}
+	if !strings.Contains(stderr, "[qg] Instalando a versão 9.9.99 pelo npm...") {
+		t.Fatalf("stderr = %q, want the npm install start notice", stderr)
+	}
 	if !strings.Contains(stderr, "npm noise that must not pollute stdout") {
 		t.Fatalf("stderr = %q, want npm output redirected to stderr", stderr)
 	}
@@ -158,5 +161,123 @@ func TestWrapperUpgradeFailureNamesManualCommand(t *testing.T) {
 	want := "npm install -g --prefix \"" + canonical + "\" @quebragalho/cli@9.9.99"
 	if got != want {
 		t.Fatalf("manual command = %q, want exactly %q", got, want)
+	}
+}
+
+func TestWrapperUpgradeFailureExplainsVersionStillPropagating(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("handoff fixtures are POSIX shell scripts; Windows is covered by E2E VMs")
+	}
+	for _, test := range []struct {
+		name       string
+		npmFailure string
+		want       []string
+		notWant    []string
+	}{
+		{
+			name: "ETARGET means the release is still propagating",
+			npmFailure: "npm error code ETARGET\n" +
+				"npm error notarget No matching version found for @quebragalho/cli@9.9.99.\n" +
+				"npm error notarget In most cases, you or one of your dependencies are requesting\n" +
+				"npm error notarget a package version that doesn't exist.\n",
+			want: []string{
+				"A versão 9.9.99 acabou de sair e ainda está sendo liberada no npm",
+				"Tente atualizar de novo em alguns minutos",
+				"abrindo a versão atual",
+			},
+			notWant: []string{
+				"Não foi possível instalar a versão 9.9.99 via npm",
+				"Para atualizar à mão",
+				"npm error code ETARGET",
+			},
+		},
+		{
+			name: "404 means the release is still propagating",
+			npmFailure: "npm error code E404\n" +
+				"npm error 404 Not Found - GET https://registry.npmjs.org/@quebragalho%2fcli\n",
+			want: []string{
+				"A versão 9.9.99 acabou de sair e ainda está sendo liberada no npm",
+				"Tente atualizar de novo em alguns minutos",
+			},
+			notWant: []string{
+				"Não foi possível instalar a versão 9.9.99 via npm",
+				"npm error code E404",
+			},
+		},
+		{
+			name:       "other npm failures keep the existing manual guidance",
+			npmFailure: "npm error code EIO\nnpm error network failure while writing\n",
+			want: []string{
+				"npm error code EIO",
+				"Não foi possível instalar a versão 9.9.99 via npm",
+				"Para atualizar à mão",
+			},
+			notWant: []string{
+				"acabou de sair e ainda está sendo liberada",
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prefix := t.TempDir()
+			packageRoot := filepath.Join(prefix, "lib", "node_modules", "@quebragalho", "cli")
+			binDir := filepath.Join(packageRoot, "bin")
+			if err := os.MkdirAll(binDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			bytes, err := os.ReadFile(filepath.Join(repoRoot(t), "bin", "qg.js"))
+			if err != nil {
+				t.Fatalf("ReadFile wrapper: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(packageRoot, "package.json"), realWrapperManifest(t), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wrapperPath := filepath.Join(binDir, "qg.js")
+			if err := os.WriteFile(wrapperPath, bytes, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			binLog := filepath.Join(prefix, "qg-runs.log")
+			binary := filepath.Join(packageRoot, "qg")
+			script := "#!/bin/sh\n" +
+				"echo \"$@\" >> " + shellQuote(binLog) + "\n" +
+				"if [ -z \"$QG_UPDATE_JUST_INSTALLED\" ]; then\n" +
+				"  printf '{\"version\":\"9.9.99\"}' > \"$QG_NPM_UPDATE_HANDOFF\"\n" +
+				"fi\n" +
+				"exit 0\n"
+			if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			npmShim := "#!/bin/sh\n" +
+				"printf '%s' " + shellQuote(test.npmFailure) + " >&2\n" +
+				"exit 1\n"
+			shimDir := filepath.Join(prefix, "shims")
+			if err := os.MkdirAll(shimDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(shimDir, "npm"), []byte(npmShim), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			_, stderr, exitCode := runWrapperFixtureWithEnv(t, wrapperPath, nil, "upgrade")
+			if exitCode != wrapperExitSuccess {
+				t.Fatalf("exit = %d, want 0 (reopen the current version); stderr=%q", exitCode, stderr)
+			}
+			if !strings.Contains(stderr, "[qg] Instalando a versão 9.9.99 pelo npm...") {
+				t.Fatalf("stderr = %q, want the npm install start notice", stderr)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(stderr, want) {
+					t.Fatalf("stderr = %q, want it to contain %q", stderr, want)
+				}
+			}
+			for _, unwanted := range test.notWant {
+				if strings.Contains(stderr, unwanted) {
+					t.Fatalf("stderr = %q, must not contain %q", stderr, unwanted)
+				}
+			}
+			if got := len(readLines(t, binLog)); got != 2 {
+				t.Fatalf("native binary runs = %d, want 2 (install attempt, then current version reopened)", got)
+			}
+		})
 	}
 }

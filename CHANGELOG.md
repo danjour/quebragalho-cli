@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Correções
+
+- Atualizar logo depois de uma versão nova sair não mostra mais erro do npm quando o pacote ainda está sendo liberado; o qg explica para tentar de novo em alguns minutos e abre a versão atual. A publicação também espera os pacotes de plataforma e o pacote principal ficarem disponíveis antes de terminar.
+
 ## 0.0.24 — 2026-12-06
 
 ### Novidades
