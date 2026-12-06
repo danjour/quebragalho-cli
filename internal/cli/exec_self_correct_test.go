@@ -2,8 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 )
 
 func TestParseExecSelfCorrectFlag(t *testing.T) {
@@ -64,16 +69,55 @@ func TestRunExecHelpDocumentsSelfCorrect(t *testing.T) {
 	}
 }
 
-func TestExecMegaBrainPresetActivatesVerification(t *testing.T) {
-	options, _, err := parseExecArgs([]string{"--mode", "mega-brain", "--model", "example", "--auto", "low", "--permission-mode", "ask", "prompt"})
-	if err != nil {
-		t.Fatal(err)
+func writePassingGoWorkspace(t *testing.T, root string) {
+	t.Helper()
+	files := map[string]string{
+		"go.mod":    "module example.com/passingworkspace\n\ngo 1.20\n",
+		"sample.go": "package sample\n",
+		"notes.txt": "changed\n",
 	}
-	if err := applyExecMode(&options); err != nil {
-		t.Fatal(err)
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
 	}
-	if !options.megaBrain || !options.selfCorrect || options.model != "example" || options.autonomy != "low" || options.permissionMode != "ask" {
-		t.Fatalf("unexpected Mega Brain options: %#v", options)
+}
+
+func TestExecMegaBrainPresetSurfacesPassedWorkspaceChecks(t *testing.T) {
+	root := t.TempDir()
+	writePassingGoWorkspace(t, root)
+
+	for _, tc := range []struct {
+		name         string
+		args         []string
+		wantEvidence bool
+	}{
+		{name: "mega-brain", args: []string{"--mode", "mega-brain", "prompt"}, wantEvidence: true},
+		{name: "self-correct without mega-brain", args: []string{"--self-correct", "prompt"}, wantEvidence: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options, _, err := parseExecArgs(tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := applyExecMode(&options); err != nil {
+				t.Fatal(err)
+			}
+			corrector, _, cleanup := newExecSelfCorrector(options, root)
+			t.Cleanup(cleanup)
+			if corrector == nil {
+				t.Fatal("newExecSelfCorrector returned nil")
+			}
+
+			feedback, outcome := corrector.AfterEdit(context.Background(), []string{"notes.txt"})
+			if outcome != agent.OutcomePassed {
+				t.Fatalf("AfterEdit outcome = %q, want %q; feedback=%q", outcome, agent.OutcomePassed, feedback)
+			}
+			containsEvidence := strings.HasPrefix(feedback, "Workspace checks passed")
+			if containsEvidence != tc.wantEvidence {
+				t.Fatalf("passed-check evidence present = %v, want %v; feedback=%q", containsEvidence, tc.wantEvidence, feedback)
+			}
+		})
 	}
 }
 

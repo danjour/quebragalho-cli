@@ -128,11 +128,12 @@ this behavior. Timeouts and other agent errors can still block scoring.
 Native `tool_call` events also satisfy `tool:<name>` trace requirements.
 For edit tasks with traces, pass `--permission-mode member` and
 `--output-format stream-json` to the agent command.
-The experimental `/mega-brain` mode enables the project checks after edits and
-reports successful checks in the next agent turn. The agent can reuse them when
-they cover the requested behavior and run a focused check when needed. In the
-TUI, `/mega-brain status` shows the state and `/mega-brain off` disables the mode
-for the current QG process. For headless runs, use `qg exec --mode mega-brain`.
+The experimental `/mega-brain` mode runs the project checks after each edit and
+reports successful checks in the next agent turn as supporting evidence. They do
+not replace the final acceptance verification: the agent still has to confirm the
+requested behavior before completion. In the TUI, `/mega-brain status` shows the
+state and `/mega-brain off` disables the mode for the current QG process. For
+headless runs, use `qg exec --mode mega-brain`.
 The coding-agent experiment used medium autonomy and member permissions in all
 arms. Set those with `--auto medium` and `--permission-mode member` on the agent
 command to reproduce that setup.

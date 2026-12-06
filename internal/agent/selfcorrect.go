@@ -77,7 +77,7 @@ func (sc *SelfCorrector) AfterEdit(ctx context.Context, changedFiles []string) (
 				checks = append(checks, result.Name)
 			}
 			return "Workspace checks passed: " + strings.Join(checks, ", ") +
-				". Run a focused check only if these do not demonstrate the requested behavior.", OutcomePassed
+				". These are supporting evidence, not proof that the task is done.", OutcomePassed
 		}
 		return "", OutcomePassed
 	}

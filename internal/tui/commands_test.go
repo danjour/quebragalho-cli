@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	internalmcp "github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -100,23 +102,105 @@ func TestMCPCommandMetadataAndAutocomplete(t *testing.T) {
 	}
 }
 
-func TestMegaBrainCommandIsOptIn(t *testing.T) {
-	m := newModel(t.Context(), Options{PermissionMode: agent.PermissionModeAsk})
-	m.selfCorrectTests = true
-	for _, step := range []struct {
-		input string
-		want  bool
-	}{
-		{"/mega-brain status", false},
-		{"/mega-brain", true},
-		{"/mega-brain status", true},
-		{"/mega-brain off", false},
-	} {
-		updated, cmd := m.dispatchCommand(parseCommand(step.input))
-		m = updated.(model)
-		if cmd != nil || m.megaBrain != step.want || !m.selfCorrectTests || m.permissionMode != agent.PermissionModeAsk {
-			t.Fatalf("%s set mega-brain=%v, self-correct=%v, permissions=%s", step.input, m.megaBrain, m.selfCorrectTests, m.permissionMode)
+func writePassingGoWorkspace(t *testing.T, root string) {
+	t.Helper()
+	files := map[string]string{
+		"go.mod":    "module example.com/passingworkspace\n\ngo 1.20\n",
+		"sample.go": "package sample\n",
+		"notes.txt": "changed\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
 		}
+	}
+}
+
+func TestMegaBrainCommandWiresPassedWorkspaceChecksAsEvidence(t *testing.T) {
+	root := t.TempDir()
+	writePassingGoWorkspace(t, root)
+
+	for _, tc := range []struct {
+		name         string
+		commands     []string
+		wantEvidence bool
+	}{
+		{name: "mega-brain on", commands: []string{"/mega-brain"}, wantEvidence: true},
+		{name: "mega-brain off", commands: []string{"/mega-brain", "/mega-brain off"}, wantEvidence: false},
+		{name: "selfcorrect tests without mega-brain", commands: []string{"/selfcorrect on"}, wantEvidence: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &fakeProvider{events: []qgruntime.StreamEvent{
+				{Type: qgruntime.StreamEventText, Content: "ok"},
+				{Type: qgruntime.StreamEventDone},
+			}}
+			m := newModel(context.Background(), Options{
+				Cwd:            root,
+				ProviderName:   "openai",
+				ModelName:      "gpt-4.1",
+				Provider:       provider,
+				Registry:       tools.NewRegistry(),
+				SessionStore:   testSessionStore(t),
+				PermissionMode: agent.PermissionModeAsk,
+			})
+			for _, input := range tc.commands {
+				updated, cmd := m.dispatchCommand(parseCommand(input))
+				m = updated.(model)
+				if cmd != nil {
+					t.Fatalf("%s returned an unexpected command", input)
+				}
+			}
+
+			var captured agent.Options
+			m.captureRunOptions = func(options agent.Options) { captured = options }
+			m.input.SetValue("implement the change")
+			updated, cmd := m.Update(testKey(tea.KeyEnter))
+			if !updated.(model).pending {
+				t.Fatal("Enter should launch the agent run")
+			}
+			_ = execCmd(cmd)
+			if captured.SelfCorrect == nil {
+				t.Fatal("agent run did not receive a self-corrector")
+			}
+
+			feedback, outcome := captured.SelfCorrect.AfterEdit(context.Background(), []string{"notes.txt"})
+			if outcome != agent.OutcomePassed {
+				t.Fatalf("AfterEdit outcome = %q, want %q; feedback=%q", outcome, agent.OutcomePassed, feedback)
+			}
+			containsEvidence := strings.HasPrefix(feedback, "Workspace checks passed")
+			if containsEvidence != tc.wantEvidence {
+				t.Fatalf("passed-check evidence present = %v, want %v; feedback=%q", containsEvidence, tc.wantEvidence, feedback)
+			}
+		})
+	}
+}
+
+func TestSelfCorrectOffNoticeStaysTruthfulWithMegaBrain(t *testing.T) {
+	m := newModel(t.Context(), Options{PermissionMode: agent.PermissionModeAsk})
+	m.megaBrain = true
+	m.selfCorrectTests = true
+
+	updated, cmd := m.dispatchCommand(parseCommand("/selfcorrect off"))
+	if cmd != nil {
+		t.Fatal("/selfcorrect off returned an unexpected command")
+	}
+	next := updated.(model)
+	want := "Autocorreção desligada; os testes seguem rodando enquanto o Mega Brain estiver ativo"
+	if next.transientNotice.text != want {
+		t.Fatalf("transient notice = %q, want %q", next.transientNotice.text, want)
+	}
+}
+
+func TestSelfCorrectStatusHintStaysTruthfulWithMegaBrain(t *testing.T) {
+	m := newModel(t.Context(), Options{PermissionMode: agent.PermissionModeAsk})
+	m.megaBrain = true
+
+	text := m.selfCorrectText()
+	if strings.Contains(text, "returns to LSP-only") {
+		t.Fatalf("Mega Brain hint still claims off returns to LSP-only: %q", text)
+	}
+	if !strings.Contains(text, "Mega Brain keeps project tests running while active") {
+		t.Fatalf("Mega Brain hint does not explain that tests keep running: %q", text)
 	}
 }
 

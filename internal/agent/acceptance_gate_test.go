@@ -156,7 +156,7 @@ func TestAcceptanceGroundedCompletionSucceeds(t *testing.T) {
 	}
 }
 
-func TestAcceptanceGroundedInPassedWorkspaceChecksUsesExistingTurn(t *testing.T) {
+func TestAcceptanceGroundedCompletionStillRunsAfterPassedWorkspaceChecks(t *testing.T) {
 	registry := tools.NewRegistry()
 	root := t.TempDir()
 	registry.Register(tools.NewScopedWriteFileTool(root, nil))
@@ -168,6 +168,7 @@ func TestAcceptanceGroundedInPassedWorkspaceChecksUsesExistingTurn(t *testing.T)
 			{Type: qgruntime.StreamEventDone},
 		},
 		textTurn("Implemented. Go tests passed."),
+		textTurn("PASS. The implementation satisfies the requested behavior."),
 	}}
 	verifier := &fakeVerifier{reports: []verify.Report{{OK: true, Results: []verify.Result{{Name: "Go tests", Status: verify.StatusPass}}}}}
 	corrector := NewSelfCorrector(root, nil, verifier, SelfCorrectConfig{
@@ -183,11 +184,14 @@ func TestAcceptanceGroundedInPassedWorkspaceChecksUsesExistingTurn(t *testing.T)
 	if err != nil || result.Incomplete {
 		t.Fatalf("Run = %#v, %v", result, err)
 	}
-	if len(provider.requests) != 2 || verifier.calls != 1 {
-		t.Fatalf("got %d model requests and %d verification runs, want 2 and 1", len(provider.requests), verifier.calls)
+	if len(provider.requests) != 3 || verifier.calls != 1 {
+		t.Fatalf("got %d model requests and %d verification runs, want 3 and 1", len(provider.requests), verifier.calls)
 	}
-	if !someRequestContains(provider.requests[1:], "Workspace checks passed: Go tests.") || someRequestContains(provider.requests, acceptanceNudgeMarker) {
-		t.Fatal("the next planned turn should receive the passed checks and replace the extra verification request")
+	if !someRequestContains(provider.requests[1:2], "Workspace checks passed: Go tests. These are supporting evidence, not proof that the task is done.") {
+		t.Fatal("the next planned turn should receive the passed checks as supporting evidence")
+	}
+	if !someRequestContains(provider.requests[2:], acceptanceNudgeMarker) {
+		t.Fatal("passed workspace checks must not replace the final acceptance verification")
 	}
 }
 
