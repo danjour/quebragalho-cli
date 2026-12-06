@@ -256,6 +256,8 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	if args == "" {
 		return m, m.resumeText()
 	}
+	keepModel := m.resumeKeepsFlagModel
+	m.resumeKeepsFlagModel = false
 	if m.compactInFlight {
 		return m, "Sessões\nCompactação em andamento. Retome a sessão quando ela terminar."
 	}
@@ -335,7 +337,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		goalMatch := snap.GoalKey == goalKeyForSession(*session)
 		switch sessions.DecideResumeVerdict(snap, nil, fresh, goalMatch) {
 		case sessions.ContExact:
-			m = m.loadExactSnapshot(session, snap, &resumeWarnings)
+			m = m.loadExactSnapshot(session, snap, keepModel, &resumeWarnings)
 		default:
 			m = m.setReconstructedContinuation(events, "A conversa mudou desde o último salvamento; retomada com o histórico salvo.")
 		}
@@ -388,11 +390,14 @@ func snapForBackfill(c turnContinuation) *sessions.ContinuationSnapshot {
 	}
 }
 
-func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.ContinuationSnapshot, resumeWarnings *[]string) model {
+func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.ContinuationSnapshot, keepModel bool, resumeWarnings *[]string) model {
 	m.continuation = turnContinuation{}
 	m.resumedExact = false
 	effectiveModel := m.modelName
-	if recorded := strings.TrimSpace(snap.Provider); recorded != "" && !strings.EqualFold(recorded, strings.TrimSpace(m.providerName)) {
+	if recorded := strings.TrimSpace(snap.ModelID); keepModel && recorded != "" && !strings.EqualFold(recorded, effectiveModel) {
+		*resumeWarnings = append(*resumeWarnings, fmt.Sprintf("sessão retomada no modelo %s (de --model), em vez do modelo gravado %s", effectiveModel, recorded))
+	}
+	if recorded := strings.TrimSpace(snap.Provider); !keepModel && recorded != "" && !strings.EqualFold(recorded, strings.TrimSpace(m.providerName)) {
 		restored, warn, ok := m.restoreSnapshotProvider(recorded)
 		if !ok {
 			*resumeWarnings = append(*resumeWarnings, warn)
@@ -401,7 +406,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 			effectiveModel = m.modelName
 		}
 	}
-	if target := strings.TrimSpace(snap.ModelID); target != "" && !strings.EqualFold(target, effectiveModel) {
+	if target := strings.TrimSpace(snap.ModelID); !keepModel && target != "" && !strings.EqualFold(target, effectiveModel) {
 		restored, warn, ok := m.restoreSnapshotModel(target)
 		if !ok {
 			*resumeWarnings = append(*resumeWarnings, warn)
@@ -423,6 +428,9 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 		}
 	}
 	filtered := sessions.FilterContinuationForModel(sessions.RepairOrphanToolCalls(snap.Messages), snap.ModelID, effectiveModel)
+	if recorded := strings.TrimSpace(snap.Provider); recorded != "" && recorded != strings.TrimSpace(m.providerName) {
+		filtered = sessions.FilterContinuationForProviderSwitch(filtered)
+	}
 	if m.hasPostCompactTokens {
 		m.postCompactTokens = compactedContextTokens(filtered, m.sessionEvents, m.postCompactTokens)
 	}
@@ -842,10 +850,13 @@ func eventsHaveResumableContent(events []sessions.Event) bool {
 }
 
 func (m model) openSessionPicker() (model, bool) {
+	keepsFlagModel := m.resumeKeepsFlagModel
+	m.resumeKeepsFlagModel = false
 	picker := m.newSessionPicker()
 	if picker == nil {
 		return m, false
 	}
+	picker.keepsFlagModel = keepsFlagModel
 	m.picker = picker
 	return m, true
 }

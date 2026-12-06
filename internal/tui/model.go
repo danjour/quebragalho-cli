@@ -94,6 +94,7 @@ type model struct {
 	lspManager                      *lsp.Manager
 	sessionStore                    *sessions.Store
 	sessionLock                     *sessions.SessionLock
+	resumeKeepsFlagModel            bool
 	peerService                     *peermsg.Service
 	peerInbox                       []peermsg.InboundMessage
 	peerApprovalQueue               []peermsg.InboundMessage
@@ -889,6 +890,7 @@ func newModel(ctx context.Context, options Options) model {
 		gitBranch:                   gitBranch(cwd),
 		providerName:                options.ProviderName,
 		modelName:                   options.ModelName,
+		resumeKeepsFlagModel:        options.ResumeKeepsFlagModel,
 		modelCatalog:                modelCatalog,
 		providerProfile:             options.ProviderProfile,
 		favoriteModels:              favoriteModelSet(options.FavoriteModels),
@@ -4112,6 +4114,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	case pickerSession:
 		text := ""
+		m.resumeKeepsFlagModel = picker.keepsFlagModel
 		m, text = m.handleResumeCommand(item.Value)
 		if text != "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
