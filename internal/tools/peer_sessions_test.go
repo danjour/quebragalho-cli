@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 )
@@ -36,6 +37,10 @@ func (service *fakePeerSessionService) SendWithOptions(_ context.Context, to, su
 	service.body = body
 	service.inReplyTo = options.InReplyTo
 	return service.result, service.err
+}
+
+func (service *fakePeerSessionService) Ask(context.Context, string, string, string, time.Duration) (peermsg.AskResult, error) {
+	return peermsg.AskResult{}, service.err
 }
 
 func TestListSessionsToolFormatsAddressWithoutTransportDetails(t *testing.T) {
@@ -113,8 +118,8 @@ func TestSendMessageToolTreatsEmptyInReplyToAsAbsent(t *testing.T) {
 func TestPeerReplyToolIsEagerOnlyForPeerAwareTurns(t *testing.T) {
 	service := &fakePeerSessionService{}
 	ordinary := NewPeerSessionTools(service)
-	if len(ordinary) != 2 || !IsDeferred(ordinary[1]) {
-		t.Fatalf("ordinary send_message should remain deferred: %#v", ordinary)
+	if len(ordinary) != 3 || !IsDeferred(ordinary[1]) || !IsDeferred(ordinary[2]) {
+		t.Fatalf("ordinary peer tools should remain deferred: %#v", ordinary)
 	}
 	reply := NewPeerReplyTool(service)
 	if reply == nil || IsDeferred(reply) || reply.Name() != "send_message" {

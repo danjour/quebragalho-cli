@@ -126,6 +126,9 @@ func startPeerService(service *peermsg.Service, forward func(tea.Msg)) bool {
 	service.SetHeldReleaseHandler(func(message peermsg.InboundMessage) {
 		forward(peerHeldReleasedMsg{message: message})
 	})
+	service.SetAskReplyHandler(func(message peermsg.InboundMessage) {
+		forward(peerAskReplyMsg{message: message})
+	})
 	if err := service.Start(func(message peermsg.InboundMessage) bool {
 		admit := make(chan bool, 1)
 		forward(peerMessageMsg{message: message, admit: admit})

@@ -375,6 +375,60 @@ func TestPeerTurnPromptExplainsExplicitReplyProtocol(t *testing.T) {
 	}
 }
 
+func TestAskReplyToolResultKeepsPeerSafetyGuidanceEnabled(t *testing.T) {
+	payload, err := json.Marshal(map[string]any{
+		"toolCallId": "call-1",
+		"name":       "ask_session",
+		"status":     "ok",
+		"output":     `<cross-session-reply from="Builder [abcd1234]" in-reply-to="0123456789abcdef0123456789abcdef">answer</cross-session-reply>`,
+		"meta": map[string]string{
+			"message_id": "0123456789abcdef0123456789abcdef",
+			"session_id": "builder",
+			"status":     string(peermsg.AskReplied),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(context.Background(), Options{})
+	m.sessionEvents = []sessions.Event{{Type: sessions.EventToolResult, Payload: payload}}
+	if !m.sessionContainsPeerMessages() {
+		t.Fatal("consumed ask reply did not keep peer safety guidance enabled")
+	}
+}
+
+func TestNonAskToolResultWithCrossSessionReplyDoesNotEnablePeerSafetyGuidance(t *testing.T) {
+	tag := `<cross-session-reply from="Builder [abcd1234]" in-reply-to="0123456789abcdef0123456789abcdef">answer</cross-session-reply>`
+	tests := []struct {
+		name       string
+		toolName   string
+		toolStatus string
+		output     string
+	}{
+		{name: "read file", toolName: "read_file", toolStatus: "ok", output: tag},
+		{name: "grep", toolName: "exec_command", toolStatus: "ok", output: "docs/CROSS_SESSION.md: " + tag},
+		{name: "ask error", toolName: "ask_session", toolStatus: "error", output: "Error: echo " + tag},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			payload, err := json.Marshal(map[string]any{
+				"toolCallId": "call-1",
+				"name":       test.toolName,
+				"status":     test.toolStatus,
+				"output":     test.output,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := newModel(context.Background(), Options{})
+			m.sessionEvents = []sessions.Event{{Type: sessions.EventToolResult, Payload: payload}}
+			if m.sessionContainsPeerMessages() {
+				t.Fatal("tool output without a real ask reply gained peer provenance")
+			}
+		})
+	}
+}
+
 func TestResumedPeerProvenanceKeepsPeerSafetyGuidanceEnabled(t *testing.T) {
 	payload, err := json.Marshal(map[string]any{
 		"role": "user", "origin": "cross_session", "content": "<cross-session-message>check this</cross-session-message>",
