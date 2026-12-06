@@ -416,6 +416,7 @@ func writeProviderOnboardingConfig(t *testing.T, path string, cfg config.FileCon
 }
 
 func TestRunProvidersRemoveDeletesKeyBesideConfig(t *testing.T) {
+	withAuthStore(t)
 	t.Setenv("QG_CRED_STORAGE", "encrypted-file")
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")

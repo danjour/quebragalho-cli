@@ -40,7 +40,7 @@ var completionRoot = completionNode{
 		},
 		{names: []string{"daemon"}, children: leafNodes("start", "stop", "status", "run", "attach", "serve-remote", "link")},
 		{names: []string{"setup"}},
-		{names: []string{"login"}, flags: []string{"--api-key", "--base-url", "--name", "--model", "--device", "--no-browser", "-h", "--help"}},
+		{names: []string{"login"}, flags: []string{"--api-key", "--base-url", "--name", "--model", "--device", "--oauth", "--no-browser", "-h", "--help"}},
 		{names: []string{"logout"}, flags: []string{"--json", "-h", "--help"}},
 		{names: []string{"config"}},
 		{names: []string{"models"}, children: []completionNode{{names: []string{"list", "ls"}}}},

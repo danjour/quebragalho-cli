@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 )
 
 func TestTokenStoreRoundTrip(t *testing.T) {
@@ -344,6 +346,7 @@ func TestTokenStoreStatusReportsPresenceWithoutToken(t *testing.T) {
 }
 
 func TestTokenStoreMigratesLegacyFile(t *testing.T) {
+	t.Setenv("QG_OAUTH_STORAGE", "file")
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "mcp-oauth-tokens.json")
 	unified := filepath.Join(dir, "oauth-tokens.json")
@@ -466,4 +469,48 @@ func indexOf(haystack, needle string) int {
 		}
 	}
 	return -1
+}
+
+func TestTokenStoreEncryptsByDefaultAndKeepsProviderLogins(t *testing.T) {
+	t.Setenv("QG_OAUTH_STORAGE", "")
+	unified := filepath.Join(t.TempDir(), "oauth-tokens.json")
+	plaintext := `{"schemaVersion":1,"tokens":{"mcp:old":{"access_token":"mcp-old-at"},"provider:corp":{"access_token":"corp-at","refresh_token":"corp-rt"}}}`
+	if err := os.WriteFile(unified, []byte(plaintext), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewTokenStore(TokenStoreOptions{FilePath: unified, LegacyPath: filepath.Join(t.TempDir(), "absent.json")})
+	if err != nil {
+		t.Fatalf("NewTokenStore: %v", err)
+	}
+	if tok, ok, err := store.Load("old"); err != nil || !ok || tok.AccessToken != "mcp-old-at" {
+		t.Fatalf("plaintext mcp token = (%+v, %v, %v), want it readable under the new default", tok, ok, err)
+	}
+	if err := store.Save("new", StoredToken{AccessToken: "mcp-new-at"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(unified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"mcp-old-at", "mcp-new-at", "corp-at", "corp-rt"} {
+		if contains(string(raw), secret) {
+			t.Fatalf("the unified file still holds %q in plaintext", secret)
+		}
+	}
+	reopened, err := NewTokenStore(TokenStoreOptions{FilePath: unified, LegacyPath: filepath.Join(t.TempDir(), "absent.json")})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	for _, name := range []string{"old", "new"} {
+		if _, ok, err := reopened.Load(name); err != nil || !ok {
+			t.Fatalf("mcp token %q lost after sealing: ok=%v err=%v", name, ok, err)
+		}
+	}
+	providerStore, err := oauth.NewStore(oauth.StoreOptions{FilePath: unified})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok, ok, err := providerStore.Load(oauth.ProviderKey("corp")); err != nil || !ok || tok.RefreshToken != "corp-rt" {
+		t.Fatalf("provider login lost after sealing: (%+v, %v, %v)", tok, ok, err)
+	}
 }

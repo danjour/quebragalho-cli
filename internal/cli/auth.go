@@ -355,21 +355,24 @@ Comandos:
                                                   e tokens MCP compartilhados
                                                   (repara stores corrompidos)
 
-O login OAuth saiu: rode `+"`qg login`"+` para salvar a chave — QG_API_KEY
-(ou QUEBRAGALHO_API_KEY) do ambiente também funciona; veja
-`+"`qg setup --help`"+`. Estes comandos mantêm os tokens gravados por versões
-anteriores.
+O login do Quebra Galho usa chave de API: rode `+"`qg login`"+` para salvá-la —
+QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente também funciona; veja
+`+"`qg setup --help`"+`. Para um endpoint próprio,
+`+"`qg login --oauth <perfil> --base-url <url>`"+` faz login OAuth. Estes comandos
+gerenciam esses logins e os tokens gravados por versões anteriores.
 
 Nota: `+"`qg auth status`"+` cobre só os stores de tokens OAuth. Não inclui
 a chave de API do provedor Quebra Galho (cofre de credenciais / QG_API_KEY); use
 `+"`qg key`"+` para isso.
 
-Armazenamento: tokens são gravados 0600 em $XDG_CONFIG_HOME/qg (troque com
-QG_OAUTH_TOKENS_PATH). Defina QG_OAUTH_STORAGE=encrypted-file para
-criptografar em repouso com AES-256-GCM (um segredo por usuário ao lado
-do arquivo), ou QG_OAUTH_STORAGE=keyring para usar o keyring do SO
-(macOS Keychain / Linux
-secret-tool). Tokens de servidores MCP usam o mesmo store.
+Armazenamento: tokens ficam em $XDG_CONFIG_HOME/qg (troque com
+QG_OAUTH_TOKENS_PATH), criptografados em repouso por padrão com AES-256-GCM
+(um segredo por usuário ao lado do arquivo). QG_OAUTH_STORAGE=file grava em
+texto puro (0600) e QG_OAUTH_STORAGE=keyring usa o keyring do SO (macOS
+Keychain / Linux secret-tool). Um arquivo antigo em texto puro continua sendo
+lido e é criptografado na próxima gravação; versões anteriores do qg só leem o
+arquivo criptografado com QG_OAUTH_STORAGE=encrypted-file. Tokens de servidores
+MCP usam o mesmo store.
 
 Opções:
       --watch    Mantém o token atualizado em primeiro plano (só refresh)

@@ -111,10 +111,28 @@ func (m *Manager) GetFresh(ctx context.Context, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return m.freshAccess(ctx, key, token)
+}
+
+func (m *Manager) GetFreshFor(ctx context.Context, key, baseURL string) (string, error) {
+	token, err := m.loadToken(key)
+	if err != nil {
+		return "", err
+	}
+	if token.Binding == nil || trimmed(token.Binding.BaseURL) == "" {
+		return "", fmt.Errorf("%w for %q", ErrNoBinding, key)
+	}
+	if !token.Binding.Allows(baseURL) {
+		return "", &BindingMismatchError{Bound: token.Binding.BaseURL}
+	}
+	return m.freshAccess(ctx, key, token)
+}
+
+func (m *Manager) freshAccess(ctx context.Context, key string, token Token) (string, error) {
 	if !token.NeedsRefresh(m.now(), m.buffer) {
 		return token.AccessToken, nil
 	}
-	cfg, err := m.resolveConfigForKey(ctx, key)
+	cfg, err := m.resolveConfigForToken(ctx, key, token)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +144,7 @@ func (m *Manager) Handle401(ctx context.Context, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cfg, err := m.resolveConfigForKey(ctx, key)
+	cfg, err := m.resolveConfigForToken(ctx, key, token)
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +196,10 @@ func (m *Manager) loadToken(key string) (Token, error) {
 	return token, nil
 }
 
-func (m *Manager) resolveConfigForKey(ctx context.Context, key string) (Config, error) {
+func (m *Manager) resolveConfigForToken(ctx context.Context, key string, token Token) (Config, error) {
+	if b := token.Binding; b != nil && trimmed(b.ClientID) != "" && trimmed(b.TokenEndpoint) != "" {
+		return Config{ClientID: b.ClientID, ClientSecret: b.ClientSecret, TokenEndpoint: b.TokenEndpoint}, nil
+	}
 	name := strings.TrimPrefix(key, KeyPrefixProvider)
 	if name == key {
 		return Config{}, fmt.Errorf("oauth: refresh is only supported for provider tokens (got %q)", key)

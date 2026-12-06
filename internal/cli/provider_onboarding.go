@@ -10,6 +10,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 )
@@ -395,15 +396,20 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 	keyRemoved, keyErr := removeStoredProviderKeyAt(configPath, name)
+	oauthRemoved, oauthErr := removeOAuthLogin(deps, name)
 	if options.json {
 		payload := map[string]any{
 			"removed":        name,
 			"keyRemoved":     keyRemoved,
+			"oauthRemoved":   oauthRemoved,
 			"activeProvider": cfg.ActiveProvider,
 			"configPath":     configPath,
 		}
 		if keyErr != nil {
 			payload["keyError"] = keyErr.Error()
+		}
+		if oauthErr != nil {
+			payload["oauthError"] = oauthErr.Error()
 		}
 		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
@@ -419,6 +425,15 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		}
 	} else if keyRemoved {
 		if _, err := fmt.Fprintln(stdout, "Chave de API guardada apagada."); err != nil {
+			return exitCrash
+		}
+	}
+	if oauthErr != nil {
+		if _, err := fmt.Fprintf(stderr, "aviso: não foi possível apagar o login OAuth, que continua guardado. Rode `qg auth logout %s`. Detalhe: %v\n", name, oauthErr); err != nil {
+			return exitCrash
+		}
+	} else if oauthRemoved {
+		if _, err := fmt.Fprintln(stdout, "Login OAuth apagado."); err != nil {
 			return exitCrash
 		}
 	}
@@ -440,6 +455,46 @@ func removeStoredProviderKeyAt(configPath string, provider string) (bool, error)
 		return false, err
 	}
 	return store.Delete(provider)
+}
+
+func removeOAuthLogin(deps appDeps, name string) (bool, error) {
+	if oauth.ValidateKey(oauth.ProviderKey(name)) != nil {
+		return false, nil
+	}
+	manager, err := newAuthManager(deps)
+	if err != nil {
+		return false, err
+	}
+	return manager.Logout(name)
+}
+
+func moveOAuthLogin(deps appDeps, from, to string) (bool, error) {
+	fromKey, toKey := oauth.ProviderKey(from), oauth.ProviderKey(to)
+	if fromKey == toKey || oauth.ValidateKey(fromKey) != nil {
+		return false, nil
+	}
+	store, err := oauth.NewStore(oauth.StoreOptions{Now: deps.now})
+	if err != nil {
+		return false, err
+	}
+	token, ok, err := store.Load(fromKey)
+	if err != nil || !ok {
+		return false, err
+	}
+	_, taken, err := store.Load(toKey)
+	if err != nil {
+		return false, err
+	}
+	if taken {
+		return false, fmt.Errorf("já existe um login OAuth chamado %s", to)
+	}
+	if err := store.Save(toKey, token); err != nil {
+		return false, err
+	}
+	if _, err := store.Delete(fromKey); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -471,18 +526,33 @@ func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps 
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
+	oauthMoved, oauthErr := moveOAuthLogin(deps, options.names[0], options.names[1])
 	if options.json {
-		if err := writePrettyJSON(stdout, map[string]any{
+		payload := map[string]any{
 			"renamed":        map[string]string{"from": options.names[0], "to": options.names[1]},
+			"oauthMoved":     oauthMoved,
 			"activeProvider": cfg.ActiveProvider,
 			"configPath":     configPath,
-		}); err != nil {
+		}
+		if oauthErr != nil {
+			payload["oauthError"] = oauthErr.Error()
+		}
+		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
 	if _, err := fmt.Fprintf(stdout, "Provedor %s renomeado para %s\n", options.names[0], options.names[1]); err != nil {
 		return exitCrash
+	}
+	if oauthErr != nil {
+		if _, err := fmt.Fprintf(stderr, "aviso: não foi possível mover o login OAuth para o novo nome, e o perfil %s fica sem login. Rode `qg login --oauth %s --base-url <url>` e `qg auth logout %s`. Detalhe: %v\n", options.names[1], options.names[1], options.names[0], oauthErr); err != nil {
+			return exitCrash
+		}
+	} else if oauthMoved {
+		if _, err := fmt.Fprintln(stdout, "Login OAuth movido para o novo nome."); err != nil {
+			return exitCrash
+		}
 	}
 	return exitSuccess
 }

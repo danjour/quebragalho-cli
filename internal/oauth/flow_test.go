@@ -296,3 +296,18 @@ func TestRefreshPreservesTokenTypeWhenOmitted(t *testing.T) {
 		t.Fatalf("refresh should carry the existing token_type forward, got %q", tok.TokenType)
 	}
 }
+
+func TestRefreshKeepsBinding(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"new-at","expires_in":3600}`))
+	}))
+	defer server.Close()
+	binding := &Binding{BaseURL: "https://gw.example.com/v1", ClientID: "c", ClientSecret: "s", TokenEndpoint: server.URL}
+	tok, err := Refresh(context.Background(), server.Client(), Config{ClientID: "c", TokenEndpoint: server.URL}, Token{RefreshToken: "rt", Binding: binding}, nil)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if tok.Binding == nil || *tok.Binding != *binding {
+		t.Fatalf("refreshed token binding = %+v, want %+v", tok.Binding, binding)
+	}
+}

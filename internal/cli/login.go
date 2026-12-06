@@ -9,11 +9,13 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"golang.org/x/term"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
@@ -76,6 +78,9 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if parsed.device {
 		return runLoginDevice(stdout, stderr, deps, parsed.noBrowser)
 	}
+	if parsed.oauth != "" {
+		return runLoginOAuth(parsed, stdout, stderr, deps)
+	}
 	key := strings.TrimSpace(parsed.apiKey)
 	keyPrompt := "Chave de API do Quebra Galho: "
 	if parsed.baseURL != "" {
@@ -125,6 +130,103 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return exitCrash
 	}
 	return exitSuccess
+}
+
+func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	manager, err := newAuthManager(deps)
+	if err != nil {
+		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
+	}
+	if deps.validateEndpointKey == nil {
+		return writeAppError(stderr, "login validator unavailable", exitCrash)
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	open := func(authURL string) error {
+		if _, err := fmt.Fprintf(stdout, "Autorize o acesso em:\n  %s\n\nAguardando aprovação…\n", authURL); err != nil {
+			return err
+		}
+		if !parsed.noBrowser && deps.openBrowser != nil {
+			openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if err := deps.openBrowser(openCtx, authURL); err != nil {
+				_, _ = fmt.Fprintf(stderr, "não foi possível abrir o navegador (%v); abra o link acima manualmente\n", err)
+			}
+		}
+		return nil
+	}
+	token, err := manager.Login(ctx, parsed.oauth, open)
+	if err != nil {
+		msg := redaction.ErrorMessage(err, redaction.Options{})
+		return writeAppError(stderr, "Não foi possível concluir o login OAuth. Detalhe: "+msg, exitProvider)
+	}
+	token.Binding.BaseURL = parsed.baseURL
+	secrets := redaction.Options{ExtraSecretValues: []string{token.AccessToken, token.RefreshToken}}
+	if validateErr := deps.validateEndpointKey(ctx, parsed.baseURL, token.AccessToken); validateErr != nil {
+		msg := redaction.RedactString(validateErr.Error(), secrets)
+		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+	}
+	if err := manager.Save(parsed.oauth, token); err != nil {
+		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
+	}
+	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
+		CatalogID: providercatalog.QGID,
+		Name:      parsed.name,
+		BaseURL:   parsed.baseURL,
+		Model:     parsed.model,
+	}, setupSaveOptions{keyless: true})
+	if saveErr != nil {
+		return writeAppError(stderr, redaction.ErrorMessage(saveErr, secrets), exitCrash)
+	}
+	if err := dropProfileKey(result.ConfigPath, result.Provider.Name); err != nil {
+		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
+	}
+	if _, err := fmt.Fprintf(stdout, "Login OAuth concluído e token validado.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+		return exitCrash
+	}
+	return exitSuccess
+}
+
+func applyOAuthToken(profile config.ProviderProfile, deps appDeps) (config.ProviderProfile, error) {
+	name := strings.TrimSpace(profile.Name)
+	if name == "" || isQGGatewayName(name) || len(profile.OAuthLoginCandidates()) == 0 || !oauthLoggedInProviders()[strings.ToLower(name)] {
+		return profile, nil
+	}
+	manager, err := newAuthManager(deps)
+	if err != nil {
+		return profile, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	login := strings.ToLower(name)
+	token, err := manager.GetFreshFor(ctx, oauth.ProviderKey(name), profile.BaseURL)
+	var mismatch *oauth.BindingMismatchError
+	switch {
+	case err == nil:
+		profile.APIKey = token
+		return profile, nil
+	case errors.Is(err, oauth.ErrNoBinding), errors.Is(err, oauth.ErrNoToken):
+		return profile, nil
+	case errors.As(err, &mismatch):
+		return profile, fmt.Errorf("o login OAuth de %q só vale para %q, mas o perfil aponta para %q; o token não foi enviado. Rode `qg login --oauth %s --base-url <url>` de novo, corrija o baseURL do perfil ou remova o login com `qg auth logout %s`", login, mismatch.Bound, profile.BaseURL, login, login)
+	default:
+		return profile, fmt.Errorf("o login OAuth de %s expirou ou não pôde ser renovado; rode `qg login --oauth %s --base-url <url>` de novo. Detalhe: %s", login, login, redaction.ErrorMessage(err, redaction.Options{}))
+	}
+}
+
+func dropProfileKey(configPath, name string) error {
+	if store, err := config.ProviderKeyStoreAt(filepath.Dir(configPath)); err == nil {
+		if _, err := store.Delete(name); err != nil {
+			return err
+		}
+	}
+	_, err := config.ClearProviderInlineKey(configPath, name)
+	return err
+}
+
+func isQGGatewayName(name string) bool {
+	descriptor, ok := providercatalog.Get(name)
+	return ok && descriptor.ID == providercatalog.QGID
 }
 
 type qgDeviceAPI interface {
@@ -199,6 +301,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 type loginArgs struct {
 	apiKey                  string
 	baseURL, name, model    string
+	oauth                   string
 	device, noBrowser, help bool
 }
 
@@ -222,14 +325,14 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 				return loginArgs{}, err
 			}
 			parsed.apiKey = value
-		case arg == "--base-url" || arg == "--name" || arg == "--model":
+		case arg == "--base-url" || arg == "--name" || arg == "--model" || arg == "--oauth":
 			value, next, err := nextFlagValue(args, i, arg)
 			if err != nil {
 				return loginArgs{}, err
 			}
 			parsed.setEndpointFlag(arg, value)
 			i = next
-		case strings.HasPrefix(arg, "--base-url=") || strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "--model="):
+		case strings.HasPrefix(arg, "--base-url=") || strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "--model=") || strings.HasPrefix(arg, "--oauth="):
 			flag, _, _ := strings.Cut(arg, "=")
 			value, err := requiredInlineFlagValue(arg, flag)
 			if err != nil {
@@ -249,8 +352,19 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 	if parsed.device && strings.TrimSpace(parsed.apiKey) != "" {
 		return loginArgs{}, execUsageError{"--device and --api-key are mutually exclusive"}
 	}
-	if parsed.noBrowser && !parsed.device {
-		return loginArgs{}, execUsageError{"--no-browser requires --device"}
+	if parsed.noBrowser && !parsed.device && parsed.oauth == "" {
+		return loginArgs{}, execUsageError{"--no-browser requires --device or --oauth"}
+	}
+	if parsed.oauth != "" {
+		switch {
+		case parsed.baseURL == "":
+			return loginArgs{}, execUsageError{"--oauth requires --base-url"}
+		case parsed.name != "":
+			return loginArgs{}, execUsageError{"--oauth already names the profile; drop --name"}
+		case strings.TrimSpace(parsed.apiKey) != "":
+			return loginArgs{}, execUsageError{"--oauth and --api-key are mutually exclusive"}
+		}
+		parsed.name = parsed.oauth
 	}
 	if err := parsed.validateEndpoint(); err != nil {
 		return loginArgs{}, err
@@ -267,10 +381,16 @@ func (a *loginArgs) setEndpointFlag(flag, value string) {
 		a.name = value
 	case "--model":
 		a.model = value
+	case "--oauth":
+		a.oauth = value
 	}
 }
 
 func (a loginArgs) validateEndpoint() error {
+	label := "--name"
+	if a.oauth != "" {
+		label = "--oauth"
+	}
 	if a.baseURL == "" {
 		if a.name != "" {
 			return execUsageError{"--name requires --base-url"}
@@ -286,11 +406,11 @@ func (a loginArgs) validateEndpoint() error {
 	if a.name == "" {
 		return execUsageError{"--base-url requires --name <profile> (the name of the saved endpoint profile)"}
 	}
-	if strings.EqualFold(a.name, providercatalog.QGID) {
-		return execUsageError{fmt.Sprintf("--name %q is reserved for the Quebra Galho gateway; pick another profile name", a.name)}
+	if isQGGatewayName(a.name) {
+		return execUsageError{fmt.Sprintf("%s %q is reserved for the Quebra Galho gateway; pick another profile name", label, a.name)}
 	}
 	if oauth.ValidateProviderName(a.name) != nil {
-		return execUsageError{fmt.Sprintf("invalid --name %q: use letters, digits, '.', '_' or '-' (max 64)", a.name)}
+		return execUsageError{fmt.Sprintf("invalid %s %q: use letters, digits, '.', '_' or '-' (max 64)", label, a.name)}
 	}
 	u, err := neturl.Parse(a.baseURL)
 	switch {
@@ -341,6 +461,7 @@ func writeLoginHelp(w io.Writer) error {
   qg login [--api-key <key>]
   qg login --device [--no-browser]
   qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key <key>]
+  qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]
 
 Valida uma chave de API do Quebra Galho em GET /v1/models e a salva no
 cofre de credenciais (provedor qg, ativado). Sem --api-key, a chave é
@@ -359,6 +480,16 @@ não é alterado. A URL precisa ser https (http só para localhost e redes
 privadas) e não pode conter usuário:senha. --model define o modelo padrão
 do perfil, já que o modelo padrão do catálogo qg não existe em outro
 endpoint. Endpoints locais sem autenticação aceitam qualquer chave.
+
+--oauth faz login OAuth (PKCE, callback em 127.0.0.1) em vez de colar uma
+chave: o provedor OAuth <perfil> vem das variáveis QG_OAUTH_<PERFIL>_CLIENT_ID,
+_AUTHORIZE_URL e _TOKEN_URL (ou _ISSUER_URL), e opcionalmente _CLIENT_SECRET
+e _SCOPES; "-" e "." no nome viram "_". O token é validado em GET
+<url>/models, guardado criptografado junto com o client_id e a URL do token, e
+renovado ao abrir o provedor sem precisar das variáveis QG_OAUTH_*. O token só
+é usado na URL passada em --base-url (mude a URL e faça login de novo);
+`+"`qg auth logout <perfil>`"+` remove o login. Só o fluxo loopback é suportado;
+--no-browser só imprime o link de autorização.
 
 Precedência da chave em runtime: uma chave inline no perfil (e
 `+"`qg exec --api-key <key>`"+` naquela execução) vale mais que QG_API_KEY (ou

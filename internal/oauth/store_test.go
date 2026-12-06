@@ -1,9 +1,12 @@
 package oauth
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +238,237 @@ func TestStoreFileResetCleansPublicationResiduesAndSecretLock(t *testing.T) {
 	tok, ok, err := s.Load(ProviderKey("svc2"))
 	if err != nil || !ok || tok.AccessToken != "fresh" {
 		t.Fatalf("Load after Reset = (%v, %v, %v), want fresh token", tok, ok, err)
+	}
+}
+
+const plaintextStoreJSON = `{
+  "schemaVersion": 1,
+  "tokens": {
+    "mcp:demo": {"access_token": "mcp-at"},
+    "provider:xai": {"access_token": "xai-at", "refresh_token": "xai-rt"}
+  }
+}
+`
+
+func writePlaintextStore(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(plaintextStoreJSON), 0o600); err != nil {
+		t.Fatalf("write plaintext store: %v", err)
+	}
+}
+
+func TestStoreDefaultsToEncryptedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oauth-tokens.json")
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if err := s.Save(ProviderKey("corp"), Token{AccessToken: "plain-at-marker", RefreshToken: "plain-rt-marker"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read store: %v", err)
+	}
+	if json.Valid(raw) || bytes.Contains(raw, []byte("plain-at-marker")) || bytes.Contains(raw, []byte("plain-rt-marker")) {
+		t.Fatalf("the default store holds readable tokens: %q", raw)
+	}
+	if _, err := os.Stat(path + ".secret"); err != nil {
+		t.Fatalf("the per-user secret was not created: %v", err)
+	}
+	reopened, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	got, ok, err := reopened.Load(ProviderKey("corp"))
+	if err != nil || !ok || got.AccessToken != "plain-at-marker" || got.RefreshToken != "plain-rt-marker" {
+		t.Fatalf("Load = (%+v, %v, %v), want the round trip", got, ok, err)
+	}
+}
+
+func TestStoreExplicitFilePlaintextAndMixedCaseValues(t *testing.T) {
+	cases := []struct {
+		name      string
+		options   StoreOptions
+		plaintext bool
+	}{
+		{"storage option file", StoreOptions{Storage: "file"}, true},
+		{"env file", StoreOptions{Env: map[string]string{"QG_OAUTH_STORAGE": "file"}}, true},
+		{"env mixed case file", StoreOptions{Env: map[string]string{"QG_OAUTH_STORAGE": " File "}}, true},
+		{"env mixed case encrypted", StoreOptions{Env: map[string]string{"QG_OAUTH_STORAGE": "Encrypted-File"}}, false},
+		{"storage option mixed case encrypted", StoreOptions{Storage: "ENCRYPTED-FILE"}, false},
+		{"encrypted flag", StoreOptions{Env: map[string]string{}, Encrypted: true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "tokens.json")
+			tc.options.FilePath = path
+			s, err := NewStore(tc.options)
+			if err != nil {
+				t.Fatalf("NewStore: %v", err)
+			}
+			if err := s.Save(ProviderKey("corp"), Token{AccessToken: "marker-at"}); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+			raw, _ := os.ReadFile(path)
+			if got := json.Valid(raw); got != tc.plaintext {
+				t.Fatalf("plaintext on disk = %v, want %v", got, tc.plaintext)
+			}
+			_, secretErr := os.Stat(path + ".secret")
+			if (secretErr == nil) == tc.plaintext {
+				t.Fatalf("secret file presence = %v for plaintext=%v", secretErr == nil, tc.plaintext)
+			}
+			if got, ok, err := s.Load(ProviderKey("corp")); err != nil || !ok || got.AccessToken != "marker-at" {
+				t.Fatalf("Load = (%+v, %v, %v)", got, ok, err)
+			}
+		})
+	}
+	if _, err := NewStore(StoreOptions{FilePath: filepath.Join(t.TempDir(), "t.json"), Env: map[string]string{"QG_OAUTH_STORAGE": "Bogus"}}); err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Fatalf("unknown storage err = %v, want it to name the value", err)
+	}
+}
+
+func TestStoreReadsLegacyPlaintextThenSealsOnWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	writePlaintextStore(t, path)
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if got, ok, err := s.Load(ProviderKey("xai")); err != nil || !ok || got.AccessToken != "xai-at" {
+		t.Fatalf("provider Load = (%+v, %v, %v)", got, ok, err)
+	}
+	if got, ok, err := s.Load(KeyPrefixMCP + "demo"); err != nil || !ok || got.AccessToken != "mcp-at" {
+		t.Fatalf("mcp Load = (%+v, %v, %v)", got, ok, err)
+	}
+	if statuses, err := s.Status(""); err != nil || len(statuses) != 2 {
+		t.Fatalf("Status = (%+v, %v), want both legacy entries", statuses, err)
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != plaintextStoreJSON {
+		t.Fatalf("a read rewrote the legacy file: %q", raw)
+	}
+	if _, err := os.Stat(path + ".secret"); !os.IsNotExist(err) {
+		t.Fatalf("a read created a secret file (stat err = %v)", err)
+	}
+
+	if err := s.Save(ProviderKey("corp"), Token{AccessToken: "corp-at"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	if json.Valid(raw) || bytes.Contains(raw, []byte("xai-at")) || bytes.Contains(raw, []byte("mcp-at")) {
+		t.Fatalf("the first write did not seal the file: %q", raw)
+	}
+	reopened, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	for key, want := range map[string]string{ProviderKey("xai"): "xai-at", KeyPrefixMCP + "demo": "mcp-at", ProviderKey("corp"): "corp-at"} {
+		if got, ok, err := reopened.Load(key); err != nil || !ok || got.AccessToken != want {
+			t.Fatalf("Load(%s) after sealing = (%+v, %v, %v), want %s", key, got, ok, err, want)
+		}
+	}
+}
+
+func TestStoreDeleteSealsLegacyPlaintext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	writePlaintextStore(t, path)
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if removed, err := s.Delete(ProviderKey("xai")); err != nil || !removed {
+		t.Fatalf("Delete = (%v, %v)", removed, err)
+	}
+	if raw, _ := os.ReadFile(path); json.Valid(raw) {
+		t.Fatalf("Delete left the remaining tokens in plaintext: %q", raw)
+	}
+	if got, ok, err := s.Load(KeyPrefixMCP + "demo"); err != nil || !ok || got.AccessToken != "mcp-at" {
+		t.Fatalf("mcp token after Delete = (%+v, %v, %v)", got, ok, err)
+	}
+}
+
+func TestStoreFailedSealKeepsPlaintext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	writePlaintextStore(t, path)
+	if err := os.Mkdir(path+".secret", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if err := s.Save(ProviderKey("corp"), Token{AccessToken: "corp-at"}); err == nil {
+		t.Fatal("Save succeeded although the secret could not be created")
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != plaintextStoreJSON {
+		t.Fatalf("a failed seal changed the plaintext file: %q", raw)
+	}
+	if got, ok, err := s.Load(ProviderKey("xai")); err != nil || !ok || got.AccessToken != "xai-at" {
+		t.Fatalf("Load after a failed seal = (%+v, %v, %v)", got, ok, err)
+	}
+}
+
+func TestExplicitEncryptedStoreRejectsPlaintext(t *testing.T) {
+	for name, options := range map[string]StoreOptions{
+		"storage option": {Storage: "encrypted-file"},
+		"env":            {Env: map[string]string{"QG_OAUTH_STORAGE": "encrypted-file"}},
+		"encrypted flag": {Env: map[string]string{}, Encrypted: true},
+	} {
+		path := filepath.Join(t.TempDir(), "tokens.json")
+		writePlaintextStore(t, path)
+		options.FilePath = path
+		s, err := NewStore(options)
+		if err != nil {
+			t.Fatalf("%s: NewStore: %v", name, err)
+		}
+		if _, _, err := s.Load(ProviderKey("xai")); err == nil {
+			t.Fatalf("%s: an explicit encrypted store accepted a plaintext file", name)
+		}
+		if _, err := os.Stat(path + ".secret"); !os.IsNotExist(err) {
+			t.Fatalf("%s: a rejected read created a secret (stat err = %v)", name, err)
+		}
+	}
+}
+
+func TestDefaultStoreFailsClosedOnTamperedCiphertext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if err := s.Save(ProviderKey("corp"), Token{AccessToken: "corp-at"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	raw[len(raw)-1] ^= 0xff
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Load(ProviderKey("corp")); err == nil {
+		t.Fatal("a tampered sealed file was accepted")
+	}
+	if err := os.Remove(path + ".secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Load(ProviderKey("corp")); err == nil {
+		t.Fatal("a sealed file without its secret was accepted")
+	}
+}
+
+func TestStoreMissingFileCreatesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tokens.json")
+	s, err := NewStore(StoreOptions{FilePath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if _, ok, err := s.Load(ProviderKey("corp")); err != nil || ok {
+		t.Fatalf("Load = (%v, %v), want absent", ok, err)
+	}
+	if statuses, err := s.Status(KeyPrefixProvider); err != nil || len(statuses) != 0 {
+		t.Fatalf("Status = (%+v, %v), want empty", statuses, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("reading a missing store created %v", entries)
 	}
 }
