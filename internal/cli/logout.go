@@ -51,7 +51,7 @@ func logoutQG(deps appDeps, stdout io.Writer) (LogoutResult, error) {
 	}
 	names := []string{providercatalog.QGID}
 	for _, profile := range saved.Providers {
-		if isQGProfile(profile) && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, profile.Name) }) {
+		if profile.IsQGProfile() && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, profile.Name) }) {
 			names = append(names, profile.Name)
 		}
 	}

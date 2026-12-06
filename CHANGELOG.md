@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Unreleased
+
+### Novidades
+
+- `qg login --base-url <url> --name <perfil>` conecta o qg a outro endpoint compatível com OpenAI (gateway próprio, proxy, OpenRouter, LiteLLM, Ollama): a chave é conferida nesse endereço e guardada no cofre de credenciais com o nome do perfil, e `--model` define o modelo padrão dele. O endereço precisa ser https (http só para localhost e redes privadas) e não pode trazer usuário e senha. A chave desse perfil nunca vai para o gateway do Quebra Galho: os comandos da conta (saldo, chave, modelos) e o `qg logout` só mexem no perfil do Quebra Galho.
+
 ## 0.0.23 — 2026-12-03
 
 ### Novidades
