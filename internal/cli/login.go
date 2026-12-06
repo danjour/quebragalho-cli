@@ -485,8 +485,11 @@ endpoint. Endpoints locais sem autenticação aceitam qualquer chave.
 chave: o provedor OAuth <perfil> vem das variáveis QG_OAUTH_<PERFIL>_CLIENT_ID,
 _AUTHORIZE_URL e _TOKEN_URL (ou _ISSUER_URL), e opcionalmente _CLIENT_SECRET
 e _SCOPES; "-" e "." no nome viram "_". O token é validado em GET
-<url>/models, guardado no cofre OAuth e renovado sozinho no próximo uso. Só o
-fluxo loopback é suportado; --no-browser só imprime o link de autorização.
+<url>/models, guardado criptografado junto com o client_id e a URL do token, e
+renovado ao abrir o provedor sem precisar das variáveis QG_OAUTH_*. O token só
+é usado na URL passada em --base-url (mude a URL e faça login de novo);
+`+"`qg auth logout <perfil>`"+` remove o login. Só o fluxo loopback é suportado;
+--no-browser só imprime o link de autorização.
 
 Precedência da chave em runtime: uma chave inline no perfil (e
 `+"`qg exec --api-key <key>`"+` naquela execução) vale mais que QG_API_KEY (ou

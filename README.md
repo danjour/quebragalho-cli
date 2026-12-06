@@ -92,9 +92,10 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
 - `/logout` (dentro do TUI) ou `qg logout` remove a chave salva, qualquer chave inline
   e tokens OAuth antigos. O perfil é mantido. Se `QG_API_KEY` ou `QUEBRAGALHO_API_KEY`
   estiverem definidas, remova-as você mesmo para o logout valer.
-- `--no-browser` (em `qg` e em `qg login --device`) desativa a abertura automática do
-  navegador, útil em SSH ou sem interface gráfica. O link e o código continuam sendo
-  mostrados. Na abertura interativa, `QG_NO_BROWSER=1` tem o mesmo efeito.
+- `--no-browser` (em `qg`, em `qg login --device` e em `qg login --oauth`) desativa a
+  abertura automática do navegador, útil em SSH ou sem interface gráfica. O link e o
+  código continuam sendo mostrados. Na abertura interativa, `QG_NO_BROWSER=1` tem o
+  mesmo efeito.
 - Precedência da chave: chave inline do perfil (e `qg exec --api-key`, só naquela
   execução) > `QG_API_KEY` / `QUEBRAGALHO_API_KEY` > chave salva.
 - Outro endpoint compatível com OpenAI (proxy, OpenRouter, LiteLLM, Ollama):
@@ -103,6 +104,16 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   do perfil. A URL precisa ser https (http só para localhost e redes privadas) e não
   pode ter usuário:senha. A chave desse perfil nunca é enviada ao gateway do Quebra
   Galho, e `qg logout` não a remove.
+- Login OAuth em endpoint próprio:
+  `qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]` (PKCE,
+  callback em 127.0.0.1). O cliente vem de `QG_OAUTH_<PERFIL>_CLIENT_ID`,
+  `_AUTHORIZE_URL` e `_TOKEN_URL` (ou `_ISSUER_URL`), só no login. O token é conferido
+  em `<url>/models`, guardado criptografado por padrão e vale só para essa URL: se o perfil passar
+  a apontar para outro endereço (por exemplo por um `.qg/config.json` de projeto), o qg
+  recusa usá-lo e pede novo login. Renova sozinho ao abrir o provedor (cada `qg exec`,
+  abertura do TUI), sem variáveis de ambiente, mas não no meio de uma sessão longa.
+  `qg logout` só mexe no perfil do Quebra Galho; `qg auth logout <perfil>` remove o login
+  OAuth.
 
 ## No dia a dia
 

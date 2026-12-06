@@ -8,6 +8,11 @@ o CLI. A versão mais nova está no topo.
 ### Novidades
 
 - `qg login --base-url <url> --name <perfil>` conecta o qg a outro endpoint compatível com OpenAI (gateway próprio, proxy, OpenRouter, LiteLLM, Ollama): a chave é conferida nesse endereço e guardada no cofre de credenciais com o nome do perfil, e `--model` define o modelo padrão dele. O endereço precisa ser https (http só para localhost e redes privadas) e não pode trazer usuário e senha. A chave desse perfil nunca vai para o gateway do Quebra Galho: os comandos da conta (saldo, chave, modelos) e o `qg logout` só mexem no perfil do Quebra Galho.
+- `qg login --oauth <perfil> --base-url <url>` faz login OAuth (PKCE, callback em 127.0.0.1, `--no-browser` só mostra o link) num endpoint próprio compatível com OpenAI. O token é conferido nesse endereço e só é usado nele: se o perfil passar a apontar para outro endereço, por exemplo por um `.qg/config.json` de projeto, o qg recusa e pede novo login em vez de enviar o token. As variáveis `QG_OAUTH_<PERFIL>_*` só são necessárias no login, porque o client_id e a URL do token ficam guardados com o login e o token é renovado sem elas ao abrir o provedor. `qg auth logout <perfil>` apaga o login (o `qg logout` só mexe no perfil do Quebra Galho). Rodar o login de novo sobre um perfil que tinha chave própria passa a descartar essa chave, para o token valer.
+
+### Mudanças
+
+- Os tokens OAuth (logins de provedor e de servidores MCP) passam a ser gravados criptografados por padrão. Um arquivo antigo em texto puro continua sendo lido e é regravado criptografado na próxima gravação; `QG_OAUTH_STORAGE=file` mantém texto puro. No macOS o padrão é o arquivo criptografado (o Keychain só com `QG_OAUTH_STORAGE=keyring`). Versões anteriores do qg só leem o arquivo criptografado com `QG_OAUTH_STORAGE=encrypted-file`.
 
 ## 0.0.23 — 2026-12-03
 
