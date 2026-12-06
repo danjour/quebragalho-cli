@@ -64,7 +64,7 @@ func storedOAuthToken(t *testing.T, name string) (oauth.Token, bool) {
 }
 
 func TestLoginOAuthValidatesTokenAndSavesKeylessProfile(t *testing.T) {
-	oauthTestEnv(t)
+	idp := oauthTestEnv(t)
 	deps, configPath := loginTestDeps(t, strings.NewReader(""))
 	var opened, validatedBase, validatedToken string
 	deps.openBrowser = approvingBrowser(t, &opened)
@@ -84,8 +84,13 @@ func TestLoginOAuthValidatesTokenAndSavesKeylessProfile(t *testing.T) {
 	if validatedBase != "https://gw.example.com/v1" || validatedToken != "at-1" {
 		t.Fatalf("endpoint validated (%q, %q), want the base URL with the OAuth access token", validatedBase, validatedToken)
 	}
-	if token, ok := storedOAuthToken(t, "my-gw"); !ok || token.AccessToken != "at-1" || token.RefreshToken != "rt-1" {
+	token, ok := storedOAuthToken(t, "my-gw")
+	if !ok || token.AccessToken != "at-1" || token.RefreshToken != "rt-1" {
 		t.Fatalf("stored token = (%+v, %v)", token, ok)
+	}
+	wantBinding := oauth.Binding{BaseURL: "https://gw.example.com/v1", ClientID: "client-1", TokenEndpoint: idp.URL + "/token"}
+	if token.Binding == nil || *token.Binding != wantBinding {
+		t.Fatalf("stored binding = %+v, want %+v", token.Binding, wantBinding)
 	}
 
 	cfg := readLoginConfig(t, configPath)
@@ -180,7 +185,7 @@ func TestApplyOAuthTokenInjectsFreshTokenForKeylessProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newAuthManager: %v", err)
 	}
-	if err := manager.Save("my-gw", oauth.Token{AccessToken: "at-live", RefreshToken: "rt", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := manager.Save("my-gw", oauth.Token{AccessToken: "at-live", RefreshToken: "rt", ExpiresAt: time.Now().Add(time.Hour), Binding: &oauth.Binding{BaseURL: "https://gw.example.com/v1", ClientID: "client-1", TokenEndpoint: "https://idp.example.com/token"}}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -221,7 +226,7 @@ func TestApplyOAuthTokenExpiredWithFailedRefreshAsksForRelogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newAuthManager: %v", err)
 	}
-	if err := manager.Save("my-gw", oauth.Token{AccessToken: "at-old", RefreshToken: "rt", ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
+	if err := manager.Save("my-gw", oauth.Token{AccessToken: "at-old", RefreshToken: "rt", ExpiresAt: time.Now().Add(-time.Hour), Binding: &oauth.Binding{BaseURL: "https://gw.example.com/v1", ClientID: "client-1", TokenEndpoint: idp.URL + "/token"}}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 

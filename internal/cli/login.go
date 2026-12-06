@@ -9,6 +9,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -159,6 +160,7 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 		msg := redaction.ErrorMessage(err, redaction.Options{})
 		return writeAppError(stderr, "Não foi possível concluir o login OAuth. Detalhe: "+msg, exitProvider)
 	}
+	token.Binding.BaseURL = parsed.baseURL
 	secrets := redaction.Options{ExtraSecretValues: []string{token.AccessToken, token.RefreshToken}}
 	if validateErr := deps.validateEndpointKey(ctx, parsed.baseURL, token.AccessToken); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), secrets)
@@ -176,6 +178,9 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 	if saveErr != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(saveErr, secrets), exitCrash)
 	}
+	if err := dropProfileKey(result.ConfigPath, result.Provider.Name); err != nil {
+		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
+	}
 	if _, err := fmt.Fprintf(stdout, "Login OAuth concluído e token validado.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
 		return exitCrash
 	}
@@ -184,7 +189,7 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 
 func applyOAuthToken(profile config.ProviderProfile, deps appDeps) (config.ProviderProfile, error) {
 	name := strings.TrimSpace(profile.Name)
-	if name == "" || strings.EqualFold(name, providercatalog.QGID) || len(profile.OAuthLoginCandidates()) == 0 || !oauthLoggedInProviders()[strings.ToLower(name)] {
+	if name == "" || isQGGatewayName(name) || len(profile.OAuthLoginCandidates()) == 0 || !oauthLoggedInProviders()[strings.ToLower(name)] {
 		return profile, nil
 	}
 	manager, err := newAuthManager(deps)
@@ -193,12 +198,35 @@ func applyOAuthToken(profile config.ProviderProfile, deps appDeps) (config.Provi
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	token, err := manager.GetFresh(ctx, oauth.ProviderKey(name))
-	if err != nil {
-		return profile, fmt.Errorf("o login OAuth de %s expirou ou não pôde ser renovado; rode `qg login --oauth %s --base-url <url>` de novo. Detalhe: %s", name, name, redaction.ErrorMessage(err, redaction.Options{}))
+	login := strings.ToLower(name)
+	token, err := manager.GetFreshFor(ctx, oauth.ProviderKey(name), profile.BaseURL)
+	var mismatch *oauth.BindingMismatchError
+	switch {
+	case err == nil:
+		profile.APIKey = token
+		return profile, nil
+	case errors.Is(err, oauth.ErrNoBinding), errors.Is(err, oauth.ErrNoToken):
+		return profile, nil
+	case errors.As(err, &mismatch):
+		return profile, fmt.Errorf("o login OAuth de %q só vale para %q, mas o perfil aponta para %q; o token não foi enviado. Rode `qg login --oauth %s --base-url <url>` de novo, corrija o baseURL do perfil ou remova o login com `qg auth logout %s`", login, mismatch.Bound, profile.BaseURL, login, login)
+	default:
+		return profile, fmt.Errorf("o login OAuth de %s expirou ou não pôde ser renovado; rode `qg login --oauth %s --base-url <url>` de novo. Detalhe: %s", login, login, redaction.ErrorMessage(err, redaction.Options{}))
 	}
-	profile.APIKey = token
-	return profile, nil
+}
+
+func dropProfileKey(configPath, name string) error {
+	if store, err := config.ProviderKeyStoreAt(filepath.Dir(configPath)); err == nil {
+		if _, err := store.Delete(name); err != nil {
+			return err
+		}
+	}
+	_, err := config.ClearProviderInlineKey(configPath, name)
+	return err
+}
+
+func isQGGatewayName(name string) bool {
+	descriptor, ok := providercatalog.Get(name)
+	return ok && descriptor.ID == providercatalog.QGID
 }
 
 type qgDeviceAPI interface {
@@ -378,7 +406,7 @@ func (a loginArgs) validateEndpoint() error {
 	if a.name == "" {
 		return execUsageError{"--base-url requires --name <profile> (the name of the saved endpoint profile)"}
 	}
-	if strings.EqualFold(a.name, providercatalog.QGID) {
+	if isQGGatewayName(a.name) {
 		return execUsageError{fmt.Sprintf("%s %q is reserved for the Quebra Galho gateway; pick another profile name", label, a.name)}
 	}
 	if oauth.ValidateProviderName(a.name) != nil {

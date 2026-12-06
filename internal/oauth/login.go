@@ -60,6 +60,11 @@ func LoginLoopback(ctx context.Context, client *http.Client, cfg Config, open fu
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
+			if errors.Is(parseErr, ErrStateMismatch) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, "Invalid authorization request.")
+				return
+			}
 			if parseErr != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, "Authorization failed. You may close this window.")
@@ -130,7 +135,12 @@ func (m *Manager) Login(ctx context.Context, name string, open func(authURL stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
-	return LoginLoopback(ctx, m.client, cfg, open, m.now)
+	token, err := LoginLoopback(ctx, m.client, cfg, open, m.now)
+	if err != nil {
+		return Token{}, err
+	}
+	token.Binding = &Binding{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenEndpoint: cfg.TokenEndpoint}
+	return token, nil
 }
 
 func (m *Manager) Save(name string, token Token) error {
