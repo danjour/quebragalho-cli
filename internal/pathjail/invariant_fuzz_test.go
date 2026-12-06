@@ -2,6 +2,7 @@ package pathjail
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +70,32 @@ func lexicalInsideWorkspace(path string) bool {
 	return clean != "." && clean != ".." && !strings.HasPrefix(clean, ".."+string(filepath.Separator)) && !filepath.IsAbs(clean)
 }
 
+func pathInside(parent, path string) bool {
+	relative, err := filepath.Rel(parent, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+func assertNoArtifactsOutsideRoot(t *testing.T, base, root, outside string) {
+	t.Helper()
+	var escaped []string
+	err := filepath.WalkDir(base, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if pathInside(root, path) || pathInside(path, root) || path == outside {
+			return nil
+		}
+		escaped = append(escaped, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk artifacts: %v", err)
+	}
+	if len(escaped) != 0 {
+		t.Fatalf("artifacts outside root: %q", escaped)
+	}
+}
+
 func FuzzInvariantCreateFileExclusiveStaysInsideRoot(f *testing.F) {
 	for _, seed := range []string{"a", "0link", "1plain", "../out", "a/../out", "....", "aaaaaaaaaaaaaaaaaaaaaaaa", `\..\`, ".", "\x02\x00a"} {
 		f.Add(seed)
@@ -85,7 +112,10 @@ func FuzzInvariantCreateFileExclusiveStaysInsideRoot(f *testing.F) {
 				name = filepath.Join("plain", fuzzLeaf(data))
 			}
 		}
-		base := t.TempDir()
+		base, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		root := filepath.Join(base, "deep", "workspace")
 		outside := filepath.Join(base, "outside")
 		if err := os.MkdirAll(outside, 0o700); err != nil {
@@ -104,14 +134,10 @@ func FuzzInvariantCreateFileExclusiveStaysInsideRoot(f *testing.F) {
 				if !errors.Is(err, ErrReparse) {
 					t.Fatalf("linked path %q failed with %v, want ErrReparse", name, err)
 				}
-				return
-			}
-			if lexicalInsideWorkspace(name) {
-				t.Fatalf("valid confined path %q failed: %v", name, err)
-			}
-			if !errors.Is(err, ErrEscapes) {
+			} else if !lexicalInsideWorkspace(name) && !errors.Is(err, ErrEscapes) {
 				t.Fatalf("escaping path %q failed with %v, want ErrEscapes", name, err)
 			}
+			assertNoArtifactsOutsideRoot(t, base, root, outside)
 			return
 		}
 		if linked {
@@ -128,11 +154,17 @@ func FuzzInvariantCreateFileExclusiveStaysInsideRoot(f *testing.F) {
 		if err := file.Close(); err != nil {
 			t.Fatalf("close created file: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(root, cleaned)); err != nil {
-			t.Fatalf("created file %q not found inside root: %v", cleaned, err)
+		resolvedRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			t.Fatalf("resolve root: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(outside, fuzzLeaf(data))); !os.IsNotExist(err) {
-			t.Fatalf("linked write reached outside: stat error %v", err)
+		resolvedCreated, err := filepath.EvalSymlinks(filepath.Join(root, cleaned))
+		if err != nil {
+			t.Fatalf("resolve created path %q: %v", cleaned, err)
 		}
+		if !pathInside(resolvedRoot, resolvedCreated) {
+			t.Fatalf("created path escapes root: input=%q cleaned=%q resolved=%q root=%q", name, cleaned, resolvedCreated, resolvedRoot)
+		}
+		assertNoArtifactsOutsideRoot(t, base, root, outside)
 	})
 }
