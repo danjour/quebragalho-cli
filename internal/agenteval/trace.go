@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
 func ParseTraceEventKeys(stdout string) []string {
@@ -19,6 +21,9 @@ func ParseTraceEventKeys(stdout string) []string {
 		}
 		if key, ok := traceEventKey(event); ok {
 			seen[key] = true
+			if name, ok := strings.CutPrefix(key, string(streamjson.EventToolCall)+":"); ok {
+				seen["tool:"+name] = true
+			}
 		}
 	}
 	keys := make([]string, 0, len(seen))

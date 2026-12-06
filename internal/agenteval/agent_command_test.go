@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
 func TestAgentCommandRunnerExpandsPlaceholdersAndUsesWorkspaceDir(t *testing.T) {
@@ -239,6 +241,12 @@ func TestCommandAgentRunnerHelperProcess(t *testing.T) {
 		if _, err := os.Stdout.Write([]byte(strings.Repeat("a", count))); err != nil {
 			os.Exit(2)
 		}
+	case "incomplete":
+		if err := os.WriteFile(filepath.Join("docs", "STREAM_JSON_PROTOCOL.md"), []byte("updated"), 0o600); err != nil {
+			os.Exit(2)
+		}
+		_, _ = os.Stdout.WriteString("{\"schemaVersion\":2,\"type\":\"run_end\",\"runId\":\"test\",\"status\":\"incomplete\",\"exitCode\":4}\n")
+		os.Exit(streamjson.IncompleteExitCode)
 	case "sleep":
 		time.Sleep(30 * time.Second)
 	default:

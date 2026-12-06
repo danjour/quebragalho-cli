@@ -374,7 +374,9 @@ func (m model) handleSelfCorrectCommand(args string) (model, string) {
 
 func (m model) selfCorrectText() string {
 	depth := "LSP diagnostics only — fast, scoped to changed files"
-	if m.selfCorrectTests {
+	if m.megaBrain {
+		depth = "LSP diagnostics + project test plan via Mega Brain"
+	} else if m.selfCorrectTests {
 		depth = "LSP diagnostics + project test plan (e.g. go test ./...) — slower, whole-repo"
 	}
 	return renderCommandOutput(commandOutput{
@@ -389,6 +391,22 @@ func (m model) selfCorrectText() string {
 		}},
 		Hints: []string{"/selfcorrect on adds the full test suite; /selfcorrect off returns to LSP-only (default)"},
 	})
+}
+
+func (m model) handleMegaBrainCommand(args string) (model, string) {
+	switch strings.ToLower(strings.TrimSpace(args)) {
+	case "", "on":
+		m.megaBrain = true
+	case "off":
+		m.megaBrain = false
+	case "status":
+	default:
+		return m, "Uso: /mega-brain [on|off|status]"
+	}
+	if m.megaBrain {
+		return m, "Mega Brain experimental ativo. O QG roda as verificações do projeto após editar e reaproveita os resultados."
+	}
+	return m, "Mega Brain experimental inativo."
 }
 
 func responseStyleAllowed(value string) bool {

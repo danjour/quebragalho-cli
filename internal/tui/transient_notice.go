@@ -23,6 +23,9 @@ func (m model) effortAppliedNotice() string {
 }
 
 func (m model) selfCorrectAppliedNotice() string {
+	if m.megaBrain {
+		return "Mega Brain ativo · preferência de autocorreção ajustada"
+	}
 	if m.selfCorrectTests {
 		return "Autocorreção: ativada"
 	}

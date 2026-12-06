@@ -17,6 +17,9 @@ import (
 
 const SchemaVersion = 2
 
+// IncompleteExitCode is the qg exec status for a run that ends without completion.
+const IncompleteExitCode = 4
+
 type EventType string
 
 const (

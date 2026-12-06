@@ -46,6 +46,7 @@ const (
 	commandVideo
 	commandAddDir
 	commandSelfCorrect
+	commandMegaBrain
 	commandRetry
 	commandEdit
 	commandCopy
@@ -324,6 +325,13 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupSession,
 		description: "Mostra ou ajusta a autocorreção após editar (padrão só LSP; on/tests/full incluem os testes do projeto; off/lsp desligam os testes).",
 		kind:        commandSelfCorrect,
+	},
+	{
+		name:        "/mega-brain",
+		usage:       "/mega-brain [on|off|status]",
+		group:       commandGroupSession,
+		description: "Verificação experimental.",
+		kind:        commandMegaBrain,
 	},
 	{
 		name:        "/retry",

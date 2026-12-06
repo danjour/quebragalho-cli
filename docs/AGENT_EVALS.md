@@ -121,6 +121,22 @@ go run ./cmd/qg eval bench \
   --agent-command qg exec --cwd {workspace} {prompt}
 ```
 
+The benchmark scores the resulting workspace when `qg exec` ends incomplete.
+Its report retains the exit code and sets `agent.incomplete` on that run. A
+wrapper can forward the `stream-json` `run_end` event and exit code to preserve
+this behavior. Timeouts and other agent errors can still block scoring.
+Native `tool_call` events also satisfy `tool:<name>` trace requirements.
+For edit tasks with traces, pass `--permission-mode member` and
+`--output-format stream-json` to the agent command.
+The experimental `/mega-brain` mode enables the project checks after edits and
+reports successful checks in the next agent turn. The agent can reuse them when
+they cover the requested behavior and run a focused check when needed. In the
+TUI, `/mega-brain status` shows the state and `/mega-brain off` disables the mode
+for the current QG process. For headless runs, use `qg exec --mode mega-brain`.
+The coding-agent experiment used medium autonomy and member permissions in all
+arms. Set those with `--auto medium` and `--permission-mode member` on the agent
+command to reproduce that setup.
+
 Example with model selection:
 
 ```bash

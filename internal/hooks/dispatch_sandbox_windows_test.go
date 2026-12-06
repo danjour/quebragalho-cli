@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 	"unsafe"
@@ -148,9 +147,9 @@ func resolveOrBuildWindowsCommandRunner(t *testing.T) string {
 	if testing.Short() {
 		t.Skipf("skipping helper build in -short mode (%s not adjacent to test binary)", sandbox.WindowsSandboxCommandRunnerName)
 	}
-	goBin := filepath.Join(runtime.GOROOT(), "bin", "go.exe")
-	if _, err := os.Stat(goBin); err != nil {
-		t.Skipf("go binary not found at %s: %v", goBin, err)
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skipf("go binary not found on PATH: %v", err)
 	}
 	outPath := filepath.Join(t.TempDir(), sandbox.WindowsSandboxCommandRunnerName)
 	cmd := exec.Command(goBin, "build", "-o", outPath, "./cmd/qg-windows-command-runner")

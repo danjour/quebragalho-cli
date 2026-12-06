@@ -3,9 +3,13 @@ package agenteval
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
 type AgentRunInput struct {
@@ -16,11 +20,12 @@ type AgentRunInput struct {
 }
 
 type AgentRunResult struct {
-	ExitCode  int    `json:"exitCode"`
-	Stdout    string `json:"stdout,omitempty"`
-	Stderr    string `json:"stderr,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	ExitCode   int    `json:"exitCode"`
+	Incomplete bool   `json:"incomplete,omitempty"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Truncated  bool   `json:"truncated,omitempty"`
 }
 
 type AgentRunner interface {
@@ -76,10 +81,36 @@ func (runner CommandAgentRunner) Run(ctx context.Context, input AgentRunInput) A
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		result.ExitCode = exitErr.ExitCode()
+		if result.ExitCode == streamjson.IncompleteExitCode {
+			result.Incomplete = isQGExec(command) || reportsIncompleteRun(result.Stdout)
+		}
 		return result
 	}
 	result.Error = err.Error()
 	return result
+}
+
+func isQGExec(command []string) bool {
+	if len(command) < 2 || command[1] != "exec" {
+		return false
+	}
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(command[0])), ".exe")
+	return name == "qg" || name == "quebragalho"
+}
+
+func reportsIncompleteRun(stdout string) bool {
+	incomplete := false
+	for line := range strings.Lines(stdout) {
+		var event struct {
+			Type     streamjson.EventType `json:"type"`
+			Status   string               `json:"status"`
+			ExitCode int                  `json:"exitCode"`
+		}
+		if json.Unmarshal([]byte(line), &event) == nil && event.Type == streamjson.EventRunEnd {
+			incomplete = event.Status == "incomplete" && event.ExitCode == streamjson.IncompleteExitCode
+		}
+	}
+	return incomplete
 }
 
 func expandAgentCommand(command []string, input AgentRunInput) []string {

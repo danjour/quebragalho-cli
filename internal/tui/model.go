@@ -146,6 +146,7 @@ type model struct {
 	permissionMode                  agent.PermissionMode
 	permissionModeBeforePlan        agent.PermissionMode
 	selfCorrectTests                bool
+	megaBrain                       bool
 	reasoningEffort                 modelregistry.ReasoningEffort
 	responseStyle                   string
 	attachmentRenderers             []*termimage.ImageRenderer
@@ -4721,6 +4722,11 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
+	case commandMegaBrain:
+		var text string
+		m, text = m.handleMegaBrainCommand(command.text)
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		return m, nil
 	case commandAutoCompact:
 		return m.handleAutoCompactCommand(command.text)
 	case commandTheme:
@@ -5581,10 +5587,11 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 				}()
 			}
 			options.SelfCorrect = agent.NewSelfCorrector(options.Cwd, agent.NewLSPDiagnosticsChecker(lspManager), agent.NewProjectVerifier(options.Cwd), agent.SelfCorrectConfig{
-				Enabled:      true,
-				IncludeTests: m.selfCorrectTests,
-				IncludeLSP:   true,
-				Autonomy:     selfCorrectAutonomyForMode(options.PermissionMode),
+				Enabled:           true,
+				IncludeTests:      m.selfCorrectTests || m.megaBrain,
+				IncludeLSP:        true,
+				ReusePassedChecks: m.megaBrain,
+				Autonomy:          selfCorrectAutonomyForMode(options.PermissionMode),
 			})
 			options.FileDiagnostics = agent.NewFileDiagnostics(lspManager, options.Cwd)
 		}

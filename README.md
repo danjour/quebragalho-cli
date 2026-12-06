@@ -103,6 +103,7 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
 | Comando | Para quê |
 | --- | --- |
 | `/model` | Escolher outro modelo. |
+| `/mega-brain` | Ativar a verificação experimental após editar. Use `/mega-brain off` para desativar. |
 | `/effort` | Ajustar a preferência de esforço do modelo. |
 | `/usage` | Ver tokens, contexto, custo e dados da conta. |
 | `/plan` | Planejar uma mudança antes de executá-la. |

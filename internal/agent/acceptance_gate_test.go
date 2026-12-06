@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/verify"
 )
 
 func enabledSelfCorrector(t *testing.T) *SelfCorrector {
@@ -152,6 +153,41 @@ func TestAcceptanceGroundedCompletionSucceeds(t *testing.T) {
 	}
 	if !someRequestContains(provider.requests, acceptanceNudgeMarker) {
 		t.Fatalf("expected the task-grounded acceptance check to be demanded")
+	}
+}
+
+func TestAcceptanceGroundedInPassedWorkspaceChecksUsesExistingTurn(t *testing.T) {
+	registry := tools.NewRegistry()
+	root := t.TempDir()
+	registry.Register(tools.NewScopedWriteFileTool(root, nil))
+	provider := &mockProvider{turns: [][]qgruntime.StreamEvent{
+		{
+			{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "write", ToolName: "write_file"},
+			{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "write", ArgumentsFragment: `{"path":"main.go","content":"package main"}`},
+			{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "write"},
+			{Type: qgruntime.StreamEventDone},
+		},
+		textTurn("Implemented. Go tests passed."),
+	}}
+	verifier := &fakeVerifier{reports: []verify.Report{{OK: true, Results: []verify.Result{{Name: "Go tests", Status: verify.StatusPass}}}}}
+	corrector := NewSelfCorrector(root, nil, verifier, SelfCorrectConfig{
+		Enabled: true, IncludeTests: true, ReusePassedChecks: true,
+	})
+	result, err := Run(t.Context(), "implement the change", provider, Options{
+		Registry: registry, PermissionMode: PermissionModeAsk, Cwd: root,
+		MaxTurns: 5, RequireCompletionSignal: true, SelfCorrect: corrector,
+		OnPermissionRequest: func(context.Context, PermissionRequest) (PermissionDecision, error) {
+			return PermissionDecision{Action: PermissionDecisionAllow}, nil
+		},
+	})
+	if err != nil || result.Incomplete {
+		t.Fatalf("Run = %#v, %v", result, err)
+	}
+	if len(provider.requests) != 2 || verifier.calls != 1 {
+		t.Fatalf("got %d model requests and %d verification runs, want 2 and 1", len(provider.requests), verifier.calls)
+	}
+	if !someRequestContains(provider.requests[1:], "Workspace checks passed: Go tests.") || someRequestContains(provider.requests, acceptanceNudgeMarker) {
+		t.Fatal("the next planned turn should receive the passed checks and replace the extra verification request")
 	}
 }
 

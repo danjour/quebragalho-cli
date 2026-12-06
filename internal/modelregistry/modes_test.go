@@ -68,6 +68,12 @@ func TestEveryModeResolvesToRealRegistryModel(t *testing.T) {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
 	for _, mode := range Modes() {
+		if mode.Name == MegaBrainMode {
+			if mode.Model != "" || mode.Effort != "" {
+				t.Fatalf("Mega Brain must use the selected model and effort: %#v", mode)
+			}
+			continue
+		}
 		entry, ok := registry.Resolve(mode.Model)
 		if !ok {
 			t.Fatalf("mode %q references model %q that does not resolve in the registry", mode.Name, mode.Model)

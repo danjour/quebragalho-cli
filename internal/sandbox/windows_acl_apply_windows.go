@@ -333,7 +333,7 @@ func windowsFilterDACL(oldDACL *windows.ACL, removeSID *windows.SID) (*windows.A
 	if oldDACL == nil || removeSID == nil {
 		return oldDACL, nil
 	}
-	var keepBytes uint32 = uint32(unsafe.Sizeof(windowsACLHeader{}))
+	keepBytes := uint32(unsafe.Sizeof(windowsACLHeader{}))
 	var keepCount uint16 = 0
 	for i := uint32(0); i < uint32(oldDACL.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
@@ -406,7 +406,7 @@ func windowsMigrateDenyWriteInDACL(oldDACL *windows.ACL, targetSID *windows.SID,
 	const inheritFlags = byte(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE | windows.INHERIT_ONLY_ACE | windows.NO_PROPAGATE_INHERIT_ACE)
 	shouldDropInheritOnly := noInherit || !isDir
 
-	var keepBytes uint32 = uint32(unsafe.Sizeof(windowsACLHeader{}))
+	keepBytes := uint32(unsafe.Sizeof(windowsACLHeader{}))
 	var keepCount uint16 = 0
 	for i := uint32(0); i < uint32(oldDACL.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
@@ -498,53 +498,6 @@ func windowsHasExplicitDenyWriteForSID(oldDACL *windows.ACL, wantSID *windows.SI
 		}
 	}
 	return false
-}
-
-func windowsPreservedReadDenyAccessEntries(oldDACL *windows.ACL, wantSID *windows.SID, isDir bool) ([]windows.EXPLICIT_ACCESS, error) {
-	if oldDACL == nil || wantSID == nil {
-		return nil, nil
-	}
-	var out []windows.EXPLICIT_ACCESS
-	for index := uint16(0); index < oldDACL.AceCount; index++ {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(oldDACL, uint32(index), &ace); err != nil {
-			return nil, fmt.Errorf("read ACE %d while preserving read deny: %w", index, err)
-		}
-		if ace.Header.AceType != windows.ACCESS_DENIED_ACE_TYPE && ace.Header.AceType != windowsAccessDeniedObjectAceType {
-			continue
-		}
-		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
-			continue
-		}
-		sid, ok := windowsAceSID(ace)
-		if !ok || !sid.Equals(wantSID) {
-			continue
-		}
-		if windowsIsExperimentalWriteDenyMask(ace.Mask) {
-			continue
-		}
-		inheritance := uint32(0)
-		if isDir {
-			inheritance = uint32(ace.Header.AceFlags) & (windows.OBJECT_INHERIT_ACE |
-				windows.CONTAINER_INHERIT_ACE |
-				windows.NO_PROPAGATE_INHERIT_ACE |
-				windows.INHERIT_ONLY_ACE)
-		}
-		mask := ace.Mask
-		const legacyWriteMask = windows.FILE_GENERIC_WRITE | windows.DELETE | windowsFileDeleteChild | windows.WRITE_DAC | windows.WRITE_OWNER
-		mask &^= legacyWriteMask
-		out = append(out, windows.EXPLICIT_ACCESS{
-			AccessPermissions: mask,
-			AccessMode:        windows.DENY_ACCESS,
-			Inheritance:       inheritance,
-			Trustee: windows.TRUSTEE{
-				TrusteeForm:  windows.TRUSTEE_IS_SID,
-				TrusteeType:  windows.TRUSTEE_IS_GROUP,
-				TrusteeValue: windows.TrusteeValueFromSID(wantSID),
-			},
-		})
-	}
-	return out, nil
 }
 
 const (

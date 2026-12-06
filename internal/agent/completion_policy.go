@@ -23,9 +23,10 @@ type completionEvaluation struct {
 }
 
 type completionPolicy struct {
-	continueNudges         int
-	requireSemanticCheck   bool
-	semanticCheckRequested bool
+	continueNudges           int
+	requireSemanticCheck     bool
+	semanticCheckRequested   bool
+	verificationGuidanceSent bool
 }
 
 func newCompletionPolicy(requireSemanticCheck bool) *completionPolicy {
@@ -59,7 +60,7 @@ func (policy *completionPolicy) evaluate(text string, context completionContext)
 		}
 	}
 
-	if policy.requireSemanticCheck && !policy.semanticCheckRequested {
+	if policy.requireSemanticCheck && !policy.semanticCheckRequested && !policy.verificationGuidanceSent {
 		policy.semanticCheckRequested = true
 		return completionEvaluation{
 			Decision: CompletionUncertain,

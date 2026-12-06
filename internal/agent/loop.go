@@ -588,6 +588,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		if options.SelfCorrect != nil && len(changedFilesThisBatch) > 0 {
 			feedback, selfCorrectOutcome := options.SelfCorrect.AfterEdit(ctx, dedupeStrings(changedFilesThisBatch))
 			task.observe(taskStateEvent{kind: taskStateEventVerification, verification: selfCorrectOutcome})
+			completionPolicy.verificationGuidanceSent = selfCorrectOutcome == OutcomePassed && feedback != ""
 			if feedback != "" {
 				appendSuffixNote(feedback)
 			}
