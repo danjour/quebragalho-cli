@@ -1,149 +1,101 @@
-# Contributing
+# Contribuindo com o QG
 
-Thanks for your interest in improving this project.
+Obrigado por querer ajudar o Quebra-Galho (QG), um agente de programação para o terminal. Há várias formas de contribuir: relatar bugs, pedir features, responder dúvidas, melhorar a documentação e enviar pull requests.
 
-This project is currently in a controlled development phase. During this period,
-most implementation work will be completed by the core team while the application
-stabilizes. Community participation is still welcome, especially through bug
-reports, feature requests, reproduction details, logs, and discussion on existing
-issues.
+Ao participar, siga o [Código de Conduta](CODE_OF_CONDUCT.md).
 
-Questions and setup help belong in
-[GitHub Discussions](https://github.com/quebragalho-dev/quebragalho-cli/discussions) (see
-[SUPPORT.md](SUPPORT.md)), not in the issue tracker. Feature ideas start in the
-[Ideas](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/ideas) category;
-an idea that gains traction there is the path to an approved issue and,
-eventually, an accepted PR.
+## Onde falar
 
-Please read this policy before opening a pull request. Pull requests that do not
-follow it may be closed without review.
+- **Dúvida ou ajuda de configuração:** abra uma issue no [formulário de pergunta](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=question.yml). Se você não souber se é bug ou configuração, abra a pergunta mesmo.
+- **Bug:** use o [formulário de bug](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=bug_report.yml), com passos para reproduzir e o erro exato.
+- **Ideia ou feature:** use o [formulário de feature request](https://github.com/quebragalho-dev/quebragalho-cli/issues/new?template=feature_request.yml), explicando o problema antes da solução.
+- **Falha de segurança:** siga [SECURITY.md](SECURITY.md). Nunca abra issue pública.
 
-## Current Contribution Policy
+Antes de abrir uma issue nova, procure uma issue existente. Logs, versões, capturas e casos mínimos ajudam muito.
 
-The project is not accepting unsolicited community pull requests by default while
-the application is still reaching a stable baseline.
+## Pull requests
 
-Community pull requests must be tied to an existing issue that has already been
-reviewed and approved by the core team. Approval is shown by the `issue-approved`
-label on the related issue.
+Pull requests são bem-vindos.
 
-If a pull request is opened before the related issue has the `issue-approved`
-label, the pull request will be closed without review. Maintainers may ask the
-author to continue the discussion on the issue instead.
+Abra uma issue antes quando a mudança for grande: feature nova, mudança de comportamento, dependência nova ou refactor amplo. Para correções pequenas e bem delimitadas, pode abrir o PR direto.
 
-Team members may open pull requests as part of the internal development cycle.
-This does not indicate that the same issue is open for community implementation
-unless the issue has been explicitly approved for outside contribution.
+Um bom PR:
 
-An approved issue means only that the specific issue has been accepted for work.
-It does not approve unrelated future work, future pull requests, or future issues
-from the same author. Each issue is reviewed case by case.
+- trata de um assunto só;
+- explica o que mudou e por quê;
+- tem escopo fechado, sem correções ou refactors paralelos;
+- inclui testes junto com a mudança, ou notas de verificação quando teste não fizer sentido;
+- traz print ou vídeo quando mudar algo visual na TUI;
+- usa `Fixes #N` quando resolver uma issue.
 
-## How to Contribute
+Contribuições feitas com ajuda de IA são bem-vindas e passam pela mesma régua. Verifique cada mudança antes de enviar. Não abra um despejo de achados automáticos nem uma sequência de PRs gerados sem revisão humana.
 
-There are three primary ways to contribute:
+Para manter a fila saudável, evite abrir muitos itens de uma vez. Se você já tem algumas issues ou PRs esperando revisão, deixe esses itens andarem antes de abrir mais.
 
-1. Open a bug report with clear reproduction steps.
-2. Propose a feature in
-   [Discussions Ideas](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/ideas),
-   describing the problem, use case, and expected behavior. A feature-request
-   issue is filed only after the idea gains traction there or a maintainer asks
-   for one.
-3. Add useful context to an existing issue, such as logs, screenshots, examples,
-   affected versions, or reproduction cases.
+## Como validar localmente
 
-Please search existing issues before opening a new one. Duplicate or low-signal
-issues may be closed so maintainers can focus on actionable reports.
+Use a versão do Go declarada em `go.mod`; não fixe outra versão em scripts nem na documentação. Rode os comandos da raiz do repositório.
 
-## Contribution Volume and Batching
+Antes de abrir um PR, rode:
 
-To keep triage and review sustainable while the project stabilizes, please keep
-your contribution flow to a size the core team can realistically work through:
+```bash
+make lint
+make test
+make lint-static
+make vulncheck
+make diff-check
+go run ./cmd/qg-release build
+go run ./cmd/qg-release smoke
+```
 
-- One issue per bug. File each defect as its own issue with its own
-  reproduction. Please do not bundle several unrelated findings into a single
-  "audit" issue; separate issues are far easier to triage, approve, and close
-  individually.
-- Keep only a few items open at a time. If you already have several issues or
-  pull requests awaiting review, let those move through the queue before opening
-  more. A large simultaneous burst from one contributor slows review for
-  everyone, even when each item is valid.
-- AI-assisted contributions are welcome, held to the same bar. Automated audits
-  and generated patches are fine, but each issue and pull request must be
-  individually verified, scoped, and reproducible before you open it. Please do
-  not post bulk machine-generated findings unfiltered.
+`make lint` confere formatação e roda `go vet`. `make test` roda a suíte completa com `-race`.
 
-These apply to all contributors and are about review bandwidth, not the value of
-any single report. Maintainers may ask you to consolidate, split, or hold
-submissions to keep the queue manageable.
+Para conferir a higiene do diff de um PR contra a base, use:
 
-## Pull Request Requirements
+```bash
+make diff-check BASE=origin/main
+```
 
-Before opening a community pull request, make sure all of the following are true
-(see the PR template checklist, which mirrors this list):
+A CI também roda testes no Linux, macOS e Windows, compila os seis destinos de release e executa `make vulncheck-windows`.
 
-- The pull request links to its approved parent issue (`Fixes #123`), which
-  already has the `issue-approved` label.
-- The pull request is focused on only that approved issue and explains what
-  changed and why.
-- The pull request includes tests or verification notes when appropriate.
-- UI changes include screenshots or video when possible.
-- No fixes, features, refactors, or formatting outside the approved scope
-  without maintainer approval.
+Se um comando não puder rodar na sua máquina, relate a falha exata no PR em vez de marcar a validação como feita.
 
-Pull requests with unrelated changes, broad rewrites, formatting-only changes,
-or unapproved work may be closed without review.
+## Checklist de revisão
 
-## Review Checklist
+Para quem revisa um PR, humano ou agente. Os comandos aparecem no template de PR.
 
-For reviewers (human or agent) checking a pull request. The commands these
-pair with are in the PR template checklist.
+### Convenções de implementação
 
-### Implementation conventions
+- Use a versão do Go em `go.mod`; compile e empacote com `make` e `go run ./cmd/qg-release ...`.
+- Mantenha testes ao lado do código (`foo_test.go` ao lado de `foo.go`). Toda mudança de comportamento precisa de um teste de regressão; rode código concorrente com `-race`.
+- Prefira uma função multiplataforma com pequenas checagens de `GOOS` a funções auxiliares duplicadas que divergem.
+- Preserve a working tree do usuário. Não sobrescreva, apague, adicione ao stage nem faça commit de arquivos fora do escopo.
 
-- Use the Go version from `go.mod` (enforced by Make/CI); build and release
-  only via `make` and `go run ./cmd/qg-release ...`.
-- Keep tests beside their source (`foo_test.go` plus a regression test); run
-  concurrent code under `-race`.
-- Prefer one cross-platform function with small `GOOS` checks over duplicated
-  helpers. Preserve the user's working tree; never stage or commit unrelated files.
+### Bloqueadores comuns
 
-### Common blockers
+Corrija antes de pedir revisão:
 
-Fix before requesting review:
+- **Base atualizada:** faça rebase sobre a base atual do PR. Um head desatualizado que desfaz commits da main é bloqueador.
+- **Passar nas plataformas:** o código e os testes precisam passar no Linux, macOS e Windows. Compare caminhos depois de canonicalizar; nunca compare a forma bruta do caminho retornado por `t.TempDir()`.
+- **Alvos com suporte:** só contam os alvos das [plataformas suportadas](#plataformas-suportadas). `plan9` pode aparecer em teste como exemplo de sistema sem suporte, mas não é critério de revisão.
+- **Segurança:** mantenha segredos fora de argv, dumps de ambiente e logs. Mascare segredos nas saídas de sucesso e erro. Falhe fechado em checagens de dono, lease e permissão. Aplique contenção de caminhos no momento de abrir ou usar, com APIs rooted ou relativas a handle; resolver symlinks antes de abrir cria uma race entre a checagem e o uso. Em setup com vários passos, desfaça só o que a própria execução criou e nunca relate sucesso se cleanup ou unlock falhou.
+- **Normalize antes de comparar:** primeiro remova bytes, decodifique ou coloque o valor em forma canônica; só depois compare ou aplique padrões. Se a transformação remove bytes, teste também um segredo ou caminho dividido por esses bytes.
+- **Estado compartilhado atômico:** escreva um arquivo temporário completo e substitua o destino atomicamente. Criação exclusiva ou write lock não bastam para leitores concorrentes. Serialize a sequência completa de read-modify-write.
+- **Teste corresponde à afirmação:** mudança de comportamento ou de fronteira de segurança precisa de teste de regressão, inclusive do caminho de falha. Lógica sensível a caminho precisa de um caso fora do Linux ou de um fake hermético que exercite a mesma normalização.
+- **Escopo honesto:** descrição do PR, ajuda e comentários precisam corresponder ao que foi entregue. Não misture correções independentes nem amplie allowlists de segurança só pelo nome.
+- **Prova de que o teste falha:** um teste de regressão precisa falhar no código sem a correção, pelo motivo que afirma cobrir. Rode com e sem a correção e chame diretamente a camada alvo quando uma entrada pública puder rejeitar antes.
+- **Testes herméticos:** não leiam nem escrevam na configuração, cache ou estado reais da máquina. Redirecione todas as raízes usadas pelo código testado: XDG, `HOME` e, no Windows, `%AppData%` e `%LocalAppData%`; ou receba o diretório por parâmetro.
+- **Códigos de erro variam:** o mesmo erro pode chegar com códigos diferentes conforme plataforma e combinação de flags. Confirme o código em cada alvo em vez de deduzir da man page.
 
-- **Fresh base:** rebase onto the PR base; a stale head rolling back mainline is a hard blocker.
-- **Platform truth:** pass on Linux/macOS/Windows; compare paths canonicalized, never raw `t.TempDir()`.
-- **Targets:** only [supported platforms](#supported-platforms) targets count; `plan9` is fixture-only.
-- **Security:** secrets out of argv/env/logs (redact both paths); fail closed; contain at open/use (rooted/handle-relative, no-follow on every component — final-only fails, reparse points too on Windows); roll back only what you created; never report success on failed cleanup.
-- **Normalize before matching:** canonicalize first, then match; include a split case in the test.
-- **Atomic state:** temp file + atomic replace (create-exclusive or a write lock alone is not enough for readers); serialize read-modify-write.
-- **Tests match the claim:** regression incl. failure path; non-Linux case for path logic.
-- **Honest scope:** description/help/comments match what shipped; no allowlist widening by name.
-- **Tool floors:** record the exact-subcommand floor (git `--end-of-options`: general parser 2.24 but `rev-parse` 2.30; `--show-current` branch 2.22) or keep a fallback; skip below it.
-- **Fail-before proof:** each regression test must fail unfixed, for the reason claimed; call the target layer directly.
-- **Hermetic tests:** never touch real config/cache; redirect XDG + `HOME` (+ `%AppData%`/`%LocalAppData%`) or take the dir as a parameter.
-- **Error codes:** confirm per target/flag combo; never reason from the man page.
+## Consistência do projeto
 
-## Project Consistency
+Pull requests devem seguir a direção técnica atual do projeto. Mudanças que introduzem outra linguagem de implementação, afastam o código da linguagem central ou adicionam um runtime novo precisam ser alinhadas com os mantenedores antes da implementação.
 
-Pull requests should stay within the project's existing technical direction.
-Changes that introduce a new implementation language, shift existing code away
-from the core language used by the project, or add a new language/runtime to the
-codebase are unlikely to be accepted unless they were discussed and approved by
-maintainers before implementation.
+O mesmo vale para dependências. Trocar, remover ou reestruturar dependências sem discussão prévia tende a ser rejeitado. "Eu prefiro assim" não basta: a mudança precisa trazer um benefício claro, como corrigir um bug, resolver uma questão de segurança, melhorar compatibilidade ou viabilizar uma feature alinhada.
 
-The same applies to dependency changes. Pull requests that replace, rebase, or
-significantly restructure the project's dependencies without prior discussion are
-likely to be rejected. A preference-based explanation such as "this is better" is
-not enough. Dependency changes need a clear project benefit, such as fixing a
-specific bug, addressing a security issue, improving compatibility, or supporting
-an approved feature.
+## Plataformas suportadas
 
-## Supported platforms
-
-QG publishes six native prebuilt artifacts from
-`.github/workflows/release-artifacts.yml`:
+O QG publica seis artefatos nativos pré-compilados em `.github/workflows/release-artifacts.yml`:
 
 - `linux-x64` (`linux/amd64`)
 - `linux-arm64` (`linux/arm64`)
@@ -152,78 +104,8 @@ QG publishes six native prebuilt artifacts from
 - `windows-x64` (`windows/amd64`)
 - `windows-arm64` (`windows/arm64`)
 
-The shell installer and npm wrapper resolve the applicable artifacts from that
-list. The PowerShell installer supports the published `windows-x64` and
-`windows-arm64` artifacts; it detects ARM64 even when PowerShell itself runs
-emulated (via `PROCESSOR_ARCHITEW6432`).
+O instalador shell e o wrapper npm escolhem artefatos dessa lista. O instalador PowerShell aceita os artefatos `windows-x64` e `windows-arm64` e detecta ARM64 mesmo quando o PowerShell roda emulado, por meio de `PROCESSOR_ARCHITEW6432`.
 
-Android/Termux is also supported even though it has no distinct release
-artifact. The npm wrapper maps Android to the Linux artifact.
+Android/Termux também é atendido pelo wrapper npm, embora não exista artefato próprio: Android usa o artefato Linux correspondente.
 
-Other `GOOS`/`GOARCH` values, including Plan 9, are unsupported. They are not a
-review criterion. Do not block a pull request for failing to compile on an
-unsupported target. Tests may use `plan9` as a fixture for an unsupported OS.
-
-## What We Prioritize
-
-The core team will prioritize:
-
-- Bug reports with clear reproduction steps.
-- Functional defects that affect current users.
-- Feature requests that align with the project roadmap.
-- Requests that explain the user problem and expected behavior.
-- Reports with logs, screenshots, test cases, or other concrete evidence.
-
-Most approved implementation work will be completed by team members until the
-project reaches a more stable status.
-
-## What We Are Not Prioritizing
-
-The project is not currently prioritizing:
-
-- Unsolicited implementation pull requests.
-- Pull requests without an approved parent issue.
-- Typo-only changes.
-- Formatting-only changes.
-- Refactors without a clear functional benefit.
-- Large rewrites that were not discussed with maintainers first.
-- New features that have not been approved through an issue.
-
-## Submitting a Bug Report
-
-File it with the [bug-report template](.github/ISSUE_TEMPLATE/bug_report.yml),
-which asks for version, OS/environment, repro steps, expected/actual behavior,
-logs, and a minimal case. Clear bug reports are the most useful way to help
-the project during this phase.
-
-## Submitting a Feature Request
-
-Feature requests start as a thread in
-[Discussions Ideas](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/ideas),
-not as an issue. The feature-request issue form exists for the step AFTER that:
-when an idea has gained traction in Discussions or a maintainer has asked for an
-issue to track it. Whether in the discussion or the eventual issue, follow the
-[feature-request template](.github/ISSUE_TEMPLATE/feature_request.yml): problem,
-requested behavior, why it belongs here, alternatives considered, examples.
-
-Please do not begin implementation until the issue has been reviewed and marked
-with the `issue-approved` label.
-
-## Review Expectations
-
-Maintainers may close issues or pull requests that do not follow these guidelines.
-This is not a judgment on the contributor; it is part of keeping the development
-cycle focused while the project stabilizes.
-
-If an issue or pull request is closed, the best next step is usually to clarify
-the issue, provide more evidence, or wait for the project to reach a more open
-contribution phase.
-
-## Getting Help
-
-General questions, setup help, and "is this a bug or my config" uncertainty all
-go to
-[Discussions Q&A](https://github.com/quebragalho-dev/quebragalho-cli/discussions/categories/q-a).
-If you are unsure whether a proposed code change is appropriate, raise it in
-Discussions Ideas or on the relevant issue first and ask. Please keep discussion
-focused, specific, and respectful of maintainer time.
+Outros valores de `GOOS`/`GOARCH`, inclusive Plan 9, não têm suporte. Eles não são critério de revisão. Não bloqueie um PR por falhar ao compilar para um alvo sem suporte. Testes podem usar `plan9` como exemplo de sistema sem suporte.
