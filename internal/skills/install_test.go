@@ -50,6 +50,55 @@ func initGitRepo(t *testing.T, setup func(repo string)) string {
 	return "file://" + repo
 }
 
+func probeGitClone(t *testing.T, url string) string {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "clone")
+	clone := exec.Command("git", "clone", "--depth", "1", "--", url, probe)
+	if out, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("probe git clone: %v: %s", err, out)
+	}
+	return probe
+}
+
+func cloneMaterializedLink(probe string, path string) bool {
+	_, err := os.Readlink(filepath.Join(probe, path))
+	return err == nil
+}
+
+func assertNoInstalledFileContains(t *testing.T, dir string, forbidden string) {
+	t.Helper()
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), forbidden) {
+			t.Fatalf("forbidden content reached the skills dir in %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan installed skills: %v", err)
+	}
+}
+
+func assertEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("rejected git skill wrote into the destination: %#v", entries)
+	}
+}
+
 func TestInstallFromGitRejectsManifestLinkEscapingClone(t *testing.T) {
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "id_rsa")
@@ -63,39 +112,37 @@ func TestInstallFromGitRejectsManifestLinkEscapingClone(t *testing.T) {
 		}
 	})
 
+	materialized := cloneMaterializedLink(probeGitClone(t, url), skillFileName)
 	destDir := t.TempDir()
-	if _, err := Install(context.Background(), InstallOptions{Source: url, Dir: destDir}); err == nil {
-		t.Fatal("Install must reject a git SKILL.md link escaping the clone")
+	_, installErr := Install(context.Background(), InstallOptions{Source: url, Dir: destDir})
+	if materialized {
+		if installErr == nil {
+			t.Fatal("Install must reject a git SKILL.md link escaping the clone")
+		}
+		assertEmptyDir(t, destDir)
 	}
-	entries, err := os.ReadDir(destDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("rejected git skill wrote into the destination: %#v", entries)
-	}
+	assertNoInstalledFileContains(t, destDir, "TOP SECRET")
 	if _, err := os.Stat(filepath.Join(destDir, "leaked-key", skillFileName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the escaped secret must not be installed, stat err=%v", err)
 	}
 }
 
 func TestInstallFromGitRejectsSkillDirectoryLinkEscapingClone(t *testing.T) {
-	outside := writeSourceSkill(t, filepath.Join(t.TempDir(), "outside"), "---\nname: escaped-dir\n---\noutside body\n")
+	outside := writeSourceSkill(t, filepath.Join(t.TempDir(), "outside"), "---\nname: escaped-dir\n---\nTOP SECRET\n")
 	url := initGitRepo(t, func(repo string) {
 		linkSkillDir(t, outside, filepath.Join(repo, "shortcut"))
 	})
 
+	materialized := cloneMaterializedLink(probeGitClone(t, url), "shortcut")
 	destDir := t.TempDir()
-	if _, err := Install(context.Background(), InstallOptions{Source: url, Dir: destDir}); err == nil {
-		t.Fatal("Install must reject a git skill directory link escaping the clone")
+	_, installErr := Install(context.Background(), InstallOptions{Source: url, Dir: destDir})
+	if materialized {
+		if installErr == nil {
+			t.Fatal("Install must reject a git skill directory link escaping the clone")
+		}
+		assertEmptyDir(t, destDir)
 	}
-	entries, err := os.ReadDir(destDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("rejected git skill wrote into the destination: %#v", entries)
-	}
+	assertNoInstalledFileContains(t, destDir, "TOP SECRET")
 }
 
 func TestInstallFromGitFollowsSkillDirectoryLinkStayingInsideClone(t *testing.T) {
@@ -104,11 +151,7 @@ func TestInstallFromGitFollowsSkillDirectoryLinkStayingInsideClone(t *testing.T)
 		linkSkillDir(t, filepath.Join("store", "target"), filepath.Join(repo, "shortcut"))
 	})
 
-	probe := filepath.Join(t.TempDir(), "clone")
-	clone := exec.Command("git", "clone", "--depth", "1", "--", url, probe)
-	if out, err := clone.CombinedOutput(); err != nil {
-		t.Fatalf("probe git clone: %v: %s", err, out)
-	}
+	probe := probeGitClone(t, url)
 	if _, err := os.Stat(filepath.Join(probe, "shortcut", skillFileName)); err != nil {
 		t.Skipf("git clone did not materialize the committed directory link on this platform: %v", err)
 	}
