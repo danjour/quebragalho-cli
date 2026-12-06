@@ -496,6 +496,8 @@ type peerStatusMsg struct{ event peermsg.StatusEvent }
 
 type peerHeldReleasedMsg struct{ message peermsg.InboundMessage }
 
+type peerAskReplyMsg struct{ message peermsg.InboundMessage }
+
 type peerDecisionMsg struct {
 	message peermsg.InboundMessage
 	allow   bool
@@ -1277,6 +1279,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handlePeerStatus(msg.event), nil
 	case peerHeldReleasedMsg:
 		return m.handleReleasedPeerMessage(msg.message)
+	case peerAskReplyMsg:
+		return m.handlePeerAskReply(msg.message), nil
 	case peerDecisionMsg:
 		return m.handlePeerDecision(msg.message, msg.allow)
 	case peerApprovalExpiredMsg:

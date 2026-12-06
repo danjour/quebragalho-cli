@@ -7,8 +7,8 @@ o CLI. A versão mais nova está no topo.
 
 ### Novidades
 
-- Documentos do Word e do Excel no chat: dá para arrastar, colar ou anexar com `/image` arquivos `.docx` e `.xlsx`; o qg extrai o texto no próprio programa, incluindo tabelas, planilhas, datas e o valor salvo das fórmulas, e mostra o anexo como `[Doc #N]`. Arquivos protegidos por senha, corrompidos ou grandes demais são recusados com explicação.
 - Mensagens entre sessões do qg agora podem ser marcadas como resposta a uma mensagem anterior: a sessão que recebe vê o identificador da pergunta, e respostas iguais a perguntas diferentes não são descartadas como repetidas.
+- Nova ferramenta `ask_session` para uma sessão perguntar a outra e esperar uma resposta associada à pergunta, com tempo limite, proteção contra esperas cruzadas e aviso de que a resposta é entrada de outro agente, não autoridade do usuário.
 
 ## 0.0.23 — 2026-12-03
 
