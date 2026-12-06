@@ -16,7 +16,8 @@ const fakeRegistryNpm = `
 const fs = require('fs');
 const path = require('path');
 const state = process.env.FAKE_REGISTRY;
-const registry = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : { versions: [], tags: {} };
+const registry = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : { versions: [], tags: {}, tarballs: [] };
+registry.tarballs ||= [];
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_NPM_LOG, args.join(' ') + '\n');
 const save = () => fs.writeFileSync(state, JSON.stringify(registry));
@@ -25,7 +26,16 @@ if (args[0] === 'view') {
   if (args[2] === 'version') {
     const at = spec.lastIndexOf('@');
     const version = spec.slice(at + 1);
-    if (registry.versions.includes(version)) { process.stdout.write(version + '\n'); process.exit(0); }
+    if (!registry.hideVersionField && registry.versions.includes(version)) { process.stdout.write(version + '\n'); process.exit(0); }
+    process.exit(1);
+  }
+  if (args[2] === 'dist.tarball') {
+    const at = spec.lastIndexOf('@');
+    const version = spec.slice(at + 1);
+    if (registry.versions.includes(version)) {
+      process.stdout.write('https://registry.test/' + version + '.tgz\n');
+      process.exit(0);
+    }
     process.exit(1);
   }
   if (args[2] === 'dist-tags.latest') {
@@ -48,10 +58,38 @@ if (args[0] === 'publish') {
     registry.afterWrapper = true;
   }
   registry.versions.push(pkg.version);
+  if (!registry.tarballAfterCalls || registry.tarballAfterCalls[pkg.version] === undefined) {
+    registry.tarballs.push(pkg.version);
+  }
   registry.tags[tag] = pkg.version;
   save();
   process.exit(0);
 }
+process.exit(1);
+`
+
+const fakeRegistryCurl = `
+const fs = require('fs');
+const state = process.env.FAKE_REGISTRY;
+const registry = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : { versions: [], tags: {}, tarballs: [] };
+registry.tarballs ||= [];
+registry.tarballCalls ||= {};
+const url = process.argv[process.argv.length - 1];
+fs.appendFileSync(process.env.FAKE_NPM_LOG, 'curl GET ' + url + '\n');
+const match = url.match(/\/([^/]+)\.tgz$/);
+const version = match ? match[1] : '';
+const save = () => fs.writeFileSync(state, JSON.stringify(registry));
+if (registry.tarballs.includes(version)) {
+  process.exit(0);
+}
+registry.tarballCalls[version] = (registry.tarballCalls[version] || 0) + 1;
+const needed = registry.tarballAfterCalls && registry.tarballAfterCalls[version];
+if (typeof needed === 'number' && registry.tarballCalls[version] >= needed) {
+  registry.tarballs.push(version);
+  save();
+  process.exit(0);
+}
+save();
 process.exit(1);
 `
 
@@ -87,7 +125,9 @@ func newPublishFixture(t *testing.T, name string, version string, platforms []st
 	writeFixtureFile(t, filepath.Join(f.npmDir, "wrapper", "package.json"), string(wrapper), 0o644)
 	shimDir := filepath.Join(root, "shims")
 	writeFixtureFile(t, filepath.Join(root, "fake-npm.js"), fakeRegistryNpm, 0o644)
+	writeFixtureFile(t, filepath.Join(root, "fake-curl.js"), fakeRegistryCurl, 0o644)
 	writeFixtureFile(t, filepath.Join(shimDir, "npm"), "#!/bin/sh\nexec node "+shellQuote(filepath.Join(root, "fake-npm.js"))+" \"$@\"\n", 0o755)
+	writeFixtureFile(t, filepath.Join(shimDir, "curl"), "#!/bin/sh\nexec node "+shellQuote(filepath.Join(root, "fake-curl.js"))+" \"$@\"\n", 0o755)
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_REGISTRY", f.registry)
 	t.Setenv("FAKE_NPM_LOG", f.npmLog)
@@ -147,7 +187,7 @@ func TestPublishPackagesOrderAndTags(t *testing.T) {
 
 func TestPublishPackagesRerunSkipsWhatWentOut(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.16", []string{"linux-x64", "darwin-arm64"})
-	writeFixtureFile(t, f.registry, `{"versions":["0.0.16-linux-x64"],"tags":{"platform":"0.0.16-linux-x64","latest":"0.0.15"}}`, 0o644)
+	writeFixtureFile(t, f.registry, `{"versions":["0.0.16-linux-x64"],"tarballs":["0.0.16-linux-x64"],"tags":{"platform":"0.0.16-linux-x64","latest":"0.0.15"}}`, 0o644)
 	output, err := f.run(t)
 	if err != nil {
 		t.Fatalf("publish-packages.sh failed: %v\n%s", err, output)
@@ -186,7 +226,89 @@ func installSleepRecorder(t *testing.T) string {
 	return sleepLog
 }
 
-func TestPublishPackagesWaitsUpToTenMinutesForLatestPropagation(t *testing.T) {
+func TestPublishPackagesWaitsForPlatformTarballsBeforeWrapper(t *testing.T) {
+	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
+	writeFixtureFile(t, f.registry,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":2}}`, 0o644)
+
+	output, err := f.run(t)
+	if err != nil {
+		t.Fatalf("publish-packages.sh failed while waiting for a platform tarball: %v\n%s", err, output)
+	}
+	const platformGet = "curl GET https://registry.test/0.0.24-linux-x64.tgz"
+	getsBeforeWrapper := 0
+	wrapperPublished := false
+	for _, line := range readLines(t, f.npmLog) {
+		if line == platformGet {
+			getsBeforeWrapper++
+		}
+		if line == "publish --access public --ignore-scripts" {
+			wrapperPublished = true
+			break
+		}
+	}
+	if !wrapperPublished {
+		t.Fatalf("wrapper was not published; log:\n%s", strings.Join(readLines(t, f.npmLog), "\n"))
+	}
+	if getsBeforeWrapper != 2 {
+		t.Fatalf("platform tarball GETs before the wrapper publish = %d, want 2; log:\n%s", getsBeforeWrapper, strings.Join(readLines(t, f.npmLog), "\n"))
+	}
+	if !strings.Contains(output, "all platform versions are downloadable") {
+		t.Fatalf("output = %s, want platform availability confirmation", output)
+	}
+}
+
+func TestPublishPackagesFailsWhenAPlatformTarballNeverDownloads(t *testing.T) {
+	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
+	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
+	writeFixtureFile(t, f.registry,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":99}}`, 0o644)
+
+	output, err := f.run(t)
+	if err == nil {
+		t.Fatalf("publish-packages.sh published the wrapper even though the platform tarball never downloaded:\n%s", output)
+	}
+	if !strings.Contains(output, "platform versions are not downloadable yet") {
+		t.Fatalf("output = %s, want a clear platform-download timeout", output)
+	}
+	for _, line := range f.publishes(t) {
+		if line == "publish --access public --ignore-scripts" {
+			t.Fatalf("wrapper was published before its platform payload could download; publishes=%v", f.publishes(t))
+		}
+	}
+}
+
+func TestPublishPackagesFailsWhenPublishedVersionMetadataNeverAppears(t *testing.T) {
+	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
+	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
+	writeFixtureFile(t, f.registry,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"hideVersionField":true}`, 0o644)
+
+	output, err := f.run(t)
+	if err == nil {
+		t.Fatalf("publish-packages.sh succeeded even though npm view never exposed the platform version:\n%s", output)
+	}
+	if !strings.Contains(output, "platform versions are not downloadable yet") {
+		t.Fatalf("output = %s, want a clear availability timeout", output)
+	}
+}
+
+func TestPublishPackagesWaitsForWrapperTarballBeforeSuccess(t *testing.T) {
+	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
+	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
+	writeFixtureFile(t, f.registry,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24":99}}`, 0o644)
+
+	output, err := f.run(t)
+	if err == nil {
+		t.Fatalf("publish-packages.sh succeeded even though the wrapper tarball never downloaded:\n%s", output)
+	}
+	if !strings.Contains(output, "wrapper version 0.0.24 is not downloadable yet") {
+		t.Fatalf("output = %s, want a clear wrapper-download timeout", output)
+	}
+}
+
+func TestPublishPackagesWaitsUpToFifteenMinutesForLatestPropagation(t *testing.T) {
 	t.Run("succeeds when latest catches up after several minutes", func(t *testing.T) {
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
@@ -212,7 +334,7 @@ func TestPublishPackagesWaitsUpToTenMinutesForLatestPropagation(t *testing.T) {
 		}
 	})
 
-	t.Run("fails after exhausting the full 10-minute window", func(t *testing.T) {
+	t.Run("fails after exhausting the full 15-minute window", func(t *testing.T) {
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
 		t.Setenv("QG_NPM_PUBLISH_RETRY_DELAY", "")
@@ -227,8 +349,8 @@ func TestPublishPackagesWaitsUpToTenMinutesForLatestPropagation(t *testing.T) {
 			t.Fatalf("output = %s, want expected-version failure", output)
 		}
 		sleeps := readLines(t, sleepLog)
-		if len(sleeps) != 30 {
-			t.Fatalf("sleep count = %d (%v), want 30 intervals of 20s (600s total)", len(sleeps), sleeps)
+		if len(sleeps) != 45 {
+			t.Fatalf("sleep count = %d (%v), want 45 intervals of 20s (900s total)", len(sleeps), sleeps)
 		}
 	})
 }

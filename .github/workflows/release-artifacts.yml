@@ -174,7 +174,10 @@ jobs:
     needs: package
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Tarball and dist-tag propagation waits can each take several minutes;
+    # give the publish script room to reach its own clear timeout instead of
+    # the job being killed first.
+    timeout-minutes: 60
     # Manual approval gate: this environment carries a required-reviewer rule
     # (Settings -> Environments -> npm-publish), so the job pauses until a
     # maintainer approves it in the Actions UI before anything reaches npm.
