@@ -2,6 +2,7 @@ package skills
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,7 +21,10 @@ type Skill struct {
 
 const skillFileName = "SKILL.md"
 
-var errNotDirectory = errors.New("not a directory")
+var (
+	errNotDirectory = errors.New("not a directory")
+	errNotRegular   = errors.New("not a regular file")
+)
 
 func DefaultDir(env map[string]string) string {
 	if override := strings.TrimSpace(envstr.Value(env, "QG_SKILLS_DIR")); override != "" {
@@ -79,8 +83,13 @@ func collectRoots(primary string, agents string, pluginRoots []string) []string 
 	return roots
 }
 
-func GlobalRoots(primary string) []string {
-	return collectRoots(primary, AgentsDir(nil), nil)
+func GlobalRoots(primary string) []Root {
+	paths := collectRoots(primary, AgentsDir(nil), nil)
+	roots := make([]Root, 0, len(paths))
+	for _, path := range paths {
+		roots = append(roots, UserRoot(path))
+	}
+	return roots
 }
 
 type DuplicateName struct {
@@ -89,22 +98,41 @@ type DuplicateName struct {
 	Loser  string
 }
 
-func Load(dir string) ([]Skill, error) {
-	skills, _, err := load(dir)
+type Root struct {
+	Path      string
+	UserOwned bool
+}
+
+func UserRoot(path string) Root {
+	return Root{Path: path, UserOwned: true}
+}
+
+func ConfinedRoot(path string) Root {
+	return Root{Path: path}
+}
+
+func LoadUser(dir string) ([]Skill, error) {
+	skills, _, err := load(dir, true)
 	return skills, err
 }
 
-func LoadFromRoots(dirs []string) ([]Skill, []DuplicateName, error) {
+func LoadConfined(dir string) ([]Skill, error) {
+	skills, _, err := load(dir, false)
+	return skills, err
+}
+
+func LoadFromRoots(dirs []Root) ([]Skill, []DuplicateName, error) {
 	merged := make([]Skill, 0)
 	duplicates := []DuplicateName{}
 	byName := map[string]int{}
 	primary := true
 
-	for _, dir := range dirs {
+	for _, root := range dirs {
+		dir := root.Path
 		if strings.TrimSpace(dir) == "" {
 			continue
 		}
-		loaded, rootDups, err := load(dir)
+		loaded, rootDups, err := load(dir, root.UserOwned)
 		if err != nil {
 			if primary {
 				return nil, nil, err
@@ -133,7 +161,7 @@ func LoadFromRoots(dirs []string) ([]Skill, []DuplicateName, error) {
 	return merged, duplicates, nil
 }
 
-func ListFromRoots(dirs []string) ([]Skill, []DuplicateName, error) {
+func ListFromRoots(dirs []Root) ([]Skill, []DuplicateName, error) {
 	loaded, dups, err := LoadFromRoots(dirs)
 	if err != nil {
 		return nil, dups, err
@@ -146,7 +174,7 @@ func ListFromRoots(dirs []string) ([]Skill, []DuplicateName, error) {
 	return listed, dups, nil
 }
 
-func confineSkillPath(rootReal string, manifestPath string) (string, bool) {
+func manifestPathInRoot(rootReal string, manifestPath string) (string, bool) {
 	real, err := filepath.EvalSymlinks(manifestPath)
 	if err != nil {
 		return "", false
@@ -158,14 +186,10 @@ func confineSkillPath(rootReal string, manifestPath string) (string, bool) {
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", false
 	}
-	info, err := os.Lstat(real)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", false
-	}
-	return real, true
+	return rel, true
 }
 
-func load(dir string) ([]Skill, []DuplicateName, error) {
+func load(dir string, userOwned bool) ([]Skill, []DuplicateName, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return []Skill{}, nil, nil
@@ -185,12 +209,19 @@ func load(dir string) ([]Skill, []DuplicateName, error) {
 		return nil, nil, err
 	}
 
-	rootReal, rootErr := filepath.EvalSymlinks(dir)
-	if rootErr != nil {
-		if abs, absErr := filepath.Abs(dir); absErr == nil {
+	var confined *os.Root
+	rootReal := dir
+	if !userOwned {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer root.Close()
+		confined = root
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			rootReal = resolved
+		} else if abs, err := filepath.Abs(dir); err == nil {
 			rootReal = abs
-		} else {
-			rootReal = dir
 		}
 	}
 
@@ -198,15 +229,18 @@ func load(dir string) ([]Skill, []DuplicateName, error) {
 	byName := make(map[string]int, len(entries))
 	duplicates := []DuplicateName{}
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		info, statErr := os.Stat(filepath.Join(dir, entry.Name()))
+		if statErr != nil || !info.IsDir() {
 			continue
 		}
 		manifestPath := filepath.Join(dir, entry.Name(), skillFileName)
-		realPath, ok := confineSkillPath(rootReal, manifestPath)
-		if !ok {
-			continue
+		var data []byte
+		var err error
+		if userOwned {
+			data, err = readUserManifest(manifestPath)
+		} else {
+			data, err = readConfinedManifest(confined, rootReal, manifestPath)
 		}
-		data, err := os.ReadFile(realPath)
 		if err != nil {
 			continue
 		}
@@ -231,6 +265,43 @@ func load(dir string) ([]Skill, []DuplicateName, error) {
 		return skills[left].Name < skills[right].Name
 	})
 	return skills, duplicates, nil
+}
+
+func readUserManifest(path string) ([]byte, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|manifestOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readRegularManifest(file)
+}
+
+func readConfinedManifest(root *os.Root, rootReal string, manifestPath string) ([]byte, error) {
+	path, ok := manifestPathInRoot(rootReal, manifestPath)
+	if !ok {
+		return nil, errNotRegular
+	}
+	return readConfinedRegularFile(root, path)
+}
+
+func readConfinedRegularFile(root *os.Root, path string) ([]byte, error) {
+	file, err := root.OpenFile(path, os.O_RDONLY|manifestOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readRegularManifest(file)
+}
+
+func readRegularManifest(file *os.File) ([]byte, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	return io.ReadAll(file)
 }
 
 func parseSkill(dirName string, path string, raw string) Skill {

@@ -3,6 +3,13 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Correções
+
+- Skills instaladas como atalho (symlink), como as do `~/.agents/skills`, agora aparecem no qg. Os atalhos das pastas pessoais podem apontar para fora da pasta de skills; os de plugins continuam confinados à pasta do plugin por segurança.
+- Instalar uma skill de um repositório git não segue mais atalhos que apontem para fora do clone, evitando copiar arquivos pessoais por acidente. Fontes locais escolhidas pelo usuário continuam podendo usar atalhos.
+
 ## 0.0.24 — 2026-12-06
 
 ### Novidades

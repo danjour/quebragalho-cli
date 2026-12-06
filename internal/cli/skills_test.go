@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,11 +25,30 @@ func writeSkillFixture(t *testing.T, dir string, name string, content string) {
 	}
 }
 
-func isolateCLIAgentsHome(t *testing.T) {
+func isolateCLIAgentsHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	return home
+}
+
+func linkSkillFixtureDir(t *testing.T, target string, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		symlinkErr := os.Symlink(target, link)
+		if symlinkErr == nil {
+			return
+		}
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err == nil {
+			return
+		} else {
+			t.Skipf("cannot create a directory link (symlink: %v; junction: %v %s)", symlinkErr, err, out)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
 }
 
 func TestRunSkillsListText(t *testing.T) {
@@ -134,9 +155,7 @@ func TestRunSkillsEmptyDir(t *testing.T) {
 }
 
 func TestRunSkillsListIncludesAgentsOnlySkill(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	home := isolateCLIAgentsHome(t)
 	agents := filepath.Join(home, ".agents", "skills")
 	writeSkillFixture(t, agents, "agents-only", "---\nname: agents-only\ndescription: Shared multi-agent skill.\n---\nbody")
 
@@ -154,6 +173,35 @@ func TestRunSkillsListIncludesAgentsOnlySkill(t *testing.T) {
 	}
 	if !strings.Contains(out, agents) {
 		t.Fatalf("list should show agents path:\n%s", out)
+	}
+}
+
+func TestRunSkillsListIncludesLinkedAgentsSkill(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	agents := filepath.Join(home, ".agents", "skills")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	writeSkillFixture(t, outside, "linked-agents", "---\nname: linked-agents\ndescription: Linked shared skill.\n---\nbody")
+	linkSkillFixtureDir(t, filepath.Join(outside, "linked-agents"), filepath.Join(agents, "shortcut"))
+
+	primary := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	exit := runWithDeps([]string{"skills", "list"}, &stdout, &stderr, appDeps{
+		skillsDir: func() string { return primary },
+	})
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s", exit, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "linked-agents") || !strings.Contains(out, "Linked shared skill.") {
+		t.Fatalf("list should include the linked agents skill:\n%s", out)
+	}
+	if !strings.Contains(out, filepath.Join(agents, "shortcut")) {
+		t.Fatalf("list should show the shortcut path, not the target:\n%s", out)
 	}
 }
 
