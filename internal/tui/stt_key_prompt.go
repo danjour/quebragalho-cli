@@ -9,6 +9,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/secrets"
 )
 
 type sttKeyPromptState struct {
@@ -31,6 +32,35 @@ func (m model) maybeOfferKeyOnAuthError(err error) (model, bool) {
 	value := provider + sttValueSep + m.dictation.cfg.Model
 	m = m.appendSystemNotice(dictationErrorText(err) + " — cole sua chave de API de " + titleCase(provider) + " abaixo para corrigir e tentar de novo.")
 	return m.openSTTKeyPrompt(provider, value, false), true
+}
+
+// pastedKeyProviders maps secrets.Scan types to the provider name the key
+// store uses, for keys we can recognise as a single paste.
+var pastedKeyProviders = map[string]string{
+	"anthropic_key":  "anthropic",
+	"openai_key":     "openai",
+	"google_api_key": "google",
+}
+
+// maybeOpenPastedKeyPrompt catches a composer paste that is nothing but a
+// provider API key and moves it into the masked key prompt, so the key never
+// lands in the composer, the transcript or the model request.
+func (m model) maybeOpenPastedKeyPrompt(content string) (model, bool) {
+	if m.dictation.saveKey == nil {
+		return m, false
+	}
+	key := strings.TrimSpace(content)
+	findings := secrets.Scan(key)
+	if len(findings) != 1 || findings[0].Match != key {
+		return m, false
+	}
+	provider, ok := pastedKeyProviders[findings[0].Type]
+	if !ok {
+		return m, false
+	}
+	m = m.openSTTKeyPrompt(provider, "", false)
+	m.sttKeyPrompt.input = key
+	return m, true
 }
 
 func (m model) openSTTKeyPrompt(provider, modelValue string, optional bool) model {
@@ -92,6 +122,9 @@ func (m model) submitSTTKey() (tea.Model, tea.Cmd) {
 
 func (m model) finalizeSTTModelFromKey(p *sttKeyPromptState, prefix string) (tea.Model, tea.Cmd) {
 	m.sttKeyPrompt = nil
+	if p.modelValue == "" {
+		return m.showTransientNoticeInline(prefix+"Ela não foi enviada ao chat.", transientNoticeSuccess), nil
+	}
 	provider, modelID, _ := strings.Cut(p.modelValue, sttValueSep)
 	kind := config.STTProviderKind(provider)
 	m.dictation.cfg.Provider = kind
@@ -122,7 +155,11 @@ func (m model) sttKeyPromptOverlay(width int) string {
 	input := qgTheme.userPrompt.Render("chave de API > ") + value
 	intro := p.label + " ainda não está configurado. Cole ou digite sua chave de API de " + p.label + ":"
 	footer := "Enter salvar · Esc cancelar · fica no cofre de credenciais do QG"
-	if p.optional {
+	switch {
+	case p.modelValue == "":
+		intro = "Isso parece uma chave de API de " + p.label + ". Ela foi tirada do chat; salve no cofre ou descarte:"
+		footer = "Enter salvar · Esc descartar · nada é enviado ao modelo"
+	case p.optional:
 		intro = p.label + " já tem uma chave de API. Cole uma nova para substituir ou pressione Esc para manter:"
 		footer = "Enter substituir · Esc manter a chave salva · fica no cofre de credenciais do QG"
 	}

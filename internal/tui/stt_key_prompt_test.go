@@ -144,3 +144,26 @@ func TestCloudKeyPromptTypingBackspaceAndCancel(t *testing.T) {
 		t.Error("Esc should cancel the prompt")
 	}
 }
+
+func TestPastedProviderKeyOpensMaskedPromptAndSaves(t *testing.T) {
+	var savedProvider, savedKey string
+	m := model{}
+	m.dictation.saveKey = func(p, k string) error { savedProvider, savedKey = p, k; return nil }
+	key := "sk-ant-api03-" + strings.Repeat("a1B2", 8)
+
+	next, ok := m.maybeOpenPastedKeyPrompt("  " + key + "\n")
+	if !ok || next.sttKeyPrompt == nil || next.sttKeyPrompt.provider != "anthropic" {
+		t.Fatalf("pasted Anthropic key should open the key prompt, got ok=%v prompt=%+v", ok, next.sttKeyPrompt)
+	}
+	if view := next.sttKeyPromptOverlay(80); strings.Contains(view, key) {
+		t.Fatal("key prompt must mask the pasted key")
+	}
+	done, _ := next.handleSTTKeyPromptKey(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	if done.(model).sttKeyPrompt != nil || savedProvider != "anthropic" || savedKey != key {
+		t.Fatalf("Enter should save the key: provider=%q key=%q", savedProvider, savedKey)
+	}
+
+	if _, ok := m.maybeOpenPastedKeyPrompt("veja minha chave " + key); ok {
+		t.Error("a key inside prose should stay in the composer (redaction handles it)")
+	}
+}

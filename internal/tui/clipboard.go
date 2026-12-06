@@ -101,6 +101,9 @@ func (m model) routePaste(content string) (tea.Model, tea.Cmd) {
 	if path, ok := droppedAttachmentPath(content, m.cwd); ok {
 		return m.handleImageCommand(path)
 	}
+	if next, ok := m.maybeOpenPastedKeyPrompt(content); ok {
+		return next, nil
+	}
 	state := m.currentComposerState()
 	m = m.applyComposerText(state, content, true)
 	m.recomputeSuggestions()
