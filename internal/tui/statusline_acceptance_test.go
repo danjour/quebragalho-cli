@@ -890,7 +890,8 @@ func TestStatusLineAcceptance_TimeoutKillsProcessTree(t *testing.T) {
 	env := newSLEnv(t)
 	childPID := filepath.Join(env.root, "child.pid")
 	command := writeScript(t, env, "tree.sh", `sleep 30 &
-echo $! > '`+childPID+`'
+echo $! > '`+childPID+`.tmp'
+mv '`+childPID+`.tmp' '`+childPID+`'
 wait`)
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, timeoutMS: 300, refreshMS: 1000})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)

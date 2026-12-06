@@ -62,12 +62,12 @@ func TestAcceptanceMCPPanelReconnectDuringACallRunsTheToolOnce(t *testing.T) {
 
 func TestAcceptanceMCPUnansweredRefreshKeepsTheServerProcess(t *testing.T) {
 	acceptanceHermeticEnv(t)
-	t.Setenv("MCP_TIMEOUT", "1000")
 	stale := newLifecycleServer(t, "stale-hang")
 	registry, runtime := acceptanceRegister(t, acceptanceConfig(t, `{"s":`+stale.configJSON(t)+`}`))
 	if result, _ := lifecycleBoundedCall(registry, "mcp_s_a", 10*time.Second); result.Status != tools.StatusOK {
 		t.Fatalf("precondition: first call to s = %s %q, want ok", result.Status, result.Output)
 	}
+	t.Setenv("MCP_TIMEOUT", "1000")
 	for request := 0; request < 3; request++ {
 		_, _ = runtime.RefreshPendingTools(context.Background())
 	}
