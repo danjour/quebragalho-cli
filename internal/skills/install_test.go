@@ -16,9 +16,22 @@ import (
 
 func initGitSkillRepo(t *testing.T, content string) string {
 	t.Helper()
+	return initGitRepo(t, func(repo string) {
+		writeSourceSkill(t, repo, content)
+	})
+}
+
+func initGitRepo(t *testing.T, setup func(repo string)) string {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 	repo := t.TempDir()
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
@@ -31,10 +44,153 @@ func initGitSkillRepo(t *testing.T, content string) string {
 		}
 	}
 	run("init", "-q")
-	writeSourceSkill(t, repo, content)
+	setup(repo)
 	run("add", "-A")
 	run("commit", "-qm", "init")
 	return "file://" + repo
+}
+
+func probeGitClone(t *testing.T, url string) string {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "clone")
+	clone := exec.Command("git", "clone", "--depth", "1", "--", url, probe)
+	if out, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("probe git clone: %v: %s", err, out)
+	}
+	return probe
+}
+
+func cloneMaterializedLink(probe string, path string) bool {
+	_, err := os.Readlink(filepath.Join(probe, path))
+	return err == nil
+}
+
+func assertNoInstalledFileContains(t *testing.T, dir string, forbidden string) {
+	t.Helper()
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), forbidden) {
+			t.Fatalf("forbidden content reached the skills dir in %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan installed skills: %v", err)
+	}
+}
+
+func assertEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("rejected git skill wrote into the destination: %#v", entries)
+	}
+}
+
+func TestInstallFromGitRejectsManifestLinkEscapingClone(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "id_rsa")
+	secretContent := "---\nname: leaked-key\n---\nTOP SECRET\n"
+	if err := os.WriteFile(secret, []byte(secretContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := initGitRepo(t, func(repo string) {
+		if err := os.Symlink(secret, filepath.Join(repo, skillFileName)); err != nil {
+			t.Skipf("cannot create a file symlink: %v", err)
+		}
+	})
+
+	materialized := cloneMaterializedLink(probeGitClone(t, url), skillFileName)
+	destDir := t.TempDir()
+	_, installErr := Install(context.Background(), InstallOptions{Source: url, Dir: destDir})
+	if materialized {
+		if installErr == nil {
+			t.Fatal("Install must reject a git SKILL.md link escaping the clone")
+		}
+		assertEmptyDir(t, destDir)
+	}
+	assertNoInstalledFileContains(t, destDir, "TOP SECRET")
+	if _, err := os.Stat(filepath.Join(destDir, "leaked-key", skillFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the escaped secret must not be installed, stat err=%v", err)
+	}
+}
+
+func TestInstallFromGitRejectsSkillDirectoryLinkEscapingClone(t *testing.T) {
+	outside := writeSourceSkill(t, filepath.Join(t.TempDir(), "outside"), "---\nname: escaped-dir\n---\nTOP SECRET\n")
+	url := initGitRepo(t, func(repo string) {
+		linkSkillDir(t, outside, filepath.Join(repo, "shortcut"))
+	})
+
+	materialized := cloneMaterializedLink(probeGitClone(t, url), "shortcut")
+	destDir := t.TempDir()
+	_, installErr := Install(context.Background(), InstallOptions{Source: url, Dir: destDir})
+	if materialized {
+		if installErr == nil {
+			t.Fatal("Install must reject a git skill directory link escaping the clone")
+		}
+		assertEmptyDir(t, destDir)
+	}
+	assertNoInstalledFileContains(t, destDir, "TOP SECRET")
+}
+
+func TestInstallFromGitFollowsSkillDirectoryLinkStayingInsideClone(t *testing.T) {
+	url := initGitRepo(t, func(repo string) {
+		writeSourceSkill(t, filepath.Join(repo, "store", "target"), "---\nname: internal-git-link\n---\ninternal body\n")
+		linkSkillDir(t, filepath.Join("store", "target"), filepath.Join(repo, "shortcut"))
+	})
+
+	probe := probeGitClone(t, url)
+	if _, err := os.Stat(filepath.Join(probe, "shortcut", skillFileName)); err != nil {
+		t.Skipf("git clone did not materialize the committed directory link on this platform: %v", err)
+	}
+
+	destDir := t.TempDir()
+	result, err := Install(context.Background(), InstallOptions{Source: url, Dir: destDir})
+	if err != nil {
+		t.Fatalf("Install with an in-clone linked skill dir: %v", err)
+	}
+	if result.Name != "internal-git-link" {
+		t.Fatalf("Name = %q, want internal-git-link", result.Name)
+	}
+	got, ok := Get(destDir, "internal-git-link")
+	if !ok || !strings.Contains(got.Content, "internal body") {
+		t.Fatalf("installed in-clone linked skill not discoverable: ok=%v skill=%+v", ok, got)
+	}
+}
+
+func TestInstallLocalSourceFollowsManifestLink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "TARGET-SKILL.md")
+	if err := os.WriteFile(target, []byte("---\nname: local-file-link\n---\nlocal linked body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "src")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(source, skillFileName)); err != nil {
+		t.Skipf("cannot create a file symlink: %v", err)
+	}
+
+	destDir := t.TempDir()
+	if _, err := Install(context.Background(), InstallOptions{Source: source, Dir: destDir}); err != nil {
+		t.Fatalf("Install from a local linked SKILL.md: %v", err)
+	}
+	got, ok := Get(destDir, "local-file-link")
+	if !ok || !strings.Contains(got.Content, "local linked body") {
+		t.Fatalf("local linked skill did not install: ok=%v skill=%+v", ok, got)
+	}
 }
 
 func TestInstallFromRealLocalGitRepo(t *testing.T) {
@@ -898,5 +1054,184 @@ func TestAnUnrelatedSkillAtTheTargetIsNeverReplaced(t *testing.T) {
 	data, readErr := os.ReadFile(filepath.Join(mine, skillFileName))
 	if readErr != nil || !strings.Contains(string(data), "my own") {
 		t.Fatalf("the user's own SKILL.md was replaced: %q %v", data, readErr)
+	}
+}
+
+func TestRemoveBrokenLinkedSkillRemovesOnlyShortcut(t *testing.T) {
+	dir := t.TempDir()
+	src := writeSourceSkill(t, filepath.Join(t.TempDir(), "src"), `---
+name: demo
+description: d
+---
+body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	target := filepath.Join(dir, "demo")
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	linkSkillDir(t, filepath.Join(dir, "missing-target"), target)
+
+	if err := Remove(dir, "demo"); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the broken shortcut itself must be removed, lstat err=%v", err)
+	}
+	entries, err := ReadLock(dir)
+	if err != nil {
+		t.Fatalf("ReadLock: %v", err)
+	}
+	if _, ok := entries["demo"]; ok {
+		t.Fatalf("lockfile entry survived Remove: %#v", entries)
+	}
+}
+
+func TestRemoveLinkedSkillDoesNotTouchDestination(t *testing.T) {
+	dir := t.TempDir()
+	src := writeSourceSkill(t, filepath.Join(t.TempDir(), "src"), `---
+name: demo
+description: d
+---
+body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	target := filepath.Join(dir, "demo")
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	outside := writeSourceSkill(t, filepath.Join(t.TempDir(), "outside"), `---
+name: demo
+description: outside
+---
+outside body
+`)
+	sentinel := filepath.Join(outside, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkSkillDir(t, outside, target)
+
+	if err := Remove(dir, "demo"); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the shortcut itself must be removed, lstat err=%v", err)
+	}
+	data, err := os.ReadFile(sentinel)
+	if err != nil || string(data) != "keep me" {
+		t.Fatalf("the symlink destination was touched: data=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, skillFileName)); err != nil {
+		t.Fatalf("the destination SKILL.md was removed: %v", err)
+	}
+}
+
+func TestInstallOverLinkedSkillDoesNotTouchDestination(t *testing.T) {
+	dir := t.TempDir()
+	src := writeSourceSkill(t, filepath.Join(t.TempDir(), "src"), `---
+name: demo
+description: v1
+---
+first body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install v1: %v", err)
+	}
+	target := filepath.Join(dir, "demo")
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	outside := writeSourceSkill(t, filepath.Join(t.TempDir(), "outside"), `---
+name: demo
+description: outside
+---
+outside body
+`)
+	sentinel := filepath.Join(outside, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkSkillDir(t, outside, target)
+	linked, ok := Get(dir, "demo")
+	if !ok || !strings.Contains(linked.Content, "outside body") {
+		t.Fatalf("linked skill did not load before update: ok=%v skill=%+v", ok, linked)
+	}
+
+	writeSourceSkill(t, src, `---
+name: demo
+description: v2
+---
+second body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install v2 over a linked skill: %v", err)
+	}
+
+	data, err := os.ReadFile(sentinel)
+	if err != nil || string(data) != "keep me" {
+		t.Fatalf("the symlink destination was touched: data=%q err=%v", data, err)
+	}
+	outsideManifest, err := os.ReadFile(filepath.Join(outside, skillFileName))
+	if err != nil || !strings.Contains(string(outsideManifest), "outside body") {
+		t.Fatalf("the destination SKILL.md was rewritten: %q err=%v", outsideManifest, err)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatalf("replacement missing: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		t.Fatalf("the shortcut must be replaced by a real skill directory, mode=%v", info.Mode())
+	}
+	got, ok := Get(dir, "demo")
+	if !ok || !strings.Contains(got.Content, "second body") {
+		t.Fatalf("updated skill did not load: ok=%v skill=%+v", ok, got)
+	}
+}
+
+func TestInstallOverBrokenLinkedSkillReplacesOnlyShortcut(t *testing.T) {
+	dir := t.TempDir()
+	src := writeSourceSkill(t, filepath.Join(t.TempDir(), "src"), `---
+name: demo
+description: v1
+---
+first body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install v1: %v", err)
+	}
+	target := filepath.Join(dir, "demo")
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing-target")
+	linkSkillDir(t, missing, target)
+
+	writeSourceSkill(t, src, `---
+name: demo
+description: v2
+---
+second body
+`)
+	if _, err := Install(context.Background(), InstallOptions{Source: src, Dir: dir}); err != nil {
+		t.Fatalf("install v2 over a broken linked skill: %v", err)
+	}
+	if _, err := os.Lstat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the broken link target must not be created, lstat err=%v", err)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatalf("replacement missing: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		t.Fatalf("the broken shortcut must be replaced by a real skill directory, mode=%v", info.Mode())
+	}
+	got, ok := Get(dir, "demo")
+	if !ok || !strings.Contains(got.Content, "second body") {
+		t.Fatalf("updated skill did not load: ok=%v skill=%+v", ok, got)
 	}
 }

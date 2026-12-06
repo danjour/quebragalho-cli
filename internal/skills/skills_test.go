@@ -3,20 +3,56 @@ package skills
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+func linkSkillDir(t *testing.T, target string, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		symlinkErr := os.Symlink(target, link)
+		if symlinkErr == nil {
+			return
+		}
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err == nil {
+			return
+		} else {
+			t.Skipf("cannot create a directory link (symlink: %v; junction: %v %s)", symlinkErr, err, out)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
+}
+
+func absPath(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("Abs(%q): %v", path, err)
+	}
+	return abs
+}
 
 func writeSkill(t *testing.T, dir string, name string, content string) {
 	t.Helper()
-	skillDir := filepath.Join(dir, name)
+	writeSkillReturnDir(t, dir, name, content)
+}
+
+func writeSkillReturnDir(t *testing.T, root string, name string, content string) string {
+	t.Helper()
+	skillDir := filepath.Join(root, name)
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", skillDir, err)
 	}
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644); err != nil {
 		t.Fatalf("write SKILL.md: %v", err)
 	}
+	return skillDir
 }
 
 func TestLoadSkipsSymlinkedSkillFileEscapingRoot(t *testing.T) {
@@ -36,7 +72,7 @@ func TestLoadSkipsSymlinkedSkillFileEscapingRoot(t *testing.T) {
 		t.Skipf("symlink unavailable on this platform: %v", err)
 	}
 
-	loaded, err := Load(dir)
+	loaded, err := LoadConfined(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -50,11 +86,161 @@ func TestLoadSkipsSymlinkedSkillFileEscapingRoot(t *testing.T) {
 	}
 }
 
+func TestLoadUserFollowsSkillDirectoryLinkOutsideRoot(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	writeSkill(t, outside, "linked", "---\nname: linked\ndescription: outside\n---\nlinked body\n")
+	linkSkillDir(t, filepath.Join(outside, "linked"), filepath.Join(dir, "shortcut"))
+
+	loaded, err := LoadUser(dir)
+	if err != nil {
+		t.Fatalf("LoadUser: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "linked" || loaded[0].Content != "linked body" {
+		t.Fatalf("linked user skill did not load: %#v", loaded)
+	}
+	wantPath := absPath(t, filepath.Join(dir, "shortcut", skillFileName))
+	if loaded[0].Path != wantPath {
+		t.Fatalf("Path = %q, want the shortcut spelling %q", loaded[0].Path, wantPath)
+	}
+}
+
+func TestLoadUserFollowsSkillFileLinkOutsideRoot(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "SKILL.md")
+	if err := os.WriteFile(target, []byte("---\nname: file-link\n---\nfile link body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	skillDir := filepath.Join(dir, "file-link")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(skillDir, skillFileName)); err != nil {
+		t.Skipf("cannot create a file symlink: %v", err)
+	}
+
+	loaded, err := LoadUser(dir)
+	if err != nil {
+		t.Fatalf("LoadUser: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "file-link" || loaded[0].Content != "file link body" {
+		t.Fatalf("linked SKILL.md did not load: %#v", loaded)
+	}
+	wantPath := absPath(t, filepath.Join(skillDir, skillFileName))
+	if loaded[0].Path != wantPath {
+		t.Fatalf("Path = %q, want the shortcut spelling %q", loaded[0].Path, wantPath)
+	}
+}
+
+func TestLoadUserSkipsBrokenLinks(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	writeSkill(t, outside, "valid", "---\nname: valid\n---\nvalid body\n")
+	linkSkillDir(t, filepath.Join(outside, "valid"), filepath.Join(dir, "valid-link"))
+	linkSkillDir(t, filepath.Join(dir, "missing-target"), filepath.Join(dir, "broken"))
+
+	loaded, err := LoadUser(dir)
+	if err != nil {
+		t.Fatalf("LoadUser: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "valid" {
+		t.Fatalf("broken links must be skipped without hiding valid linked skills, got %#v", loaded)
+	}
+}
+
+func TestLoadUserSkipsBrokenSkillFileLink(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	writeSkill(t, outside, "valid", "---\nname: valid\n---\nvalid body\n")
+	linkSkillDir(t, filepath.Join(outside, "valid"), filepath.Join(dir, "valid-link"))
+	brokenDir := filepath.Join(dir, "broken-file")
+	if err := os.MkdirAll(brokenDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing-SKILL.md"), filepath.Join(brokenDir, skillFileName)); err != nil {
+		t.Skipf("cannot create a file symlink: %v", err)
+	}
+
+	loaded, err := LoadUser(dir)
+	if err != nil {
+		t.Fatalf("LoadUser: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "valid" {
+		t.Fatalf("a broken SKILL.md link must be skipped without hiding valid linked skills, got %#v", loaded)
+	}
+}
+
+func TestLoadUserDoesNotHangOnLinkLoop(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	writeSkill(t, outside, "valid", "---\nname: valid\n---\nvalid body\n")
+	linkSkillDir(t, filepath.Join(outside, "valid"), filepath.Join(dir, "valid-link"))
+	linkSkillDir(t, filepath.Join(dir, "loop-b"), filepath.Join(dir, "loop-a"))
+	linkSkillDir(t, filepath.Join(dir, "loop-a"), filepath.Join(dir, "loop-b"))
+
+	type result struct {
+		skills []Skill
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		loaded, err := LoadUser(dir)
+		done <- result{loaded, err}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("LoadUser: %v", got.err)
+		}
+		if len(got.skills) != 1 || got.skills[0].Name != "valid" {
+			t.Fatalf("a symlink loop must be skipped without hiding valid linked skills, got %#v", got.skills)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("LoadUser blocked on a symlink loop")
+	}
+}
+
+func TestLoadConfinedRejectsSkillDirectoryLinkEscapingRoot(t *testing.T) {
+	dir := t.TempDir()
+	internal := writeSkillReturnDir(t, dir, filepath.Join("store", "internal"), "---\nname: internal\n---\ninternal body\n")
+	linkSkillDir(t, internal, filepath.Join(dir, "internal-link"))
+	outside := t.TempDir()
+	writeSkill(t, outside, "evil", "---\nname: evil\n---\nTOP SECRET\n")
+	linkSkillDir(t, filepath.Join(outside, "evil"), filepath.Join(dir, "evil"))
+
+	loaded, err := LoadConfined(dir)
+	if err != nil {
+		t.Fatalf("LoadConfined: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "internal" {
+		t.Fatalf("a confined root must reject only the skill directory escaping it, got %#v", loaded)
+	}
+}
+
+func TestLoadConfinedFollowsLinksStayingInsideRoot(t *testing.T) {
+	dir := t.TempDir()
+	target := writeSkillReturnDir(t, dir, filepath.Join("store", "target"), "---\nname: internal-link\n---\ninternal body\n")
+	linkSkillDir(t, target, filepath.Join(dir, "shortcut"))
+
+	loaded, err := LoadConfined(dir)
+	if err != nil {
+		t.Fatalf("LoadConfined: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Name != "internal-link" || loaded[0].Content != "internal body" {
+		t.Fatalf("in-root linked skill did not load from a confined root: %#v", loaded)
+	}
+	wantPath := absPath(t, filepath.Join(dir, "shortcut", skillFileName))
+	if loaded[0].Path != wantPath {
+		t.Fatalf("Path = %q, want the shortcut spelling %q", loaded[0].Path, wantPath)
+	}
+}
+
 func TestLoadParsesFrontmatter(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "confirmation-policy", "---\nname: confirmation-policy\ndescription: When to ask the user before risky actions.\n---\n\n# Confirmation Policy\n\nAsk first.\n")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -81,7 +267,7 @@ func TestLoadDerivesNameFromDirectoryWithoutFrontmatter(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "no-frontmatter", "# Just markdown\n\nNo frontmatter here.\n")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -108,7 +294,7 @@ func TestLoadSkipsMalformedAndContinues(t *testing.T) {
 	}
 	writeSkill(t, dir, "good", "---\nname: good\ndescription: works\n---\nbody\n")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -125,7 +311,7 @@ func TestLoadIgnoresDirectoriesWithoutSkillFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "empty"), 0o755); err != nil {
 		t.Fatalf("mkdir empty: %v", err)
 	}
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -135,7 +321,7 @@ func TestLoadIgnoresDirectoriesWithoutSkillFile(t *testing.T) {
 }
 
 func TestLoadMissingDirYieldsEmpty(t *testing.T) {
-	loaded, err := Load(filepath.Join(t.TempDir(), "does-not-exist"))
+	loaded, err := LoadUser(filepath.Join(t.TempDir(), "does-not-exist"))
 	if err != nil {
 		t.Fatalf("Load on missing dir returned error: %v", err)
 	}
@@ -149,7 +335,7 @@ func TestLoadNotDirectoryErrors(t *testing.T) {
 	if err := os.WriteFile(notDir, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := Load(notDir)
+	loaded, err := LoadUser(notDir)
 	if err == nil {
 		t.Fatalf("expected error for non-directory skills root, got loaded=%#v", loaded)
 	}
@@ -166,7 +352,7 @@ func TestLoadSortsByName(t *testing.T) {
 	writeSkill(t, dir, "zeta", "body")
 	writeSkill(t, dir, "alpha", "body")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -184,7 +370,7 @@ func TestLoadDuplicateFrontmatterNamePicksStableWinner(t *testing.T) {
 	writeSkill(t, dir, "zzz-second", "---\nname: shared\ndescription: from zzz\n---\nbody from zzz\n")
 
 	for i := 0; i < 20; i++ {
-		loaded, err := Load(dir)
+		loaded, err := LoadUser(dir)
 		if err != nil {
 			t.Fatalf("Load returned error: %v", err)
 		}
@@ -408,7 +594,7 @@ func TestLoadFromRootsPrimaryWinsOverAgents(t *testing.T) {
 	writeSkill(t, agents, "shared", "---\nname: shared\n---\nagents body\n")
 	writeSkill(t, agents, "agents-only", "---\nname: agents-only\n---\nagents only\n")
 
-	loaded, dups, err := LoadFromRoots([]string{primary, agents})
+	loaded, dups, err := LoadFromRoots([]Root{UserRoot(primary), UserRoot(agents)})
 	if err != nil {
 		t.Fatalf("LoadFromRoots: %v", err)
 	}
@@ -430,7 +616,7 @@ func TestLoadFromRootsPrimaryWinsOverAgents(t *testing.T) {
 func TestLoadFromRootsSkipsEmptyAndMissing(t *testing.T) {
 	primary := t.TempDir()
 	writeSkill(t, primary, "solo", "---\nname: solo\n---\nbody\n")
-	loaded, dups, err := LoadFromRoots([]string{"", filepath.Join(t.TempDir(), "missing"), primary})
+	loaded, dups, err := LoadFromRoots([]Root{UserRoot(""), UserRoot(filepath.Join(t.TempDir(), "missing")), UserRoot(primary)})
 	if err != nil {
 		t.Fatalf("LoadFromRoots: %v", err)
 	}
@@ -450,7 +636,7 @@ func TestLoadFromRootsBubblesPrimaryError(t *testing.T) {
 	optional := t.TempDir()
 	writeSkill(t, optional, "fallback", "---\nname: fallback\n---\nbody\n")
 
-	loaded, dups, err := LoadFromRoots([]string{notDir, optional})
+	loaded, dups, err := LoadFromRoots([]Root{UserRoot(notDir), UserRoot(optional)})
 	if err == nil {
 		t.Fatalf("expected primary root error, got loaded=%#v dups=%#v", loaded, dups)
 	}
@@ -475,7 +661,7 @@ func TestLoadFromRootsOptionalRootFailOpen(t *testing.T) {
 	agents := t.TempDir()
 	writeSkill(t, agents, "agents-only", "---\nname: agents-only\n---\nbody\n")
 
-	loaded, dups, err := LoadFromRoots([]string{primary, notDir, agents})
+	loaded, dups, err := LoadFromRoots([]Root{UserRoot(primary), UserRoot(notDir), UserRoot(agents)})
 	if err != nil {
 		t.Fatalf("optional root failure must not fail merge: %v", err)
 	}
@@ -497,7 +683,7 @@ func TestLoadFromRootsOptionalRootFailOpen(t *testing.T) {
 func TestListFromRootsStripsContent(t *testing.T) {
 	dir := t.TempDir()
 	writeSkill(t, dir, "demo", "---\nname: demo\n---\nbody content\n")
-	listed, _, err := ListFromRoots([]string{dir})
+	listed, _, err := ListFromRoots([]Root{UserRoot(dir)})
 	if err != nil {
 		t.Fatalf("ListFromRoots: %v", err)
 	}
@@ -519,8 +705,8 @@ func TestGlobalRootsIncludesAgents(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	primary := filepath.Join(home, "primary")
 	roots := GlobalRoots(primary)
-	if len(roots) != 2 || roots[0] != primary || roots[1] != agents {
-		t.Fatalf("GlobalRoots = %#v, want [primary, agents]", roots)
+	if len(roots) != 2 || roots[0].Path != primary || roots[1].Path != agents || !roots[0].UserOwned || !roots[1].UserOwned {
+		t.Fatalf("GlobalRoots = %#v, want user-owned [primary, agents]", roots)
 	}
 }
 
@@ -528,7 +714,7 @@ func TestInfoFromRootsAgentsOnlyHasNoLock(t *testing.T) {
 	primary := t.TempDir()
 	agents := t.TempDir()
 	writeSkill(t, agents, "shared-agents", "---\nname: agents-skill\ndescription: from agents\n---\nbody\n")
-	info, ok := InfoFromRoots(primary, []string{primary, agents}, "agents-skill")
+	info, ok := InfoFromRoots(primary, []Root{UserRoot(primary), UserRoot(agents)}, "agents-skill")
 	if !ok {
 		t.Fatal("expected agents skill to resolve")
 	}
@@ -547,7 +733,7 @@ func TestInfoFromRootsPrimaryLockMetadata(t *testing.T) {
 	if err := os.WriteFile(lockPath, []byte(`{"demo":{"source":"file:///src","hash":"sha256:abc"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	info, ok := InfoFromRoots(primary, []string{primary}, "demo")
+	info, ok := InfoFromRoots(primary, []Root{UserRoot(primary)}, "demo")
 	if !ok {
 		t.Fatal("expected primary skill")
 	}
@@ -562,7 +748,7 @@ func TestLoadParsesEnvironmentFrontmatter(t *testing.T) {
 	writeSkill(t, dir, "single", "---\nname: single\nenvironment: BAR_X\n---\nbody")
 	writeSkill(t, dir, "plain", "---\nname: plain\ndescription: no env here\n---\nbody")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -587,7 +773,7 @@ func TestLoadIgnoresNestedAndFoldedEnvironment(t *testing.T) {
 	writeSkill(t, dir, "foldorq", "---\nname: foldorq\ndescription: >-\n  environment: folded\n---\nbody")
 	writeSkill(t, dir, "toporq", "---\nname: toporq\ndescription: top decl\nenvironment: [TOPORQ_SOCKET]\n---\nbody")
 
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,16 +68,36 @@ func Install(ctx context.Context, options InstallOptions) (InstallResult, error)
 	}
 	defer cleanup()
 
-	skillDir, err := locateSkillDir(fetchDir)
-	if err != nil {
-		return InstallResult{}, err
+	var skillDir string
+	var data []byte
+	if isLocalPath(source) {
+		skillDir, err = locateSkillDir(fetchDir)
+		if err != nil {
+			return InstallResult{}, err
+		}
+		data, err = os.ReadFile(filepath.Join(skillDir, skillFileName))
+		if err != nil {
+			return InstallResult{}, fmt.Errorf("read SKILL.md: %w", err)
+		}
+	} else {
+		var cloneRoot *os.Root
+		cloneRoot, err = os.OpenRoot(fetchDir)
+		if err != nil {
+			return InstallResult{}, fmt.Errorf("open fetched source: %w", err)
+		}
+		defer cloneRoot.Close()
+		var skillRel string
+		skillRel, data, err = locateGitSkill(cloneRoot)
+		if err != nil {
+			return InstallResult{}, err
+		}
+		skillDir = fetchDir
+		if skillRel != "." {
+			skillDir = filepath.Join(fetchDir, skillRel)
+		}
 	}
 
 	manifestPath := filepath.Join(skillDir, skillFileName)
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return InstallResult{}, fmt.Errorf("read SKILL.md: %w", err)
-	}
 	parsed := parseSkill(filepath.Base(skillDir), manifestPath, string(data))
 	name := strings.TrimSpace(parsed.Name)
 	if name == "" || !validSkillName(name) {
@@ -211,7 +232,7 @@ func Remove(dir string, name string) error {
 	}
 	_, locked := lock[name]
 	target := filepath.Join(dir, name)
-	_, statErr := os.Stat(target)
+	_, statErr := os.Lstat(target)
 	present := statErr == nil
 	if !locked && !present {
 		return fmt.Errorf("skill %q is not installed", name)
@@ -236,7 +257,7 @@ func Remove(dir string, name string) error {
 	return nil
 }
 
-func InfoFromRoots(primaryDir string, roots []string, name string) (SkillInfo, bool) {
+func InfoFromRoots(primaryDir string, roots []Root, name string) (SkillInfo, bool) {
 	loaded, _, err := LoadFromRoots(roots)
 	if err != nil {
 		return SkillInfo{}, false
@@ -349,6 +370,39 @@ func defaultGitRunner(ctx context.Context, destination string, source string) er
 		return fmt.Errorf("git clone failed: %v: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+func locateGitSkill(root *os.Root) (string, []byte, error) {
+	if data, err := readConfinedRegularFile(root, skillFileName); err == nil {
+		return ".", data, nil
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return "", nil, fmt.Errorf("scan source: %w", err)
+	}
+	matches := []string{}
+	contents := map[string][]byte{}
+	for _, entry := range entries {
+		info, statErr := root.Stat(entry.Name())
+		if statErr != nil || !info.IsDir() {
+			continue
+		}
+		data, readErr := readConfinedRegularFile(root, filepath.Join(entry.Name(), skillFileName))
+		if readErr != nil {
+			continue
+		}
+		matches = append(matches, entry.Name())
+		contents[entry.Name()] = data
+	}
+	sort.Strings(matches)
+	switch len(matches) {
+	case 0:
+		return "", nil, fmt.Errorf("no %s found in source", skillFileName)
+	case 1:
+		return matches[0], contents[matches[0]], nil
+	default:
+		return "", nil, fmt.Errorf("source contains multiple skills (%d); install one at a time", len(matches))
+	}
 }
 
 func locateSkillDir(root string) (string, error) {

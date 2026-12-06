@@ -109,7 +109,7 @@ Discovery roots (earlier wins on name collisions):
 2. **Shared multi-agent dir** — `~/.agents/skills/` when present (read-only discovery; never an install target)
 3. **Plugin skill roots** — skills bundled by active plugins (section 6)
 
-A missing directory is fine — QG just omits it. Management commands (`qg skill add` / `qg skill remove`) always write to the primary QG dir only; `list` / `info` search primary + `~/.agents/skills`. `skill info` reports lock source/hash when present and whether the on-disk `SKILL.md` has drifted from the recorded hash.
+A missing directory is fine — QG just omits it. In the primary QG dir and `~/.agents/skills`, a skill directory or its `SKILL.md` may be a symlink/shortcut (including a Windows directory junction) to another location, even outside that skills root; the displayed path remains the shortcut path. Plugin skill roots also follow links, but only while the final `SKILL.md` stays inside the plugin root. Management commands (`qg skill add` / `qg skill remove`) always write to the primary QG dir only. Local install sources may use links, but git install sources follow them only while the final `SKILL.md` stays inside the clone. `list` / `info` search primary + `~/.agents/skills`. `skill info` reports lock source/hash when present and whether the on-disk `SKILL.md` has drifted from the recorded hash.
 
 ```text
 ~/.local/share/qg/skills/          # primary (install/remove target)

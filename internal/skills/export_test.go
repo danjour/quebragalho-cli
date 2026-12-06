@@ -23,12 +23,12 @@ func DiscoveryRoots(env map[string]string, pluginRoots []string) []string {
 }
 
 func Duplicates(dir string) ([]DuplicateName, error) {
-	_, dups, err := load(dir)
+	_, dups, err := load(dir, true)
 	return dups, err
 }
 
 func Get(dir string, name string) (Skill, bool) {
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		return Skill{}, false
 	}
@@ -42,7 +42,7 @@ func Get(dir string, name string) (Skill, bool) {
 }
 
 func List(dir string) ([]Skill, error) {
-	loaded, err := Load(dir)
+	loaded, err := LoadUser(dir)
 	if err != nil {
 		return nil, err
 	}

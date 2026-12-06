@@ -229,7 +229,7 @@ func mergeSkills(defaultDir string, pluginRoots []string, keepContent bool) ([]s
 	roots := skills.GlobalRoots(defaultDir)
 	for _, root := range pluginRoots {
 		if root = strings.TrimSpace(root); root != "" {
-			roots = append(roots, root)
+			roots = append(roots, skills.ConfinedRoot(root))
 		}
 	}
 	if keepContent {
