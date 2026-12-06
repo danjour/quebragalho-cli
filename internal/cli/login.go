@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strings"
 	"time"
 
 	"golang.org/x/term"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -26,6 +28,14 @@ func defaultValidateLoginKey(ctx context.Context, key string) error {
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 	return validateQuebraGalhoKey(ctx, descriptor.DefaultBaseURL, key, client)
+}
+
+func defaultValidateEndpointKey(ctx context.Context, baseURL, key string) error {
+	client := &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return validateQuebraGalhoKey(ctx, baseURL, key, client)
 }
 
 func validateQuebraGalhoKey(ctx context.Context, baseURL, key string, client *http.Client) error {
@@ -67,8 +77,12 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return runLoginDevice(stdout, stderr, deps, parsed.noBrowser)
 	}
 	key := strings.TrimSpace(parsed.apiKey)
+	keyLabel := "Quebra Galho"
+	if parsed.baseURL != "" {
+		keyLabel = parsed.name
+	}
 	if key == "" {
-		key, err = readLoginKeyPrompt(stdout, deps.stdin)
+		key, err = readLoginKeyPrompt(stdout, deps.stdin, keyLabel)
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -76,17 +90,28 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if key == "" {
 		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou passe --api-key")
 	}
-	if deps.validateLoginKey == nil {
+	validate := deps.validateLoginKey
+	if parsed.baseURL != "" {
+		endpointValidate := deps.validateEndpointKey
+		if endpointValidate == nil {
+			return writeAppError(stderr, "login validator unavailable", exitCrash)
+		}
+		validate = func(ctx context.Context, key string) error { return endpointValidate(ctx, parsed.baseURL, key) }
+	}
+	if validate == nil {
 		return writeAppError(stderr, "login validator unavailable", exitCrash)
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	if validateErr := deps.validateLoginKey(ctx, key); validateErr != nil {
+	if validateErr := validate(ctx, key); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), redaction.Options{ExtraSecretValues: []string{key}})
 		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
 	}
 	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: providercatalog.QGID,
+		Name:      parsed.name,
+		BaseURL:   parsed.baseURL,
+		Model:     parsed.model,
 		APIKey:    key,
 	}, setupSaveOptions{})
 	if saveErr != nil {
@@ -173,6 +198,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 
 type loginArgs struct {
 	apiKey                  string
+	baseURL, name, model    string
 	device, noBrowser, help bool
 }
 
@@ -196,6 +222,20 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 				return loginArgs{}, err
 			}
 			parsed.apiKey = value
+		case arg == "--base-url" || arg == "--name" || arg == "--model":
+			value, next, err := nextFlagValue(args, i, arg)
+			if err != nil {
+				return loginArgs{}, err
+			}
+			parsed.setEndpointFlag(arg, value)
+			i = next
+		case strings.HasPrefix(arg, "--base-url=") || strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "--model="):
+			flag, _, _ := strings.Cut(arg, "=")
+			value, err := requiredInlineFlagValue(arg, flag)
+			if err != nil {
+				return loginArgs{}, err
+			}
+			parsed.setEndpointFlag(flag, value)
 		case arg == "--device":
 			parsed.device = true
 		case arg == "--no-browser":
@@ -212,15 +252,71 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 	if parsed.noBrowser && !parsed.device {
 		return loginArgs{}, execUsageError{"--no-browser requires --device"}
 	}
+	if err := parsed.validateEndpoint(); err != nil {
+		return loginArgs{}, err
+	}
 	return parsed, nil
 }
 
-func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader) (string, error) {
+func (a *loginArgs) setEndpointFlag(flag, value string) {
+	value = strings.TrimSpace(value)
+	switch flag {
+	case "--base-url":
+		a.baseURL = value
+	case "--name":
+		a.name = value
+	case "--model":
+		a.model = value
+	}
+}
+
+func (a loginArgs) validateEndpoint() error {
+	if a.baseURL == "" {
+		if a.name != "" {
+			return execUsageError{"--name requires --base-url"}
+		}
+		if a.model != "" {
+			return execUsageError{"--model requires --base-url"}
+		}
+		return nil
+	}
+	if a.device {
+		return execUsageError{"--device and --base-url are mutually exclusive"}
+	}
+	if a.name == "" {
+		return execUsageError{"--base-url requires --name <profile> (the name of the saved endpoint profile)"}
+	}
+	if strings.EqualFold(a.name, providercatalog.QGID) {
+		return execUsageError{fmt.Sprintf("--name %q is reserved for the Quebra Galho gateway; pick another profile name", a.name)}
+	}
+	if oauth.ValidateProviderName(a.name) != nil {
+		return execUsageError{fmt.Sprintf("invalid --name %q: use letters, digits, '.', '_' or '-' (max 64)", a.name)}
+	}
+	u, err := neturl.Parse(a.baseURL)
+	switch {
+	case err != nil:
+		return execUsageError{"invalid --base-url: " + redaction.RedactString(err.Error(), redaction.Options{})}
+	case u.User != nil:
+		return execUsageError{"--base-url must not embed credentials (user:password@); use --api-key or the prompt"}
+	case u.Hostname() == "":
+		return execUsageError{"--base-url needs a host, e.g. https://gateway.example.com/v1"}
+	case u.RawQuery != "" || u.Fragment != "":
+		return execUsageError{"--base-url must not contain a query string or fragment"}
+	case u.Scheme == "https":
+		return nil
+	case u.Scheme == "http" && baseURLIsLoopback(a.baseURL):
+		return nil
+	default:
+		return execUsageError{"--base-url must use https (http is accepted only for localhost and private-network hosts)"}
+	}
+}
+
+func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, label string) (string, error) {
 	if stdin == nil {
 		return "", nil
 	}
 	if file, ok := stdin.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		if _, err := fmt.Fprint(stdout, "Chave de API do Quebra Galho: "); err != nil {
+		if _, err := fmt.Fprintf(stdout, "Chave de API de %s: ", label); err != nil {
 			return "", err
 		}
 		hidden, err := term.ReadPassword(int(file.Fd()))
@@ -230,7 +326,7 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader) (string, error) {
 		}
 		return strings.TrimSpace(string(hidden)), nil
 	}
-	if _, err := fmt.Fprint(stdout, "Chave de API do Quebra Galho: "); err != nil {
+	if _, err := fmt.Fprintf(stdout, "Chave de API de %s: ", label); err != nil {
 		return "", err
 	}
 	line, err := bufio.NewReader(stdin).ReadString('\n')
@@ -244,6 +340,7 @@ func writeLoginHelp(w io.Writer) error {
 	_, err := fmt.Fprint(w, `Uso:
   qg login [--api-key <key>]
   qg login --device [--no-browser]
+  qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key <key>]
 
 Valida uma chave de API do Quebra Galho em GET /v1/models e a salva no
 cofre de credenciais (provedor qg, ativado). Sem --api-key, a chave é
@@ -254,6 +351,14 @@ gravada em config.json em texto puro e um aviso é mostrado.
 --device inicia o fluxo device no navegador: aprove o código mostrado no
 link impresso e a chave de API da conta é buscada e salva automaticamente.
 O link abre no seu navegador; --no-browser só o imprime (SSH, headless).
+
+--base-url usa outro endpoint compatível com OpenAI (gateway, proxy,
+OpenRouter, LiteLLM, Ollama…): a chave é validada em GET <url>/models e
+salva no cofre como o perfil --name, que passa a ficar ativo; o perfil qg
+não é alterado. A URL precisa ser https (http só para localhost e redes
+privadas) e não pode conter usuário:senha. --model define o modelo padrão
+do perfil, já que o modelo padrão do catálogo qg não existe em outro
+endpoint. Endpoints locais sem autenticação aceitam qualquer chave.
 
 Precedência da chave em runtime: uma chave inline no perfil (e
 `+"`qg exec --api-key <key>`"+` naquela execução) vale mais que QG_API_KEY (ou

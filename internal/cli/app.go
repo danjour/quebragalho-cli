@@ -62,6 +62,7 @@ type appDeps struct {
 	getenv                       func(string) string
 	probeProviderHealth          func(context.Context, providerhealth.Options) providerhealth.Result
 	validateLoginKey             func(context.Context, string) error
+	validateEndpointKey          func(ctx context.Context, baseURL, key string) error
 	discoverProviderModels       func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	newQGAccountClient           func() (qgAccountAPI, error)
 	newQGDeviceClient            func() (qgDeviceAPI, error)
@@ -161,6 +162,7 @@ func defaultAppDeps() appDeps {
 		},
 		probeProviderHealth:    providerhealth.Probe,
 		validateLoginKey:       defaultValidateLoginKey,
+		validateEndpointKey:    defaultValidateEndpointKey,
 		discoverProviderModels: defaultDiscoverProviderModels,
 		detectLocalRuntimes:    provideronboarding.DetectLocalRuntimes,
 		newSessionStore: func() *sessions.Store {
@@ -665,6 +667,9 @@ func fillAppDeps(deps appDeps) appDeps {
 	}
 	if deps.validateLoginKey == nil {
 		deps.validateLoginKey = defaults.validateLoginKey
+	}
+	if deps.validateEndpointKey == nil {
+		deps.validateEndpointKey = defaults.validateEndpointKey
 	}
 	return deps
 }
