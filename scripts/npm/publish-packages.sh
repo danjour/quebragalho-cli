@@ -104,6 +104,7 @@ version_downloadable() {
 wait_for_downloadable() {
   local success_message="$1" failure_message="$2"
   shift 2
+  [ "$#" -gt 0 ] || fail "wait_for_downloadable needs at least one version"
   local pending=("$@") next=() package_version attempt=1
   while [ "$attempt" -le "$attempts" ]; do
     next=()
@@ -112,11 +113,11 @@ wait_for_downloadable() {
         next+=("$package_version")
       fi
     done
-    pending=("${next[@]}")
-    if [ "${#pending[@]}" -eq 0 ]; then
+    if [ "${#next[@]}" -eq 0 ]; then
       echo "$success_message"
       return 0
     fi
+    pending=("${next[@]}")
     if [ "$attempt" -lt "$attempts" ]; then
       sleep "$delay"
     fi
