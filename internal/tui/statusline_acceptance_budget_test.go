@@ -231,8 +231,11 @@ printf 'SL-USED-%s\n' "$u"`)
 	if runs.vals[1] != "1321" {
 		t.Errorf("the follow-up run saw context.used=%q, want the end-of-turn 1321", runs.vals[1])
 	}
-	if footer := slFooter(plainFrame(p.view())); !strings.Contains(footer, "SL-USED-1321") {
-		t.Errorf("footer does not show the end-of-turn value:\n%s", footer)
+	frame, ok := p.waitFor(5*time.Second, func(frame string) bool {
+		return strings.Contains(slFooter(plainFrame(frame)), "SL-USED-1321")
+	})
+	if !ok {
+		t.Errorf("footer does not show the end-of-turn value:\n%s", slFooter(plainFrame(frame)))
 	}
 
 	slSubmitTurn(t, p, runs, 2)
