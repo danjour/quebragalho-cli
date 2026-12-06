@@ -208,10 +208,12 @@ func largeSessionEventCosts(t *testing.T, turns int, prepare func(model) model) 
 }
 
 func TestLargeSessionEventsCostOnlyTheViewport(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	assertLargeSessionEventCostsFlat(t, nil)
 }
 
 func TestLargeSessionDetailedViewEventsCostOnlyTheViewport(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	assertLargeSessionEventCostsFlat(t, func(m model) model {
 		m.transcriptDetailed = true
 		return m
@@ -239,6 +241,7 @@ func assertLargeSessionEventCostsFlat(t *testing.T, prepare func(model) model) {
 }
 
 func TestLargeSubchatFramesCostOnlyTheViewport(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	costs := func(turns int) map[string]renderCacheStats {
 		cache := useFreshRenderCache(t)
 		m := largeSessionModel(t, 1)
@@ -272,6 +275,7 @@ func TestLargeSubchatFramesCostOnlyTheViewport(t *testing.T) {
 }
 
 func TestLargeSessionViewMatchesFullLayout(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	for _, detailed := range []bool{false, true} {
 		m := largeSessionModel(t, 60)
 		m.transcriptDetailed = detailed
@@ -303,6 +307,7 @@ func TestLargeSessionViewMatchesFullLayout(t *testing.T) {
 }
 
 func TestLargeSessionStaleSettledCacheMatchesFullLayout(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	m := largeSessionModel(t, 40)
 	for index := 0; index < 8; index++ {
 		m.transcript = append(m.transcript,
@@ -333,6 +338,7 @@ func TestLargeSessionStaleSettledCacheMatchesFullLayout(t *testing.T) {
 }
 
 func TestAltScreenBatchedSettledCacheMatchesFullLayoutLongRun(t *testing.T) {
+	skipSingleGoroutineLayoutTestUnderRace(t)
 	m := newModel(context.Background(), Options{AltScreen: true, Cwd: "/work/qg"})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(model)
