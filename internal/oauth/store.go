@@ -98,10 +98,11 @@ const (
 )
 
 type Store struct {
-	blob    blobStore
-	crypter *securefile.Crypter
-	now     func() time.Time
-	mu      sync.Mutex
+	blob            blobStore
+	crypter         *securefile.Crypter
+	acceptPlaintext bool
+	now             func() time.Time
+	mu              sync.Mutex
 }
 
 type storeFile struct {
@@ -159,15 +160,20 @@ func NewStore(options StoreOptions) (*Store, error) {
 	if now == nil {
 		now = time.Now
 	}
-	storage := strings.TrimSpace(options.Storage)
+	storage := strings.ToLower(strings.TrimSpace(options.Storage))
 	if storage == "" {
-		storage = strings.TrimSpace(envstr.Value(options.Env, "QG_OAUTH_STORAGE"))
+		storage = strings.ToLower(strings.TrimSpace(envstr.Value(options.Env, "QG_OAUTH_STORAGE")))
 	}
 	if storage == "" && options.Encrypted {
 		storage = "encrypted-file"
 	}
+	acceptPlaintext := false
+	if storage == "" {
+		storage = "encrypted-file"
+		acceptPlaintext = true
+	}
 	switch storage {
-	case "", "file":
+	case "file":
 		path, err := resolveStoreFilePath(options)
 		if err != nil {
 			return nil, err
@@ -178,7 +184,7 @@ func NewStore(options StoreOptions) (*Store, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Store{blob: fileBlob{path: path}, crypter: securefile.NewCrypterWithTempDir(path+".secret", PublicationDir(path+".secret")), now: now}, nil
+		return &Store{blob: fileBlob{path: path}, crypter: securefile.NewCrypterWithTempDir(path+".secret", PublicationDir(path+".secret")), acceptPlaintext: acceptPlaintext, now: now}, nil
 	case "keyring":
 		kr := options.Keyring
 		if kr == nil {
@@ -322,7 +328,7 @@ func (s *Store) readState() (storeFile, error) {
 	if !ok {
 		return emptyStoreFile(), nil
 	}
-	if s.crypter != nil {
+	if s.crypter != nil && (!s.acceptPlaintext || !json.Valid(data)) {
 		data, err = s.crypter.Open(data)
 		if err != nil {
 			return storeFile{}, fmt.Errorf("oauth: decrypt token store at %s: %w", s.blob.location(), err)
