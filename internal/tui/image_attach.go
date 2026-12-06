@@ -64,7 +64,7 @@ func droppedAttachmentPath(content, cwd string) (string, bool) {
 		return "", false
 	}
 	ext := strings.ToLower(filepath.Ext(s))
-	if droppableImageExts[ext] || media.IsVideoPath(s) || ext == ".pdf" || imageinput.LooksLikeDocumentFile(s, cwd) {
+	if droppableImageExts[ext] || media.IsVideoPath(s) || ext == ".pdf" || ext == ".docx" || ext == ".xlsx" || imageinput.LooksLikeDocumentFile(s, cwd) {
 		return s, true
 	}
 	return "", false
@@ -220,7 +220,7 @@ func (m model) attachClipboardFiles(paths []string) (model, tea.Cmd) {
 	case attached > 0:
 	case videoFailed:
 	default:
-		m = m.appendImageNotice("Nenhum arquivo copiado pôde ser anexado — o qg anexa imagens, PDFs e vídeos.")
+		m = m.appendImageNotice("Nenhum arquivo copiado pôde ser anexado — o qg anexa imagens, documentos e vídeos.")
 	}
 	if len(cmds) == 0 {
 		return m, nil
@@ -232,7 +232,7 @@ func (m model) handleImageCommand(arg string) (model, tea.Cmd) {
 	trimmed := strings.TrimSpace(arg)
 	switch {
 	case trimmed == "":
-		return m.appendImageNotice("Usage: /image <path>  (image or PDF; or /image clear)"), nil
+		return m.appendImageNotice("Usage: /image <path>  (image, PDF, DOCX or XLSX; or /image clear)"), nil
 	case strings.EqualFold(trimmed, "clear"):
 		m.discardPendingImageTemps()
 		m.cancelPendingVideoExtractions()
