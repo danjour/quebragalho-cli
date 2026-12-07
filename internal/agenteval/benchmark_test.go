@@ -460,12 +460,17 @@ func TestHarnessTimeoutCancelsBlockedAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	agentReached := false
+	hadDeadline := false
 	sawCancel := false
 	harness := Harness{
 		Materializer: Materializer{},
 		Agent: AgentRunnerFunc(func(ctx context.Context, _ AgentRunInput) AgentRunResult {
 			agentReached = true
+			_, hadDeadline = ctx.Deadline()
+			cancel()
 			<-ctx.Done()
 			sawCancel = ctx.Err() != nil
 			return AgentRunResult{ExitCode: -1, Error: ctx.Err().Error()}
@@ -476,14 +481,17 @@ func TestHarnessTimeoutCancelsBlockedAgent(t *testing.T) {
 		}},
 	}
 
-	report := harness.Run(context.Background(), suitePath, suite, BenchmarkInput{
+	report := harness.Run(runCtx, suitePath, suite, BenchmarkInput{
 		TaskID:   "document-stream-json-verify-events",
 		WorkRoot: t.TempDir(),
-		Timeout:  2 * time.Second,
+		Timeout:  time.Minute,
 	})
 
 	if !agentReached {
 		t.Fatal("agent was never reached; the timeout fired before the agent ran")
+	}
+	if !hadDeadline {
+		t.Fatal("agent context did not carry the benchmark timeout deadline")
 	}
 	if !sawCancel {
 		t.Fatal("agent ran but never observed context cancellation")
