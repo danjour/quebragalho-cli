@@ -3,12 +3,16 @@ package agenteval
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
 func TestAgentCommandRunnerExpandsPlaceholdersAndUsesWorkspaceDir(t *testing.T) {
@@ -60,6 +64,43 @@ func TestCommandAgentRunnerCapturesStdoutStderrAndExitCode(t *testing.T) {
 	}
 	if result.Stderr != "agent stderr\n" {
 		t.Fatalf("Stderr = %q", result.Stderr)
+	}
+}
+
+func buildIncompleteQGExecutable(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	sourcePath := filepath.Join(root, "main.go")
+	source := "package main\n\nimport \"os\"\n\nfunc main() { os.Exit(" + strconv.Itoa(streamjson.IncompleteExitCode) + ") }\n"
+	if err := os.WriteFile(sourcePath, []byte(source), 0o600); err != nil {
+		t.Fatalf("write helper source: %v", err)
+	}
+	name := "qg"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	outputPath := filepath.Join(root, name)
+	cmd := exec.Command("go", "build", "-o", outputPath, sourcePath)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build helper qg: %v\n%s", err, output)
+	}
+	return outputPath
+}
+
+func TestCommandAgentRunnerTreatsQGExecIncompleteExitAsIncomplete(t *testing.T) {
+	qgPath := buildIncompleteQGExecutable(t)
+	runner := CommandAgentRunner{Command: []string{qgPath, "exec"}}
+
+	result := runner.Run(context.Background(), AgentRunInput{WorkspacePath: t.TempDir()})
+
+	if result.ExitCode != streamjson.IncompleteExitCode {
+		t.Fatalf("ExitCode = %d, want %d; result=%#v", result.ExitCode, streamjson.IncompleteExitCode, result)
+	}
+	if result.Stdout != "" {
+		t.Fatalf("Stdout = %q, want no stream-json completion evidence", result.Stdout)
+	}
+	if !result.Incomplete {
+		t.Fatalf("qg exec exiting %d must be marked incomplete even without stream-json output; result=%#v", streamjson.IncompleteExitCode, result)
 	}
 }
 
@@ -239,6 +280,12 @@ func TestCommandAgentRunnerHelperProcess(t *testing.T) {
 		if _, err := os.Stdout.Write([]byte(strings.Repeat("a", count))); err != nil {
 			os.Exit(2)
 		}
+	case "incomplete":
+		if err := os.WriteFile(filepath.Join("docs", "STREAM_JSON_PROTOCOL.md"), []byte("updated"), 0o600); err != nil {
+			os.Exit(2)
+		}
+		_, _ = os.Stdout.WriteString("{\"schemaVersion\":2,\"type\":\"run_end\",\"runId\":\"test\",\"status\":\"incomplete\",\"exitCode\":4}\n")
+		os.Exit(streamjson.IncompleteExitCode)
 	case "sleep":
 		time.Sleep(30 * time.Second)
 	default:

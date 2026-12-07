@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/verify"
 )
 
 func enabledSelfCorrector(t *testing.T) *SelfCorrector {
@@ -152,6 +153,45 @@ func TestAcceptanceGroundedCompletionSucceeds(t *testing.T) {
 	}
 	if !someRequestContains(provider.requests, acceptanceNudgeMarker) {
 		t.Fatalf("expected the task-grounded acceptance check to be demanded")
+	}
+}
+
+func TestAcceptanceGroundedCompletionStillRunsAfterPassedWorkspaceChecks(t *testing.T) {
+	registry := tools.NewRegistry()
+	root := t.TempDir()
+	registry.Register(tools.NewScopedWriteFileTool(root, nil))
+	provider := &mockProvider{turns: [][]qgruntime.StreamEvent{
+		{
+			{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "write", ToolName: "write_file"},
+			{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "write", ArgumentsFragment: `{"path":"main.go","content":"package main"}`},
+			{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "write"},
+			{Type: qgruntime.StreamEventDone},
+		},
+		textTurn("Implemented. Go tests passed."),
+		textTurn("PASS. The implementation satisfies the requested behavior."),
+	}}
+	verifier := &fakeVerifier{reports: []verify.Report{{OK: true, Results: []verify.Result{{Name: "Go tests", Status: verify.StatusPass}}}}}
+	corrector := NewSelfCorrector(root, nil, verifier, SelfCorrectConfig{
+		Enabled: true, IncludeTests: true, ReusePassedChecks: true,
+	})
+	result, err := Run(t.Context(), "implement the change", provider, Options{
+		Registry: registry, PermissionMode: PermissionModeAsk, Cwd: root,
+		MaxTurns: 5, RequireCompletionSignal: true, SelfCorrect: corrector,
+		OnPermissionRequest: func(context.Context, PermissionRequest) (PermissionDecision, error) {
+			return PermissionDecision{Action: PermissionDecisionAllow}, nil
+		},
+	})
+	if err != nil || result.Incomplete {
+		t.Fatalf("Run = %#v, %v", result, err)
+	}
+	if len(provider.requests) != 3 || verifier.calls != 1 {
+		t.Fatalf("got %d model requests and %d verification runs, want 3 and 1", len(provider.requests), verifier.calls)
+	}
+	if !someRequestContains(provider.requests[1:2], "Workspace checks passed: Go tests. These are supporting evidence, not proof that the task is done.") {
+		t.Fatal("the next planned turn should receive the passed checks as supporting evidence")
+	}
+	if !someRequestContains(provider.requests[2:], acceptanceNudgeMarker) {
+		t.Fatal("passed workspace checks must not replace the final acceptance verification")
 	}
 }
 

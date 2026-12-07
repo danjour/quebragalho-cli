@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
 func TestHarnessRunsSelectedTaskFromFixtureAndScoresResult(t *testing.T) {
@@ -303,6 +305,27 @@ func TestHarnessBlocksWhenAgentRunFails(t *testing.T) {
 	}
 	if report.Tasks[0].Report.Status != StatusBlocked {
 		t.Fatalf("Report.Status = %q", report.Tasks[0].Report.Status)
+	}
+}
+
+func TestHarnessScoresWorkspaceWhenAgentEndsIncomplete(t *testing.T) {
+	suitePath := filepath.Join("testdata", "sample_suite.json")
+	suite, err := LoadSuite(suitePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := Harness{
+		Agent: CommandAgentRunner{Command: helperCommand("incomplete")},
+		Runner: Runner{RunCommand: func(_ context.Context, _ string, command Command) CommandResult {
+			return CommandResult{ID: command.ID, ExitCode: 0}
+		}},
+	}
+	report := harness.Run(t.Context(), suitePath, suite, BenchmarkInput{
+		TaskID: "document-stream-json-verify-events", WorkRoot: t.TempDir(),
+	})
+	task := report.Tasks[0]
+	if !task.Agent.Incomplete || task.Agent.ExitCode != streamjson.IncompleteExitCode || task.Report.Status != StatusPass || !report.OK {
+		t.Fatalf("expected an incomplete agent and passing workspace, got %#v", task)
 	}
 }
 

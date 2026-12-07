@@ -1799,8 +1799,8 @@ Opções:
       --image <path>                 Anexa imagem local (repetível; só modelos
                                      de visão)
       --add-dir <path>               Permite escrita em pasta extra (repetível)
-      --mode <name>                  Aplica um preset (smart, deep, fast,
-                                     large, precise); flags explícitas vencem
+      --mode <name>                  Aplica um preset (smart ou mega-brain
+                                     experimental). Flags explícitas vencem
   -m, --model <model>                Seleciona o modelo do provedor
       --api-key <key>                Troca a chave desta execução (vale mais
                                      que QG_API_KEY, QUEBRAGALHO_API_KEY e a

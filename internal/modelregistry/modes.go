@@ -2,6 +2,8 @@ package modelregistry
 
 import "strings"
 
+const MegaBrainMode = "mega-brain"
+
 type Mode struct {
 	Name          string
 	Description   string
@@ -17,6 +19,10 @@ var defaultModes = []Mode{
 		Name:        "smart",
 		Description: "QG default coding model.",
 		Model:       "muse-spark-1.3-contributor",
+	},
+	{
+		Name:        MegaBrainMode,
+		Description: "Experimental post-edit verification with concise feedback.",
 	},
 }
 

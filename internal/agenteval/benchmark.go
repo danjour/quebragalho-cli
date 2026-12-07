@@ -133,7 +133,7 @@ func (harness Harness) runTask(ctx context.Context, suitePath string, suite Suit
 		WorkspacePath: workspace.Path,
 	})
 	taskReport.Agent = agentResult
-	if agentResult.Error != "" || agentResult.ExitCode != 0 {
+	if agentResult.Error != "" || (agentResult.ExitCode != 0 && !agentResult.Incomplete) {
 		reason := firstNonEmptyExact(agentResult.Error, strings.TrimSpace(agentResult.Stderr), fmt.Sprintf("agent exited with code %d", agentResult.ExitCode))
 		taskReport.Report = Score(suite, ScoreInput{
 			TaskID:      task.ID,

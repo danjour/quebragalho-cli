@@ -23,6 +23,13 @@ func (m model) effortAppliedNotice() string {
 }
 
 func (m model) selfCorrectAppliedNotice() string {
+	if m.megaBrain {
+		state := "desligada"
+		if m.selfCorrectTests {
+			state = "ativada"
+		}
+		return "Autocorreção " + state + "; os testes seguem rodando enquanto o Mega Brain estiver ativo"
+	}
 	if m.selfCorrectTests {
 		return "Autocorreção: ativada"
 	}

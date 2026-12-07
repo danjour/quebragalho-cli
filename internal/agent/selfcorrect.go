@@ -24,11 +24,12 @@ type projectVerifier interface {
 }
 
 type SelfCorrectConfig struct {
-	Enabled      bool
-	MaxAttempts  int
-	IncludeTests bool
-	IncludeLSP   bool
-	Autonomy     string // low | medium | high
+	Enabled           bool
+	MaxAttempts       int
+	IncludeTests      bool
+	IncludeLSP        bool
+	ReusePassedChecks bool
+	Autonomy          string // low | medium | high
 }
 
 type Outcome string
@@ -70,6 +71,14 @@ func (sc *SelfCorrector) AfterEdit(ctx context.Context, changedFiles []string) (
 
 	report := sc.inspect(ctx, changedFiles)
 	if !report.Failed {
+		if sc.cfg.ReusePassedChecks && len(report.VerifyReport.Results) > 0 {
+			checks := make([]string, 0, len(report.VerifyReport.Results))
+			for _, result := range report.VerifyReport.Results {
+				checks = append(checks, result.Name)
+			}
+			return "Workspace checks passed: " + strings.Join(checks, ", ") +
+				". These are supporting evidence, not proof that the task is done.", OutcomePassed
+		}
 		return "", OutcomePassed
 	}
 

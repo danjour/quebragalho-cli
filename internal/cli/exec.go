@@ -38,7 +38,7 @@ const (
 	exitCrash       = 1
 	exitUsage       = 2
 	exitProvider    = 3
-	exitIncomplete  = 4
+	exitIncomplete  = streamjson.IncompleteExitCode
 	exitInterrupted = 130
 )
 
@@ -92,6 +92,7 @@ type execOptions struct {
 	permissionMode        string
 	allowEscalation       bool
 	selfCorrect           bool
+	megaBrain             bool
 	notifyMode            string
 	noNotify              bool
 	noCompletionGate      bool
@@ -512,7 +513,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 
 	runCtx, stopSignals := signalContext()
 	defer stopSignals()
-	selfCorrector, fileDiagnostics, lspShutdown := newExecSelfCorrector(options.selfCorrect, workspaceRoot, options.autonomy)
+	selfCorrector, fileDiagnostics, lspShutdown := newExecSelfCorrector(options, workspaceRoot)
 	defer lspShutdown()
 	fileTracker := tools.NewFileTracker()
 	scratchBaseline := scratchFileSnapshot(workspaceRoot)
@@ -747,7 +748,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	return exitSuccess
 }
 
-func newExecSelfCorrector(enabled bool, workspaceRoot string, autonomy string) (*agent.SelfCorrector, func(context.Context, string) string, func()) {
+func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.SelfCorrector, func(context.Context, string) string, func()) {
 	manager := lsp.NewManager(workspaceRoot)
 	cleanup := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -755,14 +756,15 @@ func newExecSelfCorrector(enabled bool, workspaceRoot string, autonomy string) (
 		_ = manager.Shutdown(ctx)
 	}
 	fileDiagnostics := agent.NewFileDiagnostics(manager, workspaceRoot)
-	if !enabled {
+	if !options.selfCorrect {
 		return nil, fileDiagnostics, cleanup
 	}
 	corrector := agent.NewSelfCorrector(workspaceRoot, agent.NewLSPDiagnosticsChecker(manager), agent.NewProjectVerifier(workspaceRoot), agent.SelfCorrectConfig{
-		Enabled:      true,
-		IncludeTests: true,
-		IncludeLSP:   true,
-		Autonomy:     autonomy,
+		Enabled:           true,
+		IncludeTests:      true,
+		IncludeLSP:        true,
+		ReusePassedChecks: options.megaBrain,
+		Autonomy:          options.autonomy,
 	})
 	return corrector, fileDiagnostics, cleanup
 }
@@ -999,6 +1001,13 @@ func applyExecMode(options *execOptions) error {
 	mode, ok := modelregistry.LookupMode(name)
 	if !ok {
 		return execUsageError{fmt.Sprintf("unknown mode %q. Valid modes: %s.", options.mode, strings.Join(modelregistry.ModeNames(), ", "))}
+	}
+	if mode.Name == modelregistry.MegaBrainMode {
+		if options.useSpec {
+			return execUsageError{"--mode mega-brain cannot be combined with --use-spec."}
+		}
+		options.megaBrain = true
+		options.selfCorrect = true
 	}
 	if options.model == "" && mode.Model != "" {
 		options.model = mode.Model
