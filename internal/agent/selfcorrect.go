@@ -164,7 +164,7 @@ func (sc *SelfCorrector) feedback(report CorrectionReport, corrective bool) stri
 	return strings.TrimRight(redaction.RedactString(b.String(), redaction.Options{}), "\n")
 }
 
-const verifyTimeoutNotice = "Project checks did not finish within the verification time limit; the result is inconclusive, not a failure. Do not change code because of this."
+const verifyTimeoutNotice = "Project checks did not finish within the verification time limit, so the result is inconclusive, not a failure. Do not change working code just because of this; look into it only if your change could make the checks hang or run much slower."
 
 func hasVerifyTimeout(report verify.Report) bool {
 	for _, result := range report.Results {

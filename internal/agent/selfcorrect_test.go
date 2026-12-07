@@ -172,7 +172,7 @@ func TestSelfCorrectTimeoutAloneIsInconclusive(t *testing.T) {
 	if outcome != OutcomeInconclusive {
 		t.Fatalf("timeout-only outcome = %s, want %s", outcome, OutcomeInconclusive)
 	}
-	if !strings.Contains(feedback, "inconclusive, not a failure") || !strings.Contains(feedback, "Do not change code because of this.") {
+	if !strings.Contains(feedback, "inconclusive, not a failure") || !strings.Contains(feedback, "could make the checks hang") {
 		t.Fatalf("timeout-only feedback should be a neutral inconclusive note, got %q", feedback)
 	}
 	if strings.Contains(feedback, "Verification failed") || strings.Contains(feedback, "Fix these") {
