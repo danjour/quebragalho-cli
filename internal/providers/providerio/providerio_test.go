@@ -11,8 +11,27 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+type channelReader struct {
+	chunks  <-chan string
+	pending []byte
+}
+
+func (reader *channelReader) Read(p []byte) (int, error) {
+	for len(reader.pending) == 0 {
+		chunk, ok := <-reader.chunks
+		if !ok {
+			return 0, io.EOF
+		}
+		reader.pending = []byte(chunk)
+	}
+	n := copy(p, reader.pending)
+	reader.pending = reader.pending[n:]
+	return n, nil
+}
 
 func TestScanSSEDataWithContextAbortsOnIdle(t *testing.T) {
 	pr, pw := io.Pipe()
@@ -214,76 +233,73 @@ func TestContentStallTimeout(t *testing.T) {
 }
 
 func TestScanSSEDataWithContextAbortsOnContentStall(t *testing.T) {
-	pr, pw := io.Pipe()
-	defer func() { _ = pw.Close() }()
-
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			if _, err := io.WriteString(pw, ": keep-alive\n\n"); err != nil {
-				return
-			}
-			time.Sleep(2 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		chunks := make(chan string)
+		ctx, cancelCtx := context.WithCancel(context.Background())
+		cancelled := false
+		cancel := func() {
+			cancelled = true
+			cancelCtx()
 		}
-	}()
+		producerDone := make(chan struct{})
+		go func() {
+			defer close(producerDone)
+			defer close(chunks)
+			for {
+				select {
+				case chunks <- ": keep-alive\n\n":
+				case <-ctx.Done():
+					return
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+		}()
 
-	cancelled := false
-	cancel := func() { cancelled = true }
+		err := ScanSSEDataWithContext(ctx, cancel, &channelReader{chunks: chunks}, time.Second, func(string) bool { return true })
+		cancelCtx()
+		<-producerDone
+		synctest.Wait()
 
-	done := make(chan error, 1)
-	go func() {
-		done <- ScanSSEDataWithContext(context.Background(), cancel, pr, 100*time.Millisecond, func(string) bool { return true })
-	}()
-
-	select {
-	case err := <-done:
 		if !errors.Is(err, ErrStreamStalled) {
 			t.Fatalf("err = %v, want ErrStreamStalled", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("ScanSSEDataWithContext hung on a heartbeat-but-no-output stream")
-	}
-	if !cancelled {
-		t.Fatal("content stall did not cancel the request context")
-	}
+		if !cancelled {
+			t.Fatal("content stall did not cancel the request context")
+		}
+	})
 }
 
 func TestScanSSEDataWithContextContentResetsOnData(t *testing.T) {
-	pr, pw := io.Pipe()
-
-	go func() {
-		for i := 0; i < 100; i++ {
-			if _, err := io.WriteString(pw, "data: chunk\n\n"); err != nil {
-				return
+	synctest.Test(t, func(t *testing.T) {
+		chunks := make(chan string)
+		ctx, cancel := context.WithCancel(context.Background())
+		producerDone := make(chan struct{})
+		go func() {
+			defer close(producerDone)
+			defer close(chunks)
+			for i := 0; i < 600; i++ {
+				select {
+				case chunks <- "data: chunk\n\n":
+				case <-ctx.Done():
+					return
+				}
+				time.Sleep(2 * time.Millisecond)
 			}
-			time.Sleep(2 * time.Millisecond)
-		}
-		_ = pw.Close()
-	}()
+		}()
 
-	n := 0
-	done := make(chan error, 1)
-	go func() {
-		done <- ScanSSEDataWithContext(context.Background(), func() {}, pr, 100*time.Millisecond, func(string) bool { n++; return true })
-	}()
+		n := 0
+		err := ScanSSEDataWithContext(ctx, cancel, &channelReader{chunks: chunks}, time.Second, func(string) bool { n++; return true })
+		cancel()
+		<-producerDone
+		synctest.Wait()
 
-	select {
-	case err := <-done:
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Fatalf("err = %v, want wrapped io.ErrUnexpectedEOF (clean close without [DONE])", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("ScanSSEDataWithContext hung on a producing stream")
-	}
-	if n != 100 {
-		t.Fatalf("handled %d data lines, want 100", n)
-	}
+		if n != 600 {
+			t.Fatalf("handled %d data lines, want 600", n)
+		}
+	})
 }
 
 func TestScanSSEDataWithContextDoneGluedToDataBlock(t *testing.T) {
