@@ -18,6 +18,8 @@ type sttKeyPromptState struct {
 	modelValue string
 	input      string
 	optional   bool
+	pasted     bool
+	replacing  bool
 }
 
 func (m model) maybeOfferKeyOnAuthError(err error) (model, bool) {
@@ -34,32 +36,37 @@ func (m model) maybeOfferKeyOnAuthError(err error) (model, bool) {
 	return m.openSTTKeyPrompt(provider, value, false), true
 }
 
-// pastedKeyProviders maps secrets.Scan types to the provider name the key
-// store uses, for keys we can recognise as a single paste.
 var pastedKeyProviders = map[string]string{
 	"anthropic_key":  "anthropic",
 	"openai_key":     "openai",
 	"google_api_key": "google",
 }
 
-// maybeOpenPastedKeyPrompt catches a composer paste that is nothing but a
-// provider API key and moves it into the masked key prompt, so the key never
-// lands in the composer, the transcript or the model request.
+func pastedKeyProvider(key string) string {
+	findings := secrets.Scan(key)
+	if len(findings) != 1 || findings[0].Match != key {
+		return ""
+	}
+	if findings[0].Type == "openai_key" && !strings.HasPrefix(key, "sk-proj-") &&
+		!strings.HasPrefix(key, "sk-svcacct-") && !strings.HasPrefix(key, "sk-admin-") {
+		return ""
+	}
+	return pastedKeyProviders[findings[0].Type]
+}
+
 func (m model) maybeOpenPastedKeyPrompt(content string) (model, bool) {
 	if m.dictation.saveKey == nil {
 		return m, false
 	}
 	key := strings.TrimSpace(content)
-	findings := secrets.Scan(key)
-	if len(findings) != 1 || findings[0].Match != key {
-		return m, false
-	}
-	provider, ok := pastedKeyProviders[findings[0].Type]
-	if !ok {
+	provider := pastedKeyProvider(key)
+	if provider == "" {
 		return m, false
 	}
 	m = m.openSTTKeyPrompt(provider, "", false)
 	m.sttKeyPrompt.input = key
+	m.sttKeyPrompt.pasted = true
+	m.sttKeyPrompt.replacing = m.dictation.keyAvailable != nil && m.dictation.keyAvailable(provider)
 	return m, true
 }
 
@@ -77,6 +84,11 @@ func (m model) openSTTKeyPrompt(provider, modelValue string, optional bool) mode
 func (m model) handleSTTKeyPromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := m.sttKeyPrompt
 	switch {
+	case p.pasted && keyIs(msg, tea.KeyEsc):
+		m.sttKeyPrompt = nil
+		m = m.applyComposerText(m.currentComposerState(), p.input, true)
+		m.recomputeSuggestions()
+		return m, nil
 	case keyIs(msg, tea.KeyEsc), keyCtrl(msg, 'c'):
 		if p.optional {
 			return m.finalizeSTTModelFromKey(p, "Chave de API de "+p.label+" mantida. ")
@@ -123,7 +135,11 @@ func (m model) submitSTTKey() (tea.Model, tea.Cmd) {
 func (m model) finalizeSTTModelFromKey(p *sttKeyPromptState, prefix string) (tea.Model, tea.Cmd) {
 	m.sttKeyPrompt = nil
 	if p.modelValue == "" {
-		return m.showTransientNoticeInline(prefix+"Ela não foi enviada ao chat.", transientNoticeSuccess), nil
+		use := "Só é usada por um perfil de provedor chamado \"" + p.provider + "\" com a chave no cofre."
+		if p.provider == "openai" {
+			use = "O ditado da OpenAI já passa a usá-la; perfis de provedor só se se chamarem \"openai\"."
+		}
+		return m.showTransientNoticeInline(prefix+"Ela não foi enviada ao chat. "+use, transientNoticeSuccess), nil
 	}
 	provider, modelID, _ := strings.Cut(p.modelValue, sttValueSep)
 	kind := config.STTProviderKind(provider)
@@ -156,9 +172,13 @@ func (m model) sttKeyPromptOverlay(width int) string {
 	intro := p.label + " ainda não está configurado. Cole ou digite sua chave de API de " + p.label + ":"
 	footer := "Enter salvar · Esc cancelar · fica no cofre de credenciais do QG"
 	switch {
-	case p.modelValue == "":
-		intro = "Isso parece uma chave de API de " + p.label + ". Ela foi tirada do chat; salve no cofre ou descarte:"
-		footer = "Enter salvar · Esc descartar · nada é enviado ao modelo"
+	case p.pasted:
+		intro = "Isso parece uma chave de API de " + p.label + ". Ela foi tirada do chat; salve no cofre ou cole como texto:"
+		footer = "Enter salvar · Esc colar como texto · Ctrl+C descartar"
+		if p.replacing {
+			intro = "Isso parece uma chave de API de " + p.label + ", e já existe uma salva. Enter substitui a chave salva:"
+			footer = "Enter substituir · Esc colar como texto · Ctrl+C descartar"
+		}
 	case p.optional:
 		intro = p.label + " já tem uma chave de API. Cole uma nova para substituir ou pressione Esc para manter:"
 		footer = "Enter substituir · Esc manter a chave salva · fica no cofre de credenciais do QG"

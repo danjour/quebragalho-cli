@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -145,25 +146,72 @@ func TestCloudKeyPromptTypingBackspaceAndCancel(t *testing.T) {
 	}
 }
 
-func TestPastedProviderKeyOpensMaskedPromptAndSaves(t *testing.T) {
-	var savedProvider, savedKey string
-	m := model{}
-	m.dictation.saveKey = func(p, k string) error { savedProvider, savedKey = p, k; return nil }
-	key := "sk-ant-api03-" + strings.Repeat("a1B2", 8)
+func pasteKeyModel(saved map[string]string, existing bool) model {
+	m := newModel(context.Background(), Options{})
+	m.dictation.cfg = config.STTConfig{Provider: config.STTProviderGroq, Model: "whisper-large-v3-turbo"}
+	m.dictation.saveKey = func(p, k string) error { saved[p] = k; return nil }
+	m.dictation.keyAvailable = func(string) bool { return existing }
+	return m
+}
 
-	next, ok := m.maybeOpenPastedKeyPrompt("  " + key + "\n")
-	if !ok || next.sttKeyPrompt == nil || next.sttKeyPrompt.provider != "anthropic" {
-		t.Fatalf("pasted Anthropic key should open the key prompt, got ok=%v prompt=%+v", ok, next.sttKeyPrompt)
+func pasteInto(m model, content string) model {
+	next, _ := m.Update(tea.PasteMsg{Content: content})
+	return next.(model)
+}
+
+func TestPastedProviderKeySkipsComposerAndSaves(t *testing.T) {
+	saved := map[string]string{}
+	key := "sk-proj-" + strings.Repeat("a1B2", 8)
+	m := pasteInto(pasteKeyModel(saved, false), "  "+key+"\n")
+	if m.input.Value() != "" {
+		t.Fatalf("composer = %q, want the key kept out", m.input.Value())
 	}
-	if view := next.sttKeyPromptOverlay(80); strings.Contains(view, key) {
+	if m.sttKeyPrompt == nil || m.sttKeyPrompt.provider != "openai" || m.sttKeyPrompt.optional || m.sttKeyPrompt.replacing {
+		t.Fatalf("prompt = %+v, want a fresh openai paste prompt", m.sttKeyPrompt)
+	}
+	if strings.Contains(m.sttKeyPromptOverlay(80), key) {
 		t.Fatal("key prompt must mask the pasted key")
 	}
-	done, _ := next.handleSTTKeyPromptKey(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
-	if done.(model).sttKeyPrompt != nil || savedProvider != "anthropic" || savedKey != key {
-		t.Fatalf("Enter should save the key: provider=%q key=%q", savedProvider, savedKey)
+	m = pasteInto(m, key)
+	next, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	m = next.(model)
+	if m.sttKeyPrompt != nil || saved["openai"] != key || len(saved) != 1 {
+		t.Fatalf("saved = %v, want only the openai key once", saved)
 	}
+	if m.input.Value() != "" {
+		t.Fatalf("composer = %q after save", m.input.Value())
+	}
+	if m.dictation.cfg.Provider != config.STTProviderGroq || m.dictation.cfg.Model != "whisper-large-v3-turbo" {
+		t.Fatalf("dictation config changed to %+v", m.dictation.cfg)
+	}
+}
 
-	if _, ok := m.maybeOpenPastedKeyPrompt("veja minha chave " + key); ok {
-		t.Error("a key inside prose should stay in the composer (redaction handles it)")
+func TestPastedProviderKeyEscPastesTextAndWarnsOnReplace(t *testing.T) {
+	saved := map[string]string{}
+	key := "sk-ant-api03-" + strings.Repeat("x", 24)
+	m := pasteInto(pasteKeyModel(saved, true), key)
+	if m.sttKeyPrompt == nil || !m.sttKeyPrompt.replacing {
+		t.Fatalf("prompt = %+v, want a replace warning for an existing key", m.sttKeyPrompt)
+	}
+	if !strings.Contains(m.sttKeyPromptOverlay(80), "substitui") {
+		t.Fatal("overlay should warn that Enter replaces the saved key")
+	}
+	next, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	m = next.(model)
+	if m.sttKeyPrompt != nil || m.input.Value() != key || len(saved) != 0 {
+		t.Fatalf("Esc: composer=%q saved=%v, want the text pasted and nothing saved", m.input.Value(), saved)
+	}
+}
+
+func TestPastedAmbiguousOrEmbeddedKeyStaysText(t *testing.T) {
+	for _, content := range []string{
+		"sk-" + strings.Repeat("0123456789abcdef", 2),
+		"sk-or-v1-" + strings.Repeat("ab12", 8),
+		"veja sk-proj-" + strings.Repeat("a1B2", 8),
+	} {
+		m := pasteInto(pasteKeyModel(map[string]string{}, false), content)
+		if m.sttKeyPrompt != nil || m.input.Value() != content {
+			t.Errorf("paste %q: prompt=%v composer=%q, want plain text", content, m.sttKeyPrompt != nil, m.input.Value())
+		}
 	}
 }

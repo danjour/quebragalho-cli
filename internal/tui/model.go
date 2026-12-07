@@ -1456,6 +1456,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.terminalAttach != nil {
 			return m.handleTerminalAttachPaste(msg.Content)
 		}
+		if m.sttKeyPrompt != nil && m.sttKeyPrompt.pasted {
+			m.sttKeyPrompt.input = strings.TrimSpace(msg.Content)
+			return m, nil
+		}
 		if m.sttKeyPrompt != nil {
 			m.sttKeyPrompt.input += strings.TrimSpace(msg.Content)
 			return m, nil
