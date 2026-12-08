@@ -91,7 +91,7 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	if mode != agent.PermissionModePlan {
 		runtime, trustSkip, err := registerMCPToolsForWorkspaceWithOptions(
 			ctx, workspaceRoot, registry, deps, mcp.AutonomyLow, workspaceRoot,
-			mcp.RegisterOptions{Execution: execution.NewRunner(engine), AdvertiseInAuto: true}, nil,
+			mcp.RegisterOptions{Execution: execution.NewRunner(engine), AdvertiseInAuto: true},
 		)
 		if err != nil {
 			if runtime != nil {

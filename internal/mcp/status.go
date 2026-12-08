@@ -82,6 +82,9 @@ func serverRequiresOAuth(server Server) bool {
 }
 
 func hasUsableOAuthToken(server Server) bool {
+	if server.RunScoped {
+		return false
+	}
 	store, err := NewTokenStore(TokenStoreOptions{})
 	if err != nil {
 		return false

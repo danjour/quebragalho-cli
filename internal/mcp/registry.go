@@ -935,6 +935,12 @@ func (tool registryTool) meta() map[string]string {
 	}
 }
 
+// RegistryToolPrefix is the prefix every tool of serverName gets in the tool
+// registry.
+func RegistryToolPrefix(serverName string) string {
+	return "mcp_" + sanitizeToolNamePart(serverName) + "_"
+}
+
 func registryToolName(serverName string, toolName string) string {
 	serverPart := sanitizeToolNamePart(serverName)
 	toolPart := sanitizeToolNamePart(toolName)

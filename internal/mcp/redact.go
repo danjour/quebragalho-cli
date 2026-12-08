@@ -33,7 +33,9 @@ func (server Server) Redact(text string) string {
 	})
 	for _, name := range names {
 		value := server.Secrets[name]
-		if len(value) < minRedactableSecretLen {
+		// A per-run server's ${VAR} values are redacted whatever their length:
+		// the host handed them over for this run only and expects none echoed.
+		if len(value) < minRedactableSecretLen && !server.RunScoped {
 			continue
 		}
 		for _, form := range []string{value, url.PathEscape(value), url.QueryEscape(value)} {

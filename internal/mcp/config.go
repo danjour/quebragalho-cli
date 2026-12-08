@@ -37,6 +37,7 @@ type Server struct {
 	TypeImplicit        bool
 	Identity            string
 	ProjectConfigured   bool
+	RunScoped           bool
 	UnconfiguredDefault bool
 }
 
@@ -94,6 +95,7 @@ func normalizeServer(name string, raw config.MCPServerConfig) (Server, error) {
 		DisabledTools:       append([]string(nil), raw.DisabledTools...),
 		TypeImplicit:        typeImplicit,
 		ProjectConfigured:   raw.ProjectConfigured,
+		RunScoped:           raw.RunScoped,
 		UnconfiguredDefault: config.IsUnconfiguredDefault(name, raw),
 	}
 

@@ -950,6 +950,12 @@ func oauthHTTPClient(server Server) (*http.Client, error) {
 	if !strings.EqualFold(strings.TrimSpace(server.Auth), ServerAuthOAuth) {
 		return mcpHTTPClient(server, nil), nil
 	}
+	// A per-run server never opens the token store: that would run the legacy
+	// migration and could hand it a token saved under the same name for
+	// another target. qg exec refuses auth there; this keeps the guarantee.
+	if server.RunScoped {
+		return nil, fmt.Errorf("MCP server %s is per-run and cannot use OAuth", server.Name)
+	}
 	store, err := NewTokenStore(TokenStoreOptions{})
 	if err != nil {
 		return nil, err
