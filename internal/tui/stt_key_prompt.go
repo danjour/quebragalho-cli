@@ -13,13 +13,13 @@ import (
 )
 
 type sttKeyPromptState struct {
-	provider   string
-	label      string
-	modelValue string
-	input      string
-	optional   bool
-	pasted     bool
-	replacing  bool
+	provider      string
+	label         string
+	modelValue    string
+	input         string
+	optional      bool
+	pasted        bool
+	keyConfigured bool
 }
 
 func (m model) maybeOfferKeyOnAuthError(err error) (model, bool) {
@@ -58,7 +58,7 @@ func (m model) maybeOpenPastedKeyPrompt(content string) (model, bool) {
 	if m.dictation.saveKey == nil {
 		return m, false
 	}
-	key := strings.TrimSpace(content)
+	key := strings.TrimSpace(sanitizeComposerPaste(content))
 	provider := pastedKeyProvider(key)
 	if provider == "" {
 		return m, false
@@ -66,7 +66,7 @@ func (m model) maybeOpenPastedKeyPrompt(content string) (model, bool) {
 	m = m.openSTTKeyPrompt(provider, "", false)
 	m.sttKeyPrompt.input = key
 	m.sttKeyPrompt.pasted = true
-	m.sttKeyPrompt.replacing = m.dictation.keyAvailable != nil && m.dictation.keyAvailable(provider)
+	m.sttKeyPrompt.keyConfigured = m.dictation.keyAvailable != nil && m.dictation.keyAvailable(provider)
 	return m, true
 }
 
@@ -79,6 +79,18 @@ func (m model) openSTTKeyPrompt(provider, modelValue string, optional bool) mode
 	}
 	m.clearSuggestions()
 	return m
+}
+
+func (m model) captureSTTKeyPromptPaste(content string) (model, bool) {
+	if m.sttKeyPrompt == nil {
+		return m, false
+	}
+	if m.sttKeyPrompt.pasted {
+		m.sttKeyPrompt.input = strings.TrimSpace(content)
+		return m, true
+	}
+	m.sttKeyPrompt.input += strings.TrimSpace(content)
+	return m, true
 }
 
 func (m model) handleSTTKeyPromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -135,9 +147,9 @@ func (m model) submitSTTKey() (tea.Model, tea.Cmd) {
 func (m model) finalizeSTTModelFromKey(p *sttKeyPromptState, prefix string) (tea.Model, tea.Cmd) {
 	m.sttKeyPrompt = nil
 	if p.modelValue == "" {
-		use := "Só é usada por um perfil de provedor chamado \"" + p.provider + "\" com a chave no cofre."
+		use := "Para usar no chat, crie ou ajuste um perfil de provedor chamado \"" + p.provider + "\" que leia a chave do cofre e escolha esse perfil."
 		if p.provider == "openai" {
-			use = "O ditado da OpenAI já passa a usá-la; perfis de provedor só se se chamarem \"openai\"."
+			use = "O ditado da OpenAI já passa a usá-la; para usar no chat, crie ou ajuste um perfil chamado \"openai\" que leia a chave do cofre."
 		}
 		return m.showTransientNoticeInline(prefix+"Ela não foi enviada ao chat. "+use, transientNoticeSuccess), nil
 	}
@@ -175,9 +187,9 @@ func (m model) sttKeyPromptOverlay(width int) string {
 	case p.pasted:
 		intro = "Isso parece uma chave de API de " + p.label + ". Ela foi tirada do chat; salve no cofre ou cole como texto:"
 		footer = "Enter salvar · Esc colar como texto · Ctrl+C descartar"
-		if p.replacing {
-			intro = "Isso parece uma chave de API de " + p.label + ", e já existe uma salva. Enter substitui a chave salva:"
-			footer = "Enter substituir · Esc colar como texto · Ctrl+C descartar"
+		if p.keyConfigured {
+			intro = "Chave de " + p.label + " detectada; já existe uma chave configurada. Enter grava no cofre:"
+			footer = "Enter salvar · Esc colar como texto · Ctrl+C descartar"
 		}
 	case p.optional:
 		intro = p.label + " já tem uma chave de API. Cole uma nova para substituir ou pressione Esc para manter:"
