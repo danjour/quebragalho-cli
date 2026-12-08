@@ -17,7 +17,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
@@ -275,8 +274,14 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		_, _ = fmt.Fprintln(stderr, "[qg] "+notice)
 	}
 	executionRunner.SetPreparer(sandboxEngine)
+	if permissionMode == agent.PermissionModePlan {
+		options.mcpServers = nil
+	}
+	if err := checkExecMCPServerNamesForWorkspace(workspaceRoot, trustRoot, deps, options.mcpServers); err != nil {
+		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
 	if permissionMode != agent.PermissionModePlan {
-		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspaceWithOptions(context.Background(), workspaceRoot, registry, deps, execMCPAutonomy(options), trustRoot, mcp.RegisterOptions{Execution: executionRunner}, options.mcpServers)
+		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, deps, execMCPAutonomy(options), trustRoot, executionRunner)
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
 		}
@@ -284,10 +289,35 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	pluginActivation = activatePlugins(workspaceRoot, registry, deps, stderr, options.outputFormat, trustRoot, executionRunner)
 	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	if err := validateExecToolFilters(options, registry); err != nil {
+	if err := validateExecToolFilters(withoutExecMCPRunToolNames(options), registry); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
+	// Per-run MCP servers connect only after every check that does not need
+	// them, so a run that fails validation never starts their command or
+	// contacts their URL.
+	var runMCPRuntime mcpToolRuntime
+	defer func() { closeMCPRuntime(stderr, runMCPRuntime) }()
+	connectRunMCPServers := func() int {
+		if len(options.mcpServers) == 0 {
+			return exitSuccess
+		}
+		var err error
+		runMCPRuntime, err = registerExecMCPServers(context.Background(), registry, deps, stderr, permissionMode, execMCPAutonomy(options), workspaceRoot, executionRunner, options.mcpServers)
+		if runMCPRuntime != nil {
+			mcpRuntime = execMCPRuntimes{mcpRuntime, runMCPRuntime}
+		}
+		if err != nil {
+			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
+		}
+		if err := validateExecToolFilters(options, registry); err != nil {
+			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+		}
+		return exitSuccess
+	}
 	if options.listTools {
+		if code := connectRunMCPServers(); code != exitSuccess {
+			return code
+		}
 		if options.outputFormat == execOutputStreamJSON {
 			return writeExecStreamJSONFinal(stdout, workspaceRoot, execRunMetadata{}, permissionMode, formatExecToolList(registry, options, permissionMode), exitSuccess)
 		}
@@ -320,6 +350,9 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	prompt, streamImages, err := resolveExecPrompt(options, workspaceRoot, deps.stdin)
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
+	if code := connectRunMCPServers(); code != exitSuccess {
+		return code
 	}
 	sessionTitle := execSessionTitle(options, prompt)
 
