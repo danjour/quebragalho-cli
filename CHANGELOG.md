@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Correções
+
+- Com o isolamento (sandbox) desligado, o modo aprovação voltou a pedir sua aprovação: antes, comandos de shell, edições de arquivos e o controle do navegador ou do computador falhavam com erro de permissão sem perguntar. A skill `/computer-use` também orienta melhor quando o controle não está disponível ou quando a aprovação é negada.
+
 ## 0.0.25 — 2026-12-08
 
 ### Novidades

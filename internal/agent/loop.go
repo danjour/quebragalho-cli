@@ -1985,6 +1985,9 @@ func shouldRequestPermission(tool tools.Tool, args map[string]any, permissionGra
 		if permissionGranted {
 			return false
 		}
+		if decision.Action == sandbox.ActionAllow {
+			return !sandboxDecisionAuthorizesPermission(decision)
+		}
 		return decision.Action == sandbox.ActionPrompt
 	}
 	if permissionGranted {
@@ -1995,6 +1998,10 @@ func shouldRequestPermission(tool tools.Tool, args map[string]any, permissionGra
 
 func sandboxDecisionRequiresExplicitPermission(decision *sandbox.Decision) bool {
 	return decision != nil && decision.Action == sandbox.ActionPrompt && decision.Reason == sandbox.ReasonNetworkBlocked
+}
+
+func sandboxDecisionAuthorizesPermission(decision *sandbox.Decision) bool {
+	return decision != nil && decision.Action == sandbox.ActionAllow && (decision.GrantMatched || decision.AutoAllowed)
 }
 
 func requestPermission(ctx context.Context, request PermissionRequest, options Options) (PermissionDecision, error) {
@@ -2502,6 +2509,9 @@ func buildPermissionEvent(call ToolCall, tool tools.Tool, args map[string]any, p
 		}
 	}
 
+	if action == PermissionActionAllow && safety.Permission == tools.PermissionPrompt && !permissionGranted && !sandboxDecisionAuthorizesPermission(decision) {
+		action = PermissionActionPrompt
+	}
 	if action == PermissionActionAllow && !permissionGranted && shellCommandAdditionalPermissionsRequested(args) {
 		action = PermissionActionPrompt
 	}
