@@ -397,8 +397,11 @@ type MCPServerConfig struct {
 	OAuth             *MCPOAuthConfig   `json:"oauth,omitempty"`
 	Disabled          bool              `json:"disabled,omitempty"`
 	ProjectConfigured bool              `json:"-"`
-	disabledSet       bool
-	configured        bool
+	// RunScoped marks a server passed to one qg exec run (--mcp-config,
+	// QG_MCP_SERVERS). It never comes from or goes to a config file.
+	RunScoped   bool `json:"-"`
+	disabledSet bool
+	configured  bool
 }
 
 type MCPOAuthConfig struct {
