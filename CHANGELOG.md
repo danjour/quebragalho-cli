@@ -7,6 +7,7 @@ o CLI. A versão mais nova está no topo.
 
 ### Correções
 
+- Com o isolamento (sandbox) desligado, o modo aprovação voltou a pedir sua aprovação: antes, comandos de shell, edições de arquivos e o controle do navegador ou do computador falhavam com erro de permissão sem perguntar. A skill `/computer-use` também orienta melhor quando o controle não está disponível ou quando a aprovação é negada.
 - Ao usar uma skill com `/nome`, a conversa e o resume mostram o que você digitou; as instruções internas da skill continuam indo só para o modelo.
 
 ## 0.0.25 — 2026-12-08

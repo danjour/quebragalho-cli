@@ -30,7 +30,11 @@ func TestBuiltinSkillsIncludesComputerUse(t *testing.T) {
 		"screenshot",
 		`command="skills"`,
 		`args=["get","desktop"]`,
+		"não está disponível nesta sessão",
 		"localControl.desktop.enabled=true",
+		"modos automático e plano",
+		"Local control is disabled",
+		"não foi aprovada",
 	} {
 		if !strings.Contains(found.Content, want) {
 			t.Errorf("computer-use content missing %q:\n%s", want, found.Content)

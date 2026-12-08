@@ -45,7 +45,7 @@ func TestBuildPermissionEventPromptsForAdditionalPermissions(t *testing.T) {
 func TestBuildPermissionEventKeepsAllowForOrdinaryAllowedCommand(t *testing.T) {
 	call := ToolCall{ID: "call_2", Name: "bash", Arguments: `{}`}
 	args := map[string]any{"command": "ls"}
-	decision := &sandbox.Decision{Action: sandbox.ActionAllow}
+	decision := &sandbox.Decision{Action: sandbox.ActionAllow, AutoAllowed: true}
 
 	event, _ := buildPermissionEvent(call, promptShellTool{}, args, false, PermissionModeAsk, Options{}, decision)
 	if event.Action == PermissionActionPrompt {
