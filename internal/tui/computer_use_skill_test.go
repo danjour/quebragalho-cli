@@ -36,12 +36,12 @@ func TestComputerUseBuiltinSkillAppearsAndRunsWithoutUserFile(t *testing.T) {
 		t.Fatalf("matchSkillSuggestions(/comp) = %#v, want /computer-use", suggestions)
 	}
 
-	next, _, handled := m.handleSkillCommand("/computer-use abrir a calculadora")
+	next, wire, handled := handleSkillCommandWithWire(t, m, "/computer-use abrir a calculadora")
 	if !handled {
 		t.Fatal("/computer-use should be handled as a built-in skill")
 	}
-	if !transcriptContains(next.transcript, "desktop_snapshot") || !transcriptContains(next.transcript, "desktop_action") {
-		t.Fatalf("expected computer-use skill body in transcript, got %#v", next.transcript)
+	if !strings.Contains(wire, "desktop_snapshot") || !strings.Contains(wire, "desktop_action") {
+		t.Fatalf("expected computer-use skill body in the provider prompt, got %q (transcript %#v)", wire, next.transcript)
 	}
 }
 
@@ -73,9 +73,6 @@ func TestComputerUseSkillWarnsWhenDesktopDisabled(t *testing.T) {
 	}
 	if !transcriptContains(next.transcript, "localControl.desktop.enabled=true") {
 		t.Fatalf("expected config hint in disabled notice, got %#v", next.transcript)
-	}
-	if transcriptContains(next.transcript, "ler → agir → ler de novo") {
-		t.Fatalf("disabled /computer-use should not expand skill prompt, got %#v", next.transcript)
 	}
 }
 

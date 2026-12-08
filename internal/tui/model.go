@@ -4918,6 +4918,8 @@ func (m model) retryLastPrompt(thumbCmd tea.Cmd) (model, tea.Cmd) {
 
 func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMessage, rowIDs []string, skipSkillExpansion bool, humanPrompt string) (model, tea.Cmd) {
 	prompt := prompts[0]
+	displayPrompts := append([]string(nil), prompts...)
+	skillExpanded := make([]bool, len(prompts))
 	var attachments transcriptAttachmentSummary
 	if peer == nil {
 		m.lastHumanPrompt = humanPrompt
@@ -4948,6 +4950,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 			if !ok {
 				continue
 			}
+			skillExpanded[index] = true
 			if expanded, mentioned := expandSpecialistMention(rest, m.agentOptions.Specialists); mentioned {
 				rest = expanded
 				specialistMentions[index] = true
@@ -4958,6 +4961,9 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	}
 	if peer == nil {
 		for index, text := range prompts {
+			if skillExpanded[index] {
+				text = displayPrompts[index]
+			}
 			row := transcriptRow{kind: rowUser, text: text}
 			rowAttachments := transcriptAttachmentSummary{}
 			if index == 0 {
@@ -4988,16 +4994,23 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		}
 		prompt = prompts[0]
 	}
+	promptPrefix := ""
 	if peer == nil {
 		if preamble := m.consumePendingVideoPreamble(); preamble != "" {
 			prompt = preamble + prompt
+			promptPrefix = preamble + promptPrefix
 		}
 		if preamble := m.consumePendingDocuments(); preamble != "" {
 			prompt = preamble + prompt
+			promptPrefix = preamble + promptPrefix
 		}
 	}
+	sessionPrompt := prompt
+	if peer == nil && len(prompts) > 0 && skillExpanded[0] {
+		sessionPrompt = promptPrefix + displayPrompts[0]
+	}
 	var err error
-	m, err = m.ensureActiveSession(prompt)
+	m, err = m.ensureActiveSession(sessionPrompt)
 	var runContinuation []qgruntime.Message
 	var runLoadedTools []string
 	if err != nil {
@@ -5052,6 +5065,8 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 				messagePayload["from"] = peerDisplayName(peer.From)
 				messagePayload["messageId"] = peer.ID
 				messagePayload["displayContent"] = peer.Body
+			} else if skillExpanded[index] {
+				messagePayload["displayContent"] = displayPrompts[index]
 			}
 			if next, appendErr := m.appendSessionEvent(sessions.EventMessage, messagePayload); appendErr != nil {
 				m.transcript = reduceTranscript(m.transcript, transcriptAction{

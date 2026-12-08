@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Correções
+
+- Ao usar uma skill com `/nome`, a conversa e o resume mostram o que você digitou; as instruções internas da skill continuam indo só para o modelo.
+
 ## 0.0.25 — 2026-12-08
 
 ### Novidades

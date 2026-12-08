@@ -59,10 +59,16 @@ func sessionTitleDigest(events []sessions.Event) string {
 		switch event.Type {
 		case sessions.EventMessage:
 			content := payloadString(payload, "content")
+			role := strings.ToLower(strings.TrimSpace(payloadString(payload, "role")))
+			if role == "user" {
+				if display := payloadString(payload, "displayContent"); display != "" {
+					content = display
+				}
+			}
 			if agent.IsNoProgressStop(content) {
 				continue
 			}
-			switch strings.ToLower(strings.TrimSpace(payloadString(payload, "role"))) {
+			switch role {
 			case "user":
 				if !add("User", content) {
 					return strings.TrimSpace(builder.String())
@@ -210,7 +216,11 @@ func firstUserMessageTitle(events []sessions.Event) string {
 		if !strings.EqualFold(payloadString(payload, "role"), "user") {
 			continue
 		}
-		if content := strings.TrimSpace(payloadString(payload, "content")); content != "" {
+		content := strings.TrimSpace(payloadString(payload, "displayContent"))
+		if content == "" {
+			content = strings.TrimSpace(payloadString(payload, "content"))
+		}
+		if content != "" {
 			return tuiSessionTitle(content)
 		}
 	}
