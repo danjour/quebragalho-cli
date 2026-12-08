@@ -3,7 +3,11 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.26 — 2026-12-08
+
+### Novidades
+
+- O `qg exec` aceita servidores MCP só para aquela execução, com `--mcp-config` (JSON ou caminho de arquivo, pode repetir) ou com a variável `QG_MCP_SERVERS`. Nada é gravado na sua configuração. Os cabeçalhos aceitam `${VAR}`, o login OAuth não é aceito e um nome que já existe na sua configuração é recusado. Nos modos `auto` e `member` esses servidores não conectam.
 
 ### Correções
 
