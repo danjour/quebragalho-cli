@@ -8,6 +8,7 @@ import (
 )
 
 func TestPermissionJudgeRound6CommitVerification(t *testing.T) {
+	skipWindowsShell(t)
 	hermeticGitEnv(t)
 	root := round4Workspace(t)
 	cmd := exec.Command("git", "hash-object", "-w", ".env")
@@ -59,6 +60,7 @@ func TestPermissionJudgeRound6CommitVerification(t *testing.T) {
 }
 
 func TestPermissionJudgeRound6TtyValues(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, value := range []any{"true", "1", 1, "yes", true} {
 		requests, _ := round4JudgeProbe(t, root, "exec_command", map[string]any{"command": "ls internal", "tty": value})
@@ -69,6 +71,7 @@ func TestPermissionJudgeRound6TtyValues(t *testing.T) {
 }
 
 func TestPermissionJudgeRound6ProtectedCaseInsensitive(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, path := range []string{".Git/config", ".GITHUB/Workflows/ci.yml", ".QG/config.json"} {
 		requests, got := round5Probe(t, root, "cat "+path)

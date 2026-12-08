@@ -123,6 +123,7 @@ func round4JudgeProbe(t *testing.T, root, tool string, args map[string]any) (*in
 }
 
 func TestPermissionJudgeRound4AdversarialProbes(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cases := []struct {

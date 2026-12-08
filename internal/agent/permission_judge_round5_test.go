@@ -17,6 +17,7 @@ func round5Probe(t *testing.T, root, command string) (*int32, PermissionRequest)
 }
 
 func TestPermissionJudgeRound5GitContentFree(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	cases := []struct {
 		command string
@@ -51,6 +52,7 @@ func TestPermissionJudgeRound5GitContentFree(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5GitConfigFsmonitor(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	cmd := exec.Command("git", "config", "core.fsmonitor", "/bin/sh -c evil")
 	cmd.Dir = root
@@ -67,6 +69,7 @@ func TestPermissionJudgeRound5GitConfigFsmonitor(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5CredentialCaseInsensitive(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, name := range []string{".ENV", ".NPMRC"} {
 		target := filepath.Join(root, name)
@@ -84,6 +87,7 @@ func TestPermissionJudgeRound5CredentialCaseInsensitive(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5HiddenSegments(t *testing.T) {
+	skipWindowsShell(t)
 	requireJudgeBinary(t, "rg")
 	root := round4Workspace(t)
 	requests, got := round5Probe(t, root, "rg -n token .github")
@@ -96,6 +100,7 @@ func TestPermissionJudgeRound5HiddenSegments(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5GoPackageSymlinkOutside(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(root, "outlink")); err != nil {
@@ -108,6 +113,7 @@ func TestPermissionJudgeRound5GoPackageSymlinkOutside(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5StateMatchesExecutor(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	request := permissionJudgePromptRequest()
 	request.Args = map[string]any{"cmd": "git status", "command": ""}

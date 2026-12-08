@@ -12,6 +12,7 @@ import (
 )
 
 func TestPermissionJudgeRound7HiddenEverywhere(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	cases := []struct {
 		command string
@@ -134,6 +135,7 @@ func TestPermissionJudgeRound7TtyFalseStaysEligible(t *testing.T) {
 }
 
 func TestPermissionJudgeRound7PytestHiddenSegment(t *testing.T) {
+	skipWindowsShell(t)
 	if _, err := exec.LookPath("pytest"); err != nil {
 		t.Skip("pytest binary not available")
 	}
@@ -148,6 +150,7 @@ func TestPermissionJudgeRound7PytestHiddenSegment(t *testing.T) {
 }
 
 func TestDetectGitVersionFloorWithFakeBinary(t *testing.T) {
+	skipWindowsShell(t)
 	for _, tc := range []struct {
 		version string
 		want    bool

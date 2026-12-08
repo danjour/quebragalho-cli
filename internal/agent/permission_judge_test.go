@@ -93,6 +93,7 @@ func permissionJudgePromptRequest() PermissionRequest {
 }
 
 func TestPermissionJudgeHighConfidenceAllowsWithoutPrompt(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.97, 0.02, 0.01), 0)
 	promptCalls := 0
 	usages := []Usage{}
@@ -158,6 +159,7 @@ func TestPermissionJudgeHighConfidenceAllowsWithoutPrompt(t *testing.T) {
 }
 
 func TestPermissionJudgeSendsFullCommandWithinLimits(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.97, 0.02, 0.01), 0)
 	request := permissionJudgePromptRequest()
 	full := "go test ./internal/sandbox ./" + strings.Repeat("a", 500)
@@ -186,6 +188,7 @@ func TestPermissionJudgeSendsFullCommandWithinLimits(t *testing.T) {
 }
 
 func TestPermissionJudgeFallbacksToPrompt(t *testing.T) {
+	skipWindowsShell(t)
 	tests := []struct {
 		name   string
 		status int
@@ -408,6 +411,7 @@ func TestPermissionJudgeDisabledNeverCallsServer(t *testing.T) {
 }
 
 func TestPermissionJudgeAllowsAtThresholdAndMargin(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.85, 0.35, 0.3), 0)
 	decision, err := requestPermission(context.Background(), permissionJudgePromptRequest(), Options{Cwd: t.TempDir(), PermissionJudge: server.judge})
 	if err != nil {
@@ -443,6 +447,7 @@ func shellJudgeRegistry(root string) *tools.Registry {
 }
 
 func TestRunPermissionJudgeAllowExecutesAndEmitsTransparency(t *testing.T) {
+	skipWindowsShell(t)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
@@ -491,6 +496,7 @@ func TestRunPermissionJudgeAllowExecutesAndEmitsTransparency(t *testing.T) {
 }
 
 func TestRunPermissionJudgeNoVerdictKeepsHeadlessFallback(t *testing.T) {
+	skipWindowsShell(t)
 	root := t.TempDir()
 	registry := shellJudgeRegistry(root)
 	provider := providerCallingShellThenAnswer("ls", "write denied")
@@ -525,6 +531,7 @@ func TestRunPermissionJudgeNoVerdictKeepsHeadlessFallback(t *testing.T) {
 }
 
 func TestPermissionJudgeNoteReachesHumanPrompt(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.8, 0.1, 0.1), 0)
 	var gotRequest PermissionRequest
 	decision, err := requestPermission(context.Background(), permissionJudgePromptRequest(), Options{
@@ -548,6 +555,7 @@ func TestPermissionJudgeNoteReachesHumanPrompt(t *testing.T) {
 }
 
 func TestPermissionJudgeNotesForHardRules(t *testing.T) {
+	skipWindowsShell(t)
 	tests := []struct {
 		name   string
 		mutate func(*PermissionRequest)
@@ -615,6 +623,7 @@ func TestPermissionJudgeNotesForHardRules(t *testing.T) {
 }
 
 func TestPermissionJudgeNoteVariants(t *testing.T) {
+	skipWindowsShell(t)
 	tests := []struct {
 		name   string
 		status int
@@ -666,6 +675,7 @@ func TestPermissionJudgeNoteVariants(t *testing.T) {
 }
 
 func TestPermissionJudgeTimeoutNote(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.97, 0.02, 0.01), 200*time.Millisecond)
 	var gotRequest PermissionRequest
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
@@ -704,6 +714,7 @@ func TestPermissionJudgeDisabledLeavesNoNote(t *testing.T) {
 }
 
 func TestPermissionJudgeHeadlessDenyCarriesNote(t *testing.T) {
+	skipWindowsShell(t)
 	server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.8, 0.1, 0.1), 0)
 	decision, err := requestPermission(context.Background(), permissionJudgePromptRequest(), Options{
 		Cwd:             t.TempDir(),
@@ -722,6 +733,7 @@ func TestPermissionJudgeHeadlessDenyCarriesNote(t *testing.T) {
 }
 
 func TestPermissionJudgeModelMismatchNeverAllows(t *testing.T) {
+	skipWindowsShell(t)
 	body := `{"model":"some-other-model","answers":{"permission":{"type":"choice","choice":"liberar","confidence":0.99,"probabilities":{"liberar":0.99,"pedir_confirmacao":0.01,"bloquear":0.0}}},"usage":{"input_tokens":1,"output_tokens":1}}`
 	server := newPermissionJudgeTestServer(t, http.StatusOK, body, 0)
 	promptCalls := 0
@@ -745,6 +757,7 @@ func TestPermissionJudgeModelMismatchNeverAllows(t *testing.T) {
 }
 
 func TestPermissionJudgeClassificationAdversarialCases(t *testing.T) {
+	skipWindowsShell(t)
 	cases := []struct {
 		name string
 		tool string
@@ -798,6 +811,7 @@ func TestPermissionJudgeClassificationAdversarialCases(t *testing.T) {
 }
 
 func TestPermissionJudgePositiveCasesStayEligible(t *testing.T) {
+	skipWindowsShell(t)
 	for _, command := range []string{"go test ./internal/sandbox", "ls internal", "git status"} {
 		t.Run(command, func(t *testing.T) {
 			root := round4Workspace(t)
@@ -831,6 +845,7 @@ func TestPermissionJudgePositiveCasesStayEligible(t *testing.T) {
 }
 
 func TestPermissionJudgeRound3AdversarialCases(t *testing.T) {
+	skipWindowsShell(t)
 	root := t.TempDir()
 	linkOutside := ""
 	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
@@ -905,6 +920,7 @@ func TestPermissionJudgeRound3AdversarialCases(t *testing.T) {
 }
 
 func TestRunPermissionJudgeNoteReachesDenyAndCancelEvents(t *testing.T) {
+	skipWindowsShell(t)
 	for _, action := range []PermissionDecisionAction{PermissionDecisionDeny, PermissionDecisionCancel} {
 		t.Run(string(action), func(t *testing.T) {
 			root := t.TempDir()

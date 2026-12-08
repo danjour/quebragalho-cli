@@ -32,6 +32,7 @@ func round8CredentialWorkspace(t *testing.T) string {
 }
 
 func TestPermissionJudgeRound8RgRecursiveNeverEligible(t *testing.T) {
+	skipWindowsShell(t)
 	if _, err := os.Stat("/dev/null"); err != nil {
 		t.Skip("posix only")
 	}
@@ -98,6 +99,7 @@ func TestPermissionJudgeRound8HiddenDirectLayers(t *testing.T) {
 }
 
 func TestPermissionJudgeRound8HiddenWorkdir(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	requests, got := round4JudgeProbe(t, root, "exec_command", map[string]any{"cmd": "ls", "workdir": ".config"})
 	if atomic.LoadInt32(requests) != 0 {
