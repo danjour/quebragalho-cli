@@ -166,6 +166,62 @@ func TestRegistryCostSelectsTierForLongContextPricing(t *testing.T) {
 	}
 }
 
+func TestRegistryCostRejectsChatModelWithFreeOutput(t *testing.T) {
+	chat := validModelEntry()
+	chat.Cost.OutputPerMillion = 0
+	registry, err := NewRegistry([]ModelEntry{chat})
+	if err != nil {
+		t.Fatalf("NewRegistry returned error: %v", err)
+	}
+	_, err = registry.EstimateCost(chat.ID, qgruntime.Usage{InputTokens: 1000, OutputTokens: 1000})
+	if err == nil || !strings.Contains(err.Error(), "output pricing") {
+		t.Fatalf("chat model with zero output rate should fail, got %v", err)
+	}
+}
+
+func TestRegistryCostAllowsFreeOutputRate(t *testing.T) {
+	registry, err := DefaultRegistry()
+	if err != nil {
+		t.Fatalf("DefaultRegistry returned error: %v", err)
+	}
+
+	cost, err := registry.EstimateCost("jev-1.14", qgruntime.Usage{
+		InputTokens:  1_000_000,
+		OutputTokens: 500_000,
+	})
+	if err != nil {
+		t.Fatalf("EstimateCost returned error: %v", err)
+	}
+	if cost.OutputCost != 0 {
+		t.Fatalf("OutputCost = %v, want 0", cost.OutputCost)
+	}
+	assertClose(t, cost.InputCost, 0.042)
+	assertClose(t, cost.TotalCost, 0.042)
+}
+
+func TestLunaDecisionModelCost(t *testing.T) {
+	registry, err := DefaultRegistry()
+	if err != nil {
+		t.Fatalf("DefaultRegistry: %v", err)
+	}
+	cost, err := registry.EstimateCost("gpt-6-luna-decisions", qgruntime.Usage{InputTokens: 1_000_000, OutputTokens: 500})
+	if err != nil {
+		t.Fatalf("EstimateCost: %v", err)
+	}
+	assertClose(t, cost.InputCost, 0.10)
+	assertClose(t, cost.TotalCost, 0.10)
+	if cost.OutputCost != 0 {
+		t.Fatalf("OutputCost = %v, want 0", cost.OutputCost)
+	}
+	model, err := registry.Require("gpt-6-luna-decisions")
+	if err != nil {
+		t.Fatalf("Require: %v", err)
+	}
+	if model.Type != ModelTypeDecision {
+		t.Fatalf("type = %q, want decision", model.Type)
+	}
+}
+
 func TestCostFormattingAndValidation(t *testing.T) {
 	got, err := FormatCostUSD(0.000123)
 	if err != nil {

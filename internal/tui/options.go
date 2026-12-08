@@ -79,6 +79,8 @@ type Options struct {
 	PeerService                 *peermsg.Service
 
 	AgentOptions          agent.Options
+	PermissionJudgeModel  string
+	NewPermissionJudge    func(string) agent.PermissionJudge
 	LoadSkills            func() []skills.Skill
 	AllowEscalation       bool
 	PermissionMode        agent.PermissionMode

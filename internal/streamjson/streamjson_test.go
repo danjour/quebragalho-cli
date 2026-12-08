@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+func floatPointer(value float64) *float64 {
+	return &value
+}
+
 func TestRedactStringDoesNotOverMatchProse(t *testing.T) {
 	for _, clean := range []string{
 		"updated the task-list and the task-runner",
@@ -115,13 +119,15 @@ func TestFormatEventRedactsSensitiveObjectKeys(t *testing.T) {
 
 func TestFormatEventIncludesPermissionDecisionReason(t *testing.T) {
 	line, err := FormatEvent(Event{
-		SchemaVersion:  SchemaVersion,
-		Type:           EventPermissionDecision,
-		RunID:          "run_test",
-		ID:             "call_1",
-		Name:           "write_file",
-		Action:         "allow",
-		DecisionReason: "approved by operator",
+		SchemaVersion:    SchemaVersion,
+		Type:             EventPermissionDecision,
+		RunID:            "run_test",
+		ID:               "call_1",
+		Name:             "write_file",
+		Action:           "allow",
+		DecisionReason:   "approved by operator",
+		JudgeModel:       "jev-1.14",
+		JudgeProbability: floatPointer(0.97),
 	})
 
 	if err != nil {
@@ -133,6 +139,9 @@ func TestFormatEventIncludesPermissionDecisionReason(t *testing.T) {
 	}
 	if decoded["type"] != "permission_decision" || decoded["decisionReason"] != "approved by operator" {
 		t.Fatalf("expected permission decision reason to be serialized, got %#v", decoded)
+	}
+	if decoded["judgeModel"] != "jev-1.14" || decoded["judgeProbability"] != 0.97 {
+		t.Fatalf("expected judge metadata to be serialized, got %#v", decoded)
 	}
 }
 

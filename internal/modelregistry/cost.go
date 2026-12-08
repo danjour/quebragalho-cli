@@ -71,7 +71,7 @@ func CalculateCost(model ModelEntry, usage qgruntime.Usage) (CostBreakdown, erro
 		return CostBreakdown{}, err
 	}
 
-	inputRate, outputRate, cachedRate, cacheWriteRate, err := costRates(model.Cost, tier)
+	inputRate, outputRate, cachedRate, cacheWriteRate, err := costRates(model.Cost, tier, model.Type == ModelTypeDecision)
 	if err != nil {
 		return CostBreakdown{}, err
 	}
@@ -156,7 +156,7 @@ func selectCostTier(cost ModelCost, inputTokens int) (*ModelCostTier, error) {
 	return nil, fmt.Errorf("no model cost tier covers %d input tokens", inputTokens)
 }
 
-func costRates(cost ModelCost, tier *ModelCostTier) (float64, float64, float64, float64, error) {
+func costRates(cost ModelCost, tier *ModelCostTier, allowFreeOutput bool) (float64, float64, float64, float64, error) {
 	inputRate := cost.InputPerMillion
 	outputRate := cost.OutputPerMillion
 	cachedRate := cost.CachedInputPerMillion
@@ -170,7 +170,7 @@ func costRates(cost ModelCost, tier *ModelCostTier) (float64, float64, float64, 
 	if !validRate(inputRate) || inputRate == 0 {
 		return 0, 0, 0, 0, fmt.Errorf("missing model input pricing rate")
 	}
-	if !validRate(outputRate) || outputRate == 0 {
+	if !validRate(outputRate) || (outputRate == 0 && !allowFreeOutput) {
 		return 0, 0, 0, 0, fmt.Errorf("missing model output pricing rate")
 	}
 	if !validRate(cachedRate) {

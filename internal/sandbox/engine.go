@@ -554,12 +554,17 @@ func relativePathTouchesProtectedMetadata(path string) bool {
 	if index := strings.Index(first, string(filepath.Separator)); index >= 0 {
 		first = first[:index]
 	}
+	lowered := strings.ToLower(first)
 	for _, protected := range protectedMetadataNames {
-		if first == protected {
+		if lowered == protected {
 			return true
 		}
 	}
 	return false
+}
+
+func PathTouchesProtectedMetadata(path string) bool {
+	return relativePathTouchesProtectedMetadata(path)
 }
 
 func deny(request Request, risk Risk, code BlockCode, path string, reason string, recoverable bool) Decision {

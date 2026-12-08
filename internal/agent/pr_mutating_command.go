@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"regexp"
 )
 
@@ -12,7 +13,7 @@ func prMutatingShellCommand(toolName string, args map[string]any) bool {
 	if !isShellCommandTool(toolName) {
 		return false
 	}
-	command, ok := firstStringArg(args, "command", "cmd", "script", "shell")
+	command, ok := sandbox.ShellCommandFromArgsForTool(toolName, args)
 	if !ok {
 		return false
 	}

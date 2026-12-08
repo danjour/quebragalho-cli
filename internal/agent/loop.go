@@ -14,6 +14,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/permissionjudge"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -960,6 +961,9 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 	decisionReason := ""
 	var decisionAction PermissionDecisionAction
 	var decisionCommandPrefix []string
+	var decisionJudgeModel string
+	var decisionJudgeProbability float64
+	var decisionJudgeNote string
 	var permissionCleanups []func()
 	defer func() {
 		for i := len(permissionCleanups) - 1; i >= 0; i-- {
@@ -1005,7 +1009,7 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 			Output:     "Error: " + balanceApprovalRefusal(call.Name, model),
 		}, nil
 	}
-	if toolFound && options.OnPermissionRequest != nil && shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
+	if toolFound && (options.OnPermissionRequest != nil || options.PermissionJudge != nil) && shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
 		requestEvent, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, preflightDecision)
 		if !ok {
 			requestEvent = fallbackPermissionEvent(call, tool, args, permissionMode, options)
@@ -1031,7 +1035,12 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 		if err != nil {
 			decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
 		}
-		decision.Action = normalizePermissionDecisionAction(decision.Action)
+		noInteractiveFallback := decision.NoInteractiveFallback
+		if noInteractiveFallback {
+			decision.Action = ""
+		} else {
+			decision.Action = normalizePermissionDecisionAction(decision.Action)
+		}
 		if toolFound && tools.IsBalanceSpendingTool(tool) {
 			switch decision.Action {
 			case PermissionDecisionAllow, PermissionDecisionAllowStrict, PermissionDecisionDeny, PermissionDecisionCancel:
@@ -1041,9 +1050,16 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 				return deniedPermissionResult(call, reason, requestEvent), nil
 			}
 		}
-		decisionReason = strings.TrimSpace(decision.Reason)
-		decisionAction = decision.Action
+		decisionJudgeNote = strings.TrimSpace(decision.JudgeNote)
+		requestEvent.JudgeNote = decisionJudgeNote
+		if !noInteractiveFallback {
+			decisionReason = strings.TrimSpace(decision.Reason)
+			decisionAction = decision.Action
+			decisionJudgeModel = strings.TrimSpace(decision.JudgeModel)
+			decisionJudgeProbability = decision.JudgeProbability
+		}
 		switch decision.Action {
+		case "":
 		case PermissionDecisionAllow, PermissionDecisionAllowStrict:
 			permissionGranted = true
 			requestEvent.DecisionAction = decision.Action
@@ -1207,6 +1223,9 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 		permissionGranted = true
 		decisionAction = action
 		decisionReason = reason
+		decisionJudgeModel = ""
+		decisionJudgeProbability = 0
+		decisionJudgeNote = ""
 		if len(prefix) > 0 {
 			decisionCommandPrefix = append([]string(nil), prefix...)
 		}
@@ -1221,6 +1240,9 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 			if len(decisionCommandPrefix) > 0 {
 				event.CommandPrefix = append([]string(nil), decisionCommandPrefix...)
 			}
+			event.JudgeModel = decisionJudgeModel
+			event.JudgeProbability = decisionJudgeProbability
+			event.JudgeNote = decisionJudgeNote
 			options.OnPermission(event)
 		}
 	}
@@ -1282,6 +1304,7 @@ func maybeRetryUnsandboxedAfterSandboxRestriction(ctx context.Context, registry 
 	}
 	requestEvent := sandboxRestrictionRetryEvent(call, tool, args, permissionMode, options, result)
 	request := permissionRequestFromEvent(requestEvent, args, options)
+	request.SandboxEscalation = true
 	if permissionMode == PermissionModeUnsafe {
 		retryArgs := unsandboxedRetryArgs(args)
 		retry := runToolForUnsandboxedRetry(ctx, registry, call.Name, call.ID, retryArgs, permissionMode, options, progressCallback)
@@ -1292,6 +1315,7 @@ func maybeRetryUnsandboxedAfterSandboxRestriction(ctx context.Context, registry 
 		decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
 	}
 	decision.Action = normalizePermissionDecisionAction(decision.Action)
+	requestEvent.JudgeNote = strings.TrimSpace(decision.JudgeNote)
 	reason := strings.TrimSpace(decision.Reason)
 	if reason == "" {
 		reason = request.Reason
@@ -1355,6 +1379,7 @@ func maybeRetryWithNetworkAfterSandboxDenial(ctx context.Context, registry *tool
 		decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
 	}
 	decision.Action = normalizePermissionDecisionAction(decision.Action)
+	requestEvent.JudgeNote = strings.TrimSpace(decision.JudgeNote)
 	reason := strings.TrimSpace(decision.Reason)
 	if reason == "" {
 		reason = request.Reason
@@ -1677,22 +1702,26 @@ func dispatchPermissionRequest(ctx context.Context, options Options, request Per
 	if options.Hooks == nil || hooksSuppressed(options) {
 		return
 	}
+	payload := map[string]any{
+		"event":          string(hooks.EventPermissionRequest),
+		"sessionId":      options.SessionID,
+		"cwd":            options.Cwd,
+		"toolCallId":     request.ToolCallID,
+		"tool":           request.ToolName,
+		"permission":     request.Permission,
+		"permissionMode": string(request.PermissionMode),
+		"risk":           request.Risk,
+		"reason":         request.Reason,
+		"scope":          request.Scope,
+	}
+	if note := strings.TrimSpace(request.JudgeNote); note != "" {
+		payload["judgeNote"] = note
+	}
 	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
 		Event:      hooks.EventPermissionRequest,
 		ToolName:   request.ToolName,
 		ToolCallID: request.ToolCallID,
-		Payload: map[string]any{
-			"event":          string(hooks.EventPermissionRequest),
-			"sessionId":      options.SessionID,
-			"cwd":            options.Cwd,
-			"toolCallId":     request.ToolCallID,
-			"tool":           request.ToolName,
-			"permission":     request.Permission,
-			"permissionMode": string(request.PermissionMode),
-			"risk":           request.Risk,
-			"reason":         request.Reason,
-			"scope":          request.Scope,
-		},
+		Payload:    payload,
 	})
 }
 
@@ -1969,13 +1998,43 @@ func sandboxDecisionRequiresExplicitPermission(decision *sandbox.Decision) bool 
 }
 
 func requestPermission(ctx context.Context, request PermissionRequest, options Options) (PermissionDecision, error) {
+	judgeNote := ""
+	if options.PermissionJudge != nil && request.Action == PermissionActionPrompt {
+		exclusion := permissionJudgeExclusion(request, options)
+		if exclusion != "" {
+			judgeNote = "fora do juiz: " + exclusion
+		} else {
+			verdict, err := options.PermissionJudge.Decide(ctx, permissionjudge.Input{
+				ToolName:      request.ToolName,
+				Args:          cloneArgs(request.Args),
+				Risk:          request.Risk,
+				WorkspaceRoot: options.Cwd,
+			})
+			emitPermissionJudgeUsage(options, verdict.Usage)
+			if err == nil && verdict.Allow {
+				return PermissionDecision{
+					Action:           PermissionDecisionAllow,
+					Reason:           permissionJudgeDecisionReason(verdict),
+					JudgeModel:       verdict.Model,
+					JudgeProbability: verdict.Probability,
+				}, nil
+			}
+			judgeNote = permissionJudgeFailureNote(verdict, err)
+		}
+	}
+	if judgeNote != "" {
+		request.JudgeNote = judgeNote
+	}
 	if options.OnPermissionRequest == nil {
-		return PermissionDecision{Action: PermissionDecisionDeny, Reason: request.Reason}, nil
+		return PermissionDecision{Action: PermissionDecisionDeny, Reason: request.Reason, NoInteractiveFallback: true, JudgeNote: judgeNote}, nil
 	}
 	dispatchPermissionRequest(ctx, options, request)
 	permSpan := options.Trace.Span(trace.SpanPermissionWait)
 	decision, err := options.OnPermissionRequest(ctx, request)
 	permSpan.End()
+	if decision.JudgeNote == "" {
+		decision.JudgeNote = judgeNote
+	}
 	return decision, err
 }
 

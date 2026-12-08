@@ -1049,19 +1049,24 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 				ExitCode: exitCode,
 			}
 		},
-		SandboxSetupCommand: tuiSandboxSetupCommand(sandboxBackend, deps),
+		SandboxSetupCommand:  tuiSandboxSetupCommand(sandboxBackend, deps),
+		PermissionJudgeModel: strings.TrimSpace(resolved.Sandbox.DecisionModel),
+		NewPermissionJudge: func(model string) agent.PermissionJudge {
+			return newPermissionJudgeForModel(resolved, model)
+		},
 		AgentOptions: agent.Options{
-			MaxTurns:       resolved.MaxTurns,
-			Registry:       registry,
-			PermissionMode: permissionMode,
-			Autonomy:       "low",
-			BetweenTurns:   mcpBetweenTurns(mcpRuntime),
-			Sandbox:        sandboxEngine,
-			FileTracker:    fileTracker,
-			Hooks:          hookDispatcher,
-			DeferThreshold: resolved.Tools.DeferThreshold,
-			Specialists:    specialistRuntime.specialists,
-			Skills:         pluginActivation.skillInfos(deps.skillsDir()),
+			MaxTurns:        resolved.MaxTurns,
+			Registry:        registry,
+			PermissionMode:  permissionMode,
+			Autonomy:        "low",
+			BetweenTurns:    mcpBetweenTurns(mcpRuntime),
+			Sandbox:         sandboxEngine,
+			PermissionJudge: newPermissionJudge(resolved),
+			FileTracker:     fileTracker,
+			Hooks:           hookDispatcher,
+			DeferThreshold:  resolved.Tools.DeferThreshold,
+			Specialists:     specialistRuntime.specialists,
+			Skills:          pluginActivation.skillInfos(deps.skillsDir()),
 		},
 		AllowEscalation: allowEscalation,
 		LoadSkills: cachedSkillsLoader(func() []skills.Skill {
@@ -1858,6 +1863,10 @@ Opções:
       --no-completion-gate           Aceita resposta sem ferramenta como final
                                      sem rebaixamento INCOMPLETE (chamadores
                                      conversacionais com operador presente)
+      --permission-judge             Liga o juiz de permissões nesta execução
+                                     headless (exige sandbox.decisionModel na
+                                     configuração; sem a flag o juiz não roda
+                                     no exec)
 `)
 	return err
 }

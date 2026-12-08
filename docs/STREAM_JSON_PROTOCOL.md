@@ -93,6 +93,18 @@ for actions other than prompt/allow/deny (same `id`, `name`, `action`,
 `permission`, `sideEffect`, `reason` fields as the other permission events,
 plus the optional `risk`/`block` sandbox metadata).
 
+When the optional permission judge approves a call, the resulting
+`permission_decision` also carries `judgeModel` and `judgeProbability`, and
+its `decisionReason` is a short Portuguese label such as
+`liberado pelo juiz (jev-1.14, 97%)`. When the judge is configured but does
+not approve — low probability, unavailable API, invalid response, or a call
+outside the judge's allowlist — permission events carry a `judgeNote` field
+with a short Portuguese explanation such as
+`juiz pediu confirmação (jev-1.14, liberar 40%)` or
+`fora do juiz: comando de rede`. These fields are additive and optional;
+their absence means the judge is not configured or the flag enabling it in
+headless mode was not passed.
+
 `checkpoint` fires when the before-mutation state of a mutating tool call is
 captured; `restore` fires when a captured checkpoint is applied. Both carry a
 `checkpoint` object: captures report `sequence`, `tool`, and `files`;

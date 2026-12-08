@@ -118,6 +118,7 @@ type Usage struct {
 	CacheWriteTokens  int
 	ReasoningTokens   int
 	Summarizer        bool
+	PermissionJudge   bool
 }
 
 func (usage Usage) TotalTokens() int {

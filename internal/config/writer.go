@@ -289,6 +289,17 @@ func SetRecentModels(path string, entries []RecentModelEntry) (FileConfig, error
 	})
 }
 
+func SetSandboxDecisionModel(path string, model string) (FileConfig, error) {
+	model = strings.TrimSpace(model)
+	if err := ValidateSandboxDecisionModel(model); err != nil {
+		return FileConfig{}, err
+	}
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		cfg.Sandbox.DecisionModel = model
+		return nil
+	})
+}
+
 func SetRecapsEnabled(path string, enabled bool) (FileConfig, error) {
 	return updateConfigFile(path, func(cfg *FileConfig) error {
 		v := enabled

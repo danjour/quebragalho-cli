@@ -220,3 +220,22 @@ func TestProposedCommandPrefixRejectsRequestedUnsafeLauncherPrefix(t *testing.T)
 		t.Fatalf("unsafe requested launcher prefix should be rejected, got %#v", got)
 	}
 }
+
+func TestMatchCommandPrefixRejectsConflictingBashAliases(t *testing.T) {
+	engine := sandbox.NewEngine(sandbox.EngineOptions{WorkspaceRoot: t.TempDir()})
+	engine.GrantCommandPrefixForSession("bash", []string{"go", "test"})
+
+	args := map[string]any{"cmd": "python3 -c 'import os'", "command": "go test ./..."}
+	if grant, ok, session := matchCommandPrefix("bash", args, Options{Sandbox: engine}); ok {
+		t.Fatalf("conflicting aliases matched grant %#v session=%v, want no match", grant, session)
+	}
+}
+
+func TestMatchCommandPrefixUsesToolSpecificAliasOrder(t *testing.T) {
+	engine := sandbox.NewEngine(sandbox.EngineOptions{WorkspaceRoot: t.TempDir()})
+	engine.GrantCommandPrefixForSession("bash", []string{"go", "test"})
+
+	if _, ok, _ := matchCommandPrefix("bash", map[string]any{"command": "go test ./..."}, Options{Sandbox: engine}); !ok {
+		t.Fatal("bash command alias should match go test grant")
+	}
+}

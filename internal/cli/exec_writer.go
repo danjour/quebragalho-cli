@@ -272,12 +272,20 @@ func (writer *execEventWriter) permission(event agent.PermissionEvent) {
 		if event.Grant != nil {
 			payload["grant"] = event.Grant
 		}
+		if event.JudgeModel != "" {
+			payload["judge_model"] = event.JudgeModel
+			payload["judge_probability"] = event.JudgeProbability
+		}
+		if event.JudgeNote != "" {
+			payload["judge_note"] = event.JudgeNote
+		}
 		writer.writeJSON(payload)
 		return
 	}
 	if writer.format == execOutputStreamJSON {
 		risk := event.Risk
 		permissionGranted := event.PermissionGranted
+		judgeProbability := event.JudgeProbability
 		writer.writeStreamJSON(streamjson.Event{
 			Type:              streamJSONPermissionEventType(event),
 			RunID:             writer.runID,
@@ -292,6 +300,9 @@ func (writer *execEventWriter) permission(event agent.PermissionEvent) {
 			SideEffect:        event.SideEffect,
 			Reason:            event.Reason,
 			DecisionReason:    event.DecisionReason,
+			JudgeModel:        event.JudgeModel,
+			JudgeProbability:  permissionJudgeProbabilityPointer(event.JudgeModel, judgeProbability),
+			JudgeNote:         event.JudgeNote,
 			Risk:              &risk,
 			Block:             event.Block,
 			GrantMatched:      event.GrantMatched,
@@ -299,9 +310,29 @@ func (writer *execEventWriter) permission(event agent.PermissionEvent) {
 		})
 		return
 	}
+	if note := strings.TrimSpace(event.JudgeNote); note != "" {
+		writer.writeStderr("[juiz] " + note + "\n")
+	}
+	if event.Action == agent.PermissionActionAllow && event.JudgeModel != "" && event.JudgeNote == "" {
+		writer.writeStderr("[juiz] " + humanPermissionJudgeApproval(event) + "\n")
+	}
 	if event.Action != agent.PermissionActionAllow {
 		writer.writeStderr("[permission] " + event.ToolName + " " + humanPermissionAction(event.Action) + ": " + humanPermissionReason(event.Reason) + "\n")
 	}
+}
+
+func humanPermissionJudgeApproval(event agent.PermissionEvent) string {
+	if reason := strings.TrimSpace(event.DecisionReason); reason != "" {
+		return reason
+	}
+	return "liberado pelo juiz (" + event.JudgeModel + ")"
+}
+
+func permissionJudgeProbabilityPointer(model string, probability float64) *float64 {
+	if model == "" {
+		return nil
+	}
+	return &probability
 }
 
 func humanPermissionAction(action agent.PermissionAction) string {

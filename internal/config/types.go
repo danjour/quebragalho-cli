@@ -65,6 +65,7 @@ func HasProviderProfile(profile ProviderProfile) bool {
 type SandboxConfig struct {
 	Enabled              *bool    `json:"enabled,omitempty"`
 	Network              string   `json:"network,omitempty"`
+	DecisionModel        string   `json:"decisionModel,omitempty"`
 	AdditionalWriteRoots []string `json:"additionalWriteRoots,omitempty"`
 	BlockUnixSockets     bool     `json:"blockUnixSockets,omitempty"`
 	MonitorDenials       bool     `json:"monitorDenials,omitempty"`

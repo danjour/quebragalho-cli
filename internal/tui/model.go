@@ -355,6 +355,8 @@ type model struct {
 	favoriteModels               map[string]bool
 	recentModels                 []config.RecentModelEntry
 	recapsEnabled                bool
+	permissionJudgeModel         string
+	newPermissionJudge           func(string) agent.PermissionJudge
 	localControl                 config.LocalControlConfig
 	desktopControlEnabled        bool
 	browserControlEnabled        bool
@@ -902,6 +904,8 @@ func newModel(ctx context.Context, options Options) model {
 		autoCompactLimit:            options.AutoCompactLimit,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
+		permissionJudgeModel:        strings.TrimSpace(options.PermissionJudgeModel),
+		newPermissionJudge:          options.NewPermissionJudge,
 		localControl:                options.LocalControl,
 		desktopControlEnabled:       options.LocalControl.DesktopEnabled(),
 		browserControlEnabled:       options.LocalControl.BrowserEnabled(),
