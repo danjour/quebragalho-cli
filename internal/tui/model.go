@@ -1409,6 +1409,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return transcriptCopyStatusExpiredMsg{seq: seq}
 			})
 		}
+		if next, ok := m.captureSTTKeyPromptPaste(msg.content); ok {
+			return next, nil
+		}
 		if msg.content == "" {
 			return m, readClipboardImageCmd()
 		}
@@ -1456,9 +1459,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.terminalAttach != nil {
 			return m.handleTerminalAttachPaste(msg.Content)
 		}
-		if m.sttKeyPrompt != nil {
-			m.sttKeyPrompt.input += strings.TrimSpace(msg.Content)
-			return m, nil
+		if next, ok := m.captureSTTKeyPromptPaste(msg.Content); ok {
+			return next, nil
 		}
 		return m.routePaste(msg.Content)
 	case dictationStartedMsg:
