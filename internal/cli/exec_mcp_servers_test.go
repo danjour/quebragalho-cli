@@ -179,13 +179,13 @@ func TestLoadExecMCPServersRevalidatesExpandedURL(t *testing.T) {
 
 // Tool filters that name a per-run server's tools wait for its connection;
 // every other name is still checked before anything connects.
-func TestWithoutExecMCPRunToolNames(t *testing.T) {
+func TestWithoutExecMCPToolNames(t *testing.T) {
 	options := execOptions{
 		enabledTools:  []string{"read_file", "mcp_preview_ui_render_screen", "nao_existe"},
 		disabledTools: []string{"mcp_docs_lookup"},
 		mcpServers:    map[string]config.MCPServerConfig{"preview-ui": {URL: "http://127.0.0.1:9/mcp"}},
 	}
-	got := withoutExecMCPRunToolNames(options)
+	got := withoutExecMCPToolNames(options, options.mcpServers)
 	if strings.Join(got.enabledTools, ",") != "read_file,nao_existe" {
 		t.Fatalf("enabledTools = %v", got.enabledTools)
 	}
@@ -563,11 +563,17 @@ func TestAcceptanceExecMCPConfigConnectsAfterValidation(t *testing.T) {
 		name string
 		args []string
 		want string
+		// buildsProvider marks the checks that run after the provider is
+		// built (still before any per-run server connects).
+		buildsProvider bool
 	}{
 		{name: "unknown enabled tool", args: []string{"--enabled-tools", "nao_existe", "do it"}, want: "Unknown tool: nao_existe"},
 		{name: "invalid tool name", args: []string{"--enabled-tools", "bad.name", "do it"}, want: "Invalid tool name"},
+		{name: "run tool both enabled and disabled", args: []string{"--enabled-tools", "mcp_preview_ui_render_screen", "--disabled-tools", "mcp_preview_ui_render_screen", "do it"}, want: "both enabled and disabled"},
 		{name: "prompt file not found", args: []string{"--file", "nao-existe.txt"}, want: "prompt file not found"},
 		{name: "unknown session to resume", args: []string{"--resume", "sessao-que-nao-existe", "do it"}, want: "sessao-que-nao-existe"},
+		{name: "image not found", args: []string{"--image", "nao-existe.png", "do it"}, want: "nao-existe.png"},
+		{name: "use-spec with trace", args: []string{"--use-spec", "--trace", "trace.ndjson", "do it"}, want: "not supported for spec-draft runs", buildsProvider: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acceptanceHermeticEnv(t)
@@ -575,8 +581,10 @@ func TestAcceptanceExecMCPConfigConnectsAfterValidation(t *testing.T) {
 			deps := execMCPAcceptanceDeps(t.TempDir())
 			deps.stdin = strings.NewReader("")
 			deps.newProvider = func(config.ProviderProfile) (qgruntime.Provider, error) {
-				t.Fatal("provider must not run when validation fails")
-				return nil, nil
+				if !tc.buildsProvider {
+					t.Fatal("provider must not run when validation fails")
+				}
+				return cliFakeProvider{}, nil
 			}
 			args := append([]string{"exec", "--permission-mode", "unsafe", "--mcp-config", `{"mcpServers":{"preview-ui":{"url":"` + runServer.URL + `"}}}`}, tc.args...)
 			var stdout, stderr bytes.Buffer
@@ -591,6 +599,27 @@ func TestAcceptanceExecMCPConfigConnectsAfterValidation(t *testing.T) {
 				t.Fatal("per-run server was contacted before validation finished")
 			}
 		})
+	}
+}
+
+// A per-run server none of whose tools --enabled-tools names is not connected;
+// --disabled-tools may still name its tools without an unknown-tool error.
+func TestAcceptanceExecMCPConfigSkipsServerOutsideEnabledTools(t *testing.T) {
+	acceptanceHermeticEnv(t)
+	runServer := newExecMCPTestServer(t, "render_screen")
+	var stdout, stderr bytes.Buffer
+	code := runWithDeps([]string{"exec", "--list-tools", "--permission-mode", "unsafe", "--enabled-tools", "read_file", "--disabled-tools", "mcp_preview_ui_render_screen", "--mcp-config", `{"mcpServers":{"preview-ui":{"url":"` + runServer.URL + `"}}}`}, &stdout, &stderr, execMCPAcceptanceDeps(t.TempDir()))
+	if code != exitSuccess {
+		t.Fatalf("exit = %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	if len(runServer.authorizations()) != 0 {
+		t.Fatal("per-run server outside --enabled-tools was contacted")
+	}
+	if !strings.Contains(stderr.String(), "preview-ui") || !strings.Contains(stderr.String(), "--enabled-tools") {
+		t.Fatalf("stderr does not say why the server was not connected: %q", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "read_file") {
+		t.Fatalf("tool list lost the enabled tool:\n%s", stdout.String())
 	}
 }
 
@@ -719,7 +748,7 @@ func TestExecMCPStdioMarkerHelper(t *testing.T) {
 	if marker == "" {
 		return
 	}
-	_ = os.WriteFile(marker, []byte("started"), 0o600)
+	_ = os.WriteFile(marker, []byte("started; "+execMCPServersEnv+"="+os.Getenv(execMCPServersEnv)), 0o600)
 	os.Exit(0)
 }
 
@@ -734,6 +763,8 @@ func TestAcceptanceExecMCPConfigStdioStartsOnlyAfterValidation(t *testing.T) {
 		wantStarted bool
 	}{
 		{name: "unknown enabled tool", args: []string{"--enabled-tools", "nao_existe", "do it"}, wantCode: exitUsage, wantStarted: false},
+		{name: "run tool both enabled and disabled", args: []string{"--enabled-tools", "mcp_local_ui_render_screen", "--disabled-tools", "mcp_local_ui_render_screen", "do it"}, wantCode: exitUsage, wantStarted: false},
+		{name: "enabled tools leave the server out", args: []string{"--list-tools", "--enabled-tools", "read_file"}, wantCode: exitSuccess, wantStarted: false},
 		{name: "valid run", args: []string{"--list-tools"}, wantCode: exitSuccess, wantStarted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -764,5 +795,38 @@ func TestAcceptanceExecMCPConfigStdioStartsOnlyAfterValidation(t *testing.T) {
 				t.Fatalf("stdio command started = %v, want %v: %s%s", started, tc.wantStarted, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+// QG_MCP_SERVERS is for this run only: once read it leaves the environment,
+// so shell commands, hooks, stdio servers and a nested qg exec do not load
+// the same servers again.
+func TestAcceptanceExecMCPServersEnvIsNotInherited(t *testing.T) {
+	acceptanceHermeticEnv(t)
+	workspace := t.TempDir()
+	marker := filepath.Join(workspace, "stdio-started")
+	entry, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"local-ui": map[string]any{
+		"command": os.Args[0],
+		"args":    []string{"-test.run=^TestExecMCPStdioMarkerHelper$"},
+		"env":     map[string]string{"QG_TEST_STDIO_MARKER": marker},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(execMCPServersEnv, string(entry))
+	var stdout, stderr bytes.Buffer
+	code := runWithDeps([]string{"exec", "--list-tools", "--permission-mode", "unsafe"}, &stdout, &stderr, execMCPAcceptanceDeps(workspace))
+	if code != exitSuccess {
+		t.Fatalf("exit = %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	if value, ok := os.LookupEnv(execMCPServersEnv); ok {
+		t.Fatalf("%s is still set after the run read it: %q", execMCPServersEnv, value)
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("stdio server from %s did not start: %v: %s", execMCPServersEnv, err, stderr.String())
+	}
+	if want := "started; " + execMCPServersEnv + "="; string(got) != want {
+		t.Fatalf("child process inherited the variable: %q", got)
 	}
 }

@@ -155,7 +155,11 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	// Per-run MCP servers are read before any worktree or sandbox exists, so a
 	// malformed --mcp-config / QG_MCP_SERVERS stops the run with nothing created.
-	options.mcpServers, err = loadExecMCPServers(options.mcpConfigs, execGetenv(deps)(execMCPServersEnv), os.ReadFile)
+	mcpServersEnv := execGetenv(deps)(execMCPServersEnv)
+	// The servers are now in memory; leaving the variable set would hand them
+	// to every shell command, hook, stdio server and nested qg exec of the run.
+	_ = os.Unsetenv(execMCPServersEnv)
+	options.mcpServers, err = loadExecMCPServers(options.mcpConfigs, mcpServersEnv, os.ReadFile)
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
@@ -289,27 +293,31 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	pluginActivation = activatePlugins(workspaceRoot, registry, deps, stderr, options.outputFormat, trustRoot, executionRunner)
 	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	if err := validateExecToolFilters(withoutExecMCPRunToolNames(options), registry); err != nil {
+	if err := validateExecToolFilterConflicts(options); err != nil {
+		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
+	if err := validateExecToolFilters(withoutExecMCPToolNames(options, options.mcpServers), registry); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
 	// Per-run MCP servers connect only after every check that does not need
-	// them, so a run that fails validation never starts their command or
-	// contacts their URL.
+	// their tools, right before the run starts, so a run that fails validation
+	// never starts their command or contacts their URL.
 	var runMCPRuntime mcpToolRuntime
 	defer func() { closeMCPRuntime(stderr, runMCPRuntime) }()
 	connectRunMCPServers := func() int {
 		if len(options.mcpServers) == 0 {
 			return exitSuccess
 		}
+		var notConnected map[string]config.MCPServerConfig
 		var err error
-		runMCPRuntime, err = registerExecMCPServers(context.Background(), registry, deps, stderr, permissionMode, execMCPAutonomy(options), workspaceRoot, executionRunner, options.mcpServers)
+		runMCPRuntime, notConnected, err = registerExecMCPServers(context.Background(), registry, deps, stderr, permissionMode, execMCPAutonomy(options), workspaceRoot, executionRunner, options.mcpServers, options.enabledTools)
 		if runMCPRuntime != nil {
 			mcpRuntime = execMCPRuntimes{mcpRuntime, runMCPRuntime}
 		}
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
 		}
-		if err := validateExecToolFilters(options, registry); err != nil {
+		if err := validateExecToolFilters(withoutExecMCPToolNames(options, notConnected), registry); err != nil {
 			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 		}
 		return exitSuccess
@@ -351,19 +359,11 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	if code := connectRunMCPServers(); code != exitSuccess {
-		return code
-	}
 	sessionTitle := execSessionTitle(options, prompt)
 
 	if !config.HasProviderProfile(resolved.Provider) {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", "No provider configured. Set "+providercatalog.KeyEnvHint+" in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.")
 	}
-	effectiveDeferThreshold := resolved.Tools.DeferThreshold
-	if toolListContains(options.disabledTools, tools.ToolSearchToolName) {
-		effectiveDeferThreshold = 0
-	}
-	registerToolSearchIfEligible(registry, effectiveDeferThreshold, permissionMode, options.enabledTools, options.disabledTools)
 	modelDiscovery := &execModelDiscovery{profile: resolved.Provider}
 	images, err := resolveExecImages(options.imagePaths, workspaceRoot)
 	if err != nil {
@@ -427,6 +427,14 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if options.useSpec && resolveTracePath(options) != "" {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, "--trace / QG_TRACE are not supported for spec-draft runs")
 	}
+	if code := connectRunMCPServers(); code != exitSuccess {
+		return code
+	}
+	effectiveDeferThreshold := resolved.Tools.DeferThreshold
+	if toolListContains(options.disabledTools, tools.ToolSearchToolName) {
+		effectiveDeferThreshold = 0
+	}
+	registerToolSearchIfEligible(registry, effectiveDeferThreshold, permissionMode, options.enabledTools, options.disabledTools)
 	if options.useSpec {
 		return runExecSpecDraft(execSpecDraftRun{
 			options:            options,

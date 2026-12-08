@@ -190,18 +190,25 @@ func (execMCPToolProbe) Run(context.Context, map[string]any) tools.Result { retu
 // prompt), so a run that fails validation never starts a stdio command or
 // contacts a URL. In a mode that would hide their tools it connects nothing. A
 // server that fails to connect is reported on stderr and the run goes on.
-func registerExecMCPServers(ctx context.Context, registry *tools.Registry, deps appDeps, stderr io.Writer, permissionMode agent.PermissionMode, autonomy mcp.PermissionAutonomy, workspaceRoot string, runner *execution.Runner, run map[string]config.MCPServerConfig) (mcpToolRuntime, error) {
+func registerExecMCPServers(ctx context.Context, registry *tools.Registry, deps appDeps, stderr io.Writer, permissionMode agent.PermissionMode, autonomy mcp.PermissionAutonomy, workspaceRoot string, runner *execution.Runner, run map[string]config.MCPServerConfig, enabledTools []string) (mcpToolRuntime, map[string]config.MCPServerConfig, error) {
 	if len(run) == 0 {
-		return noopMCPRuntime{}, nil
+		return noopMCPRuntime{}, nil, nil
 	}
 	names := sortedMCPServerNames(run)
 	if !execMCPToolsAdvertised(permissionMode) {
 		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): no modo %s as ferramentas MCP sem aprovação ficam ocultas; use --permission-mode unsafe ou --auto high para usá-las\n", strings.Join(names, ", "), permissionMode)
-		return noopMCPRuntime{}, nil
+		return noopMCPRuntime{}, run, nil
+	}
+	run, unused := splitExecMCPServersByEnabledTools(run, enabledTools)
+	if len(unused) > 0 {
+		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): --enabled-tools não inclui nenhuma ferramenta deles\n", strings.Join(sortedMCPServerNames(unused), ", "))
+	}
+	if len(run) == 0 {
+		return noopMCPRuntime{}, unused, nil
 	}
 	store, err := deps.newMCPStore()
 	if err != nil {
-		return nil, err
+		return nil, unused, err
 	}
 	runtime, err := deps.registerMCPTools(ctx, registry, config.MCPConfig{Servers: run}, mcp.RegisterOptions{
 		PermissionStore: store,
@@ -210,7 +217,7 @@ func registerExecMCPServers(ctx context.Context, registry *tools.Registry, deps 
 		WorkspaceRoot:   workspaceRoot,
 	})
 	if err != nil {
-		return runtime, err
+		return runtime, unused, err
 	}
 	for _, skipped := range runtime.Skipped() {
 		if _, ok := run[skipped.Name]; !ok || skipped.Err == nil {
@@ -218,7 +225,34 @@ func registerExecMCPServers(ctx context.Context, registry *tools.Registry, deps 
 		}
 		_, _ = fmt.Fprintf(stderr, "[qg] aviso: o servidor MCP %q desta execução não conectou: %s; a execução segue sem as ferramentas dele\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
 	}
-	return runtime, nil
+	return runtime, unused, nil
+}
+
+// splitExecMCPServersByEnabledTools keeps the per-run servers that
+// --enabled-tools can reach: a server none of whose tools is enabled would
+// only cost a process start or a request.
+func splitExecMCPServersByEnabledTools(run map[string]config.MCPServerConfig, enabledTools []string) (map[string]config.MCPServerConfig, map[string]config.MCPServerConfig) {
+	if len(enabledTools) == 0 {
+		return run, nil
+	}
+	used := map[string]config.MCPServerConfig{}
+	unused := map[string]config.MCPServerConfig{}
+	for name, server := range run {
+		prefix := mcp.RegistryToolPrefix(name)
+		reached := false
+		for _, tool := range enabledTools {
+			if strings.HasPrefix(tool, prefix) {
+				reached = true
+				break
+			}
+		}
+		if reached {
+			used[name] = server
+		} else {
+			unused[name] = server
+		}
+	}
+	return used, unused
 }
 
 // execMCPRuntimes joins the configured and the per-run MCP runtimes of one
@@ -278,10 +312,10 @@ func execMCPRunToolPrefixes(run map[string]config.MCPServerConfig) []string {
 	return prefixes
 }
 
-// withoutExecMCPRunToolNames drops filter names that belong to per-run
-// servers; the full check runs again once they are connected.
-func withoutExecMCPRunToolNames(options execOptions) execOptions {
-	prefixes := execMCPRunToolPrefixes(options.mcpServers)
+// withoutExecMCPToolNames drops filter names that belong to the given per-run
+// servers: before connection all of them, afterwards the ones not connected.
+func withoutExecMCPToolNames(options execOptions, servers map[string]config.MCPServerConfig) execOptions {
+	prefixes := execMCPRunToolPrefixes(servers)
 	if len(prefixes) == 0 {
 		return options
 	}

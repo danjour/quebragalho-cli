@@ -39,6 +39,12 @@ func validateExecToolFilters(options execOptions, registry *tools.Registry) erro
 			return execUsageError{fmt.Sprintf("Unknown tool: %s", name)}
 		}
 	}
+	return validateExecToolFilterConflicts(options)
+}
+
+// validateExecToolFilterConflicts holds the filter checks that need no
+// registry, so they can run before any per-run MCP server connects.
+func validateExecToolFilterConflicts(options execOptions) error {
 	disabled := map[string]bool{}
 	for _, name := range options.disabledTools {
 		disabled[name] = true

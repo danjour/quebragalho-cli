@@ -329,7 +329,10 @@ QG_MCP_SERVERS=./run-mcp.json qg exec "..."         # or inline JSON
 - `--mcp-config` repeats, and `QG_MCP_SERVERS` adds one more source. All are
   added to the configured servers (defaults, user, trusted project).
 - They live only in that process: nothing is written to `config.json`, the
-  MCP permission store, the OAuth token store or anywhere else.
+  MCP permission store, the OAuth token store or anywhere else. Once read,
+  `QG_MCP_SERVERS` is removed from the process environment, so shell
+  commands, hooks, stdio servers and a nested `qg exec` started by the run do
+  not inherit it.
 - A name that already exists in the resolved config, or repeats across
   sources, is refused before anything connects, so a per-run entry can never
   inherit another server's headers, env or OAuth while pointing elsewhere.
@@ -339,11 +342,14 @@ QG_MCP_SERVERS=./run-mcp.json qg exec "..."         # or inline JSON
   redacted from errors and warnings whatever their length (configured servers
   redact values of 8 characters or more).
 - A stdio entry (`command`) runs that command on this machine as soon as the
-  server connects. Per-run servers connect only after the run has passed its
-  own checks (`--enabled-tools`/`--disabled-tools`, session and prompt), so a
-  run that fails validation starts nothing. `--enabled-tools` may name a
-  per-run tool (`mcp_<server>_<tool>`); that name is checked once the server
-  is connected.
+  server connects. Per-run servers connect last, right before the run starts:
+  after the tool filters (including a name both enabled and disabled), the
+  session, the prompt, `--image`, the provider and flag combinations such as
+  `--use-spec` with `--trace`. A run that fails any of them starts nothing and
+  contacts nothing. `--enabled-tools` may name a per-run tool
+  (`mcp_<server>_<tool>`); that name is checked once the server is connected.
+  When `--enabled-tools` is set and names no tool of a per-run server, that
+  server is not connected at all (stderr says so).
 - A per-run server that fails to connect is reported on stderr with its name
   and the reason, and the run goes on without its tools.
 
