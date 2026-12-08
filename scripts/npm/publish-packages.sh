@@ -23,7 +23,7 @@
 # Auth comes from the environment (npm OIDC trusted publishing in CI).
 # QG_NPM_PUBLISH_RETRY_DELAY and QG_NPM_PUBLISH_RETRY_ATTEMPTS override the
 # seconds between registry availability lookups (default 20) and lookup count
-# (default 46, covering 15 minutes).
+# (default 91, covering 30 minutes).
 set -euo pipefail
 
 fail() {
@@ -47,7 +47,7 @@ delay="${QG_NPM_PUBLISH_RETRY_DELAY:-20}"
 case "$delay" in
   '' | *[!0-9]*) fail "QG_NPM_PUBLISH_RETRY_DELAY must be a whole number of seconds, got ${delay}" ;;
 esac
-attempts="${QG_NPM_PUBLISH_RETRY_ATTEMPTS:-46}"
+attempts="${QG_NPM_PUBLISH_RETRY_ATTEMPTS:-91}"
 case "$attempts" in
   '' | 0 | *[!0-9]*) fail "QG_NPM_PUBLISH_RETRY_ATTEMPTS must be a positive whole number, got ${attempts}" ;;
 esac
@@ -173,7 +173,7 @@ wait_for_downloadable \
   "$version"
 
 # Registry metadata can lag a publish by several minutes (~150 s observed on
-# npmjs.org); retry every 20 s for up to 15 minutes before giving up.
+# npmjs.org); retry every 20 s for up to 30 minutes before giving up.
 attempt=1
 while [ "$attempt" -le "$attempts" ]; do
   latest="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"

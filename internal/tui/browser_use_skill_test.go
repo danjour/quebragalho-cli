@@ -36,12 +36,12 @@ func TestBrowserUseBuiltinSkillAppearsAndRunsWithoutUserFile(t *testing.T) {
 		t.Fatalf("matchSkillSuggestions(/brow) = %#v, want /browser-use", suggestions)
 	}
 
-	next, _, handled := m.handleSkillCommand("/browser-use abrir example.com")
+	next, wire, handled := handleSkillCommandWithWire(t, m, "/browser-use abrir example.com")
 	if !handled {
 		t.Fatal("/browser-use should be handled as a built-in skill")
 	}
-	if !transcriptContains(next.transcript, "browser_open") || !transcriptContains(next.transcript, "browser_snapshot") {
-		t.Fatalf("expected browser-use skill body in transcript, got %#v", next.transcript)
+	if !strings.Contains(wire, "browser_open") || !strings.Contains(wire, "browser_snapshot") {
+		t.Fatalf("expected browser-use skill body in the provider prompt, got %q (transcript %#v)", wire, next.transcript)
 	}
 }
 

@@ -308,7 +308,7 @@ func TestPublishPackagesWaitsForWrapperTarballBeforeSuccess(t *testing.T) {
 	}
 }
 
-func TestPublishPackagesWaitsUpToFifteenMinutesForLatestPropagation(t *testing.T) {
+func TestPublishPackagesWaitsUpToThirtyMinutesForLatestPropagation(t *testing.T) {
 	t.Run("succeeds when latest catches up after several minutes", func(t *testing.T) {
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
@@ -334,7 +334,7 @@ func TestPublishPackagesWaitsUpToFifteenMinutesForLatestPropagation(t *testing.T
 		}
 	})
 
-	t.Run("fails after exhausting the full 15-minute window", func(t *testing.T) {
+	t.Run("fails after exhausting the full 30-minute window", func(t *testing.T) {
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
 		t.Setenv("QG_NPM_PUBLISH_RETRY_DELAY", "")
@@ -349,8 +349,8 @@ func TestPublishPackagesWaitsUpToFifteenMinutesForLatestPropagation(t *testing.T
 			t.Fatalf("output = %s, want expected-version failure", output)
 		}
 		sleeps := readLines(t, sleepLog)
-		if len(sleeps) != 45 {
-			t.Fatalf("sleep count = %d (%v), want 45 intervals of 20s (900s total)", len(sleeps), sleeps)
+		if len(sleeps) != 90 {
+			t.Fatalf("sleep count = %d (%v), want 90 intervals of 20s (1800s total)", len(sleeps), sleeps)
 		}
 	})
 }

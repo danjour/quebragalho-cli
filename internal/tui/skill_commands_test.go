@@ -11,8 +11,16 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
 )
 
+func isolateSkillTestEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(key, t.TempDir())
+	}
+}
+
 func newSkillTestModel(t *testing.T, installed ...skills.Skill) model {
 	t.Helper()
+	isolateSkillTestEnv(t)
 	infos := make([]agent.SkillInfo, 0, len(installed))
 	for _, s := range installed {
 		infos = append(infos, agent.SkillInfo{Name: s.Name, Description: s.Description})
@@ -39,49 +47,52 @@ func TestSkillCommandInvokesAndSubmits(t *testing.T) {
 		Path:        "/skills/deploy-checks/SKILL.md",
 	})
 
-	next := submitInput(t, m, "/deploy-checks ship v2 to production")
+	next, wire := submitInputWithWire(t, m, "/deploy-checks ship v2 to production")
 
 	if transcriptContains(next.transcript, "unknown command") {
 		t.Fatalf("an installed skill must not be 'unknown', got %#v", next.transcript)
 	}
-	if !transcriptContains(next.transcript, "Run every verification step and summarize failures.") {
-		t.Fatalf("skill body should be inlined into the prompt, got %#v", next.transcript)
+	if !strings.Contains(wire, "Run every verification step and summarize failures.") {
+		t.Fatalf("skill body should be inlined into the provider prompt, got %q", wire)
 	}
-	if !transcriptContains(next.transcript, "ship v2 to production") {
-		t.Fatalf("typed args should follow the skill body, got %#v", next.transcript)
+	if !strings.Contains(wire, "ship v2 to production") {
+		t.Fatalf("typed args should follow the skill body, got %q", wire)
+	}
+	if strings.Contains(wire, "/deploy-checks") {
+		t.Fatalf("skill token should be stripped from the provider prompt, got %q", wire)
 	}
 }
 
 func TestSkillCommandWithoutArgs(t *testing.T) {
 	m := newSkillTestModel(t, skills.Skill{Name: "reviewer", Content: "Review the diff for correctness."})
 
-	next := submitInput(t, m, "/reviewer")
+	_, wire := submitInputWithWire(t, m, "/reviewer")
 
-	if !transcriptContains(next.transcript, "Review the diff for correctness.") {
-		t.Fatalf("bare skill invocation should submit the body, got %#v", next.transcript)
+	if !strings.Contains(wire, "Review the diff for correctness.") {
+		t.Fatalf("bare skill invocation should submit the body, got %q", wire)
 	}
-	if !transcriptContains(next.transcript, "ask for them first") {
-		t.Fatalf("bare invocation should carry the clarify-first note, got %#v", next.transcript)
+	if !strings.Contains(wire, "ask for them first") {
+		t.Fatalf("bare invocation should carry the clarify-first note, got %q", wire)
 	}
 }
 
 func TestSkillCommandWithArgsHasNoClarifyNote(t *testing.T) {
 	m := newSkillTestModel(t, skills.Skill{Name: "reviewer", Content: "Review the diff."})
 
-	next := submitInput(t, m, "/reviewer PR 484 reconnect changes")
+	_, wire := submitInputWithWire(t, m, "/reviewer PR 484 reconnect changes")
 
-	if transcriptContains(next.transcript, "ask for them first") {
-		t.Fatalf("args invocation must not carry the clarify note, got %#v", next.transcript)
+	if strings.Contains(wire, "ask for them first") {
+		t.Fatalf("args invocation must not carry the clarify note, got %q", wire)
 	}
 }
 
 func TestSkillCommandNameIsCaseInsensitive(t *testing.T) {
 	m := newSkillTestModel(t, skills.Skill{Name: "Deploy-Checks", Content: "Check things."})
 
-	next := submitInput(t, m, "/deploy-checks")
+	_, wire := submitInputWithWire(t, m, "/deploy-checks")
 
-	if !transcriptContains(next.transcript, "Check things.") {
-		t.Fatalf("uppercase frontmatter name should be invocable lowercased, got %#v", next.transcript)
+	if !strings.Contains(wire, "Check things.") {
+		t.Fatalf("uppercase frontmatter name should be invocable lowercased, got %q", wire)
 	}
 }
 
@@ -93,13 +104,16 @@ func TestUserCommandShadowsSkill(t *testing.T) {
 		LoadSkills: func() []skills.Skill { return []skills.Skill{{Name: "greet", Content: "Skill body must not run."}} },
 	})
 
-	next := submitInput(t, m, "/greet")
+	next, wire := submitInputWithWire(t, m, "/greet")
 
 	if !transcriptContains(next.transcript, "Say hello from the user command.") {
 		t.Fatalf("user command should win the name collision, got %#v", next.transcript)
 	}
-	if transcriptContains(next.transcript, "Skill body must not run.") {
-		t.Fatalf("shadowed skill must not run, got %#v", next.transcript)
+	if !strings.Contains(wire, "Say hello from the user command.") {
+		t.Fatalf("user command template should reach the provider prompt, got %q", wire)
+	}
+	if strings.Contains(wire, "Skill body must not run.") {
+		t.Fatalf("shadowed skill must not run, got %q", wire)
 	}
 }
 
@@ -238,8 +252,9 @@ func TestSkillPickerEnterFillsComposer(t *testing.T) {
 	if next.picker == nil {
 		t.Fatal("picker should be open")
 	}
-	updated, _ := next.Update(testKey(tea.KeyEnter))
-	after := updated.(model)
+	next, provider := prepareSkillWireModel(t, next)
+	updated, insertCmd := next.Update(testKey(tea.KeyEnter))
+	after := finishOptionalSkillRun(t, updated.(model), insertCmd)
 
 	if after.picker != nil {
 		t.Fatal("picker should close on Enter")
@@ -247,14 +262,15 @@ func TestSkillPickerEnterFillsComposer(t *testing.T) {
 	if got := after.input.Value(); got != "/reviewer " {
 		t.Fatalf("composer should be filled with the invocation, got %q", got)
 	}
-	if transcriptContains(after.transcript, "Review the diff for correctness.") {
-		t.Fatalf("skill must not run before the user submits, got %#v", after.transcript)
+	if len(provider.requests) != 0 {
+		t.Fatalf("skill must not run before the user submits, provider requests = %#v", provider.requests)
 	}
 
-	final, _ := after.Update(testKey(tea.KeyEnter))
-	done := final.(model)
-	if !transcriptContains(done.transcript, "Review the diff for correctness.") {
-		t.Fatalf("submitting the filled composer should run the skill, got %#v", done.transcript)
+	final, cmd := after.Update(testKey(tea.KeyEnter))
+	done := finishSkillRun(t, final.(model), cmd)
+	wire := lastWireUserPrompt(t, provider)
+	if !strings.Contains(wire, "Review the diff for correctness.") {
+		t.Fatalf("submitting the filled composer should run the skill, got %q (transcript %#v)", wire, done.transcript)
 	}
 }
 
@@ -265,11 +281,12 @@ func TestSkillPickerRunsBuiltinShadowedSkill(t *testing.T) {
 	if next.picker == nil {
 		t.Fatal("picker should be open")
 	}
-	updated, _ := next.Update(testKey(tea.KeyEnter))
-	after := updated.(model)
-
-	if !transcriptContains(after.transcript, "Shadowed skill body.") {
-		t.Fatalf("picker must run the shadowed skill directly, got %#v", after.transcript)
+	next, provider := prepareSkillWireModel(t, next)
+	updated, cmd := next.Update(testKey(tea.KeyEnter))
+	after := finishSkillRun(t, updated.(model), cmd)
+	wire := lastWireUserPrompt(t, provider)
+	if !strings.Contains(wire, "Shadowed skill body.") {
+		t.Fatalf("picker must run the shadowed skill directly, got %q (transcript %#v)", wire, after.transcript)
 	}
 }
 
@@ -361,14 +378,19 @@ func TestUserCommandQueuedArgsNeverExpandSkillsOnDrain(t *testing.T) {
 	if len(next.queuedMessages) != 1 || next.queuedMessages[0] != "/greet /reviewer" {
 		t.Fatalf("user command should queue raw, got %v", next.queuedMessages)
 	}
-	drained := next
+	drained, provider := prepareSkillWireModel(t, next)
 	drained.pending = false
-	drained, _ = drained.launchQueuedMessageIfReady()
-	if transcriptContains(drained.transcript, "REVIEW-BODY.") {
-		t.Fatalf("skill tokens inside user-command args must NOT expand on drain, got %#v", drained.transcript)
+	out, cmd := drained.launchQueuedMessageIfReady()
+	out = finishSkillRun(t, out, cmd)
+	wire := lastWireUserPrompt(t, provider)
+	if strings.Contains(wire, "REVIEW-BODY.") {
+		t.Fatalf("skill tokens inside user-command args must NOT expand on drain, got %q", wire)
 	}
-	if !transcriptContains(drained.transcript, "Say hello to /reviewer.") {
-		t.Fatalf("user command should re-resolve on drain, got %#v", drained.transcript)
+	if !strings.Contains(wire, "Say hello to /reviewer.") {
+		t.Fatalf("user command should re-resolve on drain, got %q", wire)
+	}
+	if !transcriptContains(out.transcript, "Say hello to /reviewer.") {
+		t.Fatalf("user command display should keep the expanded template, got %#v", out.transcript)
 	}
 }
 

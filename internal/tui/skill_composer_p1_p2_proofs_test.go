@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
 )
@@ -27,11 +29,19 @@ func TestSondaRetryUserCommandRedispatchesRaw(t *testing.T) {
 	writeUserCommand(t, root, "greet.md", "Say hello to $1.")
 	m := newModel(context.Background(), Options{Cwd: root})
 
-	next := acceptTypeEnter(t, m, "/greet MARKUC")
-	if !transcriptContains(next.transcript, "Say hello to MARKUC.") {
+	m.loadSkills = func() []skills.Skill { return []skills.Skill{{Name: "reviewer", Content: "REVIEW-BODY."}} }
+	m, provider := prepareSkillWireModel(t, m)
+	m.input.SetValue("/greet /reviewer")
+	updated0, cmd0 := m.Update(testKey(tea.KeyEnter))
+	next := finishSkillRun(t, updated0.(model), cmd0)
+	firstWire := lastWireUserPrompt(t, provider)
+	if !transcriptContains(next.transcript, "Say hello to /reviewer.") {
 		t.Fatalf("setup: user command should run, got %#v", next.transcript)
 	}
-	if next.lastPrompt != "/greet MARKUC" {
+	if strings.Contains(firstWire, "REVIEW-BODY") {
+		t.Fatalf("setup: user-command args must stay literal on first dispatch, got wire %q", firstWire)
+	}
+	if next.lastPrompt != "/greet /reviewer" {
 		t.Fatalf("lastPrompt must hold the RAW line, got %q", next.lastPrompt)
 	}
 	for i, cmd := range next.userCommands {
@@ -39,13 +49,17 @@ func TestSondaRetryUserCommandRedispatchesRaw(t *testing.T) {
 			next.userCommands[i].Template = "NEWBODY hello to $1."
 		}
 	}
-	updated, _ := next.dispatchCommand(parseCommand("/retry"))
-	retried := updated.(model)
-	if !transcriptContains(retried.transcript, "NEWBODY hello to MARKUC.") {
-		t.Fatalf("/retry must re-dispatch the raw line through handleUserCommand, got %#v", retried.transcript)
+	updated, retryCmd := next.dispatchCommand(parseCommand("/retry"))
+	retried := finishSkillRun(t, updated.(model), retryCmd)
+	if !transcriptContains(retried.transcript, "NEWBODY hello to /reviewer.") {
+		t.Fatalf("/retry display should show the re-expanded template, got %#v", retried.transcript)
 	}
-	if transcriptContains(retried.transcript, "REVIEW-BODY") {
-		t.Fatalf("user-command args must stay literal across /retry, got %#v", retried.transcript)
+	retryWire := lastWireUserPrompt(t, provider)
+	if !strings.Contains(retryWire, "NEWBODY hello to /reviewer.") {
+		t.Fatalf("/retry must re-dispatch the raw line through handleUserCommand, got wire %q", retryWire)
+	}
+	if strings.Contains(retryWire, "REVIEW-BODY") {
+		t.Fatalf("user-command args must stay literal across /retry, got wire %q", retryWire)
 	}
 }
 
@@ -66,20 +80,24 @@ func TestSondaQueuedMultiSkillDrainReexpandsAll(t *testing.T) {
 	if len(next.queuedMessages) != 1 {
 		t.Fatalf("message should queue, got %v", next.queuedMessages)
 	}
-	drained := next
+	drained, provider := prepareSkillWireModel(t, next)
 	drained.pending = false
-	out, _ := drained.launchQueuedMessageIfReady()
+	out, cmd := drained.launchQueuedMessageIfReady()
+	out = finishSkillRun(t, out, cmd)
 
-	joined := transcriptText(out.transcript)
+	joined := lastWireUserPrompt(t, provider)
 	ia := strings.Index(joined, "ALPHA-BODY.")
 	ib := strings.Index(joined, "BETA-BODY.")
 	if ia < 0 || ib < 0 || ia > ib {
-		t.Fatalf("drained message must re-expand both skills in order, got %#v", out.transcript)
+		t.Fatalf("drained message must re-expand both skills in order, got %q", joined)
 	}
 	if !strings.Contains(joined, "MARKDRAIN") {
-		t.Fatalf("user text must survive the drain, got %#v", out.transcript)
+		t.Fatalf("user text must survive the drain, got %q", joined)
 	}
 	if strings.Contains(joined, "/alpha") || strings.Contains(joined, "/beta") {
-		t.Fatalf("skill tokens must be stripped on drain, got %#v", out.transcript)
+		t.Fatalf("skill tokens must be stripped on drain, got %q", joined)
+	}
+	if row, ok := findTranscriptRow(out.transcript, rowUser); !ok || row.text != "check /alpha and /beta MARKDRAIN" {
+		t.Fatalf("drained user row should show the raw queued text, got ok=%v row=%#v", ok, row)
 	}
 }
