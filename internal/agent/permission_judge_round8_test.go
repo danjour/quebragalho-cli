@@ -53,6 +53,7 @@ func TestPermissionJudgeRound8RgRecursiveNeverEligible(t *testing.T) {
 }
 
 func TestPermissionJudgeRound8RgFileOperandStaysEligible(t *testing.T) {
+	skipWindowsShell(t)
 	if _, lookErr := exec.LookPath("rg"); lookErr != nil {
 		t.Skip("rg binary not available")
 	}
@@ -70,6 +71,7 @@ func TestPermissionJudgeRound8RgFileOperandStaysEligible(t *testing.T) {
 }
 
 func TestPermissionJudgeRound8HiddenDirectLayers(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, tc := range []struct {
 		name    string
@@ -81,6 +83,9 @@ func TestPermissionJudgeRound8HiddenDirectLayers(t *testing.T) {
 		{"find hidden", "find .config -name x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if strings.HasPrefix(tc.command, "rg ") {
+				requireJudgeBinary(t, "rg")
+			}
 			requests, got := round5Probe(t, root, tc.command)
 			if atomic.LoadInt32(requests) != 0 {
 				t.Fatalf("server requests != 0 for %q", tc.command)
@@ -104,6 +109,7 @@ func TestPermissionJudgeRound8HiddenWorkdir(t *testing.T) {
 }
 
 func TestPermissionJudgeAbsoluteWorkdirGitEligible(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	absWorkdir, err := filepath.EvalSymlinks(filepath.Join(root, "sub"))
 	if err != nil {

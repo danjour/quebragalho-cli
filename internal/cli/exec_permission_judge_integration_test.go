@@ -25,6 +25,7 @@ func TestRunExecHeadlessWithoutFlagNeverConsultsJudge(t *testing.T) {
 		resolveConfig: func(_ string, _ config.Overrides) (config.ResolvedConfig, error) {
 			resolved := execResolvedConfig()
 			resolved.Sandbox.DecisionModel = "jev-1.14"
+			resolved.Sandbox.Enabled = sandboxDisabled()
 			qg := config.ProviderProfile{Name: "qg", CatalogID: "qg", APIKey: "test-key"}
 			resolved.Providers = append(resolved.Providers, qg)
 			return resolved, nil
@@ -51,6 +52,11 @@ func TestRunExecHeadlessWithoutFlagNeverConsultsJudge(t *testing.T) {
 	}
 }
 
+func sandboxDisabled() *bool {
+	disabled := false
+	return &disabled
+}
+
 func TestRunExecHeadlessWithoutFlagToolDoesNotExecute(t *testing.T) {
 	t.Setenv("QG_API_KEY", "test-key")
 	cwd := t.TempDir()
@@ -65,6 +71,7 @@ func TestRunExecHeadlessWithoutFlagToolDoesNotExecute(t *testing.T) {
 		resolveConfig: func(_ string, _ config.Overrides) (config.ResolvedConfig, error) {
 			resolved := execResolvedConfig()
 			resolved.Sandbox.DecisionModel = "jev-1.14"
+			resolved.Sandbox.Enabled = sandboxDisabled()
 			qg := config.ProviderProfile{Name: "qg", CatalogID: "qg", APIKey: "test-key"}
 			resolved.Providers = append(resolved.Providers, qg)
 			return resolved, nil
@@ -103,6 +110,7 @@ func TestRunExecStreamParityWithoutFlag(t *testing.T) {
 			resolveConfig: func(_ string, _ config.Overrides) (config.ResolvedConfig, error) {
 				resolved := execResolvedConfig()
 				resolved.Sandbox.DecisionModel = decisionModel
+				resolved.Sandbox.Enabled = sandboxDisabled()
 				qg := config.ProviderProfile{Name: "qg", CatalogID: "qg", APIKey: "test-key"}
 				resolved.Providers = append(resolved.Providers, qg)
 				return resolved, nil

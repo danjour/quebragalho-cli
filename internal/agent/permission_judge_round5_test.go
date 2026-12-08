@@ -84,6 +84,7 @@ func TestPermissionJudgeRound5CredentialCaseInsensitive(t *testing.T) {
 }
 
 func TestPermissionJudgeRound5HiddenSegments(t *testing.T) {
+	requireJudgeBinary(t, "rg")
 	root := round4Workspace(t)
 	requests, got := round5Probe(t, root, "rg -n token .github")
 	if atomic.LoadInt32(requests) != 0 {

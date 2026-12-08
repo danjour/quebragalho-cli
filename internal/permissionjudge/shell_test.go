@@ -12,6 +12,9 @@ import (
 func grammarWorkspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	if evaluated, err := filepath.EvalSymlinks(root); err == nil {
+		root = evaluated
+	}
 	for _, dir := range []string{"internal", "sub"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -78,9 +81,16 @@ func TestParseLiteralShellAcceptsSimpleCommands(t *testing.T) {
 		"cat < in.txt",
 		"grep -i foo bar 2>&-",
 		"cat README.md",
-		"rg -n foo bar",
 		"make test",
 	} {
+		if _, err := ParseLiteralShell(script, root, "."); err != nil {
+			t.Errorf("ParseLiteralShell(%q) rejected: %v", script, err)
+		}
+	}
+	for script, binary := range map[string]string{"rg -n foo bar": "rg"} {
+		if _, err := exec.LookPath(binary); err != nil {
+			continue
+		}
 		if _, err := ParseLiteralShell(script, root, "."); err != nil {
 			t.Errorf("ParseLiteralShell(%q) rejected: %v", script, err)
 		}
@@ -388,7 +398,11 @@ func TestProgramIsUsableRejectsWorkspaceResolution(t *testing.T) {
 	if !strings.HasPrefix(resolveSymlinkChain(filepath.Clean(canonical), 0), resolveSymlinkChain(root, 0)) {
 		t.Skip("PATH resolution did not pick the workspace binary")
 	}
-	ctx := commandContext{workspaceRoot: root}
+	canonicalRoot := root
+	if evaluated, err := filepath.EvalSymlinks(root); err == nil {
+		canonicalRoot = evaluated
+	}
+	ctx := commandContext{workspaceRoot: canonicalRoot}
 	if programIsUsable("cat", ctx) {
 		t.Fatal("program resolving inside the workspace must be unusable")
 	}

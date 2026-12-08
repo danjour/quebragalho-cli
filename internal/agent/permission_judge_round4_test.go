@@ -6,11 +6,27 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
+
+func skipWindowsShell(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell is never judge-eligible on Windows; covered by the Windows branch of round4 positives")
+	}
+}
+
+func requireJudgeBinary(t *testing.T, binary string) {
+	t.Helper()
+	if _, err := exec.LookPath(binary); err != nil {
+		t.Skip(binary + " binary not available")
+	}
+}
 
 func round4Workspace(t *testing.T) string {
 	t.Helper()
@@ -167,8 +183,12 @@ func TestPermissionJudgeRound4PositiveCasesStayEligible(t *testing.T) {
 		{name: "cat readme", command: "cat README.md"},
 		{name: "rg pattern", command: "rg -n foo README.md"},
 	}
+	binaries := map[string]string{"rg pattern": "rg", "npm test": "npm", "make test": "make"}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if binary, ok := binaries[tc.name]; ok {
+				requireJudgeBinary(t, binary)
+			}
 			request := permissionJudgePromptRequest()
 			request.Args = map[string]any{"command": tc.command}
 			server := newPermissionJudgeTestServer(t, http.StatusOK, permissionJudgeAllowBody(0.99, 0.005, 0.005), 0)
@@ -178,6 +198,15 @@ func TestPermissionJudgeRound4PositiveCasesStayEligible(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatalf("requestPermission: %v", err)
+			}
+			if runtime.GOOS == "windows" {
+				if got := atomic.LoadInt32(server.requests); got != 0 {
+					t.Fatalf("windows: requests = %d for %q, want 0 (shell no Windows)", got, tc.command)
+				}
+				if !strings.Contains(decision.JudgeNote, "Windows") {
+					t.Fatalf("windows: note = %q for %q, want shell no Windows", decision.JudgeNote, tc.command)
+				}
+				return
 			}
 			if got := atomic.LoadInt32(server.requests); got != 1 {
 				t.Fatalf("server requests = %d for %q", got, tc.command)

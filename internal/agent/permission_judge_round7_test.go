@@ -37,6 +37,7 @@ func TestPermissionJudgeRound7HiddenEverywhere(t *testing.T) {
 }
 
 func TestPermissionJudgeRound7RedirectPolicy(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, command := range []string{"cat README.md > Makefile", "cat /dev/null > package.json"} {
 		t.Run(command, func(t *testing.T) {
@@ -72,6 +73,7 @@ func TestPermissionJudgeRound7RedirectPolicy(t *testing.T) {
 }
 
 func TestPermissionJudgeRound7GitLogCountFlag(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	for _, command := range []string{"git log --oneline -n 5", "git log -n 5 HEAD"} {
 		t.Run(command, func(t *testing.T) {
@@ -117,6 +119,7 @@ func TestParseGitVersion(t *testing.T) {
 }
 
 func TestPermissionJudgeRound7TtyFalseStaysEligible(t *testing.T) {
+	skipWindowsShell(t)
 	root := round4Workspace(t)
 	request := permissionJudgePromptRequest()
 	request.Args = map[string]any{"command": "ls internal", "tty": false}
