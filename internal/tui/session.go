@@ -906,6 +906,11 @@ func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
 				continue
 			}
 			content := payloadString(payload, "content")
+			if role == "user" {
+				if display := payloadString(payload, "displayContent"); display != "" {
+					content = display
+				}
+			}
 			if content == "" {
 				continue
 			}
