@@ -30,7 +30,7 @@ func (bashTool) outputCategory(args map[string]any) outputCategory {
 }
 
 func bashCommandArg(args map[string]any) (string, error) {
-	return aliasedStringArg(args, []string{"command", "cmd", "script", "shell"}, "", true, false)
+	return aliasedStringArg(args, qgSandbox.ShellCommandKeysForToolName("bash"), "", true, false)
 }
 
 func NewBashTool(workspaceRoot string) Tool {

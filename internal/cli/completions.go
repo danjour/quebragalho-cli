@@ -31,7 +31,7 @@ var completionRoot = completionNode{
 			"--input-format", "-o", "--output-format", "--prompt", "--resume", "--fork",
 			"--calling-session-id", "--calling-tool-use-id", "--tag", "--depth", "--session-title",
 			"--init-session-id", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--allow-escalation", "--self-correct",
-			"--notify", "--no-notify", "--no-completion-gate",
+			"--notify", "--no-notify", "--no-completion-gate", "--permission-judge",
 		}},
 		{
 			names:    []string{"completions"},

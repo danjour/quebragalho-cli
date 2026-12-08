@@ -941,7 +941,9 @@ func renderPermissionRow(row transcriptRow, width int) string {
 	switch event.Action {
 	case agent.PermissionActionAllow:
 		label := "permitido uma vez"
-		if event.DecisionAction == agent.PermissionDecisionAlwaysAllowPrefix {
+		if event.JudgeModel != "" {
+			label = fmt.Sprintf("liberado pelo juiz (%s, %.0f%%)", event.JudgeModel, event.JudgeProbability*100)
+		} else if event.DecisionAction == agent.PermissionDecisionAlwaysAllowPrefix {
 			label = "prefixo: sempre"
 		} else if event.DecisionAction == agent.PermissionDecisionAllowPrefix {
 			label = "prefixo permitido"
@@ -959,6 +961,9 @@ func renderPermissionRow(row transcriptRow, width int) string {
 		return fitStyledLine(line, width)
 	case agent.PermissionActionDeny:
 		line := qgTheme.red.Render("negado") + dot + qgTheme.red.Render(displayName)
+		if note := strings.TrimSpace(event.JudgeNote); note != "" {
+			line += dot + qgTheme.muted.Render(note)
+		}
 		if scope := strings.TrimSpace(event.Scope); scope != "" {
 			line += dot + qgTheme.muted.Render(permissionEventScopeLabel(event)+":"+scope)
 		}
@@ -972,6 +977,9 @@ func renderPermissionRow(row transcriptRow, width int) string {
 		return out
 	case agent.PermissionActionCancel:
 		line := qgTheme.red.Render("cancelado") + dot + qgTheme.red.Render(displayName)
+		if note := strings.TrimSpace(event.JudgeNote); note != "" {
+			line += dot + qgTheme.muted.Render(note)
+		}
 		if scope := strings.TrimSpace(event.Scope); scope != "" {
 			line += dot + qgTheme.muted.Render(permissionEventScopeLabel(event)+":"+scope)
 		}
@@ -1041,6 +1049,15 @@ func renderFocusedPermissionPrompt(request agent.PermissionRequest, cursor int, 
 		}
 		for _, line := range wrapPlainText(reason, reasonWidth) {
 			lines = append(lines, fill(qgTheme.muted).Render(line))
+		}
+	}
+	if note := strings.TrimSpace(request.JudgeNote); note != "" {
+		noteWidth := width
+		if widthTier(width) != tierTiny {
+			noteWidth = maxInt(1, width-4)
+		}
+		for _, line := range wrapPlainText(note, noteWidth) {
+			lines = append(lines, fill(qgTheme.faint).Render(line))
 		}
 	}
 	if scope := strings.TrimSpace(request.Scope); scope != "" {

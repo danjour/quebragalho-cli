@@ -22,6 +22,14 @@ var (
 	}
 )
 
+func IsDestructiveShellCommand(command string) bool {
+	return matchesDestructive(command) || AnalyzeCommand(command).Destructive
+}
+
+func IsPipedInstallerCommand(command string) bool {
+	return pipedInstallerPattern.MatchString(command)
+}
+
 func matchesDestructive(command string) bool {
 	if destructiveCommandPattern.MatchString(command) {
 		return true
@@ -74,12 +82,12 @@ func classifyWithScope(request Request, scope *Scope) Risk {
 	case SideEffectNone:
 	}
 
-	command := firstArgString(request.Args, "command", "cmd", "script", "shell")
+	command, _ := ShellCommandFromArgsForTool(request.ToolName, request.Args)
 	if command != "" {
 		if matchesDestructive(command) {
 			add("destructive", RiskCritical)
 		}
-		if pipedInstallerPattern.MatchString(command) {
+		if IsPipedInstallerCommand(command) {
 			add("piped_installer", RiskCritical)
 		}
 		analysis := AnalyzeCommand(command)

@@ -606,3 +606,38 @@ func TestPendingPermissionRowWrapsScopeInsteadOfTruncating(t *testing.T) {
 		}
 	}
 }
+
+func TestPermissionRowShowsJudgeApprovalInPortuguese(t *testing.T) {
+	event := &agent.PermissionEvent{
+		ToolName:          "exec_command",
+		Action:            agent.PermissionActionAllow,
+		DecisionAction:    agent.PermissionDecisionAllow,
+		PermissionGranted: true,
+		JudgeModel:        "jev-1.14",
+		JudgeProbability:  0.97,
+	}
+	got := plainRender(t, renderPermissionRow(transcriptRow{tool: "exec_command", permission: event}, 80))
+	if !strings.Contains(got, "liberado pelo juiz (jev-1.14, 97%)") {
+		t.Fatalf("judge permission row = %q", got)
+	}
+}
+
+func TestPermissionPromptShowsJudgeNote(t *testing.T) {
+	request := agent.PermissionRequest{
+		ToolName:       "exec_command",
+		Action:         agent.PermissionActionPrompt,
+		PermissionMode: agent.PermissionModeAsk,
+		SideEffect:     "shell",
+		Reason:         "tool requires approval",
+		JudgeNote:      "juiz pediu confirmação (gpt-6-luna-decisions, liberar 40%)",
+	}
+	out, _ := renderFocusedPermissionPrompt(request, 0, false, "", 80)
+	if !strings.Contains(stripANSI(out), "juiz pediu confirmação (gpt-6-luna-decisions, liberar 40%)") {
+		t.Fatalf("judge note missing in prompt: %q", stripANSI(out))
+	}
+	request.JudgeNote = ""
+	out, _ = renderFocusedPermissionPrompt(request, 0, false, "", 80)
+	if strings.Contains(stripANSI(out), "juiz") {
+		t.Fatalf("prompt without note mentions judge: %q", stripANSI(out))
+	}
+}

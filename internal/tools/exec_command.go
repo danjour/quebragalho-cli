@@ -60,7 +60,7 @@ func (execCommandTool) outputCategory(args map[string]any) outputCategory {
 }
 
 func execCommandArg(args map[string]any) (string, error) {
-	return aliasedStringArg(args, []string{"cmd", "command", "script", "shell"}, "", true, false)
+	return aliasedStringArg(args, qgSandbox.ShellCommandArgKeys, "", true, false)
 }
 
 func NewExecCommandTool(workspaceRoot string, manager *execSessionManager) Tool {
@@ -151,7 +151,7 @@ func (tool execCommandTool) run(ctx context.Context, args map[string]any, engine
 	if err != nil {
 		return errorResult("Error: Invalid arguments for exec_command: " + err.Error())
 	}
-	workdir, err := aliasedStringArg(args, []string{"workdir", "cwd", "dir", "directory"}, ".", false, true)
+	workdir, err := aliasedStringArg(args, qgSandbox.ShellWorkdirArgKeys, ".", false, true)
 	if err != nil {
 		return errorResult("Error: Invalid arguments for exec_command: " + err.Error())
 	}

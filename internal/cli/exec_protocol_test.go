@@ -638,7 +638,9 @@ func TestExecEventWriterEmitsPermissionDecisionReason(t *testing.T) {
 		PermissionMode:    agent.PermissionModeAuto,
 		SideEffect:        string(tools.SideEffectWrite),
 		Reason:            "write access required",
-		DecisionReason:    "approved by operator",
+		DecisionReason:    "liberado pelo juiz (jev-1.14, 97%)",
+		JudgeModel:        "jev-1.14",
+		JudgeProbability:  0.97,
 	})
 
 	if writer.err != nil {
@@ -651,8 +653,11 @@ func TestExecEventWriterEmitsPermissionDecisionReason(t *testing.T) {
 	if events[0]["type"] != "permission_decision" {
 		t.Fatalf("expected permission_decision event, got %#v", events[0])
 	}
-	if events[0]["decisionReason"] != "approved by operator" {
+	if events[0]["decisionReason"] != "liberado pelo juiz (jev-1.14, 97%)" {
 		t.Fatalf("expected decisionReason to be preserved, got %#v", events[0])
+	}
+	if events[0]["judgeModel"] != "jev-1.14" || events[0]["judgeProbability"] != 0.97 {
+		t.Fatalf("expected judge metadata, got %#v", events[0])
 	}
 }
 
@@ -927,4 +932,114 @@ func findSessionEvent(t *testing.T, events []sessions.Event, eventType sessions.
 	}
 	t.Fatalf("session event %q not found in %#v", eventType, events)
 	return sessions.Event{}
+}
+
+func TestExecEventWriterEmitsJudgeNote(t *testing.T) {
+	var stdout bytes.Buffer
+	writer := execEventWriter{
+		stdout:       &stdout,
+		format:       execOutputStreamJSON,
+		runID:        "run_test",
+		sessionID:    "session_test",
+		streamedText: &strings.Builder{},
+	}
+	writer.permission(agent.PermissionEvent{
+		ToolCallID:     "call_1",
+		ToolName:       "exec_command",
+		Action:         agent.PermissionActionPrompt,
+		PermissionMode: agent.PermissionModeAsk,
+		SideEffect:     string(tools.SideEffectShell),
+		Reason:         "sandbox approval required",
+		JudgeNote:      "juiz pediu confirmação (gpt-6-luna-decisions, liberar 75%)",
+	})
+	if writer.err != nil {
+		t.Fatalf("permission writer error: %v", writer.err)
+	}
+	events := decodeJSONLines(t, stdout.String())
+	if len(events) != 1 {
+		t.Fatalf("events = %#v", events)
+	}
+	if events[0]["judgeNote"] != "juiz pediu confirmação (gpt-6-luna-decisions, liberar 75%)" {
+		t.Fatalf("judgeNote missing in stream-json: %#v", events[0])
+	}
+
+	var jsonOut bytes.Buffer
+	jsonWriter := execEventWriter{
+		stdout:       &jsonOut,
+		format:       execOutputJSON,
+		runID:        "run_test",
+		sessionID:    "session_test",
+		streamedText: &strings.Builder{},
+	}
+	jsonWriter.permission(agent.PermissionEvent{
+		ToolCallID: "call_2",
+		ToolName:   "exec_command",
+		Action:     agent.PermissionActionDeny,
+		JudgeNote:  "fora do juiz: comando de rede",
+	})
+	if jsonWriter.err != nil {
+		t.Fatalf("json writer error: %v", jsonWriter.err)
+	}
+	if !strings.Contains(jsonOut.String(), `"judge_note":"fora do juiz: comando de rede"`) {
+		t.Fatalf("judge_note missing in exec json: %s", jsonOut.String())
+	}
+}
+
+func TestExecEventWriterHumanOutputJudgeLines(t *testing.T) {
+	newWriter := func(stdout, stderr *bytes.Buffer) execEventWriter {
+		return execEventWriter{
+			stdout:       stdout,
+			stderr:       stderr,
+			format:       execOutputText,
+			runID:        "run_test",
+			sessionID:    "session_test",
+			streamedText: &strings.Builder{},
+		}
+	}
+	t.Run("judge note printed when not approved", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		writer := newWriter(&stdout, &stderr)
+		writer.permission(agent.PermissionEvent{
+			ToolCallID: "call_1",
+			ToolName:   "exec_command",
+			Action:     agent.PermissionActionDeny,
+			Reason:     "sandbox approval required",
+			JudgeNote:  "juiz pediu confirmação (jev-1.14, liberar 40%)",
+		})
+		if !strings.Contains(stderr.String(), "[juiz] juiz pediu confirmação (jev-1.14, liberar 40%)") {
+			t.Fatalf("judge note missing in human output: %q", stderr.String())
+		}
+	})
+	t.Run("judge approval printed", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		writer := newWriter(&stdout, &stderr)
+		writer.permission(agent.PermissionEvent{
+			ToolCallID:        "call_2",
+			ToolName:          "exec_command",
+			Action:            agent.PermissionActionAllow,
+			DecisionReason:    "liberado pelo juiz (jev-1.14, 97%)",
+			JudgeModel:        "jev-1.14",
+			JudgeProbability:  0.97,
+			PermissionGranted: true,
+		})
+		if !strings.Contains(stderr.String(), "[juiz] liberado pelo juiz (jev-1.14, 97%)") {
+			t.Fatalf("judge approval missing in human output: %q", stderr.String())
+		}
+	})
+	t.Run("no judge artifacts without judge fields", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		writer := newWriter(&stdout, &stderr)
+		writer.permission(agent.PermissionEvent{
+			ToolCallID: "call_3",
+			ToolName:   "exec_command",
+			Action:     agent.PermissionActionDeny,
+			Reason:     "sandbox approval required",
+		})
+		if strings.Contains(stderr.String(), "[juiz]") {
+			t.Fatalf("unexpected judge line without judge: %q", stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "[permission]") {
+			t.Fatalf("permission line missing: %q", stderr.String())
+		}
+	})
 }

@@ -44,6 +44,7 @@ func DefaultModelEntries() []ModelEntry {
 		qgModel("gpt-6-luna", "GPT 6 Luna", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.03, OutputPerMillion: 0.15, CachedInputPerMillion: 0.003}, nil),
 		qgModel("gpt-6.1-terra", "GPT 6.1 Terra", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.40, OutputPerMillion: 2.00, CachedInputPerMillion: 0.02}, nil),
 		qgModel("grok-4.7", "Grok 4.7", 500_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.80, OutputPerMillion: 2.40, CachedInputPerMillion: 0.08}, nil),
+		qgDecisionModel("gpt-6-luna-decisions", "GPT 6 Luna Decisions", 128_000, ModelCost{InputPerMillion: 0.10, OutputPerMillion: 0, CachedInputPerMillion: 0}),
 		qgDecisionModel("jev-1.13", "Jev 1.13", 32_000, ModelCost{InputPerMillion: 0.0378, OutputPerMillion: 0, CachedInputPerMillion: 0}),
 		qgDecisionModel("jev-1.14", "Jev 1.14", 32_000, ModelCost{InputPerMillion: 0.042, OutputPerMillion: 0, CachedInputPerMillion: 0}),
 		qgModel("kimi-k3", "Kimi K3", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 1.19, OutputPerMillion: 6.20, CachedInputPerMillion: 0.15}, nil),

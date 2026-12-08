@@ -35,6 +35,8 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.permissionMode = value
 		case arg == "--dangerously-skip-permissions" || arg == "--skip-permissions-unsafe":
 			options.skipPermissionsUnsafe = true
+		case arg == "--permission-judge":
+			options.permissionJudge = true
 		case arg == "--list-tools":
 			options.listTools = true
 		case arg == "--allow-escalation":

@@ -400,6 +400,115 @@ The user config holds things that should follow the user across projects (defaul
 
 The sandbox `additionalWriteRoots` key is **ignored in project config** by design — a checked-out repo cannot widen its own sandbox. Set it in the user config or pass `--add-dir` per-invocation.
 
+The optional permission judge is likewise a user-only setting:
+
+```json
+{
+  "sandbox": {
+    "decisionModel": "jev-1.14"
+  }
+}
+```
+
+`sandbox.decisionModel` accepts `""` (disabled, the default), `jev-1.14`,
+`jev-1.13`, or `gpt-6-luna-decisions`. When enabled and a tool call would
+otherwise ask for approval, QG may first ask the System One decision model.
+In the interactive TUI the setting alone is enough; in headless `qg exec` the
+judge is only active when the explicit `--permission-judge` flag is passed in
+addition to the setting.
+
+The judge is an allowlist feature, not a blocklist one: it is only consulted
+for the built-in shell tools (`exec_command`/`bash`) when the command is
+entirely literal. File-edit tools (`write_file`, `edit_file`, `apply_patch`)
+are never eligible: workspace writes are already auto-allowed by policy, and
+the edits that do prompt are exactly the unusual ones a judge cannot assess
+without seeing content. Every
+other tool — `write_stdin`, browser/desktop/terminal/capture tools, MCP
+tools, plugin and custom tools, and any future tool — is never sent to the
+judge. A shell command is literal only when every program in it belongs to a fixed
+allowlist: readers (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `find`
+without execution flags), `git status/diff/log/show` (without `-c`, `-C`,
+`--exec-path`, `--upload-pack` or `--output`), `go test/vet/build` (without
+`-exec`/`-toolexec`/`-o`), `npm/pnpm/yarn test`, `pytest`, `cargo test/check`,
+and `make test`/`make lint` as exact invocations. Anything else — including
+`echo`, `go run`, interpreters, and package-manager scripts — is ineligible.
+Note that test and build commands execute project code, so a poisoned
+`Makefile`/test can still run with the judge's approval: the allowlist limits
+blast radius, it does not make project code trusted. The judge's path
+protections (workspace containment, `.git`/`.qg`/`.agents`/`.github/workflows`,
+credentials, hidden segments) apply only to the paths that literally appear on
+the command line. What project code does while it runs — including writing to
+`.github/workflows` or, without an active sandbox, to `.git/hooks` — is the
+accepted risk of "tests and builds run project code", bounded only by an active
+sandbox, if any. Also note that with an active sandbox, shell commands are
+already auto-approved without the judge; in practice the judge only operates
+when there is no sandbox. Those commands may also
+use the network at runtime (module downloads, test fixtures, registries)
+through the inherited environment (`GOFLAGS`, `MAKEFLAGS`, `PYTEST_ADDOPTS`,
+`GIT_*`, the user's git configuration) — that environment is trusted exactly
+like the user's own terminal, and the model cannot set it because inline
+assignments are rejected as non-literal. That trusted environment includes
+`PATH` itself, even relative or empty entries: program resolution intentionally
+matches what the user's own shell would run, except that executables inside the
+workspace are never accepted. `ls -a` enumerates hidden names (it only prints
+them, which is why listing tools keep broader operands than the file-only
+readers). What the judge never approves is a
+command whose own classification is network access. Additionally the command
+must parse cleanly and contain
+no expansions of any kind: no variables, command substitution, globs, `~`,
+brace expansion, here-docs, comments, process substitution, or quote-joined
+fragments; no interpreter or launcher invocation (`bash -c`, `python -c`,
+`node -e`, `xargs`, `env`, `sudo` and similar). Output redirection is only
+allowed to `/dev/null` or as file-descriptor duplication (`2>&1`, `>&2`) —
+writing to any file is ineligible — while input redirection is canonicalized
+with the same no-hidden, workspace-contained checks as every other path. On
+Windows, shell commands are never eligible. If parsing
+fails or any construct is dynamic, the judge is skipped.
+
+When consulted, the judge receives a minimal structured summary: tool name,
+the literal command words, the working directory relative to the workspace,
+and the risk categories
+already computed by the sandbox. File contents and conversation history are
+not sent. The call uses the QG account credential only with the official QG
+gateway and has a short timeout. Inputs too large to be sent in full make the
+call ineligible — the judge never sees a truncated version.
+
+The judge can only turn a prompt into a one-time approval, with probability
+at least 0.85 and a clear margin. It is never consulted for critical-risk
+actions, destructive commands, piped installers, outside-workspace access,
+escalated sandbox execution, network access, unparseable commands, commands
+or arguments that touch credential paths, `request_permissions`, plan or
+spec-draft mode, media generation that spends balance, or a path that is
+already denied. Network/API failure, rate limiting, timeout, malformed
+output, a mismatched response model, low probability, or an unclear margin
+all fall back to the normal permission behavior. Approved calls are labeled
+in the transcript, stream-json output, and session log with the judge model
+and probability. When the judge does not approve, the reason (for example
+"judge asked for confirmation", "judge unavailable", or "outside the judge:
+dynamic command") is shown in the approval prompt, stream-json, exec JSON,
+and session log. The `/config` panel can cycle the user setting.
+
+Residual risks are documented honestly: `git status` may refresh
+`.git/index` (stat information only — no controlled content, no execution).
+Explicit revisions in `git diff`/`show`/`log` are verified to resolve to
+commits (`rev-parse --verify <rev>^{commit}`) before the judge is consulted,
+so blobs, trees, and blob-tags are never presented. That verification needs
+`git rev-parse --end-of-options`, which requires git 2.30 or newer: on older
+git every git command is ineligible ("git < 2.30"). Validation resolves symlinks before
+execution, so a concurrent symlink swap between check and use is a theoretical
+TOCTOU window — it requires another malicious process already running inside
+the user's own workspace, at which point the workspace is already compromised.
+Recursive listing tools (`ls -R`, `find`) may enumerate hidden directories
+under the working directory; they only print names, not file contents, and
+hidden path arguments are themselves ineligible. `rg` and `grep` require
+regular-file operands, so they never recurse at all.
+
+This reduces friction for clearly safe commands; it is not a guarantee that
+malicious input never reaches the judge. A crafted literal command can still
+be presented to the model, and prompt injection inside otherwise literal
+arguments remains a residual risk — the judge is a heuristic second opinion,
+not a security boundary.
+
 ## 8. End-to-end example
 
 A team that wants every contributor's QG to behave the same way commits:

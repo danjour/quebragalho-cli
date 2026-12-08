@@ -1922,3 +1922,67 @@ func TestExecBrokenUserPluginWarningFollowsOutputFormat(t *testing.T) {
 		})
 	}
 }
+
+type modelIDEchoProvider struct{}
+
+func (modelIDEchoProvider) StreamCompletion(ctx context.Context, request qgruntime.CompletionRequest) (<-chan qgruntime.StreamEvent, error) {
+	ch := make(chan qgruntime.StreamEvent, 3)
+	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: "done"}
+	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventUsage, Usage: qgruntime.Usage{ModelID: "provider-filled-model", InputTokens: 5, OutputTokens: 7}}
+	ch <- qgruntime.StreamEvent{Type: qgruntime.StreamEventDone}
+	close(ch)
+	return ch, nil
+}
+
+func TestRunExecProviderModelIDNotEchoedWithoutJudge(t *testing.T) {
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	cwd := t.TempDir()
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runWithDeps([]string{
+		"exec",
+		"--model", "claude-haiku-4.5",
+		"--init-session-id", "modelid_echo_run",
+		"hi",
+	}, &stdout, &stderr, appDeps{
+		getwd: func() (string, error) { return cwd, nil },
+		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
+			cfg := execResolvedConfig()
+			cfg.Provider.ProviderKind = config.ProviderKindAnthropic
+			cfg.Provider.Model = "claude-haiku-4.5"
+			cfg.MaxTurns = 1
+			return cfg, nil
+		},
+		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+			return modelIDEchoProvider{}, nil
+		},
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("exitCode = %d stdout=%s stderr=%s", exitCode, stdout.String(), stderr.String())
+	}
+
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: filepath.Join(dataHome, "qg", "sessions")})
+	events, err := store.ReadEvents("modelid_echo_run")
+	if err != nil {
+		t.Fatalf("ReadEvents returned error: %v", err)
+	}
+	sawUsage := false
+	for _, event := range events {
+		if event.Type != sessions.EventUsage {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatalf("unmarshal usage payload: %v", err)
+		}
+		sawUsage = true
+		if model, exists := payload["model"]; exists {
+			t.Fatalf("usage payload echoes provider-filled model %v without judge usage", model)
+		}
+	}
+	if !sawUsage {
+		t.Fatal("expected at least one usage event")
+	}
+}

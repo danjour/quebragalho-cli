@@ -90,6 +90,7 @@ type execOptions struct {
 	worktreeDir           string
 	skipPermissionsUnsafe bool
 	permissionMode        string
+	permissionJudge       bool
 	allowEscalation       bool
 	selfCorrect           bool
 	megaBrain             bool
@@ -558,6 +559,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		FileDiagnostics:         fileDiagnostics,
 		RequireCompletionSignal: !options.noCompletionGate,
 		Sandbox:                 sandboxEngine,
+		PermissionJudge:         execPermissionJudge(options, resolved),
 		FileTracker:             fileTracker,
 		Hooks:                   hookDispatcher,
 		EnabledTools:            options.enabledTools,
@@ -605,7 +607,9 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			writer.model = currentModel
 			writer.usage(u)
 			payload := usage.EventUsagePayload(u)
-			if options.allowEscalation {
+			if u.PermissionJudge && u.ModelID != "" {
+				payload["model"] = u.ModelID
+			} else if options.allowEscalation {
 				payload["model"] = currentModel
 			}
 			sessionRecorder.append(sessions.EventUsage, payload)

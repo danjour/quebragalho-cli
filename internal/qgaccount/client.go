@@ -53,6 +53,10 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) doJSON(ctx context.Context, method, url string, body io.Reader, out any) error {
+	return c.doJSONContentType(ctx, method, url, body, "application/x-www-form-urlencoded", out)
+}
+
+func (c *Client) doJSONContentType(ctx context.Context, method, url string, body io.Reader, contentType string, out any) error {
 	request, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return fmt.Errorf("qg account: build request: %w", err)
@@ -63,7 +67,7 @@ func (c *Client) doJSON(ctx context.Context, method, url string, body io.Reader,
 		request.Header.Set("x-api-key", c.APIKey)
 	}
 	if body != nil {
-		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Content-Type", contentType)
 	}
 	response, err := c.httpClient().Do(request)
 	if err != nil {

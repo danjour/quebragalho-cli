@@ -69,6 +69,7 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 			return ResolvedConfig{}, err
 		}
 		commandConfig.Sandbox.Enabled = nil
+		commandConfig.Sandbox.DecisionModel = ""
 		commandConfig.CrossSessionInbound = ""
 		mergeConfig(&cfg, commandConfig)
 	}
@@ -92,6 +93,9 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		default:
 			return ResolvedConfig{}, fmt.Errorf("invalid sandbox.network %q: expected allow or deny", network)
 		}
+	}
+	if err := ValidateSandboxDecisionModel(cfg.Sandbox.DecisionModel); err != nil {
+		return ResolvedConfig{}, err
 	}
 	if mode := strings.TrimSpace(cfg.Notify.Mode); mode != "" {
 		switch notify.Mode(mode) {
@@ -204,6 +208,9 @@ func mergeConfig(dst *FileConfig, src FileConfig) {
 	}
 	if network := strings.TrimSpace(src.Sandbox.Network); network != "" {
 		dst.Sandbox.Network = network
+	}
+	if model := strings.TrimSpace(src.Sandbox.DecisionModel); model != "" {
+		dst.Sandbox.DecisionModel = model
 	}
 	dst.Sandbox.AdditionalWriteRoots = unionStrings(dst.Sandbox.AdditionalWriteRoots, src.Sandbox.AdditionalWriteRoots)
 	if src.Sandbox.BlockUnixSockets {
@@ -639,6 +646,9 @@ func applyOverrides(cfg *FileConfig, overrides Overrides) {
 	}
 	if overrides.Sandbox.Enabled != nil {
 		cfg.Sandbox.Enabled = overrides.Sandbox.Enabled
+	}
+	if model := strings.TrimSpace(overrides.Sandbox.DecisionModel); model != "" {
+		cfg.Sandbox.DecisionModel = model
 	}
 	if overrides.Sandbox.BlockUnixSockets {
 		cfg.Sandbox.BlockUnixSockets = true

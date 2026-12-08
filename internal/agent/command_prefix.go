@@ -31,11 +31,14 @@ func proposedCommandPrefixInDir(toolName string, args map[string]any, baseDir st
 	if !isShellCommandTool(toolName) {
 		return nil
 	}
-	command, ok := firstStringArg(args, "command", "cmd", "script", "shell")
+	if sandbox.ShellAliasesConflictForTool(toolName, args) {
+		return nil
+	}
+	command, ok := sandbox.ShellCommandFromArgsForTool(toolName, args)
 	if !ok {
 		return nil
 	}
-	startDir, startAmbiguous := resolveToolCommandStartDir(args, baseDir)
+	startDir, startAmbiguous := resolveToolCommandStartDir(toolName, args, baseDir)
 	segments, ok := safeShellCommandSegmentsWithDir(command, startDir, startAmbiguous)
 	if !ok {
 		return nil
@@ -90,11 +93,14 @@ func matchCommandPrefix(toolName string, args map[string]any, options Options) (
 	if shellCommandAdditionalPermissionsRequested(args) {
 		return sandbox.CommandPrefixGrant{}, false, false
 	}
-	command, ok := firstStringArg(args, "command", "cmd", "script", "shell")
+	if sandbox.ShellAliasesConflictForTool(toolName, args) {
+		return sandbox.CommandPrefixGrant{}, false, false
+	}
+	command, ok := sandbox.ShellCommandFromArgsForTool(toolName, args)
 	if !ok {
 		return sandbox.CommandPrefixGrant{}, false, false
 	}
-	startDir, startAmbiguous := resolveToolCommandStartDir(args, effectiveCommandBaseDir(options))
+	startDir, startAmbiguous := resolveToolCommandStartDir(toolName, args, effectiveCommandBaseDir(options))
 	segments, ok := safeShellCommandSegmentsWithDir(command, startDir, startAmbiguous)
 	if !ok {
 		return sandbox.CommandPrefixGrant{}, false, false
@@ -254,9 +260,9 @@ func effectiveCommandBaseDir(options Options) string {
 	return ""
 }
 
-func resolveToolCommandStartDir(args map[string]any, baseDir string) (string, bool) {
+func resolveToolCommandStartDir(toolName string, args map[string]any, baseDir string) (string, bool) {
 	base := strings.TrimSpace(baseDir)
-	argDir, hasArg := firstStringArg(args, "workdir", "cwd", "dir", "directory")
+	argDir, hasArg := sandbox.ShellWorkdirFromArgsForTool(toolName, args)
 	if !hasArg || filepath.Clean(argDir) == "." {
 		return base, false
 	}

@@ -82,6 +82,9 @@ type Event struct {
 	SideEffect        string            `json:"sideEffect,omitempty"`
 	Reason            string            `json:"reason,omitempty"`
 	DecisionReason    string            `json:"decisionReason,omitempty"`
+	JudgeModel        string            `json:"judgeModel,omitempty"`
+	JudgeProbability  *float64          `json:"judgeProbability,omitempty"`
+	JudgeNote         string            `json:"judgeNote,omitempty"`
 	Risk              *sandbox.Risk     `json:"risk,omitempty"`
 	Block             *sandbox.Block    `json:"block,omitempty"`
 	GrantMatched      bool              `json:"grantMatched,omitempty"`

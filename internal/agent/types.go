@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/permissionjudge"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
@@ -178,11 +179,17 @@ type PermissionRequest struct {
 	CommandPrefix           []string                   `json:"commandPrefix,omitempty"`
 	AvailableDecisions      []PermissionDecisionAction `json:"availableDecisions,omitempty"`
 	PrefixApprovalEscalates bool                       `json:"prefixApprovalEscalates,omitempty"`
+	SandboxEscalation       bool                       `json:"sandboxEscalation,omitempty"`
+	JudgeNote               string                     `json:"judgeNote,omitempty"`
 }
 
 type PermissionDecision struct {
-	Action PermissionDecisionAction `json:"action"`
-	Reason string                   `json:"reason,omitempty"`
+	Action                PermissionDecisionAction `json:"action"`
+	Reason                string                   `json:"reason,omitempty"`
+	JudgeModel            string                   `json:"judgeModel,omitempty"`
+	JudgeProbability      float64                  `json:"judgeProbability,omitempty"`
+	JudgeNote             string                   `json:"judgeNote,omitempty"`
+	NoInteractiveFallback bool                     `json:"-"`
 }
 
 type PermissionEvent struct {
@@ -203,6 +210,9 @@ type PermissionEvent struct {
 	GrantMatched      bool                     `json:"grantMatched,omitempty"`
 	Grant             *sandbox.Grant           `json:"grant,omitempty"`
 	CommandPrefix     []string                 `json:"commandPrefix,omitempty"`
+	JudgeModel        string                   `json:"judgeModel,omitempty"`
+	JudgeProbability  float64                  `json:"judgeProbability,omitempty"`
+	JudgeNote         string                   `json:"judgeNote,omitempty"`
 }
 
 type AskUserQuestion struct {
@@ -234,6 +244,10 @@ type SkillInfo struct {
 	Name         string
 	Description  string
 	Environments []string
+}
+
+type PermissionJudge interface {
+	Decide(context.Context, permissionjudge.Input) (permissionjudge.Verdict, error)
 }
 
 type Options struct {
@@ -283,6 +297,7 @@ type Options struct {
 	OnToolCallStart        func(id, name string)
 	OnToolCallDelta        func(id, fragment string)
 	OnPermissionRequest    func(context.Context, PermissionRequest) (PermissionDecision, error)
+	PermissionJudge        PermissionJudge
 	OnPermission           func(PermissionEvent)
 	OnAskUser              func(context.Context, AskUserRequest) (AskUserResponse, error)
 	OnToolResult           func(ToolResult)

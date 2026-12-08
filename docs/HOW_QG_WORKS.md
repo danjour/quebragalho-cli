@@ -686,6 +686,16 @@ The sandbox engine can:
 The user-facing TUI and `qg exec` mode both route permission requests through
 callbacks, but the TUI can show interactive modals while headless mode generally
 returns non-interactive fallback behavior unless a protocol/client handles it.
+With the user-only `sandbox.decisionModel` setting, a System One decision model
+may approve a clearly safe prompt once before that callback runs. The judge is
+an allowlist feature: it is only consulted for fully literal shell commands
+through the built-in shell tools. Hard-risk cases, dynamic commands, file
+edits, network access, interpreters, and
+every other tool never reach the judge, and any uncertainty or API failure
+keeps the normal prompt/headless denial path. In headless `qg exec`, the judge
+additionally requires the explicit `--permission-judge` flag; without it the
+judge is never consulted. When the judge does not approve, the reason is
+surfaced alongside the fallback prompt or denial.
 
 ## Session Storage and History
 

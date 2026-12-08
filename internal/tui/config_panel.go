@@ -16,6 +16,7 @@ const (
 	configRowEffort      = "nivel"
 	configRowAutoCompact = "autocompact"
 	configRowPermission  = "permissao"
+	configRowJudge       = "juiz-permissoes"
 	configRowDesktop     = "desktop"
 	configRowBrowser     = "browser"
 	configRowVoice       = "voz"
@@ -43,6 +44,7 @@ func (m model) newConfigPicker() *commandPicker {
 		{Group: "MODELO", Label: "Nível de raciocínio", Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
 		{Group: "MODELO", Label: "Resumir conversa a partir de", Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
 		{Group: "EXECUÇÃO", Label: "Modo de permissão", Value: configRowPermission, Meta: permissionLabel, Detail: "Shift+Tab alterna"},
+		{Group: "EXECUÇÃO", Label: "Juiz de permissões", Value: configRowJudge, Meta: m.permissionJudgeDisplayValue()},
 		{Group: "EXECUÇÃO", Label: "Controle do computador", Value: configRowDesktop, Meta: ligadoDesligado(m.desktopControlEnabled)},
 		{Group: "EXECUÇÃO", Label: "Controle do navegador", Value: configRowBrowser, Meta: ligadoDesligado(m.browserControlEnabled)},
 		{Group: "VOZ", Label: "Modo de voz", Value: configRowVoice, Meta: ligadoDesligado(m.dictation.voiceModeEnabled)},
@@ -60,6 +62,25 @@ func (m model) newConfigPicker() *commandPicker {
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
+}
+
+func (m model) permissionJudgeDisplayValue() string {
+	model := strings.TrimSpace(m.permissionJudgeModel)
+	if model == "" {
+		return "desligado"
+	}
+	return model
+}
+
+func nextPermissionJudgeModel(current string) string {
+	models := []string{"", "jev-1.14", "jev-1.13", "gpt-6-luna-decisions"}
+	current = strings.TrimSpace(current)
+	for index, model := range models {
+		if current == model {
+			return models[(index+1)%len(models)]
+		}
+	}
+	return ""
 }
 
 func (m model) configAutoCompactValue() string {
@@ -116,6 +137,19 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 			m = m.appendSystemNotice("Resumo ao voltar: falha ao salvar: " + err.Error())
 		} else {
 			m = m.showTransientNoticeInline("Resumo ao voltar "+ligadoDesligado(m.recapsEnabled)+".", transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
+	case configRowJudge:
+		m.permissionJudgeModel = nextPermissionJudgeModel(m.permissionJudgeModel)
+		if m.newPermissionJudge != nil {
+			m.agentOptions.PermissionJudge = m.newPermissionJudge(m.permissionJudgeModel)
+		} else {
+			m.agentOptions.PermissionJudge = nil
+		}
+		if err := m.persistPermissionJudgeModel(); err != nil {
+			m = m.appendSystemNotice("Juiz de permissões: falha ao salvar: " + err.Error())
+		} else {
+			m = m.showTransientNoticeInline("Juiz de permissões: "+m.permissionJudgeDisplayValue()+".", transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowDesktop:
@@ -224,6 +258,14 @@ func (m model) syncBrowserControlTools() {
 		ArtifactsDir: localcontrol.ArtifactsDirFromConfig(m.cwd, m.localControl),
 	})...)
 	m.registry.RegisterBatch(batch)
+}
+
+func (m model) persistPermissionJudgeModel() error {
+	if strings.TrimSpace(m.userConfigPath) == "" {
+		return nil
+	}
+	_, err := config.SetSandboxDecisionModel(m.userConfigPath, m.permissionJudgeModel)
+	return err
 }
 
 func (m model) persistDesktopControlEnabled() error {

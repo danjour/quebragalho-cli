@@ -56,8 +56,8 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 	if title := strings.TrimSpace(m.picker.title); title != "Configurações" {
 		t.Fatalf("panel title wrong: %q", title)
 	}
-	if len(m.picker.items) != 15 {
-		t.Fatalf("expected 15 config rows, got %d", len(m.picker.items))
+	if len(m.picker.items) != 16 {
+		t.Fatalf("expected 16 config rows, got %d", len(m.picker.items))
 	}
 	wantGroups := []string{"MODELO", "EXECUÇÃO", "VOZ", "APARÊNCIA", "CONEXÕES"}
 	seen := map[string]bool{}
@@ -80,6 +80,7 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 		configRowEffort:      "automático",
 		configRowAutoCompact: "automático",
 		configRowPermission:  "automático",
+		configRowJudge:       "desligado",
 		configRowDesktop:     "ligado",
 		configRowBrowser:     "ligado",
 		configRowVoice:       "desligado",
@@ -163,6 +164,46 @@ func TestConfigPanelToggleRecapsPersists(t *testing.T) {
 	}
 	if decoded.Preferences["recaps"] != false {
 		t.Fatalf("config file should persist recaps:false, got %s", raw)
+	}
+}
+
+func TestConfigPanelCyclesPermissionJudgeAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	m := configPanelTestModel()
+	m.userConfigPath = path
+	calls := []string{}
+	m.newPermissionJudge = func(model string) agent.PermissionJudge {
+		calls = append(calls, model)
+		return nil
+	}
+	m = openConfigPanel(t, m)
+
+	updated, cmd := m.chooseConfigRow(findConfigRow(t, m, configRowJudge))
+	if cmd != nil {
+		t.Fatal("expected judge change without a background command")
+	}
+	next := updated.(model)
+	if next.permissionJudgeModel != "jev-1.14" {
+		t.Fatalf("judge model = %q", next.permissionJudgeModel)
+	}
+	if got := findConfigRow(t, next, configRowJudge).Meta; got != "jev-1.14" {
+		t.Fatalf("judge row = %q", got)
+	}
+	if len(calls) != 1 || calls[0] != "jev-1.14" {
+		t.Fatalf("factory calls = %v", calls)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Sandbox map[string]any `json:"sandbox"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Sandbox["decisionModel"] != "jev-1.14" {
+		t.Fatalf("config file should persist sandbox.decisionModel, got %s", raw)
 	}
 }
 
