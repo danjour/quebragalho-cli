@@ -26,9 +26,13 @@ type statuslineProposal struct {
 	Script    string                  `json:"script"`
 	TimeoutMs int                     `json:"timeoutMs"`
 	RefreshMs int                     `json:"refreshMs"`
+	Reset     bool                    `json:"reset,omitempty"`
 }
 
 func (p statuslineProposal) validatedConfig(current config.StatusLineConfig) (config.StatusLineConfig, []string) {
+	if p.Reset {
+		return config.StatusLineConfig{}, nil
+	}
 	cfg := config.StatusLineConfig{Separator: p.Separator, TimeoutMs: p.TimeoutMs, RefreshMs: p.RefreshMs}
 	var warnings []string
 	for _, line := range p.Lines {
@@ -140,6 +144,13 @@ func (m model) statuslineSetupPrompt(stagingDir string) string {
 	b.WriteString(" SO desta sessão: " + runtime.GOOS + ".\n")
 	b.WriteString("5. Não mostre a proposta no chat; o QG valida, renderiza a prévia com dados reais e pergunta ao usuário (Enter aplica, Esc cancela).\n\n")
 	b.WriteString("Config atual: " + string(current) + "\n")
+	if !m.statuslineCfg.IsCustom() {
+		b.WriteString("A config atual não é custom. O layout padrão equivale, em ids, a uma linha com left: mode, effort, voice, background, goal, loop, branch, cwd; right: context, cache. update aparece como aviso quando há atualização; os campos condicionais só aparecem quando existem e cabem na largura.\n")
+	} else {
+		b.WriteString("A config atual é custom; trate lines/command dela como o layout atual.\n")
+	}
+	b.WriteString("Para pedidos de adicionar, tirar ou trocar algo, parta do layout atual (ou do layout padrão quando a config não é custom) e mantenha o resto; monte do zero só quando o usuário pedir explicitamente uma statusline nova.\n")
+	b.WriteString(`Se o usuário pedir para voltar ao padrão (padrão, original, default, resetar, desfazer tudo), escreva só {"reset": true}.` + "\n")
 	b.WriteString("O stdin do comando tem SEMPRE estas chaves (null quando desconhecido): session_id, cwd, model, provider, effort, context{used, window, pct}, cache{hit_pct}, cost_brl, branch, version, width.\n")
 	b.WriteString("Exemplo real do stdin (desta sessão): " + example + "\n")
 	b.WriteString("Largura do terminal: " + strconv.Itoa(maxInt(m.width, 80)) + ". SO: " + runtime.GOOS + ".\n\n")
@@ -151,7 +162,7 @@ func (m model) handleStatuslineCommand(arg string) (model, tea.Cmd) {
 	switch normalized := strings.ToLower(strings.TrimSpace(arg)); normalized {
 	case "", "list", "status":
 		return m.appendStatuslineNotice(m.statuslineStatusText()), nil
-	case "reset":
+	case "reset", "padrão", "padrao", "default":
 		return m.resetStatusline(), nil
 	default:
 		if m.exiting {
@@ -316,7 +327,7 @@ func (m model) maybeFinalizeStatuslineSetup(msg tea.Msg) (model, tea.Cmd) {
 		return m.appendStatuslineNotice("Statusline\no modelo não gerou proposta (" + err.Error() + "); staging descartado."), nil
 	}
 	cfg, warnings := proposal.validatedConfig(m.statuslineCfg)
-	if proposal.Script != "" {
+	if proposal.Script != "" && !proposal.Reset {
 		scriptPath, err := confinedStagingPath(setup.stagingDir, proposal.Script)
 		if err != nil {
 			discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
@@ -390,7 +401,7 @@ func readStatuslineProposal(root *os.Root, since time.Time) (statuslineProposal,
 		return statuslineProposal{}, fmt.Errorf("proposal.json é anterior ao turno")
 	}
 	cfg, _ := proposal.validatedConfig(config.StatusLineConfig{})
-	if !cfg.IsCustom() && strings.TrimSpace(proposal.Script) == "" {
+	if !proposal.Reset && !cfg.IsCustom() && strings.TrimSpace(proposal.Script) == "" {
 		return statuslineProposal{}, fmt.Errorf("proposta vazia")
 	}
 	return proposal, nil
@@ -618,6 +629,9 @@ func (m model) previewStatuslineProposal(pending *statuslinePendingApply, script
 	lines = append(lines, "Prévia com os dados desta sessão:")
 	lines = append(lines, render.statusLine(width))
 	lines = append(lines, "")
+	if pending.proposal.Reset {
+		lines = append(lines, "ação: voltar ao layout padrão")
+	}
 	if pending.cfg.Command == nil && m.statuslineCfg.Command != nil {
 		lines = append(lines, "comando: removido")
 	}
@@ -669,6 +683,9 @@ func (m model) applyStatuslinePending() (model, tea.Cmd) {
 	if pending == nil {
 		return m, nil
 	}
+	if pending.proposal.Reset {
+		return m.resetStatusline(), nil
+	}
 	cfg := pending.cfg
 	if pending.scriptStaged != "" {
 		if len(pending.scriptBody) == 0 {
@@ -701,7 +718,7 @@ func (m model) applyStatuslinePending() (model, tea.Cmd) {
 	m.statuslineCmdOutput = ""
 	m.statuslineCmdErr = ""
 	_, _ = m.statusTransition(StatusEvReconfig, statusArgs{})
-	m = m.appendStatuslineNotice("Statusline\natualizada.")
+	m = m.appendStatuslineNotice("Statusline\natualizada. Para voltar ao padrão, use /statusline reset ou peça ao /statusline para voltar ao padrão.")
 	if m.statuslineCommandActive() {
 		return m, statuslineInitCmd(m.statuslineTickGen)
 	}
