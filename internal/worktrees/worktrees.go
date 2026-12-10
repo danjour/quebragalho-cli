@@ -12,12 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type GitRunner func(context.Context, string, ...string) (CommandResult, error)
@@ -435,27 +434,14 @@ func resolveThroughNearestExistingAncestor(path string) string {
 }
 
 func DefaultBaseDir(env map[string]string) (string, error) {
-	if runtime.GOOS == "windows" {
-		if localAppData := strings.TrimSpace(envstr.Value(env, "LOCALAPPDATA")); localAppData != "" {
-			return filepath.Join(localAppData, "qg", "worktrees"), nil
-		}
-		if profile := strings.TrimSpace(envstr.Value(env, "USERPROFILE")); profile != "" {
-			return filepath.Join(profile, "AppData", "Local", "qg", "worktrees"), nil
-		}
-	}
-
-	if stateHome := strings.TrimSpace(envstr.Value(env, "XDG_STATE_HOME")); stateHome != "" {
-		return filepath.Join(stateHome, "qg", "worktrees"), nil
-	}
-	home := strings.TrimSpace(firstNonEmpty(envstr.Value(env, "HOME"), envstr.Value(env, "USERPROFILE")))
-	if home == "" {
-		var err error
-		home, err = os.UserHomeDir()
-		if err != nil {
+	stateHome, err := userdirs.StateHome(userdirs.MapEnvironment(env), userdirs.StateModeWorktrees)
+	if err != nil {
+		if userdirs.IsHomeError(err) {
 			return "", fmt.Errorf("resolve user home: %w", err)
 		}
+		return "", err
 	}
-	return filepath.Join(home, ".local", "state", "qg", "worktrees"), nil
+	return filepath.Join(stateHome, "qg", "worktrees"), nil
 }
 
 func resolveCwd(cwd string) (string, error) {

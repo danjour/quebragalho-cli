@@ -18,6 +18,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 const (
@@ -80,30 +81,20 @@ type GrantStore struct {
 var toolGrantNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 func ResolveGrantPath(env map[string]string) (string, error) {
-	override := strings.TrimSpace(envstr.Value(env, "QG_SANDBOX_GRANTS_PATH"))
-	if override != "" {
-		if filepath.IsAbs(override) {
-			return filepath.Clean(override), nil
-		}
-		return filepath.Abs(override)
+	environment := userdirs.MapEnvironment(env)
+	override, err := userdirs.OverridePath(envstr.Value(env, "QG_SANDBOX_GRANTS_PATH"))
+	if err != nil {
+		return "", err
 	}
-	configHome := strings.TrimSpace(envstr.Value(env, "XDG_CONFIG_HOME"))
-	if configHome == "" {
-		home := strings.TrimSpace(envstr.FirstNonEmpty(envstr.Value(env, "HOME"), envstr.Value(env, "USERPROFILE")))
-		var err error
-		if home == "" {
-			home, err = os.UserHomeDir()
-			if err != nil {
-				return "", fmt.Errorf("resolve user home: %w", err)
-			}
+	if override != "" {
+		return override, nil
+	}
+	configHome, err := userdirs.ConfigHome(environment, userdirs.ConfigModeManual)
+	if err != nil {
+		if userdirs.IsHomeError(err) {
+			return "", fmt.Errorf("resolve user home: %w", err)
 		}
-		configHome = filepath.Join(home, ".config")
-	} else if !filepath.IsAbs(configHome) {
-		resolved, err := filepath.Abs(configHome)
-		if err != nil {
-			return "", err
-		}
-		configHome = resolved
+		return "", err
 	}
 	return filepath.Join(configHome, "qg", "sandbox-grants.json"), nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 const (
@@ -63,18 +64,11 @@ func NewStore(opts StoreOptions) *Store {
 }
 
 func DefaultRoot(env map[string]string) string {
-	dataHome := strings.TrimSpace(env["XDG_DATA_HOME"])
-	home := strings.TrimSpace(env["HOME"])
-	if home == "" {
-		if userHome, err := os.UserHomeDir(); err == nil {
-			home = userHome
-		}
+	if env == nil {
+		env = map[string]string{}
 	}
-	base := dataHome
-	if base == "" {
-		base = filepath.Join(home, ".local", "share")
-	}
-	return filepath.Join(base, "qg", "cron")
+	dataHome, _ := userdirs.DataHome(userdirs.MapEnvironment(env), userdirs.DataModeXDGUnvalidated)
+	return filepath.Join(dataHome, "qg", "cron")
 }
 
 func envMap() map[string]string {

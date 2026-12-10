@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type ProjectApproval struct {
@@ -61,23 +61,7 @@ func projectApprovalsPath() (string, error) {
 }
 
 func userStateDir() (string, error) {
-	if runtime.GOOS == "windows" {
-		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-			return localAppData, nil
-		}
-		if profile := strings.TrimSpace(os.Getenv("USERPROFILE")); profile != "" {
-			return filepath.Join(profile, "AppData", "Local"), nil
-		}
-		return "", fmt.Errorf("resolve user state directory: set LOCALAPPDATA or USERPROFILE")
-	}
-	if stateHome := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); stateHome != "" {
-		return stateHome, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return "", fmt.Errorf("resolve user state directory: set XDG_STATE_HOME or HOME")
-	}
-	return filepath.Join(home, ".local", "state"), nil
+	return userdirs.StateHome(userdirs.MapEnvironment(nil), userdirs.StateModeMCPApprovals)
 }
 
 func (store *ProjectApprovals) Approve(approval ProjectApproval) error {

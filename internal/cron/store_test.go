@@ -238,6 +238,18 @@ func TestDefaultRootEmptyHomeFallsBackToUserHome(t *testing.T) {
 	}
 }
 
+func TestDefaultRootNilEnvIgnoresProcessXDGDataHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "process-xdg"))
+	root := DefaultRoot(nil)
+	want := filepath.Join(home, ".local", "share", "qg", "cron")
+	if root != want {
+		t.Fatalf("DefaultRoot(nil) = %q, want %q", root, want)
+	}
+}
+
 func TestStoreRejectsUnsafeID(t *testing.T) {
 	root := t.TempDir()
 	s := NewStore(StoreOptions{RootDir: root, Now: func() time.Time { return time.Unix(0, 0).UTC() }})

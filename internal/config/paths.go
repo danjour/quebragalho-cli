@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 func DefaultResolveOptions(workspaceRoot string) (ResolveOptions, error) {
@@ -40,17 +41,11 @@ func DefaultUserConfigPath() (string, error) {
 }
 
 func UserConfigDir() (string, error) {
-	if runtime.GOOS == "darwin" {
-		if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-			return xdg, nil
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("resolve home directory: %w", err)
-		}
-		return filepath.Join(home, ".config"), nil
+	dir, err := userdirs.ConfigHome(userdirs.MapEnvironment(nil), userdirs.ConfigModeQG)
+	if err != nil && userdirs.IsHomeError(err) {
+		return "", fmt.Errorf("resolve home directory: %w", err)
 	}
-	return os.UserConfigDir()
+	return dir, err
 }
 
 func existingConfigFile(path string) (string, error) {
