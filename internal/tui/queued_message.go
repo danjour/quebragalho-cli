@@ -35,6 +35,32 @@ func (b *interleaveBuffer) push(text string) {
 	b.mu.Unlock()
 }
 
+func (b *interleaveBuffer) pushAllIfRequested(texts []string, signal sendNowSignal) bool {
+	if signal == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	originalLen := len(b.texts)
+	for _, text := range texts {
+		trimmed := strings.TrimSpace(text)
+		if trimmed != "" {
+			b.texts = append(b.texts, trimmed)
+		}
+	}
+	if len(b.texts) == 0 {
+		return false
+	}
+	if signal.Request() {
+		return true
+	}
+	b.texts = b.texts[:originalLen]
+	if originalLen == 0 {
+		b.texts = nil
+	}
+	return false
+}
+
 func (b *interleaveBuffer) popLast() (string, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

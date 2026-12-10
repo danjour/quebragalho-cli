@@ -4343,6 +4343,36 @@ func (m model) sendNow(draft string) (model, tea.Cmd, bool) {
 		m.pendingSendNow = append(m.pendingSendNow, draft)
 		return m, nil, true
 	}
+	var batch []string
+	remaining := make([]string, 0, len(m.queuedMessages))
+	for _, text := range m.queuedMessages {
+		if _, _, pinned := parsePinnedLiteral(text); pinned {
+			remaining = append(remaining, text)
+			continue
+		}
+		if isCommonPrompt(text, m.agentOptions.Specialists, m.installedSkills()) {
+			batch = append(batch, text)
+			continue
+		}
+		remaining = append(remaining, text)
+	}
+	if draft != "" {
+		batch = append(batch, draft)
+	}
+	if draft != "" {
+		m.rememberInput(draft)
+		m.clearComposer()
+		m.clearSuggestions()
+	}
+	if m.yieldNow != nil {
+		if m.interleave == nil && len(batch) > 0 {
+			m.interleave = &interleaveBuffer{}
+		}
+		if m.interleave != nil && m.interleave.pushAllIfRequested(batch, m.yieldNow) {
+			m.queuedMessages = remaining
+			return m, nil, true
+		}
+	}
 	var all []string
 	if m.interleave != nil {
 		for _, message := range m.interleave.drain() {
@@ -4351,39 +4381,11 @@ func (m model) sendNow(draft string) (model, tea.Cmd, bool) {
 			}
 		}
 	}
-	remaining := make([]string, 0, len(m.queuedMessages))
-	for _, text := range m.queuedMessages {
-		if _, _, pinned := parsePinnedLiteral(text); pinned {
-			remaining = append(remaining, text)
-			continue
-		}
-		if isCommonPrompt(text, m.agentOptions.Specialists, m.installedSkills()) {
-			all = append(all, text)
-			continue
-		}
-		remaining = append(remaining, text)
-	}
-	if draft != "" {
-		all = append(all, draft)
-	}
+	all = append(all, batch...)
 	if len(all) == 0 {
 		return m, nil, false
 	}
 	m.queuedMessages = remaining
-	if draft != "" {
-		m.rememberInput(draft)
-		m.clearComposer()
-		m.clearSuggestions()
-	}
-	if m.yieldNow != nil && m.yieldNow.Request() {
-		if m.interleave == nil {
-			m.interleave = &interleaveBuffer{}
-		}
-		for _, text := range all {
-			m.interleave.push(text)
-		}
-		return m, nil, true
-	}
 	deferUntilDrain := m.pending && m.activeRunID != 0
 	m.cancelRun(true)
 	if !deferUntilDrain {

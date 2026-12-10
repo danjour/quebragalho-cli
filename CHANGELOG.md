@@ -11,6 +11,7 @@ o CLI. A versão mais nova está no topo.
 - Renomear um provedor copia a chave para o nome novo antes de apagar a antiga: se apagar a antiga falhar, a renomeação vale mas o qg avisa que a chave ficou duplicada; se gravar falhar, a chave do nome que continua no disco é preservada.
 - O campo `fila` do `qg daemon status` mostra agora quantas sessões estão esperando por vaga, em vez de repetir o número de trabalhadores ocupados. A saída JSON mantém o campo `queueDepth` e ganha o campo `busy`.
 - `/statusline` aprendeu a voltar ao padrão: pedidos como “volte ao padrão” mostram a prévia do layout original, `padrão`, `padrao` e `default` viraram atalhos além de `reset`, mudanças novas partem do layout atual e a confirmação explica como desfazer.
+- Mensagens enviadas com `/agora` ou com o atalho de envio imediato entram na rodada de forma confiável: antes, se a ferramenta acordasse rápido demais, a rodada podia continuar sem ler a mensagem.
 
 ## 0.0.26 — 2026-12-08
 
