@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,8 +81,8 @@ func TestStreamInvariantsAcrossEventSequence(t *testing.T) {
 	if _, err := m.streamTransition(StreamEvReasoning, streamArgs{delta: "hmm"}); err != nil {
 		t.Fatalf("reasoning in text: %v", err)
 	}
-	if m.streamingReasoning != "hmm" || m.streamingTextString() != "hello" {
-		t.Fatalf("reasoning must accumulate beside text: %q/%q", m.streamingReasoning, m.streamingTextString())
+	if m.streamingReasoningString() != "hmm" || m.streamingTextString() != "hello" {
+		t.Fatalf("reasoning must accumulate beside text: %q/%q", m.streamingReasoningString(), m.streamingTextString())
 	}
 	if !m.validStreamState() {
 		t.Fatal("after reasoning state must be valid")
@@ -169,7 +170,7 @@ func TestStreamInvariantsAcrossEventSequence(t *testing.T) {
 	if _, err := m.streamTransition(StreamEvRetryDiscard, streamArgs{}); err != nil {
 		t.Fatalf("retryDiscard: %v", err)
 	}
-	if m.streamingTextString() != "" || m.streamingReasoning != "hmm" {
+	if m.streamingTextString() != "" || m.streamingReasoningString() != "hmm" {
 		t.Fatalf("discard must drop text and keep reasoning: %q/%q",
 			m.streamingTextString(), m.streamingReasoning)
 	}
@@ -331,7 +332,7 @@ func TestStreamIllegalToolDeltaRefused(t *testing.T) {
 			if setup.build != nil {
 				setup.build(t, &m)
 			}
-			beforeText, beforeReasoning := m.streamingTextString(), m.streamingReasoning
+			beforeText, beforeReasoning := m.streamingTextString(), m.streamingReasoningString()
 			cmd, err := m.streamTransition(StreamEvToolDelta, streamArgs{toolID: "c1", fragment: "x"})
 			if err == nil {
 				t.Fatalf("toolDelta in %s must be refused", m.streamPhase())
@@ -339,7 +340,7 @@ func TestStreamIllegalToolDeltaRefused(t *testing.T) {
 			if cmd != nil {
 				t.Fatalf("refused transition must emit nothing, got %T", cmd)
 			}
-			if m.streamingTextString() != beforeText || m.streamingReasoning != beforeReasoning {
+			if m.streamingTextString() != beforeText || m.streamingReasoningString() != beforeReasoning {
 				t.Fatal("refused transition must keep state")
 			}
 			if !m.validStreamState() {
@@ -391,5 +392,21 @@ func TestStreamValidState(t *testing.T) {
 	seeded.fadeActive = true
 	if !seeded.validStreamState() {
 		t.Fatal("fade latch without ages must stay legal (seed/resize)")
+	}
+}
+
+func TestStreamReasoningAccumulatesDeltasInOrder(t *testing.T) {
+	m := newModel(context.Background(), Options{ModelName: "gpt-4.1"})
+	parts := []string{"first ", "second\n", "third"}
+	for _, part := range parts {
+		if _, err := m.streamTransition(StreamEvReasoning, streamArgs{delta: part}); err != nil {
+			t.Fatalf("reasoning delta: %v", err)
+		}
+	}
+	if m.streamingReasoningString() != strings.Join(parts, "") {
+		t.Fatalf("reasoning = %q, want %q", m.streamingReasoningString(), strings.Join(parts, ""))
+	}
+	if m.streamPhase() != StreamReasoning {
+		t.Fatalf("phase = %s, want reasoning", m.streamPhase())
 	}
 }

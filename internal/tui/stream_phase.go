@@ -120,7 +120,7 @@ func (m model) streamPhase() StreamPhase {
 	if len(m.streamingText) > 0 {
 		return StreamText
 	}
-	if m.streamingReasoning != "" {
+	if len(m.streamingReasoning) > 0 {
 		return StreamReasoning
 	}
 	return StreamIdle
@@ -154,7 +154,7 @@ func (m model) streamClearThrottled() bool {
 
 func (m *model) zeroStreamTwins() {
 	m.streamingText = nil
-	m.streamingReasoning = ""
+	m.streamingReasoning = nil
 	m.streamingReasoningExpanded = false
 	m.streamCallID = ""
 	m.streamCallName = ""
@@ -233,7 +233,7 @@ func (m *model) streamTransition(ev StreamEv, a streamArgs) (tea.Cmd, error) {
 		}
 		return tea.Batch(cmds...), nil
 	case StreamEvReasoning:
-		m.streamingReasoning += a.delta
+		m.streamingReasoning = append(m.streamingReasoning, a.delta...)
 		m.countStreamEstimate(a.delta)
 		if a.delta != "" {
 			m.lastStreamActivity = m.now()

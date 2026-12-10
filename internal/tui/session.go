@@ -281,14 +281,13 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		m.releaseSessionLock()
 		m.sessionLock = lock
 	}
-	events, err := m.resumeEvents(session.SessionID)
-	if err != nil {
-		return m, "Sessões\nerro: " + err.Error()
-	}
-
 	rawUsageEvents, err := m.sessionStore.ReadEvents(session.SessionID)
 	if err != nil {
 		return m, "Sessões\nerro: " + err.Error()
+	}
+	events, rehydrateErr := sessions.RehydrateEvents(rawUsageEvents)
+	if rehydrateErr != nil {
+		events = rawUsageEvents
 	}
 
 	previousID := m.activeSession.SessionID
@@ -333,7 +332,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 			m = m.setReconstructedContinuation(events, "Sessão antiga: retomada com o histórico salvo; imagens e raciocínio anteriores não voltam.")
 		}
 	default:
-		fresh, _, _ := m.sessionStore.CheckContinuationFresh(session.SessionID, snap)
+		fresh, _ := sessions.CheckContinuationFreshness(rawUsageEvents, snap)
 		goalMatch := snap.GoalKey == goalKeyForSession(*session)
 		switch sessions.DecideResumeVerdict(snap, nil, fresh, goalMatch) {
 		case sessions.ContExact:
@@ -343,7 +342,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		}
 	}
 	if m.resumedExact {
-		if recovered, err := m.sessionStore.BackfillOrphanResults(session.SessionID, snapForBackfill(m.continuation)); err == nil && recovered > 0 {
+		if recovered, err := m.sessionStore.BackfillOrphanResultsWithEvents(session.SessionID, rawUsageEvents, snapForBackfill(m.continuation)); err == nil && recovered > 0 {
 			if refreshed, err := m.sessionStore.Get(session.SessionID); err == nil && refreshed != nil {
 				m.activeSession = *refreshed
 			}
@@ -823,28 +822,24 @@ func sessionMatchesWorkspace(sessionCwd, workspaceCwd string) bool {
 }
 
 func (m model) sessionHasResumableContent(sessionID string) bool {
-	events, err := m.sessionStore.ReadEvents(sessionID)
+	matched, err := m.sessionStore.ScanEventsUntil(sessionID, eventHasResumableContent)
 	if err != nil {
 		return true
 	}
-	return eventsHaveResumableContent(events)
+	return matched
 }
 
-func eventsHaveResumableContent(events []sessions.Event) bool {
-	for _, event := range events {
-		switch event.Type {
-		case sessions.EventToolCall, sessions.EventToolResult:
-			return true
-		case sessions.EventMessage:
-			payload := sessionPayload(event)
-			if strings.EqualFold(payloadString(payload, "role"), "user") {
-				continue
-			}
-			content := strings.TrimSpace(payloadString(payload, "content"))
-			if content != "" && !agent.IsNoProgressStop(content) {
-				return true
-			}
+func eventHasResumableContent(event sessions.Event) bool {
+	switch event.Type {
+	case sessions.EventToolCall, sessions.EventToolResult:
+		return true
+	case sessions.EventMessage:
+		payload := sessionPayload(event)
+		if strings.EqualFold(payloadString(payload, "role"), "user") {
+			return false
 		}
+		content := strings.TrimSpace(payloadString(payload, "content"))
+		return content != "" && !agent.IsNoProgressStop(content)
 	}
 	return false
 }

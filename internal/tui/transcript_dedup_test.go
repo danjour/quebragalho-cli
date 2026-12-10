@@ -69,3 +69,61 @@ func TestInterleaveRowDedupsByRunAndSequence(t *testing.T) {
 		t.Fatalf("second interleave of the same run appears %d times, want exactly 1", found)
 	}
 }
+
+func TestAppendTranscriptRowBranchCopiesDoNotShareRows(t *testing.T) {
+	base := appendTranscriptRow(initialTranscript(), transcriptRow{kind: rowToolCall, runID: 1, id: "shared"})
+	left := appendTranscriptRow(append([]transcriptRow{}, base...), transcriptRow{kind: rowToolCall, runID: 1, id: "left"})
+	right := appendTranscriptRow(append([]transcriptRow{}, base...), transcriptRow{kind: rowToolCall, runID: 1, id: "right"})
+
+	right = appendTranscriptRow(right, transcriptRow{kind: rowToolCall, runID: 1, id: "left"})
+	count := 0
+	for _, row := range right {
+		if row.kind == rowToolCall && row.id == "left" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("right branch has %d left rows, want the row appended to right exactly once", count)
+	}
+	count = 0
+	for _, row := range left {
+		if row.kind == rowToolCall && row.id == "right" {
+			count++
+		}
+	}
+	if count != 0 {
+		t.Fatalf("left branch gained %d right rows, want none", count)
+	}
+}
+
+func TestAppendTranscriptRowAfterRemovalAcceptsSameKey(t *testing.T) {
+	rows := appendTranscriptRow(initialTranscript(), transcriptRow{kind: rowToolCall, runID: 1, id: "removed"})
+	rows = rows[:len(rows)-1]
+	rows = appendTranscriptRow(rows, transcriptRow{kind: rowToolCall, runID: 1, id: "removed"})
+	count := 0
+	for _, row := range rows {
+		if row.kind == rowToolCall && row.id == "removed" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("reappend after removal appears %d times, want 1", count)
+	}
+}
+
+func TestAppendTranscriptRowAfterReplacementAcceptsSameKey(t *testing.T) {
+	rows := initialTranscript()
+	rows = appendTranscriptRow(rows, transcriptRow{kind: rowToolCall, runID: 1, id: "replace-me"})
+	rows = appendTranscriptRow(rows, transcriptRow{kind: rowToolCall, runID: 1, id: "tail"})
+	rows[1] = transcriptRow{kind: rowToolCall, runID: 1, id: "replacement"}
+	rows = appendTranscriptRow(rows, transcriptRow{kind: rowToolCall, runID: 1, id: "replace-me"})
+	count := 0
+	for _, row := range rows {
+		if row.kind == rowToolCall && row.id == "replace-me" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("reappend after replacement appears %d times, want 1", count)
+	}
+}
