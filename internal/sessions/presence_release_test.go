@@ -17,16 +17,13 @@ func TestPresenceLeaseHeldAcrossTempDirLifetime(t *testing.T) {
 	}
 	_ = lease
 	t.Cleanup(func() {
-		release, file, err := tryAcquireFileLock(store.presenceLockPath(session.SessionID))
+		fileLock, err := tryAcquireFileLock(store.presenceLockPath(session.SessionID))
 		if err != nil {
 			t.Errorf("presence lease still held at cleanup, TempDir removal would fail on Windows: %v", err)
 			return
 		}
-		if release != nil {
-			release()
-		}
-		if file != nil {
-			_ = file.Close()
+		if fileLock != nil {
+			_ = fileLock.Release()
 		}
 	})
 	t.Cleanup(func() {
@@ -74,27 +71,21 @@ func TestReleaseSessionLocksUnderForTest(t *testing.T) {
 
 func assertLockFree(t *testing.T, path, what string) {
 	t.Helper()
-	release, file, err := tryAcquireFileLock(path)
+	fileLock, err := tryAcquireFileLock(path)
 	if err != nil {
 		t.Fatalf("%s still held: %v", what, err)
 	}
-	if release != nil {
-		release()
-	}
-	if file != nil {
-		_ = file.Close()
+	if fileLock != nil {
+		_ = fileLock.Release()
 	}
 }
 
 func assertLockHeld(t *testing.T, path, what string) {
 	t.Helper()
-	release, file, err := tryAcquireFileLock(path)
+	fileLock, err := tryAcquireFileLock(path)
 	if err == nil {
-		if release != nil {
-			release()
-		}
-		if file != nil {
-			_ = file.Close()
+		if fileLock != nil {
+			_ = fileLock.Release()
 		}
 		t.Fatalf("%s must stay held", what)
 	}

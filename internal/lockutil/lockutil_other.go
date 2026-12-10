@@ -90,8 +90,23 @@ func validateRootLockFile(file *os.File) error {
 	return nil
 }
 
-func tryLockFile(file *os.File) (platformLockState, bool, error) {
-	err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+func lockFile(file *os.File, shared bool, _ uint64) (platformLockState, error) {
+	how := unix.LOCK_EX
+	if shared {
+		how = unix.LOCK_SH
+	}
+	if err := unix.Flock(int(file.Fd()), how); err != nil {
+		return platformLockState{}, err
+	}
+	return platformLockState{}, nil
+}
+
+func tryLockFile(file *os.File, shared bool, _ uint64) (platformLockState, bool, error) {
+	how := unix.LOCK_EX
+	if shared {
+		how = unix.LOCK_SH
+	}
+	err := unix.Flock(int(file.Fd()), how|unix.LOCK_NB)
 	if err == nil {
 		return platformLockState{}, false, nil
 	}

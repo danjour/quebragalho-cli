@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/filelock"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
 const (
@@ -230,26 +230,14 @@ func publishInstalledDir(stageDir, installDir string) error {
 }
 
 func acquireToolInstallLock(ctx context.Context, lockPath, toolName string) (func() error, error) {
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("abrir trava de instalação do %s: %w", toolName, err)
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, toolInstallLockPoll, lockPath, lockutil.WithLegacyLockCompatibility())
+	if err == nil {
+		return lock.Release, nil
 	}
-	for {
-		locked, err := filelock.TryLockExclusive(file)
-		if err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
-		}
-		if locked {
-			return func() error { return errors.Join(filelock.Unlock(file), file.Close()) }, nil
-		}
-		select {
-		case <-ctx.Done():
-			_ = file.Close()
-			return nil, fmt.Errorf("aguardar trava de instalação do %s: %w", toolName, ctx.Err())
-		case <-time.After(toolInstallLockPoll):
-		}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("aguardar trava de instalação do %s: %w", toolName, err)
 	}
+	return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
 }
 
 func fetchAndVerifyReleaseAsset(ctx context.Context, baseClient *http.Client, downloadURL, assetName, expectedSHA256, toolName string, maxBytes int64) ([]byte, error) {

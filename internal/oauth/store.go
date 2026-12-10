@@ -234,7 +234,7 @@ func (s *Store) Save(key string, token Token) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.blob.withLock(s.now, func() error {
+	return s.blob.withLock(func() error {
 		state, err := s.readState()
 		if err != nil {
 			return err
@@ -265,7 +265,7 @@ func (s *Store) Delete(key string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var removed bool
-	err := s.blob.withLock(s.now, func() error {
+	err := s.blob.withLock(func() error {
 		state, err := s.readState()
 		if err != nil {
 			return err
@@ -283,7 +283,7 @@ func (s *Store) Delete(key string) (bool, error) {
 func (s *Store) Reset() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.blob.withLock(s.now, func() error {
+	return s.blob.withLock(func() error {
 		return s.blob.reset()
 	})
 }
@@ -375,7 +375,7 @@ type blobStore interface {
 	read() (data []byte, ok bool, err error)
 	write(data []byte) error
 	reset() error
-	withLock(now func() time.Time, fn func() error) error
+	withLock(fn func() error) error
 	location() string
 }
 
@@ -436,8 +436,8 @@ const PublicationDirSuffix = ".publish"
 
 func PublicationDir(path string) string { return path + PublicationDirSuffix }
 
-func (b fileBlob) withLock(now func() time.Time, fn func() error) error {
-	unlock, err := acquireFileLock(b.path+".lockfile", now)
+func (b fileBlob) withLock(fn func() error) error {
+	unlock, err := acquireFileLock(b.path + ".lockfile")
 	if err != nil {
 		return err
 	}
@@ -719,11 +719,11 @@ func (b keyringBlob) chunkAccount(family string, index int) string {
 	return b.account + "." + family + "." + strconv.Itoa(index)
 }
 
-func (b keyringBlob) withLock(now func() time.Time, fn func() error) error {
+func (b keyringBlob) withLock(fn func() error) error {
 	if b.lockPath == "" {
 		return fn()
 	}
-	unlock, err := acquireFileLock(b.lockPath, now)
+	unlock, err := acquireFileLock(b.lockPath)
 	if err != nil {
 		return err
 	}

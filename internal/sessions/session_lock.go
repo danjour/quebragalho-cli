@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
 const presenceLockName = "presence.lock"
@@ -33,8 +35,7 @@ type SessionLock struct {
 	store     *Store
 	sessionID string
 	path      string
-	file      *os.File
-	release   func()
+	lock      *lockutil.FileLock
 	closed    bool
 }
 
@@ -60,23 +61,17 @@ func (lock *SessionLock) Release() {
 	presenceRegistry.Lock()
 	holder, ok := presenceRegistry.held[lock.path]
 	switch {
-	case !ok || holder.file != lock.file:
+	case !ok || holder.lock != lock.lock:
 		presenceRegistry.Unlock()
-		if lock.release != nil {
-			lock.release()
-		}
-		if lock.file != nil {
-			_ = lock.file.Close()
+		if lock.lock != nil {
+			_ = lock.lock.Release()
 		}
 		return
 	case holder.refs <= 1:
 		delete(presenceRegistry.held, lock.path)
 		presenceRegistry.Unlock()
-		if lock.release != nil {
-			lock.release()
-		}
-		if lock.file != nil {
-			_ = lock.file.Close()
+		if lock.lock != nil {
+			_ = lock.lock.Release()
 		}
 		return
 	default:
@@ -104,19 +99,15 @@ func ReleaseSessionLocksUnderForTest(root string) {
 			continue
 		}
 		delete(presenceRegistry.held, path)
-		if holder.release != nil {
-			holder.release()
-		}
-		if holder.file != nil {
-			_ = holder.file.Close()
+		if holder.lock != nil {
+			_ = holder.lock.Release()
 		}
 	}
 }
 
 type presenceHolder struct {
-	file    *os.File
-	release func()
-	refs    int
+	lock *lockutil.FileLock
+	refs int
 }
 
 func (store *Store) presenceLockPath(sessionID string) string {
@@ -139,11 +130,11 @@ func (store *Store) TryAcquireSessionLock(sessionID string) (*SessionLock, error
 	if holder, ok := presenceRegistry.held[path]; ok {
 		holder.refs++
 		presenceRegistry.Unlock()
-		return &SessionLock{store: store, sessionID: sessionID, path: path, file: holder.file, release: holder.release}, nil
+		return &SessionLock{store: store, sessionID: sessionID, path: path, lock: holder.lock}, nil
 	}
 	presenceRegistry.Unlock()
 	sidecarPath := store.presenceSidecarPath(sessionID)
-	release, file, err := tryAcquireFileLock(path)
+	fileLock, err := tryAcquireFileLock(path)
 	if err != nil {
 		holder := 0
 		if data, readErr := os.ReadFile(sidecarPath); readErr == nil {
@@ -161,7 +152,7 @@ func (store *Store) TryAcquireSessionLock(sessionID string) (*SessionLock, error
 		_ = os.Remove(sidecarPath)
 	}
 	presenceRegistry.Lock()
-	presenceRegistry.held[path] = &presenceHolder{file: file, release: release, refs: 1}
+	presenceRegistry.held[path] = &presenceHolder{lock: fileLock, refs: 1}
 	presenceRegistry.Unlock()
-	return &SessionLock{store: store, sessionID: sessionID, path: path, file: file, release: release}, nil
+	return &SessionLock{store: store, sessionID: sessionID, path: path, lock: fileLock}, nil
 }

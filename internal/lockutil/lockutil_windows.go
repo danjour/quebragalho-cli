@@ -17,8 +17,6 @@ type platformLockState struct {
 	overlapped windows.Overlapped
 }
 
-const lockByteOffsetHigh = 1
-
 func openLockFileAt(root, relative, displayPath string) (_ *os.File, resultErr error) {
 	rootPtr, err := windows.UTF16PtrFromString(root)
 	if err != nil {
@@ -188,9 +186,31 @@ func validateWindowsLockHandle(handle windows.Handle, wantDirectory bool) error 
 	return nil
 }
 
-func tryLockFile(file *os.File) (platformLockState, bool, error) {
-	state := platformLockState{overlapped: windows.Overlapped{OffsetHigh: lockByteOffsetHigh}}
-	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY)
+func lockOverlapped(offset uint64) windows.Overlapped {
+	return windows.Overlapped{
+		Offset:     uint32(offset),
+		OffsetHigh: uint32(offset >> 32),
+	}
+}
+
+func lockFile(file *os.File, shared bool, offset uint64) (platformLockState, error) {
+	state := platformLockState{overlapped: lockOverlapped(offset)}
+	var flags uint32
+	if !shared {
+		flags = windows.LOCKFILE_EXCLUSIVE_LOCK
+	}
+	if err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, &state.overlapped); err != nil {
+		return platformLockState{}, err
+	}
+	return state, nil
+}
+
+func tryLockFile(file *os.File, shared bool, offset uint64) (platformLockState, bool, error) {
+	state := platformLockState{overlapped: lockOverlapped(offset)}
+	flags := uint32(windows.LOCKFILE_FAIL_IMMEDIATELY)
+	if !shared {
+		flags |= windows.LOCKFILE_EXCLUSIVE_LOCK
+	}
 	err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, &state.overlapped)
 	if err == nil {
 		return state, false, nil

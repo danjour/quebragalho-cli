@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +14,8 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/filelock"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
 type PermissionScope string
@@ -463,29 +464,16 @@ func (store *PermissionStore) lockStateFile() (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(store.filePath), 0o700); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
+	ctx, cancel := context.WithTimeout(context.Background(), permissionLockTimeout)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, permissionLockRetry, lockPath, lockutil.WithLegacyLockCompatibility())
+	if err == nil {
+		return func() { _ = lock.Release() }, nil
 	}
-	deadline := time.Now().Add(permissionLockTimeout)
-	for {
-		locked, err := filelock.TryLockExclusive(file)
-		if err != nil {
-			_ = file.Close()
-			return nil, err
-		}
-		if locked {
-			return func() {
-				_ = filelock.Unlock(file)
-				_ = file.Close()
-			}, nil
-		}
-		if time.Now().After(deadline) {
-			_ = file.Close()
-			return nil, fmt.Errorf("timed out waiting for MCP permissions lock at %s", lockPath)
-		}
-		time.Sleep(permissionLockRetry)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("timed out waiting for MCP permissions lock at %s", lockPath)
 	}
+	return nil, err
 }
 
 func emptyState() permissionFile {
