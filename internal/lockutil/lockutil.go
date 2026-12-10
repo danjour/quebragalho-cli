@@ -13,23 +13,63 @@ import (
 var (
 	ErrLockHeld     = errors.New("lockutil: lock is held")
 	ErrLockReleased = errors.New("lockutil: lock is released")
+	ErrLockShared   = errors.New("lockutil: lock is shared")
 )
 
 var holderSequence atomic.Uint64
+
+const defaultWindowsLockOffset = uint64(1) << 32
+
+type FileLockOption func(*fileLockOptions)
+
+type fileLockOptions struct {
+	windowsLockOffset uint64
+	writeMetadata     bool
+}
+
+func WithLegacyLockCompatibility() FileLockOption {
+	return func(options *fileLockOptions) {
+		options.windowsLockOffset = 0
+		options.writeMetadata = false
+	}
+}
+
+func resolveFileLockOptions(options []FileLockOption) fileLockOptions {
+	resolved := fileLockOptions{windowsLockOffset: defaultWindowsLockOffset, writeMetadata: true}
+	for _, option := range options {
+		if option != nil {
+			option(&resolved)
+		}
+	}
+	return resolved
+}
 
 type FileLock struct {
 	mu         sync.Mutex
 	file       *os.File
 	state      platformLockState
+	shared     bool
 	released   bool
 	releaseErr error
 }
 
-func TryAcquireFileLock(path string) (*FileLock, error) {
-	return TryAcquireFileLockAt(filepath.Dir(path), path)
+func TryAcquireFileLock(path string, options ...FileLockOption) (*FileLock, error) {
+	return TryAcquireFileLockAt(filepath.Dir(path), path, options...)
 }
 
-func TryAcquireFileLockAt(root, path string) (*FileLock, error) {
+func AcquireFileLock(path string, options ...FileLockOption) (*FileLock, error) {
+	return acquireFileLockAt(filepath.Dir(path), path, false, true, options...)
+}
+
+func AcquireSharedFileLock(path string, options ...FileLockOption) (*FileLock, error) {
+	return acquireFileLockAt(filepath.Dir(path), path, true, true, options...)
+}
+
+func TryAcquireFileLockAt(root, path string, options ...FileLockOption) (*FileLock, error) {
+	return acquireFileLockAt(root, path, false, false, options...)
+}
+
+func acquireFileLockAt(root, path string, shared, blocking bool, options ...FileLockOption) (*FileLock, error) {
 	if root == "" {
 		return nil, errors.New("lockutil: lock root is empty")
 	}
@@ -46,10 +86,10 @@ func TryAcquireFileLockAt(root, path string) (*FileLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lockutil: open lock file: %w", err)
 	}
-	return acquireOpenedFileLock(file)
+	return acquireOpenedFileLock(file, shared, blocking, resolveFileLockOptions(options))
 }
 
-func TryAcquireFileLockRoot(root *os.Root, name, displayPath string) (*FileLock, error) {
+func TryAcquireFileLockRoot(root *os.Root, name, displayPath string, options ...FileLockOption) (*FileLock, error) {
 	if root == nil {
 		return nil, errors.New("lockutil: lock root is nil")
 	}
@@ -61,11 +101,20 @@ func TryAcquireFileLockRoot(root *os.Root, name, displayPath string) (*FileLock,
 	if err != nil {
 		return nil, fmt.Errorf("lockutil: open rooted lock file: %w", err)
 	}
-	return acquireOpenedFileLock(file)
+	return acquireOpenedFileLock(file, false, false, resolveFileLockOptions(options))
 }
 
-func acquireOpenedFileLock(file *os.File) (*FileLock, error) {
-	state, contended, err := tryLockFile(file)
+func acquireOpenedFileLock(file *os.File, shared, blocking bool, options fileLockOptions) (*FileLock, error) {
+	var (
+		state     platformLockState
+		contended bool
+		err       error
+	)
+	if blocking {
+		state, err = lockFile(file, shared, options.windowsLockOffset)
+	} else {
+		state, contended, err = tryLockFile(file, shared, options.windowsLockOffset)
+	}
 	if err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("lockutil: acquire advisory lock: %w", err)
@@ -75,7 +124,10 @@ func acquireOpenedFileLock(file *os.File) (*FileLock, error) {
 		return nil, ErrLockHeld
 	}
 
-	lock := &FileLock{file: file, state: state}
+	lock := &FileLock{file: file, state: state, shared: shared}
+	if shared || !options.writeMetadata {
+		return lock, nil
+	}
 	metadata := []byte(fmt.Sprintf("%d-%d\n", os.Getpid(), holderSequence.Add(1)))
 	if err := lock.WriteMetadata(metadata); err != nil {
 		return nil, errors.Join(err, lock.Release())
@@ -126,6 +178,9 @@ func (lock *FileLock) WriteMetadata(data []byte) error {
 	defer lock.mu.Unlock()
 	if lock.released || lock.file == nil {
 		return ErrLockReleased
+	}
+	if lock.shared {
+		return ErrLockShared
 	}
 	if err := lock.file.Truncate(0); err != nil {
 		return fmt.Errorf("lockutil: truncate lock metadata: %w", err)

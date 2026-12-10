@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/filelock"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
 const (
@@ -230,22 +230,16 @@ func publishInstalledDir(stageDir, installDir string) error {
 }
 
 func acquireToolInstallLock(ctx context.Context, lockPath, toolName string) (func() error, error) {
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("abrir trava de instalação do %s: %w", toolName, err)
-	}
 	for {
-		locked, err := filelock.TryLockExclusive(file)
-		if err != nil {
-			_ = file.Close()
-			return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
+		lock, err := lockutil.TryAcquireFileLock(lockPath, lockutil.WithLegacyLockCompatibility())
+		if err == nil {
+			return lock.Release, nil
 		}
-		if locked {
-			return func() error { return errors.Join(filelock.Unlock(file), file.Close()) }, nil
+		if !errors.Is(err, lockutil.ErrLockHeld) {
+			return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
 		}
 		select {
 		case <-ctx.Done():
-			_ = file.Close()
 			return nil, fmt.Errorf("aguardar trava de instalação do %s: %w", toolName, ctx.Err())
 		case <-time.After(toolInstallLockPoll):
 		}

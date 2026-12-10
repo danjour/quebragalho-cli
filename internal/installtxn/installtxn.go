@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
 const lockFileName = ".qg-install.lock"
@@ -20,7 +22,11 @@ func Lock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create install dir: %w", err)
 	}
-	return lockFile(filepath.Join(dir, lockFileName))
+	lock, err := lockutil.AcquireFileLock(filepath.Join(dir, lockFileName), lockutil.WithLegacyLockCompatibility())
+	if err != nil {
+		return nil, fmt.Errorf("lock install root: %w", err)
+	}
+	return func() { _ = lock.Release() }, nil
 }
 
 func StageDir(dir string) (stage string, cleanup func(), err error) {
