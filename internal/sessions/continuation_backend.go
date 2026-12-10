@@ -20,6 +20,11 @@ type continuationV1Backend struct {
 	store *Store
 }
 
+type continuationStoreBackend struct {
+	store *Store
+	v1    *continuationV1Backend
+}
+
 func (store *Store) Continuations() ContinuationBackend {
 	if store == nil {
 		return nil
@@ -27,7 +32,12 @@ func (store *Store) Continuations() ContinuationBackend {
 	if store.continuations != nil {
 		return store.continuations
 	}
-	return &continuationV1Backend{store: store}
+	return newContinuationBackend(store)
+}
+
+func newContinuationBackend(store *Store) ContinuationBackend {
+	v1 := &continuationV1Backend{store: store}
+	return &continuationStoreBackend{store: store, v1: v1}
 }
 
 func (store *Store) continuationPath(sessionID string) string {
@@ -74,6 +84,47 @@ func (backend *continuationV1Backend) Write(snap ContinuationSnapshot) error {
 
 func (backend *continuationV1Backend) Rewrite(snap ContinuationSnapshot) error {
 	return backend.Write(snap)
+}
+
+func (backend *continuationStoreBackend) Write(snap ContinuationSnapshot) error {
+	return backend.v1.Write(snap)
+}
+
+func (backend *continuationStoreBackend) Rewrite(snap ContinuationSnapshot) error {
+	return backend.v1.Rewrite(snap)
+}
+
+func (backend *continuationStoreBackend) Read(sessionID string) (*ContinuationSnapshot, error) {
+	if !ValidSessionID(sessionID) {
+		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	v2Snap, v2Present, err := backend.store.readContinuationV2(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if v2Present && v2Snap == nil {
+		return nil, nil
+	}
+	v1Snap, v1Err := backend.v1.Read(sessionID)
+	if v2Present {
+		if v1Err == nil && v1Snap != nil && v1Snap.EventSeq > v2Snap.EventSeq {
+			return v1Snap, nil
+		}
+		return v2Snap, nil
+	}
+	return v1Snap, v1Err
+}
+
+func (backend *continuationStoreBackend) Invalidate(sessionID string) error {
+	if !ValidSessionID(sessionID) {
+		return fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	v1Err := backend.v1.Invalidate(sessionID)
+	v2Err := os.RemoveAll(backend.store.continuationV2RootPath(sessionID))
+	if v2Err != nil {
+		v2Err = fmt.Errorf("remove qg continuation v2: %w", v2Err)
+	}
+	return errors.Join(v1Err, v2Err)
 }
 
 func (backend *continuationV1Backend) Read(sessionID string) (*ContinuationSnapshot, error) {
