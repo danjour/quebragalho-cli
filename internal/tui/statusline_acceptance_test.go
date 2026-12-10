@@ -861,7 +861,8 @@ func TestStatusLineAcceptance_TimeoutKillsAndKeepsLastGood(t *testing.T) {
 	pidFile := filepath.Join(env.root, "hang.pid")
 	command := writeScript(t, env, "flaky.sh", `n=$(cat '`+counter+`' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '`+counter+`'
 if [ "$n" -eq 1 ]; then printf 'SL-GOOD-1\n'; exit 0; fi
-echo $$ > '`+pidFile+`'
+echo $$ > '`+pidFile+`.tmp'
+mv '`+pidFile+`.tmp' '`+pidFile+`'
 exec sleep 30`)
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, timeoutMS: 300, refreshMS: 1000})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)

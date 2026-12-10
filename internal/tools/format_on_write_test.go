@@ -17,6 +17,31 @@ func requireGofmt(t *testing.T) {
 	}
 }
 
+func useDeterministicGofmt(t *testing.T) {
+	t.Helper()
+	installFakeFormatter(t, ".go", "fakegofmt", succeedingFormatterScript())
+	priorRunner := runFormatOnWriteCommand
+	runFormatOnWriteCommand = func(_ context.Context, _ string, arguments []string, _ string) error {
+		if len(arguments) == 0 {
+			return exec.ErrNotFound
+		}
+		path := arguments[len(arguments)-1]
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		formatted := strings.NewReplacer(
+			"func  A( ) {   }", "func A() {}",
+			"func B( ) {", "func B() {",
+		).Replace(string(content))
+		if formatted == string(content) {
+			return nil
+		}
+		return os.WriteFile(path, []byte(formatted), 0o644)
+	}
+	t.Cleanup(func() { runFormatOnWriteCommand = priorRunner })
+}
+
 func TestFormatOnWriteDisabledByDefault(t *testing.T) {
 	requireGofmt(t)
 	t.Setenv("QG_FORMAT_ON_WRITE", "")
@@ -40,7 +65,7 @@ func TestFormatOnWriteDisabledByDefault(t *testing.T) {
 }
 
 func TestFormatOnWriteFormatsAndKeepsTrackerConsistent(t *testing.T) {
-	requireGofmt(t)
+	useDeterministicGofmt(t)
 	t.Setenv("QG_FORMAT_ON_WRITE", "1")
 	dir := t.TempDir()
 	tracker := NewFileTracker()

@@ -31,6 +31,41 @@ func (f *fakeSendNowSignal) Request() bool {
 	return f.result
 }
 
+type sendNowOrderSignal struct {
+	buffer           *interleaveBuffer
+	pendingAtRequest int
+}
+
+func (s *sendNowOrderSignal) Request() bool {
+	s.pendingAtRequest = len(s.buffer.texts)
+	return true
+}
+
+func TestSendNowBuffersMessagesBeforeWakingTurn(t *testing.T) {
+	m := newQueuedMessageTestModel(t)
+	m.pending = true
+	m.activeRunID = 1
+	m.runID = 1
+	buffer := &interleaveBuffer{}
+	m.interleave = buffer
+	signal := &sendNowOrderSignal{buffer: buffer}
+	m.yieldNow = signal
+
+	next, cmd, ok := m.sendNow("NOW-BEFORE-WAKE")
+	if !ok {
+		t.Fatal("send-now with a confirming signal must interleave")
+	}
+	if cmd != nil {
+		t.Fatal("a confirmed interleave must not launch or interrupt a turn")
+	}
+	if signal.pendingAtRequest != 1 {
+		t.Fatalf("Request observed %d pending interleave(s), want the draft buffered before the wake", signal.pendingAtRequest)
+	}
+	if got := next.interleave.snapshot(); len(got) != 1 || got[0] != "NOW-BEFORE-WAKE" {
+		t.Fatalf("interleave buffer = %#v", got)
+	}
+}
+
 type streamingGateProvider struct {
 	started  chan struct{}
 	release  chan struct{}

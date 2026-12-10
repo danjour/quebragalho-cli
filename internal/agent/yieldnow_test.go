@@ -16,7 +16,9 @@ import (
 )
 
 type yieldBlockTool struct {
-	parked chan struct{}
+	parked  chan struct{}
+	woke    chan struct{}
+	release chan struct{}
 }
 
 func (yieldBlockTool) Name() string { return "yield_block" }
@@ -39,6 +41,18 @@ func (t yieldBlockTool) Run(ctx context.Context, _ map[string]any) tools.Result 
 	}
 	select {
 	case <-wake:
+		if t.woke != nil {
+			close(t.woke)
+		}
+		if t.release != nil {
+			select {
+			case <-t.release:
+			case <-time.After(3 * time.Second):
+				return tools.Result{Status: tools.StatusError, Output: "release gate expired"}
+			case <-ctx.Done():
+				return tools.Result{Status: tools.StatusError, Output: "context done"}
+			}
+		}
 		return tools.Result{Status: tools.StatusOK, Output: "still running (yielded early)"}
 	case <-time.After(3 * time.Second):
 		return tools.Result{Status: tools.StatusOK, Output: "still running (yield expired)"}
@@ -247,20 +261,17 @@ func TestRealExecCommandChainWaitsOutYieldWithoutRequest(t *testing.T) {
 }
 
 func TestYieldNowTwoRequestsDeliverBothMessagesSameTurn(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test command uses a POSIX shell")
-	}
-	dir := t.TempDir()
-	manager := execution.NewProcessManager(execution.ProcessManagerOptions{})
-	defer manager.StopAll()
 	registry := tools.NewRegistry()
-	registry.Register(tools.NewExecCommandTool(dir, manager))
+	blocker := yieldBlockTool{
+		parked:  make(chan struct{}),
+		woke:    make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	registry.Register(blocker)
 	signal := yieldnow.New()
-	options := Options{Cwd: dir, YieldNow: signal, PermissionMode: PermissionModeUnsafe}
 	provider := &mockProvider{turns: [][]qgruntime.StreamEvent{
 		{
-			{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "c1", ToolName: "exec_command"},
-			{Type: qgruntime.StreamEventToolCallDelta, ToolCallID: "c1", ArgumentsFragment: `{"cmd":"sleep 30","yield_time_ms":30000}`},
+			{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "c1", ToolName: "yield_block"},
 			{Type: qgruntime.StreamEventToolCallEnd, ToolCallID: "c1"},
 			{Type: qgruntime.StreamEventDone},
 		},
@@ -281,7 +292,7 @@ func TestYieldNowTwoRequestsDeliverBothMessagesSameTurn(t *testing.T) {
 	go func() {
 		result, err := Run(context.Background(), "start", provider, Options{
 			Registry:       registry,
-			Cwd:            dir,
+			Cwd:            t.TempDir(),
 			YieldNow:       signal,
 			PermissionMode: PermissionModeUnsafe,
 			InterleaveMessages: func() []qgruntime.Message {
@@ -301,22 +312,24 @@ func TestYieldNowTwoRequestsDeliverBothMessagesSameTurn(t *testing.T) {
 		defer mu.Unlock()
 		armed = append(armed, qgruntime.Message{Role: qgruntime.MessageRoleUser, Content: text})
 	}
-	waitParked := func(t *testing.T) {
-		t.Helper()
-		for i := 0; i < 500; i++ {
-			time.Sleep(10 * time.Millisecond)
-			if signal.Request() {
-				return
-			}
-		}
-		t.Fatal("send-now Request never found the parked exec wait")
-	}
-	_ = options
 
-	waitParked(t) // Request #1 wakes the sleep wait
+	select {
+	case <-blocker.parked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("tool wait never parked")
+	}
 	arm("operator message one")
-	_ = signal.Request() // Request #2, plausibly before the woken tool releases
+	if !signal.Request() {
+		t.Fatal("first send-now Request must report the parked tool wait")
+	}
+	select {
+	case <-blocker.woke:
+	case <-time.After(10 * time.Second):
+		t.Fatal("tool wait never observed the first send-now")
+	}
 	arm("operator message two")
+	_ = signal.Request()
+	close(blocker.release)
 
 	var out runOut
 	select {
