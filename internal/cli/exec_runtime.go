@@ -1,0 +1,248 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/specmode"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
+)
+
+type execRuntimeBundle struct {
+	deps          appDeps
+	stderr        io.Writer
+	workspaceRoot string
+	trustRoot     string
+	worktreePath  string
+	worktreeLock  bool
+	registry      *tools.Registry
+	runner        *execution.Runner
+	specialist    *agentToolRuntime
+	permissionMode agent.PermissionMode
+	modelRegistry modelregistry.Registry
+	sessionStore  *sessions.Store
+	resolved      config.ResolvedConfig
+	scope         *sandbox.Scope
+	engine        *sandbox.Engine
+	configuredMCP mcpToolRuntime
+	configuredSkip trustSkip
+	plugins       pluginActivation
+	runMCP        mcpToolRuntime
+	provider      qgruntime.Provider
+}
+
+func newExecRuntimeBundle(deps appDeps, stderr io.Writer) *execRuntimeBundle {
+	return &execRuntimeBundle{
+		deps:   deps,
+		stderr: stderr,
+	}
+}
+
+func (b *execRuntimeBundle) prepareWorkspace(options *execOptions) error {
+	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, b.deps)
+	if err != nil {
+		return err
+	}
+	b.workspaceRoot = workspaceRoot
+	b.trustRoot = workspaceRoot
+	if !options.worktree {
+		return nil
+	}
+	prepared, err := b.deps.prepareWorktree(context.Background(), worktrees.Options{
+		Cwd:      workspaceRoot,
+		Name:     options.worktreeName,
+		BaseDir:  options.worktreeDir,
+		Now:      b.deps.now,
+		LeasePID: os.Getpid(),
+	})
+	if err != nil {
+		return err
+	}
+	b.workspaceRoot = prepared.Path
+	if prepared.LockAcquired {
+		b.worktreePath = prepared.Path
+		b.worktreeLock = true
+	}
+	return nil
+}
+
+func (b *execRuntimeBundle) buildRegistry(options *execOptions) error {
+	b.registry = newCoreRegistry(b.workspaceRoot)
+	b.runner = execution.NewRunner(nil)
+	if options.allowEscalation {
+		b.registry.Register(tools.NewEscalateModelTool())
+	}
+	if !shouldRegisterExecSpecialistTools(*options) {
+		return nil
+	}
+	maxTeamSize := 0
+	if swarmCfg, cfgErr := b.deps.resolveConfig(b.workspaceRoot, config.Overrides{}); cfgErr == nil {
+		maxTeamSize = swarmCfg.Swarm.MaxTeamSize
+	}
+	rt, err := registerSpecialistTools(b.registry, b.workspaceRoot, maxTeamSize)
+	if err != nil {
+		return err
+	}
+	b.specialist = rt
+	return nil
+}
+
+func (b *execRuntimeBundle) resolvePermissionMode(options *execOptions) error {
+	mode, err := resolveExecPermissionMode(*options)
+	if err != nil {
+		return err
+	}
+	if options.useSpec {
+		mode = agent.PermissionModeSpecDraft
+	}
+	if options.plan {
+		mode = agent.PermissionModePlan
+	}
+	b.permissionMode = mode
+	if options.useSpec {
+		specmode.RegisterDraftTools(b.registry, b.workspaceRoot, b.deps.now)
+	}
+	mr, _ := modelregistry.DefaultRegistry()
+	b.modelRegistry = mr
+	return nil
+}
+
+func (b *execRuntimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
+	b.sessionStore = execSessionStore(b.deps)
+	resolved, err := b.deps.resolveConfig(b.workspaceRoot, overrides)
+	if err != nil {
+		return err
+	}
+	if key := strings.TrimSpace(options.apiKey); key != "" && config.HasProviderProfile(resolved.Provider) {
+		resolved.Provider.APIKey = key
+	}
+	resolved.MaxTurns = execTurnBudget(resolved)
+	b.resolved = resolved
+	return nil
+}
+
+func (b *execRuntimeBundle) buildSandbox(options *execOptions) error {
+	scope, err := sandbox.NewScope(b.workspaceRoot, append(append([]string{}, b.resolved.Sandbox.AdditionalWriteRoots...), options.addDirs...))
+	if err != nil {
+		return err
+	}
+	b.scope = scope
+	for _, tool := range tools.CoreToolsScoped(b.workspaceRoot, scope) {
+		b.registry.Register(tool)
+	}
+	engine, err := buildExecSandboxEngine(b.workspaceRoot, b.resolved, b.deps, scope)
+	if err != nil {
+		return err
+	}
+	b.engine = engine
+	emitSandboxUnavailableWarning(b.stderr, b.resolved.Sandbox.Enabled == nil || *b.resolved.Sandbox.Enabled, engine.Backend())
+	emitSandboxSetupPendingWarning(b.stderr, b.resolved.Sandbox.Enabled == nil || *b.resolved.Sandbox.Enabled, engine.Backend(), runtime.GOOS)
+	notice, err := engine.ConsumeGrantMigrationNotice()
+	if err != nil {
+		return fmt.Errorf("migrate sandbox grants: %s", err.Error())
+	}
+	if notice != "" {
+		_, _ = fmt.Fprintln(b.stderr, "[qg] "+notice)
+	}
+	b.runner.SetPreparer(engine)
+	return nil
+}
+
+func (b *execRuntimeBundle) applyPlanMode(options *execOptions) {
+	if b.permissionMode == agent.PermissionModePlan {
+		options.mcpServers = nil
+	}
+}
+
+func (b *execRuntimeBundle) checkRunServerNames(options *execOptions) error {
+	return checkExecMCPServerNamesForWorkspace(b.workspaceRoot, b.trustRoot, b.deps, options.mcpServers)
+}
+
+func (b *execRuntimeBundle) registerConfiguredMCP(options *execOptions) error {
+	if b.permissionMode == agent.PermissionModePlan {
+		return nil
+	}
+	runtime, skip, err := registerMCPToolsForWorkspace(context.Background(), b.workspaceRoot, b.registry, b.deps, execMCPAutonomy(*options), b.trustRoot, b.runner)
+	if err != nil {
+		return err
+	}
+	b.configuredMCP = runtime
+	b.configuredSkip = skip
+	return nil
+}
+
+func (b *execRuntimeBundle) activateExtensions(options *execOptions) {
+	b.plugins = activatePlugins(b.workspaceRoot, b.registry, b.deps, b.stderr, options.outputFormat, b.trustRoot, b.runner)
+	registerLocalControlTools(b.registry, b.workspaceRoot, b.resolved.LocalControl)
+}
+
+func (b *execRuntimeBundle) validateFilters(options *execOptions) error {
+	if err := validateExecToolFilterConflicts(*options); err != nil {
+		return err
+	}
+	return validateExecToolFilters(withoutExecMCPToolNames(*options, options.mcpServers), b.registry)
+}
+
+func (b *execRuntimeBundle) connectRunServers(options *execOptions, stdout io.Writer, stderr io.Writer) int {
+	if len(options.mcpServers) == 0 {
+		return exitSuccess
+	}
+	var notConnected map[string]config.MCPServerConfig
+	var err error
+	b.runMCP, notConnected, err = registerExecMCPServers(context.Background(), b.registry, b.deps, stderr, b.permissionMode, execMCPAutonomy(*options), b.workspaceRoot, b.runner, options.mcpServers, options.enabledTools)
+	if err != nil {
+		return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
+	}
+	if err := validateExecToolFilters(withoutExecMCPToolNames(*options, notConnected), b.registry); err != nil {
+		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
+	return exitSuccess
+}
+
+func (b *execRuntimeBundle) combinedMCP() mcpToolRuntime {
+	if b.runMCP != nil {
+		return execMCPRuntimes{b.configuredMCP, b.runMCP}
+	}
+	return b.configuredMCP
+}
+
+func (b *execRuntimeBundle) buildProvider() error {
+	provider, err := buildProvider(b.resolved, b.deps)
+	if err != nil {
+		return err
+	}
+	b.provider = provider
+	return nil
+}
+
+func (b *execRuntimeBundle) shutdown() {
+	if b == nil {
+		return
+	}
+	if b.runMCP != nil {
+		closeMCPRuntime(b.stderr, b.runMCP)
+	}
+	if b.configuredMCP != nil {
+		closeMCPRuntime(b.stderr, b.configuredMCP)
+	}
+	if b.specialist != nil {
+		closeSpecialistRuntime(b.stderr, b.specialist)
+	}
+	if b.worktreeLock {
+		if releaseErr := b.deps.releaseWorktree(context.Background(), worktrees.Options{Cwd: b.trustRoot}, b.worktreePath); releaseErr != nil {
+			_, _ = fmt.Fprintf(b.stderr, "qg: failed to release worktree lock on %s: %s\n", redactCLIString(b.worktreePath), redactCLIString(releaseErr.Error()))
+		}
+	}
+}

@@ -7,14 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
@@ -25,11 +23,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/specmode"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
 )
 
 const (
@@ -174,67 +170,24 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, deps)
-	if err != nil {
+	bundle := newExecRuntimeBundle(deps, stderr)
+	defer bundle.shutdown()
+	if err := bundle.prepareWorkspace(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	trustRoot := workspaceRoot
-	if options.worktree {
-		preparedWorktree, err := deps.prepareWorktree(context.Background(), worktrees.Options{
-			Cwd:      workspaceRoot,
-			Name:     options.worktreeName,
-			BaseDir:  options.worktreeDir,
-			Now:      deps.now,
-			LeasePID: os.Getpid(),
-		})
-		if err != nil {
-			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
-		}
-		workspaceRoot = preparedWorktree.Path
-		if preparedWorktree.LockAcquired {
-			defer func() {
-				if releaseErr := deps.releaseWorktree(context.Background(), worktrees.Options{Cwd: trustRoot}, preparedWorktree.Path); releaseErr != nil {
-					fmt.Fprintf(stderr, "qg: failed to release worktree lock on %s: %s\n", redactCLIString(preparedWorktree.Path), redactCLIString(releaseErr.Error()))
-				}
-			}()
-		}
+	workspaceRoot := bundle.workspaceRoot
+	trustRoot := bundle.trustRoot
+	if err := bundle.buildRegistry(&options); err != nil {
+		return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
 	}
-
-	registry := newCoreRegistry(workspaceRoot)
-	executionRunner := execution.NewRunner(nil)
-	if options.allowEscalation {
-		registry.Register(tools.NewEscalateModelTool())
-	}
-	var specialistRuntime *agentToolRuntime
-	if shouldRegisterExecSpecialistTools(options) {
-		maxTeamSize := 0
-		if swarmCfg, cfgErr := deps.resolveConfig(workspaceRoot, config.Overrides{}); cfgErr == nil {
-			maxTeamSize = swarmCfg.Swarm.MaxTeamSize
-		}
-		var err error
-		specialistRuntime, err = registerSpecialistTools(registry, workspaceRoot, maxTeamSize)
-		if err != nil {
-			return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
-		}
-		defer closeSpecialistRuntime(stderr, specialistRuntime)
-	}
-	permissionMode, err := resolveExecPermissionMode(options)
-	if err != nil {
+	if err := bundle.resolvePermissionMode(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	if options.useSpec {
-		permissionMode = agent.PermissionModeSpecDraft
-	}
-	if options.plan {
-		permissionMode = agent.PermissionModePlan
-	}
-	var mcpRuntime mcpToolRuntime
-	var mcpSkip trustSkip
-	var pluginActivation pluginActivation
-	if options.useSpec {
-		specmode.RegisterDraftTools(registry, workspaceRoot, deps.now)
-	}
-	modelRegistry, _ := modelregistry.DefaultRegistry()
+	permissionMode := bundle.permissionMode
+	registry := bundle.registry
+	executionRunner := bundle.runner
+	specialistRuntime := bundle.specialist
+	modelRegistry := bundle.modelRegistry
 
 	overrides := config.Overrides{}
 	modelOverride := options.model
@@ -253,9 +206,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if options.maxTurns > 0 {
 		overrides.MaxTurns = options.maxTurns
 	}
-	sessionStore := execSessionStore(deps)
-	resolved, err := deps.resolveConfig(workspaceRoot, overrides)
-	if err != nil {
+	if err := bundle.loadConfig(&options, overrides); err != nil {
+		sessionStore := bundle.sessionStore
 		if !options.listTools {
 			if preflightErr := preflightExecSessionWithStore(options, sessionStore); preflightErr != nil {
 				return writeExecFormatUsageError(stdout, stderr, options.outputFormat, preflightErr.Error())
@@ -266,71 +218,32 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", err.Error())
 	}
-	if key := strings.TrimSpace(options.apiKey); key != "" && config.HasProviderProfile(resolved.Provider) {
-		resolved.Provider.APIKey = key
-	}
-	resolved.MaxTurns = execTurnBudget(resolved)
-	execScope, err := sandbox.NewScope(workspaceRoot, append(append([]string{}, resolved.Sandbox.AdditionalWriteRoots...), options.addDirs...))
-	if err != nil {
+	resolved := bundle.resolved
+	sessionStore := bundle.sessionStore
+	if err := bundle.buildSandbox(&options); err != nil {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "sandbox_error", err.Error())
 	}
-	for _, tool := range tools.CoreToolsScoped(workspaceRoot, execScope) {
-		registry.Register(tool)
-	}
-	sandboxEngine, err := buildExecSandboxEngine(workspaceRoot, resolved, deps, execScope)
-	if err != nil {
-		return writeExecProviderError(stdout, stderr, options.outputFormat, "sandbox_error", err.Error())
-	}
-	emitSandboxUnavailableWarning(stderr, resolved.Sandbox.Enabled == nil || *resolved.Sandbox.Enabled, sandboxEngine.Backend())
-	emitSandboxSetupPendingWarning(stderr, resolved.Sandbox.Enabled == nil || *resolved.Sandbox.Enabled, sandboxEngine.Backend(), runtime.GOOS)
-	if notice, err := sandboxEngine.ConsumeGrantMigrationNotice(); err != nil {
-		return writeExecProviderError(stdout, stderr, options.outputFormat, "sandbox_error", "migrate sandbox grants: "+err.Error())
-	} else if notice != "" {
-		_, _ = fmt.Fprintln(stderr, "[qg] "+notice)
-	}
-	executionRunner.SetPreparer(sandboxEngine)
-	if permissionMode == agent.PermissionModePlan {
-		options.mcpServers = nil
-	}
-	if err := checkExecMCPServerNamesForWorkspace(workspaceRoot, trustRoot, deps, options.mcpServers); err != nil {
+	sandboxEngine := bundle.engine
+	bundle.applyPlanMode(&options)
+	if err := bundle.checkRunServerNames(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	if permissionMode != agent.PermissionModePlan {
-		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, deps, execMCPAutonomy(options), trustRoot, executionRunner)
-		if err != nil {
-			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
-		}
-		defer closeMCPRuntime(stderr, mcpRuntime)
+	if err := bundle.registerConfiguredMCP(&options); err != nil {
+		return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
 	}
-	pluginActivation = activatePlugins(workspaceRoot, registry, deps, stderr, options.outputFormat, trustRoot, executionRunner)
-	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	if err := validateExecToolFilterConflicts(options); err != nil {
+	mcpRuntime := bundle.configuredMCP
+	mcpSkip := bundle.configuredSkip
+	bundle.activateExtensions(&options)
+	pluginActivation := bundle.plugins
+	if err := bundle.validateFilters(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	if err := validateExecToolFilters(withoutExecMCPToolNames(options, options.mcpServers), registry); err != nil {
-		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
-	}
-	// Per-run MCP servers connect only after every check that does not need
-	// their tools, right before the run starts, so a run that fails validation
-	// never starts their command or contacts their URL.
-	var runMCPRuntime mcpToolRuntime
-	defer func() { closeMCPRuntime(stderr, runMCPRuntime) }()
 	connectRunMCPServers := func() int {
-		if len(options.mcpServers) == 0 {
-			return exitSuccess
+		if code := bundle.connectRunServers(&options, stdout, stderr); code != exitSuccess {
+			mcpRuntime = bundle.combinedMCP()
+			return code
 		}
-		var notConnected map[string]config.MCPServerConfig
-		var err error
-		runMCPRuntime, notConnected, err = registerExecMCPServers(context.Background(), registry, deps, stderr, permissionMode, execMCPAutonomy(options), workspaceRoot, executionRunner, options.mcpServers, options.enabledTools)
-		if runMCPRuntime != nil {
-			mcpRuntime = execMCPRuntimes{mcpRuntime, runMCPRuntime}
-		}
-		if err != nil {
-			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
-		}
-		if err := validateExecToolFilters(withoutExecMCPToolNames(options, notConnected), registry); err != nil {
-			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
-		}
+		mcpRuntime = bundle.combinedMCP()
 		return exitSuccess
 	}
 	if options.listTools {
@@ -407,11 +320,10 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 	}
 	forwardEffort := forwardedReasoningEffort(modelRegistry, resolved.Provider.Model, runReasoningEffort)
-
-	provider, err := buildProvider(resolved, deps)
-	if err != nil {
+	if err := bundle.buildProvider(); err != nil {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", err.Error())
 	}
+	provider := bundle.provider
 
 	currentModel := resolved.Provider.Model
 	turnSessions, _ := providers.OptimizedTurnSessions(resolved.Provider, provider, providers.Options{})
