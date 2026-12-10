@@ -761,23 +761,6 @@ func registerToolSearchIfEligible(registry *tools.Registry, deferThreshold int, 
 	registry.Register(tools.NewToolSearchTool(registry))
 }
 
-func buildExecSandboxEngine(workspaceRoot string, resolved config.ResolvedConfig, deps appDeps, scope *sandbox.Scope) (*sandbox.Engine, error) {
-	store, err := deps.newSandboxStore()
-	if err != nil {
-		return nil, err
-	}
-	policy := applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), resolved.Sandbox)
-	backend := deps.selectSandboxBackend(sandbox.BackendOptions{})
-	return sandbox.NewEngine(sandbox.EngineOptions{
-		WorkspaceRoot:    workspaceRoot,
-		Policy:           policy,
-		Store:            store,
-		Backend:          backend,
-		Scope:            scope,
-		SensitiveEnvKeys: providerSensitiveEnvKeys(resolved),
-	}), nil
-}
-
 func providerSensitiveEnvKeys(resolved config.ResolvedConfig) []string {
 	keys := make([]string, 0, len(resolved.Providers)+1)
 	for _, profile := range resolved.Providers {
@@ -811,24 +794,7 @@ func applyConfiguredSandboxPolicy(policy sandbox.Policy, cfg config.SandboxConfi
 }
 
 func resolveWorkspaceRoot(cwd string, deps appDeps) (string, error) {
-	current, err := deps.getwd()
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve workspace: %w", err)
-	}
-
-	workspaceRoot := strings.TrimSpace(cwd)
-	if workspaceRoot == "" {
-		workspaceRoot = current
-	} else if !filepath.IsAbs(workspaceRoot) {
-		workspaceRoot = filepath.Join(current, workspaceRoot)
-	}
-	workspaceRoot = filepath.Clean(workspaceRoot)
-
-	info, err := os.Stat(workspaceRoot)
-	if err != nil || !info.IsDir() {
-		return "", execUsageError{fmt.Sprintf("cwd must be an existing directory: %s", workspaceRoot)}
-	}
-	return workspaceRoot, nil
+	return resolveWorkspaceRootWithView(cwd, deps.workspaceView())
 }
 
 func resolveExecPrompt(options execOptions, workspaceRoot string, stdin io.Reader) (string, []qgruntime.ImageBlock, error) {

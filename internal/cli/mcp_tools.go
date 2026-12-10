@@ -23,36 +23,7 @@ type mcpToolListItem struct {
 }
 
 func registerMCPToolsForWorkspace(ctx context.Context, workspaceRoot string, registry *tools.Registry, deps appDeps, autonomy mcp.PermissionAutonomy, trustRoot string, runners ...*execution.Runner) (mcpToolRuntime, trustSkip, error) {
-	options := mcp.RegisterOptions{}
-	if len(runners) > 0 {
-		options.Execution = runners[0]
-	}
-	return registerMCPToolsForWorkspaceWithOptions(ctx, workspaceRoot, registry, deps, autonomy, trustRoot, options)
-}
-
-func registerMCPToolsForWorkspaceWithOptions(ctx context.Context, workspaceRoot string, registry *tools.Registry, deps appDeps, autonomy mcp.PermissionAutonomy, trustRoot string, options mcp.RegisterOptions) (mcpToolRuntime, trustSkip, error) {
-	excludeProject, trustCheckErrored := resolveTrust(trustRoot)
-	skip := trustSkip{
-		excludedProjectConfig: excludeProject && projectMCPConfigExists(workspaceRoot),
-		trustCheckErrored:     trustCheckErrored,
-	}
-	cfg, err := deps.resolveMCPConfig(workspaceRoot, excludeProject)
-	if err != nil {
-		return nil, skip, err
-	}
-	if len(cfg.Servers) == 0 {
-		return noopMCPRuntime{}, skip, nil
-	}
-	store, err := deps.newMCPStore()
-	if err != nil {
-		return nil, skip, err
-	}
-	options.PermissionStore = store
-	options.Autonomy = autonomy
-	options.WorkspaceRoot = workspaceRoot
-	options.ProjectRoot = workspaceRoot
-	runtime, err := deps.registerMCPTools(ctx, registry, cfg, options)
-	return runtime, skip, err
+	return registerMCPToolsForWorkspaceWithView(ctx, workspaceRoot, registry, deps.mcpView(), autonomy, trustRoot, runners...)
 }
 
 func mcpBetweenTurns(runtime mcpToolRuntime) func(context.Context) {

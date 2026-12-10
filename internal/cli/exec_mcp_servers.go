@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"sort"
@@ -13,9 +12,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -155,20 +152,6 @@ func checkExecMCPServerNames(cfg config.MCPConfig, run map[string]config.MCPServ
 	return nil
 }
 
-// checkExecMCPServerNamesForWorkspace resolves the MCP config the run will use
-// and checks the per-run names against it.
-func checkExecMCPServerNamesForWorkspace(workspaceRoot string, trustRoot string, deps appDeps, run map[string]config.MCPServerConfig) error {
-	if len(run) == 0 {
-		return nil
-	}
-	excludeProject, _ := resolveTrust(trustRoot)
-	cfg, err := deps.resolveMCPConfig(workspaceRoot, excludeProject)
-	if err != nil {
-		return err
-	}
-	return checkExecMCPServerNames(cfg, run)
-}
-
 // execMCPToolsAdvertised reports whether permissionMode would show an MCP tool
 // that has no persistent approval: the gate every per-run tool faces.
 func execMCPToolsAdvertised(permissionMode agent.PermissionMode) bool {
@@ -184,49 +167,6 @@ func (execMCPToolProbe) Safety() tools.Safety {
 	return tools.Safety{SideEffect: tools.SideEffectNetwork, Permission: tools.PermissionPrompt}
 }
 func (execMCPToolProbe) Run(context.Context, map[string]any) tools.Result { return tools.Result{} }
-
-// registerExecMCPServers connects the per-run servers. qg exec calls it after
-// every check that does not need them (tool filters, session preflight,
-// prompt), so a run that fails validation never starts a stdio command or
-// contacts a URL. In a mode that would hide their tools it connects nothing. A
-// server that fails to connect is reported on stderr and the run goes on.
-func registerExecMCPServers(ctx context.Context, registry *tools.Registry, deps appDeps, stderr io.Writer, permissionMode agent.PermissionMode, autonomy mcp.PermissionAutonomy, workspaceRoot string, runner *execution.Runner, run map[string]config.MCPServerConfig, enabledTools []string) (mcpToolRuntime, map[string]config.MCPServerConfig, error) {
-	if len(run) == 0 {
-		return noopMCPRuntime{}, nil, nil
-	}
-	names := sortedMCPServerNames(run)
-	if !execMCPToolsAdvertised(permissionMode) {
-		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): no modo %s as ferramentas MCP sem aprovação ficam ocultas; use --permission-mode unsafe ou --auto high para usá-las\n", strings.Join(names, ", "), permissionMode)
-		return noopMCPRuntime{}, run, nil
-	}
-	run, unused := splitExecMCPServersByEnabledTools(run, enabledTools)
-	if len(unused) > 0 {
-		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): --enabled-tools não inclui nenhuma ferramenta deles\n", strings.Join(sortedMCPServerNames(unused), ", "))
-	}
-	if len(run) == 0 {
-		return noopMCPRuntime{}, unused, nil
-	}
-	store, err := deps.newMCPStore()
-	if err != nil {
-		return nil, unused, err
-	}
-	runtime, err := deps.registerMCPTools(ctx, registry, config.MCPConfig{Servers: run}, mcp.RegisterOptions{
-		PermissionStore: store,
-		Autonomy:        autonomy,
-		Execution:       runner,
-		WorkspaceRoot:   workspaceRoot,
-	})
-	if err != nil {
-		return runtime, unused, err
-	}
-	for _, skipped := range runtime.Skipped() {
-		if _, ok := run[skipped.Name]; !ok || skipped.Err == nil {
-			continue
-		}
-		_, _ = fmt.Fprintf(stderr, "[qg] aviso: o servidor MCP %q desta execução não conectou: %s; a execução segue sem as ferramentas dele\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
-	}
-	return runtime, unused, nil
-}
 
 // splitExecMCPServersByEnabledTools keeps the per-run servers that
 // --enabled-tools can reach: a server none of whose tools is enabled would

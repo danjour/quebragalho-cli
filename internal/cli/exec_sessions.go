@@ -25,15 +25,6 @@ func newExecSessionRecorder(prepared sessions.PreparedExec) execSessionRecorder 
 	}
 }
 
-func execSessionStore(deps appDeps) *sessions.Store {
-	if deps.newSessionStore != nil {
-		if store := deps.newSessionStore(); store != nil {
-			return store
-		}
-	}
-	return sessions.NewStore(sessions.StoreOptions{})
-}
-
 func (recorder *execSessionRecorder) captureCheckpoint(workspaceRoot string, call agent.ToolCall) (sessions.Event, bool) {
 	if recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return sessions.Event{}, false

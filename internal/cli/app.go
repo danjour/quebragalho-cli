@@ -17,7 +17,6 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/browser"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
@@ -505,181 +504,16 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 
 func fillAppDeps(deps appDeps) appDeps {
 	defaults := defaultAppDeps()
-	if deps.getwd == nil {
-		deps.getwd = defaults.getwd
-	}
-	if deps.stdin == nil {
-		deps.stdin = defaults.stdin
-	}
-	if deps.userConfigPath == nil {
-		deps.userConfigPath = defaults.userConfigPath
-	}
-	if deps.resolveConfig == nil {
-		deps.resolveConfig = defaults.resolveConfig
-	}
-	if deps.resolveMCPConfig == nil {
-		deps.resolveMCPConfig = defaults.resolveMCPConfig
-	}
-	if deps.newProvider == nil {
-		deps.newProvider = defaults.newProvider
-	}
-	if deps.probeProviderHealth == nil {
-		deps.probeProviderHealth = defaults.probeProviderHealth
-	}
-	if deps.discoverProviderModels == nil {
-		deps.discoverProviderModels = defaults.discoverProviderModels
-	}
-	if deps.detectLocalRuntimes == nil {
-		deps.detectLocalRuntimes = defaults.detectLocalRuntimes
-	}
-	if deps.newSessionStore == nil {
-		deps.newSessionStore = defaults.newSessionStore
-	}
-	if deps.loadPlugins == nil {
-		deps.loadPlugins = defaults.loadPlugins
-	}
-	if deps.loadHooks == nil {
-		deps.loadHooks = defaults.loadHooks
-	}
-	if deps.skillsDir == nil {
-		deps.skillsDir = defaults.skillsDir
-	}
-	if deps.pluginsDir == nil {
-		deps.pluginsDir = defaults.pluginsDir
-	}
-	if deps.toolsDir == nil {
-		deps.toolsDir = defaults.toolsDir
-	}
-	if deps.newMCPStore == nil {
-		deps.newMCPStore = defaults.newMCPStore
-	}
-	if deps.newMCPTokenStore == nil {
-		deps.newMCPTokenStore = defaults.newMCPTokenStore
-	}
-	if deps.newSandboxStore == nil {
-		deps.newSandboxStore = defaults.newSandboxStore
-	}
-	if deps.selectSandboxBackend == nil {
-		deps.selectSandboxBackend = defaults.selectSandboxBackend
-	}
-	if deps.runSandboxSetupHelper == nil {
-		deps.runSandboxSetupHelper = defaults.runSandboxSetupHelper
-	}
-	if deps.registerMCPTools == nil {
-		deps.registerMCPTools = defaults.registerMCPTools
-	}
-	if deps.probeMCPServers == nil {
-		deps.probeMCPServers = func(ctx context.Context, servers []mcp.Server) map[string]mcp.ProbeResult {
-			return mcp.ProbeServers(ctx, servers, nil)
-		}
-	}
-	if deps.prepareWorktree == nil {
-		deps.prepareWorktree = defaults.prepareWorktree
-	}
-	if deps.releaseWorktree == nil {
-		deps.releaseWorktree = defaults.releaseWorktree
-	}
-	if deps.detectVerifyPlan == nil {
-		deps.detectVerifyPlan = defaults.detectVerifyPlan
-	}
-	if deps.runVerify == nil {
-		deps.runVerify = defaults.runVerify
-	}
-	if deps.runSelfVerify == nil {
-		deps.runSelfVerify = defaults.runSelfVerify
-	}
-	if deps.runAgentEval == nil {
-		deps.runAgentEval = defaults.runAgentEval
-	}
-	if deps.inspectChanges == nil {
-		deps.inspectChanges = defaults.inspectChanges
-	}
-	if deps.commitChanges == nil {
-		deps.commitChanges = defaults.commitChanges
-	}
-	if deps.pushChanges == nil {
-		deps.pushChanges = defaults.pushChanges
-	}
-	if deps.createPR == nil {
-		deps.createPR = defaults.createPR
-	}
-	if deps.createBranch == nil {
-		deps.createBranch = defaults.createBranch
-	}
-	if deps.isDefaultBranch == nil {
-		deps.isDefaultBranch = defaults.isDefaultBranch
-	}
-	if deps.currentGitUser == nil {
-		deps.currentGitUser = defaults.currentGitUser
-	}
-	if deps.headCommitSubject == nil {
-		deps.headCommitSubject = defaults.headCommitSubject
-	}
-	if deps.commitsAhead == nil {
-		deps.commitsAhead = defaults.commitsAhead
-	}
-	if deps.isUnbornRemote == nil {
-		deps.isUnbornRemote = defaults.isUnbornRemote
-	}
-	if deps.refreshTrackingRef == nil {
-		deps.refreshTrackingRef = defaults.refreshTrackingRef
-	}
-	if deps.branchUpstreamRemote == nil {
-		deps.branchUpstreamRemote = defaults.branchUpstreamRemote
-	}
-	if deps.branchUpstreamRemoteAndMerge == nil {
-		deps.branchUpstreamRemoteAndMerge = defaults.branchUpstreamRemoteAndMerge
-	}
-	if deps.remoteHasBranch == nil {
-		deps.remoteHasBranch = defaults.remoteHasBranch
-	}
-	if deps.currentGitBranch == nil {
-		deps.currentGitBranch = defaults.currentGitBranch
-	}
-	if deps.currentBranchTip == nil {
-		deps.currentBranchTip = defaults.currentBranchTip
-	}
-	if deps.runTUI == nil {
-		deps.runTUI = defaults.runTUI
-	}
-	if deps.runEditor == nil {
-		deps.runEditor = defaults.runEditor
-	}
-	if deps.checkUpdate == nil {
-		deps.checkUpdate = defaults.checkUpdate
-	}
-	if deps.applyUpdate == nil {
-		deps.applyUpdate = defaults.applyUpdate
-	}
-	if deps.now == nil {
-		deps.now = defaults.now
-	}
-	baseNewProvider := deps.newProvider
-	userConfigPath := deps.userConfigPath
-	deps.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-		profile, err := applyOAuthToken(applyStoredProviderKeyAt(profile, userConfigPath), deps)
-		if err != nil {
-			return nil, err
-		}
-		return baseNewProvider(profile)
-	}
-	baseProbeProviderHealth := deps.probeProviderHealth
-	deps.probeProviderHealth = func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
-		options.Profile = applyStoredProviderKeyAt(options.Profile, userConfigPath)
-		if withToken, err := applyOAuthToken(options.Profile, deps); err == nil {
-			options.Profile = withToken
-		}
-		return baseProbeProviderHealth(ctx, options)
-	}
-	if deps.openBrowser == nil {
-		deps.openBrowser = browser.Open
-	}
-	if deps.validateLoginKey == nil {
-		deps.validateLoginKey = defaults.validateLoginKey
-	}
-	if deps.validateEndpointKey == nil {
-		deps.validateEndpointKey = defaults.validateEndpointKey
-	}
+	fillWorkspaceDeps(&deps, defaults)
+	fillConfigDeps(&deps, defaults)
+	fillProviderDeps(&deps, defaults)
+	fillSessionExtensionDeps(&deps, defaults)
+	fillMCPSandboxDeps(&deps, defaults)
+	fillWorktreeVerifyDeps(&deps, defaults)
+	fillGitDeps(&deps, defaults)
+	fillInteractionDeps(&deps, defaults)
+	wrapProviderCredentialDeps(&deps)
+	fillBrowserAuthDeps(&deps, defaults)
 	return deps
 }
 
@@ -791,17 +625,7 @@ func resolveInteractiveSetup(resolved config.ResolvedConfig) (config.ResolvedCon
 }
 
 func buildProvider(resolved config.ResolvedConfig, deps appDeps) (qgruntime.Provider, error) {
-	if !config.HasProviderProfile(resolved.Provider) {
-		return nil, nil
-	}
-	provider, err := deps.newProvider(resolved.Provider)
-	if err != nil {
-		return nil, err
-	}
-	if deps.exportActiveProvider != nil {
-		deps.exportActiveProvider(resolved.Provider.Name)
-	}
-	return provider, nil
+	return buildProviderWithView(resolved, deps.providerView())
 }
 
 func applyStoredProviderKeyAt(profile config.ProviderProfile, userConfigPath func() (string, error)) config.ProviderProfile {
