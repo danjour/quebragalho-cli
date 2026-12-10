@@ -170,7 +170,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
-	bundle := newExecRuntimeBundle(deps, stderr)
+	bundle := newRuntimeBundle(deps, stderr)
 	defer bundle.shutdown()
 	if err := bundle.prepareWorkspace(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())

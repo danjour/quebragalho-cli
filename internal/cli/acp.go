@@ -14,7 +14,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
 const acpUsage = `qg acp — serve o Agent Client Protocol (ACP) via stdio
@@ -67,7 +66,7 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 }
 
 func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode, deps appDeps) (*acp.Workspace, error) {
-	scope, err := sandbox.NewScope(workspaceRoot, resolved.Sandbox.AdditionalWriteRoots)
+	scope, err := newRuntimeScope(workspaceRoot, resolved.Sandbox.AdditionalWriteRoots, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +76,7 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	}
 	registry := newCoreRegistryScoped(workspaceRoot, scope)
 
-	mediaCatalog := agent.NewMediaCatalog()
-	startMediaSetup(ctx, resolved.Provider, workspaceRoot, registry, mediaCatalog)
-	if videoTool := setupVideoTool(resolved.Provider, workspaceRoot, nil); videoTool != nil {
-		registry.Register(videoTool)
-	}
+	mediaCatalog, _ := setupRuntimeMedia(ctx, resolved.Provider, workspaceRoot, registry, false)
 
 	workspace := &acp.Workspace{
 		Registry: registry, Sandbox: engine,
