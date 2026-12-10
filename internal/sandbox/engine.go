@@ -204,6 +204,23 @@ func newScopeBestEffort(workspaceRoot string) *Scope {
 	return &Scope{workspaceRoot: normalizeWorkspaceRootBestEffort(workspaceRoot)}
 }
 
+func (engine *Engine) windowsSandboxSetupPending(policy Policy) bool {
+	if engine == nil || IsAlreadySandboxed() {
+		return false
+	}
+	if policy.Mode == ModeDisabled {
+		return false
+	}
+	backend := engine.backend
+	if backend.Platform != "windows" || backend.Name != BackendWindowsRestrictedToken {
+		return false
+	}
+	if !backend.Available || backend.Executable == "" || !backend.CommandWrapping || !backend.NativeIsolation {
+		return false
+	}
+	return !windowsSandboxInitialized()
+}
+
 func (engine *Engine) shellSandboxActive(policy Policy) bool {
 	if engine == nil {
 		return false
@@ -377,7 +394,11 @@ func (engine *Engine) Evaluate(ctx context.Context, request Request) Decision {
 	if request.PermissionGranted || request.PermissionMode == PermissionUnsafe {
 		return Decision{Action: ActionAllow, Risk: risk, Reason: permissionReason(request)}
 	}
-	return Decision{Action: ActionPrompt, Risk: risk, Reason: permissionReason(request)}
+	reason := permissionReason(request)
+	if request.SideEffect == SideEffectShell && engine.windowsSandboxSetupPending(policy) {
+		reason += "; " + ReasonWindowsSandboxSetupPending
+	}
+	return Decision{Action: ActionPrompt, Risk: risk, Reason: reason}
 }
 
 func requestRequiresEscalatedSandbox(request Request) bool {

@@ -163,3 +163,28 @@ func TestExecAPIKeyFlagReachesResolvedProvider(t *testing.T) {
 		t.Fatalf("Authorization = %q, want flag key on the request", gotAuth)
 	}
 }
+
+func TestRunExecModelFlagWithoutProviderReportsSetupGuidance(t *testing.T) {
+	isolateCLIUserState(t)
+	clearProviderEnv(t)
+	t.Setenv("QG_API_KEY", "qg-sk-test")
+	root := t.TempDir()
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := Run([]string{"exec", "--cwd", root, "--model", "muse-spark-1.3-contributor", "hello"}, &stdout, &stderr)
+	if exitCode == 0 {
+		t.Fatalf("exit = 0, want a provider error; stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+	combined := stdout.String() + stderr.String()
+	for _, want := range []string{"Nenhum provedor configurado", "rode `qg setup qg`", "QG_API_KEY"} {
+		if !strings.Contains(combined, want) {
+			t.Fatalf("output = %q, want it to contain %q", combined, want)
+		}
+	}
+	for _, banned := range []string{"belongs to qg", "not openai"} {
+		if strings.Contains(combined, banned) {
+			t.Fatalf("output = %q, must not contain %q", combined, banned)
+		}
+	}
+}

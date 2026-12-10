@@ -359,24 +359,25 @@ type Overrides struct {
 }
 
 type ResolvedConfig struct {
-	ActiveProvider                  string
-	Providers                       []ProviderProfile
-	Provider                        ProviderProfile
-	MaxTurns                        int
-	MaxTurnsSet                     bool
-	MCP                             MCPConfig
-	Sandbox                         SandboxConfig
-	Notify                          NotifyConfig
-	Tools                           ToolsConfig
-	Swarm                           SwarmConfig
-	Preferences                     PreferencesConfig
-	KeyBindings                     KeyBindingsConfig
-	LocalControl                    LocalControlConfig
-	STT                             STTConfig
-	CrossSessionInbound             string
-	StatusLine                      StatusLineConfig
-	StatusLineWarnings              []string
-	ProjectStatusLineCommandIgnored bool
+	ActiveProvider                       string
+	Providers                            []ProviderProfile
+	Provider                             ProviderProfile
+	ProviderSynthesizedFromModelOverride bool
+	MaxTurns                             int
+	MaxTurnsSet                          bool
+	MCP                                  MCPConfig
+	Sandbox                              SandboxConfig
+	Notify                               NotifyConfig
+	Tools                                ToolsConfig
+	Swarm                                SwarmConfig
+	Preferences                          PreferencesConfig
+	KeyBindings                          KeyBindingsConfig
+	LocalControl                         LocalControlConfig
+	STT                                  STTConfig
+	CrossSessionInbound                  string
+	StatusLine                           StatusLineConfig
+	StatusLineWarnings                   []string
+	ProjectStatusLineCommandIgnored      bool
 }
 
 type MCPConfig struct {

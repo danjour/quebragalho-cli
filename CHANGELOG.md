@@ -14,6 +14,8 @@ o CLI. A versão mais nova está no topo.
 
 ### Correções
 
+- No Windows sem o setup do isolamento, o aviso inicial explica agora quando comandos de shell ficam bloqueados ou pedem aprovação, e o motivo mostrado ao modelo aponta o `qg sandbox setup` que falta.
+- Com configuração vazia, `QG_API_KEY` no ambiente e `--model`, o `qg exec` não mostra mais o erro confuso de modelo que "pertence ao qg, não à openai"; agora orienta a configurar o provedor com `qg setup qg`.
 - Comandos sugeridos pelo qg não incluem mais valores vindos do provedor que o terminal poderia executar.
 - O plano mostrado por `qg providers setup` não sugere mais um comando inválido quando o modelo começa com `-`: ele passa a usar `--model=valor`, aceito pelo próprio `qg providers add`.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
