@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -708,8 +707,7 @@ func TestInterleaveEnterInjectsIntoRunningTurn(t *testing.T) {
 	}
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	snapPath := filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 
 	m.input.SetValue("operator interleaves now")
 	signal := &fakeSendNowSignal{result: true}
@@ -972,8 +970,7 @@ func TestInterleavedMessageAppearsOnceWithLiveSink(t *testing.T) {
 	}
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	snapPath := filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 
 	m.input.SetValue("operator interleaves now")
 	updated, _ = m.Update(testInterleaveEnter(t, true))
@@ -1830,8 +1827,7 @@ func TestInterleaveEnterIntercalatesLiteralTextWithSuggestionOverlayOpen(t *test
 	m = updated.(model)
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	snapPath := filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 	m.yieldNow = &fakeSendNowSignal{result: true}
 
 	m.input.SetValue("abra @arq MARKLITERAL texto")
@@ -2034,8 +2030,7 @@ func TestSecondCtrlCClearsComposerDespiteLateCancelledRun(t *testing.T) {
 	}
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	snapPath := filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 
 	m.input.SetValue("queued while running")
 	updated, _ = m.Update(testKey(tea.KeyEnter))
