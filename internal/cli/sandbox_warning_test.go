@@ -155,7 +155,7 @@ func TestSandboxSetupPendingWarning(t *testing.T) {
 	if got := sandboxSetupPendingWarning(true, windowsBackend, "windows"); got == "" {
 		t.Fatal("expected the setup-pending warning with no marker on disk")
 	} else {
-		for _, want := range []string{"Sandbox do Windows", "qg sandbox setup", "elevado"} {
+		for _, want := range []string{"Sandbox do Windows", "isolamento completo está desligado", "só rodam depois de aprovação", "ficam bloqueados", "modo unsafe", "sem isolamento de rede", "qg sandbox setup", "terminal de administrador"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("warning = %q, want it to contain %q", got, want)
 			}

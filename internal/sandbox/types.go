@@ -89,6 +89,7 @@ const (
 
 const ReasonNetworkBlocked = "network access requires approval"
 const ReasonEscalatedSandboxRequired = "unsandboxed shell command requires approval"
+const ReasonWindowsSandboxSetupPending = "Windows sandbox setup is missing; run `qg sandbox setup` from an elevated (Administrator) terminal"
 
 const (
 	GrantAllow GrantDecision = "allow"

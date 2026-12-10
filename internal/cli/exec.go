@@ -285,7 +285,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	sessionTitle := execSessionTitle(options, prompt)
 
-	if !config.HasProviderProfile(resolved.Provider) {
+	if !config.HasProviderProfile(resolved.Provider) || resolved.ProviderSynthesizedFromModelOverride {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", "No provider configured. Set "+providercatalog.KeyEnvHint+" in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.")
 	}
 	modelDiscovery := &execModelDiscovery{profile: resolved.Provider}

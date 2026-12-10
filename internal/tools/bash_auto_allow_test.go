@@ -149,3 +149,43 @@ func TestBashStillPromptsWithoutActiveSandbox(t *testing.T) {
 		t.Fatalf("expected bash to be gated when sandbox inactive, got %s: %q", result.Status, result.Output)
 	}
 }
+
+func TestBashWindowsSetupMissingExplainsApproval(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("QG_WINDOWS_SANDBOX_HOME", t.TempDir())
+	registry := NewRegistry()
+	registry.Register(NewScopedBashTool(root, nil))
+	engine := sandbox.NewEngine(sandbox.EngineOptions{
+		WorkspaceRoot: root,
+		Policy:        sandboxedBashPolicy(),
+		Backend: sandbox.Backend{
+			Name:            sandbox.BackendWindowsRestrictedToken,
+			Available:       true,
+			Executable:      `C:\qg\qg.exe`,
+			Platform:        "windows",
+			CommandWrapping: true,
+			NativeIsolation: true,
+		},
+	})
+
+	result := registry.RunWithOptions(context.Background(), "bash", map[string]any{
+		"command": "echo hi",
+	}, RunOptions{
+		PermissionGranted: false,
+		Sandbox:           engine,
+		PermissionMode:    string(sandbox.PermissionModeAsk),
+		Autonomy:          "high",
+	})
+
+	if result.Status != StatusError || !strings.Contains(result.Output, "Sandbox approval required for bash") {
+		t.Fatalf("expected bash approval block, got %s: %q", result.Status, result.Output)
+	}
+	for _, want := range []string{"Windows sandbox setup is missing", "qg sandbox setup", "elevated (Administrator) terminal"} {
+		if !strings.Contains(result.Output, want) {
+			t.Fatalf("output = %q, want it to contain %q", result.Output, want)
+		}
+	}
+	if result.SandboxDecision == nil || result.SandboxDecision.Action != sandbox.ActionPrompt {
+		t.Fatalf("sandbox decision = %#v, want prompt", result.SandboxDecision)
+	}
+}
