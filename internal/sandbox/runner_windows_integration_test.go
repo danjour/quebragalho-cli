@@ -107,9 +107,9 @@ func TestWindowsRestrictedTokenRealSandboxSmoke(t *testing.T) {
 	}
 	python := realSmokePython(t)
 	probe := "import socket,sys\n" +
-		"s=socket.socket()\n" +
-		"s.settimeout(2)\n" +
 		"try:\n" +
+		" s=socket.socket()\n" +
+		" s.settimeout(2)\n" +
 		" s.connect(('127.0.0.1',int(sys.argv[1])))\n" +
 		" open(sys.argv[2],'w').write('allowed')\n" +
 		" sys.exit(42)\n" +

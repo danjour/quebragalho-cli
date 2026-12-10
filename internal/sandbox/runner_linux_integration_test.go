@@ -310,9 +310,13 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 		if err := os.WriteFile(secret, []byte(`{"access_token":"leaked"}`+"\n"), 0o600); err != nil {
 			t.Fatalf("WriteFile zero tokens: %v", err)
 		}
+		t.Setenv("HOME", pluginHome)
+		t.Setenv("XDG_CONFIG_HOME", pluginConfig)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(pluginHome, ".cache"))
+		t.Setenv("XDG_DATA_HOME", filepath.Join(pluginHome, ".local", "share"))
+		t.Setenv("XDG_STATE_HOME", filepath.Join(pluginHome, ".local", "state"))
 		pluginEngine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
-		pluginEnv := []string{"HOME=" + pluginHome, "XDG_CONFIG_HOME=" + pluginConfig}
-		ensureLinuxSmokeCommandHomeDirs(t, root, DefaultPolicy(), root, pluginEnv)
+		ensureLinuxSmokeCommandHomeDirs(t, root, DefaultPolicy(), root, nil)
 		output, runErr := runLinuxSandboxSmokeCommand(t, pluginEngine, CommandSpec{
 			Name: "/bin/sh",
 			Args: []string{"-c", strings.Join([]string{
@@ -321,7 +325,6 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 				"if cat " + shellQuote(secret) + " 2>/dev/null | grep -q leaked; then echo CARVEOUT_LEAKED_SIBLING; exit 42; fi",
 			}, "\n")},
 			Dir: root,
-			Env: pluginEnv,
 		})
 		if runErr != nil {
 			t.Fatalf("plugin root inside the denied config dir was not readable: %v\n%s", runErr, output)
