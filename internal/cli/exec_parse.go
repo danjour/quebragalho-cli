@@ -166,12 +166,15 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			index = next
 		case strings.HasPrefix(arg, "--model="):
 			options.model = strings.TrimSpace(strings.TrimPrefix(arg, "--model="))
+		case arg == "--api-key-stdin":
+			options.apiKeyStdin = true
 		case arg == "--api-key":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {
 				return options, false, err
 			}
 			options.apiKey = value
+			options.apiKeyFromArgv = true
 			index = next
 		case strings.HasPrefix(arg, "--api-key="):
 			value, err := requiredInlineFlagValue(arg, "--api-key")
@@ -179,6 +182,7 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 				return options, false, err
 			}
 			options.apiKey = value
+			options.apiKeyFromArgv = true
 		case arg == "--profile":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {
@@ -431,6 +435,9 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 		}
 	}
 
+	if options.apiKeyFromArgv && options.apiKeyStdin {
+		return options, false, execUsageError{"Use either --api-key or --api-key-stdin, not both."}
+	}
 	if options.noNotify && options.notifyMode != "" {
 		return options, false, execUsageError{"Use either --notify or --no-notify, not both."}
 	}

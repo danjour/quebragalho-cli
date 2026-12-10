@@ -23,7 +23,7 @@ var completionRoot = completionNode{
 	flags: []string{"-h", "--help", "-v", "--version", "-p", "--prompt", "-c", "--continue", "--resume", "--add-dir", "--allow-escalation", "--no-browser", "--theme", "-m", "--model", "--dangerously-skip-permissions", "--skip-permissions-unsafe"},
 	children: []completionNode{
 		{names: []string{"exec"}, flags: []string{
-			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model",
+			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model", "--api-key-stdin",
 			"--use-spec", "--spec-model", "--spec-reasoning-effort", "--plan", "--permission-mode",
 			"--max-turns",
 			"--auto", "--enabled-tools", "--disabled-tools", "--list-tools", "--mcp-config", "--profile", "-r",
@@ -39,8 +39,8 @@ var completionRoot = completionNode{
 			children: leafNodes("bash", "zsh", "fish", "powershell", "elvish"),
 		},
 		{names: []string{"daemon"}, children: leafNodes("start", "stop", "status", "run", "attach", "serve-remote", "link")},
-		{names: []string{"setup"}},
-		{names: []string{"login"}, flags: []string{"--api-key", "--base-url", "--name", "--model", "--device", "--oauth", "--no-browser", "-h", "--help"}},
+		{names: []string{"setup"}, flags: []string{"--name", "--model", "--base-url", "--api-key-stdin", "--api-key-env", "--verify", "--json", "-h", "--help"}},
+		{names: []string{"login"}, flags: []string{"--api-key-stdin", "--base-url", "--name", "--model", "--device", "--oauth", "--no-browser", "-h", "--help"}},
 		{names: []string{"logout"}, flags: []string{"--json", "-h", "--help"}},
 		{names: []string{"config"}},
 		{names: []string{"models"}, children: []completionNode{{names: []string{"list", "ls"}}}},

@@ -121,7 +121,7 @@ func runKey(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if help {
-		if _, err := fmt.Fprint(stdout, "Uso: qg key [--json]\n\nMostra o perfil da chave de API do Quebra Galho ativa (apelido: qg whoami).\nA chave em si nunca é impressa.\n\nO perfil reflete a chave que esta execução resolve, nesta ordem: uma chave\ndireta no perfil, depois QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente,\ndepois a chave salva. `qg exec --api-key <key>` vale para aquela execução\nacima de tudo.\n\nOpções:\n      --json   Saída legível por máquina\n"); err != nil {
+		if _, err := fmt.Fprint(stdout, "Uso: qg key [--json]\n\nMostra o perfil da chave de API do Quebra Galho ativa (apelido: qg whoami).\nA chave em si nunca é impressa.\n\nO perfil reflete a chave que esta execução resolve, nesta ordem: uma chave\ndireta no perfil, depois QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente,\ndepois a chave salva. Uma chave passada só ao `qg exec`, por exemplo com\n`qg exec --api-key-stdin`, vale para aquela execução acima de tudo.\n\nOpções:\n      --json   Saída legível por máquina\n"); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
