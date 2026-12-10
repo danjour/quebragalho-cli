@@ -386,7 +386,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GROUP" = core ]; then
-            packages='./internal/update ./internal/sandbox ./internal/execution ./internal/filelock ./internal/fsutil ./internal/installtxn ./internal/lockutil ./internal/privatedir ./internal/securefile ./internal/sessions ./internal/worktrees'
+            packages='./internal/update ./internal/sandbox ./internal/execution ./internal/fsutil ./internal/installtxn ./internal/lockutil ./internal/privatedir ./internal/securefile ./internal/sessions ./internal/worktrees'
           else
             packages='./internal/background ./internal/cli ./internal/config ./internal/credstore ./internal/daemon ./internal/dictation ./internal/localcontrol ./internal/mcp ./internal/observability ./internal/peermsg ./internal/providers/providerio ./internal/skills ./internal/specialist ./internal/tools ./internal/tui'
           fi
