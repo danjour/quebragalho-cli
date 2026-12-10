@@ -116,11 +116,6 @@ func LoadUser(dir string) ([]Skill, error) {
 	return skills, err
 }
 
-func LoadConfined(dir string) ([]Skill, error) {
-	skills, _, err := load(dir, false)
-	return skills, err
-}
-
 func LoadFromRoots(dirs []Root) ([]Skill, []DuplicateName, error) {
 	merged := make([]Skill, 0)
 	duplicates := []DuplicateName{}

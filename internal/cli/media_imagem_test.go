@@ -5,9 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-func TestSetupMediaGenerationPublishesPrice1KBRL(t *testing.T) {
+func TestStartMediaSetupPublishesPrice1KBRL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/models" {
@@ -31,10 +35,12 @@ func TestSetupMediaGenerationPublishesPrice1KBRL(t *testing.T) {
 			}]}`))
 	}))
 	t.Cleanup(server.Close)
-	profile := mediaTestProfile(server.URL)
-	_, models, err := setupMediaGeneration(context.Background(), profile, t.TempDir())
-	if err != nil {
-		t.Fatalf("setup: %v", err)
+	registry := tools.NewRegistry()
+	catalog := agent.NewMediaCatalog()
+	startMediaSetup(context.Background(), mediaTestProfile(server.URL), t.TempDir(), registry, catalog)
+	models := waitMediaCatalogPublished(t, catalog, 10*time.Second)
+	if _, ok := registry.Get(tools.GenerateImageToolName); !ok {
+		t.Fatal("ferramenta de imagem não registrada com catálogo com imagem")
 	}
 	if len(models) != 3 {
 		t.Fatalf("models = %#v, want os 3 modelos de imagem (chat excluído)", models)

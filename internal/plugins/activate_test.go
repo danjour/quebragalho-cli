@@ -296,7 +296,7 @@ func TestActivateExposesSkillDirInLoaderRoots(t *testing.T) {
 	if result.SkillRoots[0] != wantRoot {
 		t.Fatalf("skill root = %q, want %q", result.SkillRoots[0], wantRoot)
 	}
-	loaded, err := skills.LoadConfined(result.SkillRoots[0])
+	loaded, _, err := skills.LoadFromRoots([]skills.Root{skills.ConfinedRoot(result.SkillRoots[0])})
 	if err != nil {
 		t.Fatalf("skills.Load: %v", err)
 	}
