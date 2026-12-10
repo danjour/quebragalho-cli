@@ -29,7 +29,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/usage"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
 )
 
@@ -630,45 +629,33 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		OnReasoning:             writer.reasoning,
 		OnToolCall: func(call agent.ToolCall) {
 			writer.toolCall(call, registry)
-			sessionRecorder.append(sessions.EventToolCall, map[string]any{
-				"id":        call.ID,
-				"name":      call.Name,
-				"arguments": call.Arguments,
-			})
+			sessionRecorder.append(sessions.EventToolCall, sessions.ToolCallPayload(call.ID, call.Name, call.Arguments))
 			if checkpoint, ok := sessionRecorder.captureCheckpoint(workspaceRoot, call); ok {
 				writer.checkpoint(checkpoint)
 			}
 		},
 		OnPermission: func(event agent.PermissionEvent) {
 			writer.permission(event)
-			sessionRecorder.append(sessionPermissionEventType(event), event)
+			sessionRecorder.append(sessions.PermissionEventType(string(event.Action)), sessions.PermissionPayload(event.SessionPayloadInput()))
 		},
 		OnToolResult: func(result agent.ToolResult) {
 			writer.toolResult(result)
-			payload := map[string]any{
-				"toolCallId": result.ToolCallID,
-				"name":       result.Name,
-				"status":     string(result.Status),
-				"output":     result.Output,
-			}
-			if len(result.Meta) > 0 {
-				payload["meta"] = result.Meta
-			}
-			if result.Truncated {
-				payload["truncated"] = true
-			}
-			if result.Redacted {
-				payload["redacted"] = true
-			}
-			if len(result.ChangedFiles) > 0 {
-				payload["changedFiles"] = result.ChangedFiles
-			}
-			sessionRecorder.append(sessions.EventToolResult, payload)
+			sessionRecorder.append(sessions.EventToolResult, sessions.ToolResultPayload(sessions.ToolResultPayloadInput{
+				ToolCallID:      result.ToolCallID,
+				Name:            result.Name,
+				Status:          string(result.Status),
+				Output:          result.Output,
+				Meta:            result.Meta,
+				Truncated:       result.Truncated,
+				RecordTruncated: true,
+				Redacted:        result.Redacted,
+				ChangedFiles:    result.ChangedFiles,
+			}))
 		},
 		OnUsage: func(u agent.Usage) {
 			writer.model = currentModel
 			writer.usage(u)
-			payload := usage.EventUsagePayload(u)
+			payload := sessions.UsagePayload(u)
 			if u.PermissionJudge && u.ModelID != "" {
 				payload["model"] = u.ModelID
 			} else if options.allowEscalation {
@@ -1246,16 +1233,6 @@ func writeExecStreamJSONFinal(stdout io.Writer, cwd string, metadata execRunMeta
 		return exitCrash
 	}
 	return exitCode
-}
-
-func sessionPermissionEventType(event agent.PermissionEvent) sessions.EventType {
-	if event.Action == agent.PermissionActionPrompt {
-		return sessions.EventPermissionRequest
-	}
-	if event.Action == agent.PermissionActionAllow || event.Action == agent.PermissionActionDeny || event.Action == agent.PermissionActionCancel {
-		return sessions.EventPermissionDecision
-	}
-	return sessions.EventPermission
 }
 
 func execNotifyMode(options execOptions, resolved config.ResolvedConfig) string {

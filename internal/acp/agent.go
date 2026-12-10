@@ -694,25 +694,22 @@ func messageEvent(role, content string) sessions.AppendEventInput {
 
 func toolCallEvent(call agent.ToolCall) sessions.AppendEventInput {
 	return sessions.AppendEventInput{
-		Type: sessions.EventToolCall,
-		Payload: map[string]any{
-			"toolCallId": call.ID,
-			"name":       call.Name,
-			"arguments":  call.Arguments,
-		},
+		Type:    sessions.EventToolCall,
+		Payload: sessions.ToolCallPayload(call.ID, call.Name, call.Arguments),
 	}
 }
 
 func toolResultEvent(result agent.ToolResult) sessions.AppendEventInput {
 	return sessions.AppendEventInput{
 		Type: sessions.EventToolResult,
-		Payload: map[string]any{
-			"toolCallId":   result.ToolCallID,
-			"name":         result.Name,
-			"status":       result.Status,
-			"output":       result.Output,
-			"changedFiles": append([]string(nil), result.ChangedFiles...),
-		},
+		Payload: sessions.ToolResultPayload(sessions.ToolResultPayloadInput{
+			ToolCallID:                result.ToolCallID,
+			Name:                      result.Name,
+			Status:                    string(result.Status),
+			Output:                    result.Output,
+			ChangedFiles:              result.ChangedFiles,
+			AlwaysIncludeChangedFiles: true,
+		}),
 	}
 }
 

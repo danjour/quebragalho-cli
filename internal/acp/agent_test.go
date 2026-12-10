@@ -1997,7 +1997,11 @@ func TestACPCompletedTurnsFromTwoInstancesStayContiguous(t *testing.T) {
 			group[2].Type != sessions.EventToolResult || group[3].Type != sessions.EventMessage {
 			t.Fatalf("group at %d has types %s %s %s %s", start, group[0].Type, group[1].Type, group[2].Type, group[3].Type)
 		}
-		if payloadString(group[1].Payload, "toolCallId") != "call-"+who ||
+		callID := payloadString(group[1].Payload, "toolCallId")
+		if callID == "" {
+			callID = payloadString(group[1].Payload, "id")
+		}
+		if callID != "call-"+who ||
 			payloadString(group[2].Payload, "toolCallId") != "call-"+who ||
 			payloadString(group[3].Payload, "content") != "answer "+who {
 			t.Fatalf("another writer's records landed inside turn %s: %+v", who, group)

@@ -21,21 +21,7 @@ type usageEventPayload struct {
 }
 
 func EventUsagePayload(u qgruntime.Usage) map[string]any {
-	payload := map[string]any{
-		"promptTokens":     u.EffectiveInputTokens(),
-		"completionTokens": u.EffectiveOutputTokens(),
-		"totalTokens":      u.TotalTokens(),
-	}
-	if u.CachedInputTokens > 0 {
-		payload["cachedInputTokens"] = u.CachedInputTokens
-	}
-	if u.CacheWriteTokens > 0 {
-		payload["cacheWriteTokens"] = u.CacheWriteTokens
-	}
-	if u.ReasoningTokens > 0 {
-		payload["reasoningTokens"] = u.ReasoningTokens
-	}
-	return payload
+	return sessions.UsagePayload(u)
 }
 
 type DayBucket struct {
