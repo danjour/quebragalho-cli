@@ -210,26 +210,7 @@ func propertyToRuntimeMap(property tools.PropertySchema) map[string]any {
 }
 
 func ToolAdvertised(tool tools.Tool, permissionMode PermissionMode) bool {
-	if tool.Safety().Permission == tools.PermissionDeny {
-		return false
-	}
-	if permissionMode == PermissionModeSpecDraft || permissionMode == PermissionModePlan {
-		return tools.ToolAdvertisedForPermissionMode(tool, string(permissionMode))
-	}
-	if permissionMode == PermissionModeAuto {
-		return tool.Safety().Permission == tools.PermissionAllow || tool.Safety().AdvertiseInAuto
-	}
-	if permissionMode == PermissionModeMemberAuto {
-		if tool.Safety().Permission == tools.PermissionAllow || tool.Safety().AdvertiseInAuto {
-			return true
-		}
-		switch tool.Safety().SideEffect {
-		case tools.SideEffectWrite, tools.SideEffectShell:
-			return true
-		}
-		return false
-	}
-	return true
+	return tools.ToolAdvertisedForPermissionMode(tool, string(permissionMode))
 }
 
 func loadedToolsFromResult(meta map[string]string) []string {

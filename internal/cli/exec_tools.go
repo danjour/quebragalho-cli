@@ -95,8 +95,10 @@ func resolveExecPermissionMode(options execOptions) (agent.PermissionMode, error
 	}
 	var mode agent.PermissionMode
 	switch strings.ToLower(strings.TrimSpace(options.autonomy)) {
-	case "", "low", "medium":
+	case "", "low":
 		mode = agent.PermissionModeAuto
+	case "medium":
+		mode = agent.PermissionModeMemberAuto
 	case "member":
 		mode = agent.PermissionModeMemberAuto
 	case "high":

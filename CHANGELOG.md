@@ -14,6 +14,8 @@ o CLI. A versão mais nova está no topo.
 
 ### Correções
 
+- `qg setup qg --api-key-env NOME --verify` passa a usar a chave da variável indicada na verificação; uma chave inválida continua sendo recusada com o mesmo erro.
+- Com `--auto medium`, o `qg exec` passa a oferecer ao modelo as ferramentas de escrita e de shell dentro do projeto; a execução continua passando pelo isolamento e pelas permissões. O `tool_search` não anuncia mais como disponível uma ferramenta que a próxima rodada não poderia chamar.
 - No Windows sem o setup do isolamento, o aviso inicial explica agora quando comandos de shell ficam bloqueados ou pedem aprovação, e o motivo mostrado ao modelo aponta o `qg sandbox setup` que falta.
 - Com configuração vazia, `QG_API_KEY` no ambiente e `--model`, o `qg exec` não mostra mais o erro confuso de modelo que "pertence ao qg, não à openai"; agora orienta a configurar o provedor com `qg setup qg`.
 - Comandos sugeridos pelo qg não incluem mais valores vindos do provedor que o terminal poderia executar.

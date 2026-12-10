@@ -71,12 +71,22 @@ func (tool toolSearchTool) RunWithOptions(_ context.Context, args map[string]any
 	}
 
 	alreadyAvailable := tool.eagerToolsForQuery(query, options.EnabledTools, options.DisabledTools, options.PermissionMode)
+	var unavailable []string
+	if rest, ok := strings.CutPrefix(query, "select:"); ok {
+		unavailable = tool.unavailableExactTools(rest, options.EnabledTools, options.DisabledTools, options.PermissionMode)
+	}
 
 	if len(matches) == 0 {
+		output := ""
 		if len(alreadyAvailable) > 0 {
-			return okResult(alreadyAvailableMessage(alreadyAvailable))
+			output = alreadyAvailableMessage(alreadyAvailable)
+		} else {
+			output = tool.noMatchMessage(query, deferred)
 		}
-		return okResult(tool.noMatchMessage(query, deferred))
+		if len(unavailable) > 0 {
+			output = strings.Join(unavailable, "\n") + "\n\n" + output
+		}
+		return okResult(output)
 	}
 
 	names := make([]string, 0, len(matches))
@@ -86,6 +96,9 @@ func (tool toolSearchTool) RunWithOptions(_ context.Context, args map[string]any
 	output := renderLoadedTools(matches)
 	if len(alreadyAvailable) > 0 {
 		output += "\n\n" + alreadyAvailableMessage(alreadyAvailable)
+	}
+	if len(unavailable) > 0 {
+		output += "\n\n" + strings.Join(unavailable, "\n")
 	}
 	return Result{
 		Status: StatusOK,
@@ -174,6 +187,54 @@ func (tool toolSearchTool) eagerToolsForQuery(query string, enabled []string, di
 	return out
 }
 
+func (tool toolSearchTool) unavailableExactTools(list string, enabled []string, disabled []string, permissionMode string) []string {
+	if tool.registry == nil {
+		return nil
+	}
+	var unavailable []string
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(list, ",") {
+		name := strings.TrimSpace(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		candidate, ok := tool.registry.Get(name)
+		if !ok {
+			continue
+		}
+		reason := unavailableToolReason(candidate, enabled, disabled, permissionMode)
+		if reason == "" {
+			continue
+		}
+		unavailable = append(unavailable, name+" is "+reason+"; it cannot be loaded for the next request.")
+	}
+	return unavailable
+}
+
+func unavailableToolReason(candidate Tool, enabled []string, disabled []string, permissionMode string) string {
+	if !ModelVisible(candidate) {
+		return "not visible to the model"
+	}
+	if len(enabled) > 0 && !containsName(enabled, candidate.Name()) {
+		return "outside the enabled tool list"
+	}
+	if containsName(disabled, candidate.Name()) {
+		return "disabled by the tool list"
+	}
+	if candidate.Safety().Permission == PermissionDeny {
+		return "denied by policy"
+	}
+	if !toolAdvertisedForPermissionMode(candidate, permissionMode) {
+		mode := strings.TrimSpace(permissionMode)
+		if mode == "" {
+			mode = "the current"
+		}
+		return "unavailable in " + mode + " permission mode"
+	}
+	return ""
+}
+
 func alreadyAvailableMessage(names []string) string {
 	subject, verb := names[0], "is"
 	if len(names) > 1 {
@@ -197,7 +258,8 @@ const (
 )
 
 func ToolAdvertisedForPermissionMode(tool Tool, permissionMode string) bool {
-	if tool.Safety().Permission == PermissionDeny {
+	safety := tool.Safety()
+	if safety.Permission == PermissionDeny {
 		return false
 	}
 	switch permissionMode {
@@ -205,10 +267,8 @@ func ToolAdvertisedForPermissionMode(tool Tool, permissionMode string) bool {
 		if tool.Name() == "lsp_navigate" {
 			return false
 		}
-		safety := tool.Safety()
 		return safety.SideEffect == SideEffectRead && safety.Permission == PermissionAllow
 	case SpecDraftMode:
-		safety := tool.Safety()
 		switch tool.Name() {
 		case "update_plan":
 			return false
@@ -218,6 +278,13 @@ func ToolAdvertisedForPermissionMode(tool Tool, permissionMode string) bool {
 			return safety.SideEffect == SideEffectWrite && safety.Permission == PermissionAllow
 		}
 		return safety.SideEffect == SideEffectRead && safety.Permission == PermissionAllow
+	case "auto":
+		return safety.Permission == PermissionAllow || safety.AdvertiseInAuto
+	case "member-auto":
+		if safety.Permission == PermissionAllow || safety.AdvertiseInAuto {
+			return true
+		}
+		return safety.SideEffect == SideEffectWrite || safety.SideEffect == SideEffectShell
 	default:
 		return true
 	}

@@ -497,7 +497,7 @@ func TestResolveExecPermissionModeMember(t *testing.T) {
 	}{
 		{"", agent.PermissionModeAuto},
 		{"low", agent.PermissionModeAuto},
-		{"medium", agent.PermissionModeAuto},
+		{"medium", agent.PermissionModeMemberAuto},
 		{"member", agent.PermissionModeMemberAuto},
 		{"high", agent.PermissionModeUnsafe},
 	}
