@@ -33,12 +33,19 @@ A opção local `auto` omite `reasoning_effort` na requisição. O booleano `cap
 
 ## Statusline customizável
 
-Sem config, a statusline é a embutida (modo, effort, contexto, branch, pasta).
+Sem config, a statusline é a embutida. Em ids de campo, o layout padrão usa
+`mode`, `effort`, `voice`, `background`, `goal`, `loop`, `branch` e `cwd` à
+esquerda e `context` e `cache` à direita; os campos condicionais aparecem só
+quando existem e cabem, e `update` aparece como aviso de atualização.
 Com `statusline` na config, o usuário escolhe os campos, a ordem e o lado (até
 3 linhas), e pode apontar um comando externo cuja saída vira linhas do rodapé.
 `/statusline` mostra o estado, `/statusline <pedido>` pede ao modelo para
-montar uma nova (sempre com prévia: Enter aplica, Esc cancela),
-`/statusline reset` volta ao padrão.
+montar uma nova (sempre com prévia: Enter aplica, Esc cancela). Pedidos para
+adicionar, tirar ou trocar campos partem do layout atual. Para voltar ao
+padrão, use `/statusline reset` (também `padrão`, `padrao` ou `default`) ou
+peça em texto, por exemplo `/statusline volte ao padrão`; a prévia mostra o
+layout original antes de aplicar. Depois de aplicar uma statusline nova, a
+mensagem de confirmação lembra como reverter.
 
 ```json
 {
@@ -53,8 +60,8 @@ montar uma nova (sempre com prévia: Enter aplica, Esc cancela),
 ```
 
 Campos (ids estáveis, em inglês): `mode`, `effort`, `voice`,
-`background`, `goal`, `context`, `branch`, `update`, `cwd`, `cache` (taxa de
-acerto do prompt-cache da sessão: `cache —` antes da 1ª chamada), `model`,
+`background`, `goal`, `loop`, `context`, `branch`, `update`, `cwd`, `cache`
+(taxa de acerto do prompt-cache da sessão: `cache —` antes da 1ª chamada), `model`,
 `speed`, `cost` (total da
 sessão em R$, só chamadas precificadas em BRL), `time` (duração da sessão).
 Ids desconhecidos são ignorados com aviso.

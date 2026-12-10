@@ -423,7 +423,7 @@ var commandDefinitions = []commandDefinition{
 		name:        "/statusline",
 		usage:       "/statusline [texto|reset]",
 		group:       commandGroupSession,
-		description: "Mostra, monta com o modelo ou reseta a statusline.",
+		description: "Mostra, monta com o modelo ou volta ao padrão.",
 		kind:        commandStatusline,
 	},
 	{
