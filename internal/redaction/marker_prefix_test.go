@@ -68,14 +68,14 @@ func TestRedactStringMarkerPrefixCoverage(t *testing.T) {
 		},
 		{
 			name:   "query amp key without question mark",
-			input:  "cb x=1&api+key=s3cr3t end",
-			secret: "s3cr3t",
+			input:  "cb x=1&api+key=abcdef1234567890abcdef end",
+			secret: "abcdef1234567890abcdef",
 			keep:   "x=1",
 		},
 		{
 			name:   "query plus key",
-			input:  "cb ?api+key=s3cr3t end",
-			secret: "s3cr3t",
+			input:  "cb ?api+key=abcdef1234567890abcdef end",
+			secret: "abcdef1234567890abcdef",
 			keep:   "?api+key=",
 		},
 		{

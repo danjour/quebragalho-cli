@@ -68,7 +68,7 @@ var sensitiveKeys = map[string]struct{}{
 	"qg_api_key":            {},
 }
 
-var openaiKeyPattern = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`)
+var openaiKeyPattern = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`)
 
 type textSecret struct {
 	markers []string
@@ -88,12 +88,14 @@ var textSecretPatterns = []textSecret{
 }
 
 var (
-	privateKeyPattern = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
-	jsonStringPattern = regexp.MustCompile(`("([^"\\]*(?:\\.[^"\\]*)*)"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"`)
-	assignPattern     = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_.-]*)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s&]+))`)
-	headerPattern     = regexp.MustCompile(`(?i)\b(authorization|proxy-authorization)\s*:\s*(?:(bearer|basic|token|apikey|api-key|digest|negotiate|oauth|aws4-hmac-sha256)\s+)?([^\r\n]+)`)
-	secretHeader      = regexp.MustCompile(`(?i)\b(x-api-key|api-key|cookie|set-cookie)\s*:\s*([^\r\n]+)`)
-	queryPattern      = regexp.MustCompile(`([?&])([^=&#\s]+)=([^&#\s]+)`)
+	privateKeyPattern       = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
+	jsonStringPattern       = regexp.MustCompile(`("([^"\\]*(?:\\.[^"\\]*)*)"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"`)
+	assignPattern           = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_.-]*)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s&]+))`)
+	headerPattern           = regexp.MustCompile(`(?i)\b(authorization|proxy-authorization)\s*:\s*(?:(bearer|basic|token|apikey|api-key|digest|negotiate|oauth|aws4-hmac-sha256)\s+)?([^\r\n]+)`)
+	secretHeader            = regexp.MustCompile(`(?i)\b(x-api-key|api-key|cookie|set-cookie)\s*:\s*([^\r\n]+)`)
+	apiKeyAssignmentPattern = regexp.MustCompile(`(?i)(api[_-]?key)(["']?\s*[:=]\s*|\s+)(["']?)([^\s"',)]+)`)
+	bareBearerPattern       = regexp.MustCompile(`(?i)\b(bearer)(\s+)(["']?)([A-Za-z0-9._~+/=-]+)`)
+	queryPattern            = regexp.MustCompile(`([?&])([^=&#\s]+)=([^&#\s]+)`)
 )
 
 func IsSensitiveKey(key string, options Options) bool {
@@ -112,6 +114,13 @@ func IsSensitiveKey(key string, options Options) bool {
 	return keyLooksSensitive(normalized)
 }
 
+func isSensitiveValueKey(key string, options Options) bool {
+	if IsSensitiveKey(key, options) {
+		return true
+	}
+	return normalizeKey(key) == "pwd"
+}
+
 var secretKeySegments = map[string]struct{}{
 	"password":    {},
 	"passwd":      {},
@@ -122,13 +131,53 @@ var secretKeySegments = map[string]struct{}{
 	"apikey":      {},
 }
 
+var compactSensitiveSuffixes = []string{
+	"apikey",
+	"clientsecret",
+	"accesstoken",
+	"refreshtoken",
+	"idtoken",
+	"privatekey",
+}
+
+func compactSuffixAtSegmentBoundary(normalized, compact, suffix string) bool {
+	if !strings.HasSuffix(compact, suffix) {
+		return false
+	}
+	start := len(compact) - len(suffix)
+	if start == 0 {
+		return true
+	}
+	compactIndex := 0
+	for index := 0; index < len(normalized); index++ {
+		if normalized[index] != '_' {
+			compactIndex++
+			continue
+		}
+		if compactIndex == start {
+			return true
+		}
+	}
+	return false
+}
+
 func keyLooksSensitive(normalized string) bool {
+	compact := strings.ReplaceAll(normalized, "_", "")
+	for _, suffix := range compactSensitiveSuffixes {
+		if compactSuffixAtSegmentBoundary(normalized, compact, suffix) {
+			return true
+		}
+	}
 	segments := strings.Split(normalized, "_")
 	for i, seg := range segments {
 		if _, ok := secretKeySegments[seg]; ok {
 			return true
 		}
 		if seg == "token" && i > 0 && i == len(segments)-1 {
+			switch segments[i-1] {
+			case "valid", "invalid", "paid":
+				continue
+			}
 			return true
 		}
 		if seg == "key" && i > 0 {
@@ -159,10 +208,27 @@ func RedactString(value string, options Options) string {
 	if strings.Contains(redacted, "-----BEGIN") {
 		redacted = privateKeyPattern.ReplaceAllString(redacted, replacement)
 	}
+	redacted = headerPattern.ReplaceAllStringFunc(redacted, func(match string) string {
+		groups := headerPattern.FindStringSubmatch(match)
+		if len(groups) < 4 || !looksLikeAssignedSecretLiteral(strings.TrimSpace(groups[3])) {
+			return match
+		}
+		if groups[2] != "" {
+			return groups[1] + ": " + groups[2] + " " + replacement
+		}
+		return groups[1] + ": " + replacement
+	})
+	redacted = secretHeader.ReplaceAllStringFunc(redacted, func(match string) string {
+		groups := secretHeader.FindStringSubmatch(match)
+		if len(groups) < 3 || !looksLikeAssignedSecretLiteral(strings.TrimSpace(groups[2])) {
+			return match
+		}
+		return groups[1] + ": " + replacement
+	})
 	if strings.Contains(redacted, `"`) {
 		redacted = jsonStringPattern.ReplaceAllStringFunc(redacted, func(match string) string {
 			parts := jsonStringPattern.FindStringSubmatch(match)
-			if len(parts) < 3 || !IsSensitiveKey(parts[2], options) {
+			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], true, options) {
 				return match
 			}
 			return parts[1] + `"` + replacement + `"`
@@ -171,7 +237,11 @@ func RedactString(value string, options Options) string {
 	if strings.Contains(redacted, "=") {
 		redacted = assignPattern.ReplaceAllStringFunc(redacted, func(match string) string {
 			parts := assignPattern.FindStringSubmatch(match)
-			if len(parts) < 6 || !IsSensitiveKey(parts[1], options) {
+			if len(parts) < 6 {
+				return match
+			}
+			value, quoted := assignedPatternValue(parts)
+			if !shouldRedactTextValueForKey(parts[1], value, quoted, options) {
 				return match
 			}
 			if parts[3] != "" {
@@ -183,19 +253,25 @@ func RedactString(value string, options Options) string {
 			return parts[1] + parts[2] + replacement
 		})
 	}
-	redacted = headerPattern.ReplaceAllStringFunc(redacted, func(match string) string {
-		groups := headerPattern.FindStringSubmatch(match)
-		if groups[2] != "" {
-			return groups[1] + ": " + groups[2] + " " + replacement
+	redacted = apiKeyAssignmentPattern.ReplaceAllStringFunc(redacted, func(match string) string {
+		parts := apiKeyAssignmentPattern.FindStringSubmatch(match)
+		if len(parts) < 5 || !looksLikeTokenLiteral(parts[4], parts[3] != "") {
+			return match
 		}
-		return groups[1] + ": " + replacement
+		return parts[1] + parts[2] + parts[3] + replacement
 	})
-	redacted = secretHeader.ReplaceAllString(redacted, "$1: "+replacement)
+	redacted = bareBearerPattern.ReplaceAllStringFunc(redacted, func(match string) string {
+		parts := bareBearerPattern.FindStringSubmatch(match)
+		if len(parts) < 5 || !looksLikeTokenLiteral(parts[4], parts[3] != "") {
+			return match
+		}
+		return parts[1] + parts[2] + parts[3] + replacement
+	})
 	redacted = redactURLPasswords(redacted, replacement)
 	if strings.Contains(redacted, "=") {
 		redacted = queryPattern.ReplaceAllStringFunc(redacted, func(match string) string {
 			parts := queryPattern.FindStringSubmatch(match)
-			if len(parts) < 4 || !IsSensitiveKey(parts[2], options) {
+			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], false, options) {
 				return match
 			}
 			return parts[1] + parts[2] + "=" + replacement
@@ -203,8 +279,7 @@ func RedactString(value string, options Options) string {
 	}
 	if strings.Contains(redacted, "sk-") {
 		redacted = openaiKeyPattern.ReplaceAllStringFunc(redacted, func(match string) string {
-			if !knownOpenAIKeyPrefix(match) && !secretMatchHasDigit(match) &&
-				strings.Contains(strings.TrimPrefix(match, "sk-"), "-") {
+			if !knownOpenAIKeyPrefix(match) && !secretMatchHasDigit(match) {
 				return match
 			}
 			return replacement
@@ -237,6 +312,96 @@ func knownOpenAIKeyPrefix(match string) bool {
 func secretMatchHasDigit(s string) bool {
 	for _, r := range s {
 		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+var identifierChainPattern = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$`)
+
+func assignedPatternValue(parts []string) (string, bool) {
+	if parts[3] != "" {
+		return parts[3], true
+	}
+	if parts[4] != "" {
+		return parts[4], true
+	}
+	return parts[5], false
+}
+
+func shouldRedactTextValueForKey(key, value string, quoted bool, options Options) bool {
+	if !IsSensitiveKey(key, options) || !looksLikeAssignedSecretLiteral(value) {
+		return false
+	}
+	if isAPIKeyName(normalizeKey(key)) {
+		return looksLikeTokenLiteral(value, quoted)
+	}
+	return true
+}
+
+func isAPIKeyName(normalized string) bool {
+	return normalized == "apikey" || normalized == "api_key" ||
+		strings.HasSuffix(normalized, "_apikey") || strings.HasSuffix(normalized, "_api_key")
+}
+
+func looksLikeAssignedSecretLiteral(value string) bool {
+	return value != "" && !looksLikePlaceholderValue(value) && !looksLikeCodeExpression(value)
+}
+
+func looksLikeTokenLiteral(value string, quoted bool) bool {
+	if value == "" || looksLikePlaceholderValue(value) || looksLikeCodeExpression(value) {
+		return false
+	}
+	if !secretMatchHasLetter(value) {
+		return false
+	}
+	if quoted {
+		if len(value) < 16 || !tokenChars(value, true) {
+			return false
+		}
+		return secretMatchHasDigit(value) || strings.ContainsAny(value, "-_")
+	}
+	return len(value) >= 20 && tokenChars(value, false) && secretMatchHasDigit(value)
+}
+
+func secretMatchHasLetter(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenChars(value string, quoted bool) bool {
+	for _, r := range value {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
+			continue
+		}
+		if quoted && (r == '.' || r == '+' || r == '/' || r == '=' || r == '~') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func looksLikeCodeExpression(value string) bool {
+	if strings.ContainsAny(value, "(){}[]$") {
+		return true
+	}
+	return identifierChainPattern.MatchString(value)
+}
+
+func looksLikePlaceholderValue(value string) bool {
+	lower := strings.ToLower(strings.Trim(value, "\"'"))
+	fields := strings.FieldsFunc(lower, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for _, field := range fields {
+		switch field {
+		case "your", "placeholder", "example", "sample", "dummy", "replace", "changeme", "change", "insert", "todo":
 			return true
 		}
 	}
@@ -332,7 +497,7 @@ func redactReflect(value reflect.Value, context redactionContext, depth int) any
 		iter := value.MapRange()
 		for iter.Next() {
 			key := fmt.Sprint(redactReflect(iter.Key(), context, depth+1))
-			if IsSensitiveKey(key, context.options) {
+			if isSensitiveValueKey(key, context.options) {
 				out[key] = context.replacement
 				continue
 			}
@@ -366,7 +531,7 @@ func redactReflect(value reflect.Value, context redactionContext, depth int) any
 					continue
 				}
 			}
-			if IsSensitiveKey(name, context.options) {
+			if isSensitiveValueKey(name, context.options) {
 				out[name] = context.replacement
 				continue
 			}
@@ -405,7 +570,7 @@ func exportedFields(value reflect.Value, options Options) map[string]any {
 			continue
 		}
 		name := field.Name
-		if IsSensitiveKey(name, options) {
+		if isSensitiveValueKey(name, options) {
 			fields[name] = context.replacement
 		} else {
 			fields[name] = redactReflect(value.Field(index), context, 1)

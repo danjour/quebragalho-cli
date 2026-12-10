@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
 func floatPointer(value float64) *float64 {
@@ -21,7 +23,7 @@ func TestRedactStringDoesNotOverMatchProse(t *testing.T) {
 		"the api_key: foo setting is documented here",
 		"the user's apiKey value spans two lines",
 	} {
-		if got := redactString(clean); got != clean {
+		if got := redaction.RedactString(clean, redaction.Options{}); got != clean {
 			t.Fatalf("redactString(%q) = %q, want unchanged", clean, got)
 		}
 	}
@@ -32,10 +34,10 @@ func TestRedactStringDoesNotOverMatchProse(t *testing.T) {
 		"api_key=abcdefghijklmnop1234567890",
 		`apiKey: "sk-svcacct-zyxwvutsrq012345"`,
 	} {
-		if got := redactString(secret); strings.Contains(got, "abcdef") && !strings.Contains(got, "[REDACTED]") {
+		if got := redaction.RedactString(secret, redaction.Options{}); strings.Contains(got, "abcdef") && !strings.Contains(got, "[REDACTED]") {
 			t.Fatalf("redactString(%q) = %q, expected redaction", secret, got)
 		}
-		if !strings.Contains(redactString(secret), "[REDACTED]") {
+		if !strings.Contains(redaction.RedactString(secret, redaction.Options{}), "[REDACTED]") {
 			t.Fatalf("redactString(%q) did not redact", secret)
 		}
 	}
@@ -78,6 +80,8 @@ func TestFormatEventRedactsSecretsAndSerializesOneLine(t *testing.T) {
 func TestFormatEventRedactsSensitiveObjectKeys(t *testing.T) {
 	apiKey := "plain-api-key-value"
 	accessToken := "plain-access-token-value"
+	compactSecret := "plain-compact-secret-value"
+	pwdSecret := "plain-pwd-secret-value"
 
 	line, err := FormatEvent(Event{
 		SchemaVersion: SchemaVersion,
@@ -89,6 +93,8 @@ func TestFormatEventRedactsSensitiveObjectKeys(t *testing.T) {
 			"api_key": apiKey,
 			"nested": map[string]any{
 				"accessToken":  accessToken,
+				"accesstoken":  compactSecret,
+				"pwd":          pwdSecret,
 				"promptTokens": 12,
 			},
 		},
@@ -97,7 +103,7 @@ func TestFormatEventRedactsSensitiveObjectKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FormatEvent returned error: %v", err)
 	}
-	if strings.Contains(line, apiKey) || strings.Contains(line, accessToken) {
+	if strings.Contains(line, apiKey) || strings.Contains(line, accessToken) || strings.Contains(line, compactSecret) || strings.Contains(line, pwdSecret) {
 		t.Fatalf("expected sensitive object values to be redacted, got %q", line)
 	}
 
@@ -112,6 +118,12 @@ func TestFormatEventRedactsSensitiveObjectKeys(t *testing.T) {
 	nested := args["nested"].(map[string]any)
 	if nested["accessToken"] != "[REDACTED]" {
 		t.Fatalf("expected accessToken to be redacted, got %#v", nested["accessToken"])
+	}
+	if nested["accesstoken"] != "[REDACTED]" {
+		t.Fatalf("expected accesstoken to be redacted, got %#v", nested["accesstoken"])
+	}
+	if nested["pwd"] != "[REDACTED]" {
+		t.Fatalf("expected pwd to be redacted, got %#v", nested["pwd"])
 	}
 	if nested["promptTokens"] != float64(12) {
 		t.Fatalf("expected non-sensitive token counter to remain numeric, got %#v", nested["promptTokens"])
@@ -457,5 +469,24 @@ func TestEventRoundTripsCheckpointInfo(t *testing.T) {
 	bare, _ := json.Marshal(Event{SchemaVersion: SchemaVersion, Type: EventText})
 	if strings.Contains(string(bare), "checkpoint") {
 		t.Errorf("checkpoint should be omitted on bare event: %s", bare)
+	}
+}
+
+func TestFormatEventUsesCentralSecretShapes(t *testing.T) {
+	secret := "ghp_1234567890abcdefghijklmnopqrstuvwxyz"
+	line, err := FormatEvent(Event{
+		SchemaVersion: SchemaVersion,
+		Type:          EventError,
+		RunID:         "run_test",
+		Message:       "provider leaked " + secret,
+	})
+	if err != nil {
+		t.Fatalf("FormatEvent returned error: %v", err)
+	}
+	if strings.Contains(line, secret) {
+		t.Fatalf("expected central secret shape to be redacted, got %q", line)
+	}
+	if !strings.Contains(line, "[REDACTED]") {
+		t.Fatalf("expected redaction marker, got %q", line)
 	}
 }

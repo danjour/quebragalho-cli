@@ -3,6 +3,8 @@ package streamjson
 import (
 	"strings"
 	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
 func TestAuditRedactStringOpenAIParity(t *testing.T) {
@@ -11,7 +13,7 @@ func TestAuditRedactStringOpenAIParity(t *testing.T) {
 		"sk-learn-machine-learning-model",
 		"mask-abcdef1234567890xyz",
 	} {
-		if got := redactString(clean); got != clean {
+		if got := redaction.RedactString(clean, redaction.Options{}); got != clean {
 			t.Errorf("redactString(%q) = %q, want unchanged", clean, got)
 		}
 	}
@@ -25,7 +27,7 @@ func TestAuditRedactStringOpenAIParity(t *testing.T) {
 		"sk-abcdefghijklmnopqrstuvwxyz012345",
 		"leaked sk-svcacct-abcdefghijklmnopqrstuvwx today",
 	} {
-		if got := redactString(secret); !strings.Contains(got, "[REDACTED]") {
+		if got := redaction.RedactString(secret, redaction.Options{}); !strings.Contains(got, "[REDACTED]") {
 			t.Errorf("redactString(%q) = %q, want redaction", secret, got)
 		}
 	}
