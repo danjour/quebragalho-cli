@@ -1,0 +1,9 @@
+callback snapshot 1 len=2 hash=729cf1ca3943ac68fc4dcefc84ae03c91b0d8ca63c706e2d3e6d0edcc013b177 loaded=[]
+provider main request 1 request_hash=e71ab4f5b2b2e1562e8f84ad80f433c1de760c4891bfe386ce6fb4af188a31dd messages_hash=729cf1ca3943ac68fc4dcefc84ae03c91b0d8ca63c706e2d3e6d0edcc013b177 effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"count the lines"]
+callback text "Let me read the file:"
+callback snapshot 2 len=3 hash=24be8268f428e9123749180d42fd7c12a40477e579d0b162d6a7a4dabc210197 loaded=[]
+provider main request 2 request_hash=2a3e35b5e056c2232fb1128d3e5de015d5adb30e470fd86b38905bf4babe32f0 messages_hash=0bebd9f3755b0e5604aeacbcaa7ae30418acf22f8f3cc97eebdb80da492ec1ab effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"count the lines";assistant:"Let me read the file:";user:"You stopped without calling a tool, but the task is not finished (your message e"...<148 bytes elided>..."date_plan, then give your final summary."]
+callback text "Done. The file has 42 lines."
+callback snapshot 3 len=5 hash=eb34c4bf25143bd18399adb78df45a74ea0fcbfde877803975230d24418878f4 loaded=[]
+callback snapshot 4 len=5 hash=eb34c4bf25143bd18399adb78df45a74ea0fcbfde877803975230d24418878f4 loaded=[]
+run final="Done. The file has 42 lines." turns=2 messages_len=5 messages_hash=eb34c4bf25143bd18399adb78df45a74ea0fcbfde877803975230d24418878f4 incomplete=false incomplete_reason=""

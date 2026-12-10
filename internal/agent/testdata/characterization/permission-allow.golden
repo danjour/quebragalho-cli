@@ -1,0 +1,16 @@
+callback snapshot 1 len=2 hash=6835a21537376a785a03118318f123f9714481ebec728a3c7f5a3cf70063f264 loaded=[]
+provider main request 1 request_hash=6b973101823e0cb9a942905cd0ff54a16d2a1a033bae757a1a931261fedadf31 messages_hash=6835a21537376a785a03118318f123f9714481ebec728a3c7f5a3cf70063f264 effort="medium" cache="char-session" tools=[char_prompt] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"permit"]
+callback tool-call-start id=perm1 name=char_prompt
+callback tool-call-delta id=perm1 fragment="{}"
+callback snapshot 2 len=3 hash=13cb80b2674cedd0f6538ffaa98fae4295881ebfd06ad97e95f84342c3435cb4 loaded=[]
+callback tool-call id=perm1 name=char_prompt args="{}"
+callback permission-request id=perm1 name=char_prompt action=prompt permission=prompt mode=auto autonomy= side_effect=write reason="test approval required" scope="" risk=medium categories=[write] args_nil=true args={} grant_matched=false block=false grant=false command_prefix=[] decisions=[allow,deny] prefix_escalates=false sandbox_escalation=false judge_note=""
+callback permission id=perm1 name=char_prompt action=allow decision=allow granted=true permission=prompt mode=auto autonomy= side_effect=write reason="test approval required" scope="" decision_reason="decision from test" risk=medium categories=[write] grant_matched=false block=false grant=false command_prefix=[] judge_model= judge_probability=0 judge_note=""
+callback tool-result id=perm1 name=char_prompt status=ok denial= output="prompt tool ran"
+callback snapshot 3 len=4 hash=b98fd238494ea0312b4abfa72b817b3d0a7f20005129516f772842f7531568ef loaded=[]
+provider main request 2 request_hash=eb5d653c3af2e80b903bd5b1a1a720430ea9ca5c77fe4f38099460574051af95 messages_hash=b98fd238494ea0312b4abfa72b817b3d0a7f20005129516f772842f7531568ef effort="medium" cache="char-session" tools=[char_prompt] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"permit";assistant:"" calls=[perm1/char_prompt/"{}"];tool:"prompt tool ran" tool_call_id=perm1]
+callback text "after permission"
+callback snapshot 4 len=5 hash=f5b77fffcfeb02e9c81333259f7eb573bfb0f2ce75ab3ea3cdb0d57e9f064407 loaded=[]
+callback snapshot 5 len=5 hash=f5b77fffcfeb02e9c81333259f7eb573bfb0f2ce75ab3ea3cdb0d57e9f064407 loaded=[]
+run tool-runs=1
+run final="after permission" turns=2 messages_len=5 messages_hash=f5b77fffcfeb02e9c81333259f7eb573bfb0f2ce75ab3ea3cdb0d57e9f064407 incomplete=false incomplete_reason=""

@@ -1,0 +1,14 @@
+callback snapshot 1 len=2 hash=9d14f5aefe71523f3ef3e9ea9f6672284c7264bc28350fc69243bd7e020068bd loaded=[]
+provider first request 1 request_hash=d964611267f38faee18dee3ffb60476c9df515ce63430958a4d4590db56ca330 messages_hash=9d14f5aefe71523f3ef3e9ea9f6672284c7264bc28350fc69243bd7e020068bd effort="medium" cache="char-session" tools=[escalate] messages=[system:"sys\n\n<session>\nActive model: char-small\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"go"]
+callback tool-call-start id=e1 name=escalate
+callback tool-call-delta id=e1 fragment="{}"
+callback snapshot 2 len=3 hash=e1eb2f52ac08483851bc82971e4d478ff82b3297c8e2e4beb46f14de8c8423dd loaded=[]
+callback tool-call id=e1 name=escalate args="{}"
+callback tool-result id=e1 name=escalate status=ok denial= output="escalating"
+callback model-switch model=char-large
+callback snapshot 3 len=4 hash=6516b97fe5fee419962ebbe9eab846e777e4f0c7340a844ee4aa992be07e9d05 loaded=[]
+provider second request 1 request_hash=c829fed9a4c4cf02ddcb03a2e174f22fbb49dd87efc69ed2fab60533e2a011ab messages_hash=6516b97fe5fee419962ebbe9eab846e777e4f0c7340a844ee4aa992be07e9d05 effort="medium" cache="char-session" tools=[escalate] messages=[system:"sys\n\n<session>\nActive model: char-small\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"go";assistant:"" calls=[e1/escalate/"{}"];tool:"escalating" tool_call_id=e1]
+callback text "answered on large"
+callback snapshot 4 len=5 hash=5bac3370840fbce150d5cac5f9d4e2fd09662372013b70fcfa998df0181c15ff loaded=[]
+callback snapshot 5 len=5 hash=5bac3370840fbce150d5cac5f9d4e2fd09662372013b70fcfa998df0181c15ff loaded=[]
+run final="answered on large" turns=2 messages_len=5 messages_hash=5bac3370840fbce150d5cac5f9d4e2fd09662372013b70fcfa998df0181c15ff incomplete=false incomplete_reason=""

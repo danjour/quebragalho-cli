@@ -1,0 +1,9 @@
+callback snapshot 1 len=2 hash=e04dc6b5137a822c5e92f900e6def854d0cb40abd8132a8d945ab9efe6e3c18d loaded=[]
+provider main request 1 request_hash=e8a8d151e168cf7fb54d68ee4618637939cc54e9d2b3e17a4ad065eb23fdc0c9 messages_hash=e04dc6b5137a822c5e92f900e6def854d0cb40abd8132a8d945ab9efe6e3c18d effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"build it"]
+callback text "Let me write the files."
+callback snapshot 2 len=3 hash=46a817a3547a263ada56347122978afa822d111bb3cebf98cf9e64eb3ce31b9b loaded=[]
+provider main request 2 request_hash=31b8ef8b041930430cd185aaaae592a0bca52b4dab0bf78f0681a0b848c14541 messages_hash=515bb920fc2a15bbd1679657f451f94f5e97ee1eaf2e5363878b86cd9292ce4f effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"build it";assistant:"Let me write the files.";user:"Your previous tool call was malformed (it was missing a tool name) and was not e"...<67 bytes elided>..."uments, or reply with your final answer."]
+callback text "All done."
+callback snapshot 3 len=5 hash=88bd57873001bb3e931e59802591023dbe69c71afc62eac9376ecc9a5952bb62 loaded=[]
+callback snapshot 4 len=5 hash=88bd57873001bb3e931e59802591023dbe69c71afc62eac9376ecc9a5952bb62 loaded=[]
+run final="All done." turns=2 messages_len=5 messages_hash=88bd57873001bb3e931e59802591023dbe69c71afc62eac9376ecc9a5952bb62 incomplete=false incomplete_reason=""
