@@ -57,7 +57,7 @@ func UseCommand(name string) string {
 	if name = strings.TrimSpace(name); name != "" {
 		parts = append(parts, name)
 	}
-	return joinCommand(parts)
+	return JoinCommand(parts...)
 }
 
 func CheckCommand(name string, connectivity bool) string {
@@ -68,12 +68,12 @@ func CheckCommand(name string, connectivity bool) string {
 	if connectivity {
 		parts = append(parts, "--connectivity")
 	}
-	return joinCommand(parts)
+	return JoinCommand(parts...)
 }
 
 func MissingCredentialAction(profile config.ProviderProfile) (Action, bool) {
 	advice := credentialAdviceForProfile(profile)
-	if !advice.requiresAuth || providerProfileHasCredential(profile) {
+	if !advice.requiresAuth || profile.HasConfiguredCredential() {
 		return Action{}, false
 	}
 
@@ -152,10 +152,6 @@ func effectiveProviderKind(profile config.ProviderProfile) config.ProviderKind {
 	return ""
 }
 
-func providerProfileHasCredential(profile config.ProviderProfile) bool {
-	return strings.TrimSpace(profile.APIKey) != "" || strings.TrimSpace(profile.AuthHeaderValue) != ""
-}
-
 func firstAuthEnvVar(descriptor providercatalog.Descriptor) string {
 	for _, env := range descriptor.AuthEnvVars {
 		if env = strings.TrimSpace(env); env != "" {
@@ -166,14 +162,18 @@ func firstAuthEnvVar(descriptor providercatalog.Descriptor) string {
 }
 
 func joinSetupCommand(parts []string) string {
+	return joinCommand(parts, setupCommandArg)
+}
+
+func joinCommand(parts []string, quote func(string) string) string {
 	quoted := make([]string, 0, len(parts))
 	for _, part := range parts {
 		if part = strings.TrimSpace(part); part == "" {
 			continue
 		}
-		arg := setupCommandArg(part)
+		arg := quote(part)
 		if value, inlineModel := strings.CutPrefix(part, "--model="); inlineModel {
-			arg = setupCommandArg(value)
+			arg = quote(value)
 			if arg != "" {
 				arg = "--model=" + arg
 			}
@@ -187,6 +187,13 @@ func joinSetupCommand(parts []string) string {
 }
 
 func setupCommandArg(value string) string {
+	if !portableSetupCommandArg(value) {
+		return ""
+	}
+	return QuoteCommandArg(value)
+}
+
+func portableSetupCommandArg(value string) bool {
 	for i, r := range value {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			continue
@@ -199,25 +206,16 @@ func setupCommandArg(value string) string {
 				continue
 			}
 		}
-		return ""
+		return false
 	}
-	if value == "" || strings.Contains(value, " ") {
-		return `"` + value + `"`
-	}
-	return value
+	return true
 }
 
-func joinCommand(parts []string) string {
-	quoted := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			quoted = append(quoted, commandArg(part))
-		}
-	}
-	return strings.Join(quoted, " ")
+func JoinCommand(parts ...string) string {
+	return joinCommand(parts, QuoteCommandArg)
 }
 
-func commandArg(value string) string {
+func QuoteCommandArg(value string) string {
 	if value == "" {
 		return strconv.Quote(value)
 	}

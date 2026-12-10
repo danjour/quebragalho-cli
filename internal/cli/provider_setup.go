@@ -188,7 +188,7 @@ func providerCheckNextActions(profile config.ProviderProfile, connectivity bool,
 	}
 	switch health.Status {
 	case providerhealth.StatusFail:
-		if _, missing := profile.MissingCredentialEnv(); missing && !providerProfileHasCredential(profile) {
+		if _, missing := profile.MissingCredentialEnv(); missing && !profile.HasConfiguredCredential() {
 			return []string{fmt.Sprintf("set %s in your environment or run `qg login`, then rerun qg providers check %s --connectivity", providercatalog.KeyEnvHint, name)}
 		}
 		return []string{fmt.Sprintf("verify the API key, base URL, and model, then rerun qg providers check %s --connectivity", name)}
@@ -214,7 +214,7 @@ func providerCheckNextActionsHuman(profile config.ProviderProfile, connectivity 
 	}
 	switch health.Status {
 	case providerhealth.StatusFail:
-		if _, missing := profile.MissingCredentialEnv(); missing && !providerProfileHasCredential(profile) {
+		if _, missing := profile.MissingCredentialEnv(); missing && !profile.HasConfiguredCredential() {
 			return []string{fmt.Sprintf("defina %s no seu ambiente ou rode `qg login`, depois rode de novo qg providers check %s --connectivity", humanKeyEnvHint(), name)}
 		}
 		return []string{fmt.Sprintf("confira a chave de API, a URL base e o modelo, depois rode de novo qg providers check %s --connectivity", name)}
@@ -230,7 +230,7 @@ func providerCheckNextActionsHuman(profile config.ProviderProfile, connectivity 
 }
 
 func providerCheckMissingKeyNextAction(profile config.ProviderProfile) string {
-	if providerProfileHasCredential(profile) {
+	if profile.HasConfiguredCredential() {
 		return ""
 	}
 	apiKeyEnv := providerCheckAPIKeyEnv(profile)
@@ -276,133 +276,42 @@ func providerCheckName(profile config.ProviderProfile) string {
 }
 
 func parseProviderAddArgs(args []string) (providerAddOptions, bool, error) {
-	options := providerAddOptions{}
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		switch {
-		case arg == "-h" || arg == "--help" || arg == "help":
-			return options, true, nil
-		case arg == "--json":
-			options.json = true
-		case arg == "--set-active":
-			options.setActive = true
-		case arg == "--name":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.name = value
-			index = next
-		case strings.HasPrefix(arg, "--name="):
-			value, err := requiredInlineFlagValue(arg, "--name")
-			if err != nil {
-				return options, false, err
-			}
-			options.name = value
-		case arg == "--model":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-			index = next
-		case strings.HasPrefix(arg, "--model="):
-			value, err := requiredInlineFlagValue(arg, "--model")
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-		case arg == "--base-url":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-			index = next
-		case strings.HasPrefix(arg, "--base-url="):
-			value, err := requiredInlineFlagValue(arg, "--base-url")
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-		case arg == "--api-key-env":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-			index = next
-		case strings.HasPrefix(arg, "--api-key-env="):
-			value, err := requiredInlineFlagValue(arg, "--api-key-env")
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-		case arg == "--auth-header":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.authHeader = value
-			index = next
-		case strings.HasPrefix(arg, "--auth-header="):
-			value, err := requiredInlineFlagValue(arg, "--auth-header")
-			if err != nil {
-				return options, false, err
-			}
-			options.authHeader = value
-		case arg == "--auth-scheme":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.authScheme = value
-			index = next
-		case strings.HasPrefix(arg, "--auth-scheme="):
-			options.authScheme = strings.TrimSpace(strings.TrimPrefix(arg, "--auth-scheme="))
-		case arg == "--auth-header-value":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.authHeaderValue = value
-			index = next
-		case strings.HasPrefix(arg, "--auth-header-value="):
-			value, err := requiredInlineFlagValue(arg, "--auth-header-value")
-			if err != nil {
-				return options, false, err
-			}
-			options.authHeaderValue = value
-		case arg == "--header":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			if err := addCustomHeader(&options, value); err != nil {
-				return options, false, err
-			}
-			index = next
-		case strings.HasPrefix(arg, "--header="):
-			value, err := requiredInlineFlagValue(arg, "--header")
-			if err != nil {
-				return options, false, err
-			}
-			if err := addCustomHeader(&options, value); err != nil {
-				return options, false, err
-			}
-		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("unknown flag %q", arg)}
-		default:
-			if options.catalogID != "" {
-				return options, false, execUsageError{fmt.Sprintf("unexpected argument %q", arg)}
-			}
-			options.catalogID = arg
-		}
-	}
-	if strings.TrimSpace(options.catalogID) == "" {
-		return options, false, execUsageError{"provider catalog id is required"}
-	}
-	return options, false, nil
+	values, help, err := parseProviderSetupFlagValues(args, providerSetupFlagParseOptions{
+		valueFlags: providerSetupValueFlagSpecs(
+			valueProviderSetupFlag("--auth-header", func(flags *providerSetupFlagValues, value string) error {
+				flags.authHeader = value
+				return nil
+			}),
+			providerSetupValueFlagSpec{
+				name:             "--auth-scheme",
+				allowEmptyInline: true,
+				set: func(flags *providerSetupFlagValues, value string) error {
+					flags.authScheme = value
+					return nil
+				},
+			},
+			valueProviderSetupFlag("--auth-header-value", func(flags *providerSetupFlagValues, value string) error {
+				flags.authHeaderValue = value
+				return nil
+			}),
+			valueProviderSetupFlag("--header", setProviderSetupCustomHeader),
+		),
+		boolFlags:        providerSetupBoolFlagSpecs(setActiveProviderSetupBoolFlagSpec()),
+		requireCatalogID: true,
+	})
+	return providerAddOptions{
+		catalogID:       values.catalogID,
+		name:            values.name,
+		model:           values.model,
+		baseURL:         values.baseURL,
+		apiKeyEnv:       values.apiKeyEnv,
+		authHeader:      values.authHeader,
+		authScheme:      values.authScheme,
+		authHeaderValue: values.authHeaderValue,
+		customHeaders:   values.customHeaders,
+		setActive:       values.setActive,
+		json:            values.json,
+	}, help, err
 }
 
 func parseProviderCheckArgs(args []string) (providerCheckOptions, bool, error) {
@@ -426,19 +335,6 @@ func parseProviderCheckArgs(args []string) (providerCheckOptions, bool, error) {
 		}
 	}
 	return options, false, nil
-}
-
-func addCustomHeader(options *providerAddOptions, value string) error {
-	key, headerValue, ok := strings.Cut(value, "=")
-	key = strings.TrimSpace(key)
-	if !ok || key == "" {
-		return execUsageError{fmt.Sprintf("invalid header %q; want key=value", value)}
-	}
-	if options.customHeaders == nil {
-		options.customHeaders = map[string]string{}
-	}
-	options.customHeaders[key] = strings.TrimSpace(headerValue)
-	return nil
 }
 
 func providerProfileForAdd(options providerAddOptions) (config.ProviderProfile, error) {
@@ -521,10 +417,6 @@ func validateProviderRuntimeReady(profile config.ProviderProfile) error {
 		return fmt.Errorf("o provedor %s precisa de chave de API", profile.Name)
 	}
 	return nil
-}
-
-func providerProfileHasCredential(profile config.ProviderProfile) bool {
-	return profile.HasConfiguredCredential()
 }
 
 func providerKindForDescriptor(descriptor providercatalog.Descriptor) config.ProviderKind {

@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
@@ -181,81 +179,20 @@ func parseProviderUseArgs(args []string) (providerUseOptions, bool, error) {
 }
 
 func parseProviderSetupArgs(args []string) (providerSetupOptions, bool, error) {
-	options := providerSetupOptions{}
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		switch {
-		case arg == "-h" || arg == "--help" || arg == "help":
-			return options, true, nil
-		case arg == "--json":
-			options.json = true
-		case arg == "--set-active":
-			options.setActive = true
-		case arg == "--name":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.name = value
-			index = next
-		case strings.HasPrefix(arg, "--name="):
-			value, err := requiredInlineFlagValue(arg, "--name")
-			if err != nil {
-				return options, false, err
-			}
-			options.name = value
-		case arg == "--model":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-			index = next
-		case strings.HasPrefix(arg, "--model="):
-			value, err := requiredInlineFlagValue(arg, "--model")
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-		case arg == "--base-url":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-			index = next
-		case strings.HasPrefix(arg, "--base-url="):
-			value, err := requiredInlineFlagValue(arg, "--base-url")
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-		case arg == "--api-key-env":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-			index = next
-		case strings.HasPrefix(arg, "--api-key-env="):
-			value, err := requiredInlineFlagValue(arg, "--api-key-env")
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("unknown flag %q", arg)}
-		default:
-			if options.catalogID != "" {
-				return options, false, execUsageError{fmt.Sprintf("unexpected argument %q", arg)}
-			}
-			options.catalogID = arg
-		}
-	}
-	if strings.TrimSpace(options.catalogID) == "" {
-		return options, false, execUsageError{"provider catalog id is required"}
-	}
-	return options, false, nil
+	values, help, err := parseProviderSetupFlagValues(args, providerSetupFlagParseOptions{
+		valueFlags:       providerSetupValueFlagSpecs(),
+		boolFlags:        providerSetupBoolFlagSpecs(setActiveProviderSetupBoolFlagSpec()),
+		requireCatalogID: true,
+	})
+	return providerSetupOptions{
+		catalogID: values.catalogID,
+		name:      values.name,
+		model:     values.model,
+		baseURL:   values.baseURL,
+		apiKeyEnv: values.apiKeyEnv,
+		setActive: values.setActive,
+		json:      values.json,
+	}, help, err
 }
 
 func providerSetupAddCommand(options providerSetupOptions, profile config.ProviderProfile) string {
@@ -263,8 +200,12 @@ func providerSetupAddCommand(options providerSetupOptions, profile config.Provid
 	if strings.TrimSpace(options.name) != "" {
 		parts = append(parts, "--name", options.name)
 	}
-	if strings.TrimSpace(options.model) != "" {
-		parts = append(parts, "--model", options.model)
+	if model := strings.TrimSpace(options.model); model != "" {
+		if strings.HasPrefix(model, "-") {
+			parts = append(parts, "--model="+model)
+		} else {
+			parts = append(parts, "--model", model)
+		}
 	}
 	if strings.TrimSpace(options.baseURL) != "" {
 		parts = append(parts, "--base-url", options.baseURL)
@@ -275,7 +216,7 @@ func providerSetupAddCommand(options providerSetupOptions, profile config.Provid
 	if options.setActive {
 		parts = append(parts, "--set-active")
 	}
-	return providerCommand(parts...)
+	return provideronboarding.JoinCommand(parts...)
 }
 
 func providerSetupEnvVar(descriptor providercatalog.Descriptor, profile config.ProviderProfile) string {
@@ -311,34 +252,6 @@ func providerUseCommand(name string) string {
 
 func providerCheckCommand(name string, connectivity bool) string {
 	return provideronboarding.CheckCommand(name, connectivity)
-}
-
-func providerCommand(parts ...string) string {
-	quoted := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			quoted = append(quoted, providerCommandArg(part))
-		}
-	}
-	return strings.Join(quoted, " ")
-}
-
-func providerCommandArg(value string) string {
-	if value == "" {
-		return strconv.Quote(value)
-	}
-	for _, r := range value {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			continue
-		}
-		switch r {
-		case '-', '_', '.', '/', ':', '@':
-			continue
-		default:
-			return strconv.Quote(value)
-		}
-	}
-	return value
 }
 
 type providerNamesOptions struct {

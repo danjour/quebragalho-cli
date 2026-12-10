@@ -10,6 +10,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 )
 
 type providerModelsOptions struct {
@@ -91,7 +92,7 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return exitCrash
 	}
 	if len(models) > 0 {
-		if _, err := fmt.Fprintf(stdout, "próximo: qg exec %q --model %s\n", "hello", setupCommandArg(models[0].ID)); err != nil {
+		if _, err := fmt.Fprintf(stdout, "próximo: qg exec %q --model %s\n", "hello", provideronboarding.QuoteCommandArg(models[0].ID)); err != nil {
 			return exitCrash
 		}
 	}

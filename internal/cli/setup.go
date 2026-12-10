@@ -3,9 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
@@ -177,98 +175,41 @@ func setupJSONPayload(result tui.SetupResult, verification *setupVerification) m
 }
 
 func parseSetupArgs(args []string) (setupOptions, bool, error) {
-	options := setupOptions{}
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		switch {
-		case arg == "-h" || arg == "--help" || arg == "help":
-			return options, true, nil
-		case arg == "--json":
-			options.json = true
-		case arg == "--verify":
-			options.verify = true
-		case arg == "--name":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
+	values, help, err := parseProviderSetupFlagValues(args, providerSetupFlagParseOptions{
+		valueFlags: providerSetupValueFlagSpecs(
+			valueProviderSetupFlag("--api-key", func(flags *providerSetupFlagValues, value string) error {
+				flags.apiKey = value
+				flags.apiKeyFromArgv = true
+				return nil
+			}),
+		),
+		boolFlags: providerSetupBoolFlagSpecs(
+			boolProviderSetupFlag("--verify", func(flags *providerSetupFlagValues) {
+				flags.verify = true
+			}),
+			boolProviderSetupFlag("--api-key-stdin", func(flags *providerSetupFlagValues) {
+				flags.apiKeyStdin = true
+			}),
+		),
+		validate: func(flags *providerSetupFlagValues) error {
+			if flags.apiKeyFromArgv && flags.apiKeyStdin {
+				return execUsageError{"use either --api-key or --api-key-stdin, not both"}
 			}
-			options.name = value
-			index = next
-		case strings.HasPrefix(arg, "--name="):
-			value, err := requiredInlineFlagValue(arg, "--name")
-			if err != nil {
-				return options, false, err
-			}
-			options.name = value
-		case arg == "--model":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-			index = next
-		case strings.HasPrefix(arg, "--model="):
-			value, err := requiredInlineFlagValue(arg, "--model")
-			if err != nil {
-				return options, false, err
-			}
-			options.model = value
-		case arg == "--base-url":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-			index = next
-		case strings.HasPrefix(arg, "--base-url="):
-			value, err := requiredInlineFlagValue(arg, "--base-url")
-			if err != nil {
-				return options, false, err
-			}
-			options.baseURL = value
-		case arg == "--api-key-env":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-			index = next
-		case strings.HasPrefix(arg, "--api-key-env="):
-			value, err := requiredInlineFlagValue(arg, "--api-key-env")
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKeyEnv = value
-		case arg == "--api-key-stdin":
-			options.apiKeyStdin = true
-		case arg == "--api-key":
-			value, next, err := nextFlagValue(args, index, arg)
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKey = value
-			options.apiKeyFromArgv = true
-			index = next
-		case strings.HasPrefix(arg, "--api-key="):
-			value, err := requiredInlineFlagValue(arg, "--api-key")
-			if err != nil {
-				return options, false, err
-			}
-			options.apiKey = value
-			options.apiKeyFromArgv = true
-		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("unknown flag %q", arg)}
-		default:
-			if options.catalogID != "" {
-				return options, false, execUsageError{fmt.Sprintf("unexpected argument %q", arg)}
-			}
-			options.catalogID = arg
-		}
-	}
-	if options.apiKeyFromArgv && options.apiKeyStdin {
-		return options, false, execUsageError{"use either --api-key or --api-key-stdin, not both"}
-	}
-	return options, false, nil
+			return nil
+		},
+	})
+	return setupOptions{
+		catalogID:      values.catalogID,
+		name:           values.name,
+		model:          values.model,
+		baseURL:        values.baseURL,
+		apiKeyEnv:      values.apiKeyEnv,
+		apiKey:         values.apiKey,
+		apiKeyStdin:    values.apiKeyStdin,
+		apiKeyFromArgv: values.apiKeyFromArgv,
+		json:           values.json,
+		verify:         values.verify,
+	}, help, err
 }
 
 type setupSaveOptions struct {
@@ -456,7 +397,7 @@ func formatSetupComplete(result tui.SetupResult) string {
 func setupTryThisExample(profile config.ProviderProfile) string {
 	example := `qg exec "say hello in one short sentence"`
 	if model := strings.TrimSpace(profile.Model); model != "" {
-		example += " --model " + setupCommandArg(model)
+		example += " --model " + provideronboarding.QuoteCommandArg(model)
 	}
 	return example
 }
@@ -470,25 +411,7 @@ func setupCheckCommand(name string) string {
 	if name == "" {
 		return "qg providers check --connectivity"
 	}
-	return "qg providers check " + setupCommandArg(name) + " --connectivity"
-}
-
-func setupCommandArg(value string) string {
-	if value == "" {
-		return strconv.Quote(value)
-	}
-	for _, r := range value {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			continue
-		}
-		switch r {
-		case '-', '_', '.', '/', ':', '@':
-			continue
-		default:
-			return strconv.Quote(value)
-		}
-	}
-	return value
+	return "qg providers check " + provideronboarding.QuoteCommandArg(name) + " --connectivity"
 }
 
 func writeSetupHelp(w io.Writer) error {

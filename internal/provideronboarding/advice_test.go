@@ -128,6 +128,14 @@ func TestMissingCredentialActionSkipsLocalAndCredentialedProfiles(t *testing.T) 
 				AuthHeaderValue: "Bearer actual-token",
 			},
 		},
+		{
+			name: "api key is in the credential store",
+			profile: config.ProviderProfile{
+				Name:         "openai",
+				ProviderKind: config.ProviderKindOpenAI,
+				APIKeyStored: true,
+			},
+		},
 	}
 
 	for _, tt := range tests {
