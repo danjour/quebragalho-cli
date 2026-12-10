@@ -154,14 +154,14 @@ func TestCompletionTreeCoversAliasesNestingAndCommonFlags(t *testing.T) {
 	}
 
 	assertCandidates(t, byPath[""], "sessions", "session", "plugins", "plugin", "worktrees", "worktree", "login", "--add-dir", "--theme", "-p", "--prompt")
-	assertCandidates(t, byPath["exec"], "--model", "--cwd", "--worktree", "--output-format", "--resume", "--skip-permissions-unsafe")
+	assertCandidates(t, byPath["exec"], "--model", "--api-key-stdin", "--cwd", "--worktree", "--output-format", "--resume", "--skip-permissions-unsafe")
 	assertCandidates(t, byPath["worktrees"], "prepare", "release")
 	assertCandidates(t, byPath["worktree"], "prepare", "release")
 	assertCandidates(t, byPath["daemon"], "start", "stop", "status", "run", "attach")
 	assertCandidates(t, byPath["mcp oauth"], "login", "logout", "status")
 	assertCandidates(t, byPath["auth"], "logout", "status", "refresh", "reset")
 	assertCandidates(t, byPath["auth reset"], "--confirm", "--json", "--help")
-	assertCandidates(t, byPath["login"], "--api-key", "--base-url", "--name", "--model", "--device", "--oauth", "--no-browser", "--help")
+	assertCandidates(t, byPath["login"], "--api-key-stdin", "--base-url", "--name", "--model", "--device", "--oauth", "--no-browser", "--help")
 	assertCandidates(t, byPath["logout"], "--json", "--help")
 	assertCandidates(t, byPath[""], "logout", "--no-browser")
 	assertCandidates(t, byPath["sandbox grants"], "list", "allow", "deny", "revoke", "clear")

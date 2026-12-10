@@ -1807,9 +1807,13 @@ Opções:
       --mode <name>                  Aplica um preset (smart ou mega-brain
                                      experimental). Flags explícitas vencem
   -m, --model <model>                Seleciona o modelo do provedor
-      --api-key <key>                Troca a chave desta execução (vale mais
-                                     que QG_API_KEY, QUEBRAGALHO_API_KEY e a
-                                     credencial salva)
+      --api-key-stdin                Lê a chave desta execução da primeira
+                                     linha da entrada padrão, sem eco (vale
+                                     mais que QG_API_KEY,
+                                     QUEBRAGALHO_API_KEY e a credencial salva)
+      --api-key <key>                Obsoleto: expõe a chave no histórico do
+                                     shell e na lista de processos; prefira
+                                     QG_API_KEY ou --api-key-stdin
       --use-spec                     Rascunha uma spec e pausa para revisão
       --spec-model <model>           Modelo do rascunho com --use-spec
       --spec-reasoning-effort <effort>

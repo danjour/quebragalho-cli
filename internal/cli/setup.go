@@ -18,14 +18,16 @@ import (
 )
 
 type setupOptions struct {
-	catalogID string
-	name      string
-	model     string
-	baseURL   string
-	apiKeyEnv string
-	apiKey    string
-	json      bool
-	verify    bool
+	catalogID      string
+	name           string
+	model          string
+	baseURL        string
+	apiKeyEnv      string
+	apiKey         string
+	apiKeyStdin    bool
+	apiKeyFromArgv bool
+	json           bool
+	verify         bool
 }
 
 func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -39,12 +41,24 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 		return exitSuccess
 	}
+	if options.apiKeyFromArgv {
+		warnAPIKeyArgv(stderr)
+	}
 	if strings.TrimSpace(options.catalogID) == "" {
 		return writeAppError(stderr, setupUnavailableMessage(), exitUsage)
 	}
+	if options.apiKeyStdin {
+		key, readErr := readAPIKeyStdin(deps.stdin, stderr)
+		if readErr != nil {
+			return writeExecUsageError(stderr, readErr.Error())
+		}
+		options.apiKey = key
+	}
+	apiKey := strings.TrimSpace(options.apiKey)
+	secretRedaction := redaction.Options{ExtraSecretValues: []string{apiKey}}
 
 	if strings.EqualFold(strings.TrimSpace(options.catalogID), providercatalog.QGID) {
-		if key := strings.TrimSpace(options.apiKey); key != "" {
+		if key := apiKey; key != "" {
 			if deps.validateLoginKey == nil {
 				return writeAppError(stderr, "login validator unavailable", exitCrash)
 			}
@@ -60,14 +74,15 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	result, err := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: options.catalogID,
 		Model:     options.model,
-		APIKey:    strings.TrimSpace(options.apiKey),
+		APIKey:    apiKey,
 	}, setupSaveOptions{
 		name:      options.name,
 		baseURL:   options.baseURL,
 		apiKeyEnv: options.apiKeyEnv,
 	})
 	if err != nil {
-		return writeAppError(stderr, err.Error(), exitCrash)
+		msg := redaction.RedactString(err.Error(), secretRedaction)
+		return writeAppError(stderr, msg, exitCrash)
 	}
 	if result.KeyStoreFallback {
 		warnKeyStoreFallback(stderr, result.ConfigPath)
@@ -87,7 +102,8 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 					return exitCrash
 				}
 			}
-			return writeAppError(stderr, "setup verification failed: "+probeErr.Error(), exitProvider)
+			msg := redaction.RedactString(probeErr.Error(), secretRedaction)
+			return writeAppError(stderr, "setup verification failed: "+msg, exitProvider)
 		}
 	}
 
@@ -123,7 +139,7 @@ func verifySetupProvider(deps appDeps, profile config.ProviderProfile) (setupVer
 			name = "this provider"
 		}
 		return setupVerification{Ran: true, OK: false, Summary: "no api key"},
-			fmt.Errorf("no API key found for %s — set %s in your environment or run `qg login` (or pass --api-key / --api-key-env QUEBRAGALHO_API_KEY), then re-run `qg setup qg`", name, providercatalog.KeyEnvHint)
+			fmt.Errorf("no API key found for %s — set %s in your environment or run `qg login` (or use --api-key-stdin / --api-key-env QUEBRAGALHO_API_KEY), then re-run `qg setup qg`", name, providercatalog.KeyEnvHint)
 	}
 	ctx, stop := signalContext()
 	defer stop()
@@ -223,12 +239,15 @@ func parseSetupArgs(args []string) (setupOptions, bool, error) {
 				return options, false, err
 			}
 			options.apiKeyEnv = value
+		case arg == "--api-key-stdin":
+			options.apiKeyStdin = true
 		case arg == "--api-key":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {
 				return options, false, err
 			}
 			options.apiKey = value
+			options.apiKeyFromArgv = true
 			index = next
 		case strings.HasPrefix(arg, "--api-key="):
 			value, err := requiredInlineFlagValue(arg, "--api-key")
@@ -236,6 +255,7 @@ func parseSetupArgs(args []string) (setupOptions, bool, error) {
 				return options, false, err
 			}
 			options.apiKey = value
+			options.apiKeyFromArgv = true
 		case strings.HasPrefix(arg, "-"):
 			return options, false, execUsageError{fmt.Sprintf("unknown flag %q", arg)}
 		default:
@@ -244,6 +264,9 @@ func parseSetupArgs(args []string) (setupOptions, bool, error) {
 			}
 			options.catalogID = arg
 		}
+	}
+	if options.apiKeyFromArgv && options.apiKeyStdin {
+		return options, false, execUsageError{"use either --api-key or --api-key-stdin, not both"}
 	}
 	return options, false, nil
 }
@@ -477,18 +500,23 @@ configuração foi removida, então o provedor é obrigatório.
 
 Exemplos:
   qg setup qg
-  qg setup qg --api-key sk-...
-  qg setup qg --api-key-env QUEBRAGALHO_API_KEY
+  qg setup qg --api-key-env QG_API_KEY
+  qg setup qg --api-key-stdin
   qg setup qg --model muse-spark-1.3-contributor
 
 Opções:
       --name <name>             Nome do perfil de provedor
       --model <model>           Troca o modelo padrão
       --base-url <url>          Troca a URL base do provedor
-      --api-key <key>           Salva a chave de API direto no cofre
-                                de credenciais
+      --api-key-stdin           Lê a primeira linha da entrada padrão, sem
+                                eco, e salva a chave no cofre de credenciais
       --api-key-env <name>      Salva o nome da variável de ambiente
-                                da chave de API
+                                da chave de API; para o provedor qg prefira
+                                QG_API_KEY ou QUEBRAGALHO_API_KEY
+      --api-key <key>           Obsoleto: ainda salva a chave, mas ela fica
+                                no histórico do shell e na lista de processos;
+                                prefira --api-key-stdin ou uma
+                                variável de ambiente
       --verify                  Sonda o provedor após salvar e relata um erro
                                 corrigível se falhar
       --json                    Resultado da configuração em JSON

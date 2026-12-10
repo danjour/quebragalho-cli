@@ -75,13 +75,24 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 		return exitSuccess
 	}
+	if parsed.apiKeyFromArgv {
+		warnAPIKeyArgv(stderr)
+	}
 	if parsed.device {
 		return runLoginDevice(stdout, stderr, deps, parsed.noBrowser)
 	}
 	if parsed.oauth != "" {
 		return runLoginOAuth(parsed, stdout, stderr, deps)
 	}
-	key := strings.TrimSpace(parsed.apiKey)
+	var key string
+	if parsed.apiKeyStdin {
+		key, err = readAPIKeyStdin(deps.stdin, stderr)
+		if err != nil {
+			return writeExecUsageError(stderr, err.Error())
+		}
+	} else {
+		key = strings.TrimSpace(parsed.apiKey)
+	}
 	keyPrompt := "Chave de API do Quebra Galho: "
 	if parsed.baseURL != "" {
 		keyPrompt = "Chave de API de " + parsed.name + ": "
@@ -93,7 +104,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 	if key == "" {
-		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou passe --api-key")
+		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin")
 	}
 	validate := deps.validateLoginKey
 	if parsed.baseURL != "" {
@@ -300,6 +311,8 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 
 type loginArgs struct {
 	apiKey                  string
+	apiKeyStdin             bool
+	apiKeyFromArgv          bool
 	baseURL, name, model    string
 	oauth                   string
 	device, noBrowser, help bool
@@ -312,12 +325,15 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 		switch {
 		case arg == "-h" || arg == "--help" || arg == "help":
 			return loginArgs{help: true}, nil
+		case arg == "--api-key-stdin":
+			parsed.apiKeyStdin = true
 		case arg == "--api-key":
 			value, next, err := nextFlagValue(args, i, arg)
 			if err != nil {
 				return loginArgs{}, err
 			}
 			parsed.apiKey = value
+			parsed.apiKeyFromArgv = true
 			i = next
 		case strings.HasPrefix(arg, "--api-key="):
 			value, err := requiredInlineFlagValue(arg, "--api-key")
@@ -325,6 +341,7 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 				return loginArgs{}, err
 			}
 			parsed.apiKey = value
+			parsed.apiKeyFromArgv = true
 		case arg == "--base-url" || arg == "--name" || arg == "--model" || arg == "--oauth":
 			value, next, err := nextFlagValue(args, i, arg)
 			if err != nil {
@@ -349,8 +366,14 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 			return loginArgs{}, execUsageError{fmt.Sprintf("unexpected argument %q", arg)}
 		}
 	}
+	if parsed.apiKeyFromArgv && parsed.apiKeyStdin {
+		return loginArgs{}, execUsageError{"use either --api-key or --api-key-stdin, not both"}
+	}
 	if parsed.device && strings.TrimSpace(parsed.apiKey) != "" {
 		return loginArgs{}, execUsageError{"--device and --api-key are mutually exclusive"}
+	}
+	if parsed.device && parsed.apiKeyStdin {
+		return loginArgs{}, execUsageError{"--device and --api-key-stdin are mutually exclusive"}
 	}
 	if parsed.noBrowser && !parsed.device && parsed.oauth == "" {
 		return loginArgs{}, execUsageError{"--no-browser requires --device or --oauth"}
@@ -363,6 +386,8 @@ func parseLoginArgs(args []string) (loginArgs, error) {
 			return loginArgs{}, execUsageError{"--oauth already names the profile; drop --name"}
 		case strings.TrimSpace(parsed.apiKey) != "":
 			return loginArgs{}, execUsageError{"--oauth and --api-key are mutually exclusive"}
+		case parsed.apiKeyStdin:
+			return loginArgs{}, execUsageError{"--oauth and --api-key-stdin are mutually exclusive"}
 		}
 		parsed.name = parsed.oauth
 	}
@@ -417,7 +442,7 @@ func (a loginArgs) validateEndpoint() error {
 	case err != nil:
 		return execUsageError{"invalid --base-url: not a valid URL (expected e.g. https://gateway.example.com/v1)"}
 	case u.User != nil:
-		return execUsageError{"--base-url must not embed credentials (user:password@); use --api-key or the prompt"}
+		return execUsageError{"--base-url must not embed credentials (user:password@); use the prompt or --api-key-stdin"}
 	case u.Hostname() == "":
 		return execUsageError{"--base-url needs a host, e.g. https://gateway.example.com/v1"}
 	case u.RawQuery != "" || u.Fragment != "":
@@ -458,16 +483,24 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, prompt string) (strin
 
 func writeLoginHelp(w io.Writer) error {
 	_, err := fmt.Fprint(w, `Uso:
-  qg login [--api-key <key>]
+  qg login [--api-key-stdin]
   qg login --device [--no-browser]
-  qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key <key>]
+  qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key-stdin]
   qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]
 
 Valida uma chave de API do Quebra Galho em GET /v1/models e a salva no
-cofre de credenciais (provedor qg, ativado). Sem --api-key, a chave é
-pedida no terminal, oculta em um TTY. Se o cofre
-de credenciais estiver indisponível, a chave é
-gravada em config.json em texto puro e um aviso é mostrado.
+cofre de credenciais (provedor qg, ativado). Quando nenhuma chave é passada,
+ela é pedida no terminal, oculta em um TTY. --api-key-stdin lê a primeira
+linha da entrada padrão sem eco, útil quando ela vem de um cofre ou gerente
+de senhas.
+Se o cofre de credenciais estiver indisponível, a chave é gravada em
+config.json em texto puro e um aviso é mostrado.
+
+Não passe o valor da chave em --api-key: a flag continua aceita por
+compatibilidade, mas deixa a chave no histórico do shell e na lista de
+processos. Para execuções avulsas, prefira QG_API_KEY (ou
+QUEBRAGALHO_API_KEY) no ambiente; para login e setup, prefira a entrada
+padrão com --api-key-stdin.
 
 --device inicia o fluxo device no navegador: aprove o código mostrado no
 link impresso e a chave de API da conta é buscada e salva automaticamente.
@@ -491,9 +524,9 @@ renovado ao abrir o provedor sem precisar das variáveis QG_OAUTH_*. O token só
 `+"`qg auth logout <perfil>`"+` remove o login. Só o fluxo loopback é suportado;
 --no-browser só imprime o link de autorização.
 
-Precedência da chave em runtime: uma chave inline no perfil (e
-`+"`qg exec --api-key <key>`"+` naquela execução) vale mais que QG_API_KEY (ou
-QUEBRAGALHO_API_KEY) do ambiente, que vale mais que a chave salva.
+Precedência da chave em runtime: uma chave inline no perfil (ou uma chave
+passada só ao qg exec com --api-key-stdin) vale mais que QG_API_KEY (ou
+QUEBRAGALHO_API_KEY) do ambiente. A chave salva vem por último.
 `)
 	return err
 }

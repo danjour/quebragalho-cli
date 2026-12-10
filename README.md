@@ -96,8 +96,16 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   abertura automática do navegador, útil em SSH ou sem interface gráfica. O link e o
   código continuam sendo mostrados. Na abertura interativa, `QG_NO_BROWSER=1` tem o
   mesmo efeito.
-- Precedência da chave: chave inline do perfil (e `qg exec --api-key`, só naquela
-  execução) > `QG_API_KEY` / `QUEBRAGALHO_API_KEY` > chave salva.
+- Para automação, não passe a chave como argumento (`--api-key`): ela ficaria no
+  histórico do shell e na lista de processos. Para uma execução, use `QG_API_KEY`
+  ou `QUEBRAGALHO_API_KEY` no ambiente. Para validar e salvar a chave, use a entrada
+  padrão, por exemplo `printenv QG_API_KEY | qg login --api-key-stdin` no Linux/macOS
+  ou `$env:QG_API_KEY | qg login --api-key-stdin` no PowerShell (ou pipe do seu
+  gerente de senhas). `--api-key` ainda funciona por compatibilidade, mas mostra
+  um aviso.
+- Precedência da chave: chave inline do perfil (e uma chave passada só àquela
+  execução de `qg exec`, por exemplo com `--api-key-stdin`) > `QG_API_KEY` /
+  `QUEBRAGALHO_API_KEY` > chave salva.
 - Outro endpoint compatível com OpenAI (proxy, OpenRouter, LiteLLM, Ollama):
   `qg login --base-url <url> --name <perfil> [--model <modelo>]`. A chave é conferida
   nesse endereço e guardada no cofre de credenciais (não no `config.json`) com o nome

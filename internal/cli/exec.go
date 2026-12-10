@@ -62,6 +62,8 @@ type execOptions struct {
 	mode                  string
 	model                 string
 	apiKey                string
+	apiKeyStdin           bool
+	apiKeyFromArgv        bool
 	modelProfile          string
 	reasoningEffort       string
 	useSpec               bool
@@ -149,9 +151,19 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 		return exitSuccess
 	}
+	if options.apiKeyFromArgv {
+		warnAPIKeyArgv(stderr)
+	}
 
 	if err := applyExecMode(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
+	if options.apiKeyStdin {
+		key, readErr := readAPIKeyStdin(deps.stdin, stderr)
+		if readErr != nil {
+			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, readErr.Error())
+		}
+		options.apiKey = key
 	}
 	// Per-run MCP servers are read before any worktree or sandbox exists, so a
 	// malformed --mcp-config / QG_MCP_SERVERS stops the run with nothing created.

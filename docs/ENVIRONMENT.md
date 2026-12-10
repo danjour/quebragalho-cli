@@ -1,15 +1,15 @@
 # QG Environment Variables
 
-Reference for the `QG_*` variables the code reads that have no dedicated
-section elsewhere. (`QG_NOTIFY_WEBHOOK_URL` and `QG_NOTIFY_WEBHOOK_SUMMARY`
-are covered in `docs/GITHUB_ACTION.md`; `QG_THEME` in `docs/THEMES.md`;
-`QG_NO_UPDATE_CHECK` in `SECURITY.md`.) Values below come from the readers
-cited per row; unset means the default applies.
+Reference for the `QG_*` variables the code reads. (`QG_NOTIFY_WEBHOOK_URL`
+and `QG_NOTIFY_WEBHOOK_SUMMARY` are covered in `docs/GITHUB_ACTION.md`;
+`QG_THEME` in `docs/THEMES.md`; `QG_NO_UPDATE_CHECK` in `SECURITY.md`.)
+Values below come from the readers cited per row; unset means the default
+applies.
 
 | Variable | What it does | Values | Default |
 | --- | --- | --- | --- |
-| `QG_PROVIDER` | Selects the active provider for the run, without editing the config file (`internal/config/resolver.go`). | Provider id (e.g. `qg`). | Saved `activeProvider`. |
-| `QG_API_KEY` | API key used for Quebra Galho gateway profiles; the `QUEBRAGALHO_API_KEY` spelling works the same (`internal/config/credentials.go`, hint `internal/providercatalog/catalog.go`). | Key string. | Saved key (an inline profile key beats both spellings). |
+| QG_PROVIDER | Selects the active provider for the run, without editing the config file (internal/config/resolver.go). | Provider id (e.g. qg). | Saved activeProvider. |
+| QG_API_KEY | API key used for Quebra Galho gateway profiles; the QUEBRAGALHO_API_KEY spelling also works, and QG_API_KEY wins when both are set (internal/config/credentials.go, hint internal/providercatalog/catalog.go). Prefer this variable, or --api-key-stdin when a secret manager pipes the key, instead of putting the value in --api-key argv. | Key string. | Saved key (an inline profile key beats both spellings). |
 | `QG_MAX_TURNS` | Caps the per-run tool-turn budget (`internal/config/resolver.go`). | Positive integer, clamped to `500` (`MaxTurnsCeiling`); unparsable values are ignored. | Config `maxTurns`. |
 | `QG_CHECKPOINTS` | Toggles checkpoint capture of before-mutation file state (`internal/sessions/checkpoint.go`). | `0`/`false`/`no`/`off` (any case, surrounding whitespace ignored) disable; empty or unrecognized values leave it on. | On. |
 | `QG_CHECKPOINT_MAX_BYTES` | Max checkpoint blob size (`internal/sessions/checkpoint.go`). | Positive integer bytes; invalid values are ignored. | `5242880` (5 MiB). |

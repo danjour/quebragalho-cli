@@ -145,8 +145,8 @@ func TestLoginRejectsEmptyKeyWithoutValidating(t *testing.T) {
 	if called {
 		t.Fatal("validator called for an empty key")
 	}
-	if !strings.Contains(stderr.String(), "--api-key") {
-		t.Fatalf("stderr = %q, want --api-key guidance", stderr.String())
+	if !strings.Contains(stderr.String(), "--api-key-stdin") {
+		t.Fatalf("stderr = %q, want --api-key-stdin guidance", stderr.String())
 	}
 }
 
@@ -157,7 +157,7 @@ func TestLoginHelp(t *testing.T) {
 		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
 	}
 	out := stdout.String()
-	for _, want := range []string{"qg login", "--api-key", "texto puro", "oculta", "--device", "QG_API_KEY", "QUEBRAGALHO_API_KEY", "qg exec --api-key"} {
+	for _, want := range []string{"qg login", "--api-key-stdin", "texto puro", "oculta", "--device", "QG_API_KEY", "QUEBRAGALHO_API_KEY"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("login help missing %q:\n%s", want, out)
 		}
@@ -242,10 +242,15 @@ func TestLoginHelpDocumentsPrecedence(t *testing.T) {
 	if !strings.Contains(out, "--no-browser") {
 		t.Fatalf("login help does not document --no-browser:\n%s", out)
 	}
-	inline := strings.Index(out, "inline")
-	env := strings.Index(out, "QG_API_KEY")
-	saved := strings.LastIndex(out, "chave salva")
+	precedenceStart := strings.Index(out, "Precedência da chave")
+	if precedenceStart < 0 {
+		t.Fatalf("login help missing precedence paragraph:\n%s", out)
+	}
+	precedence := out[precedenceStart:]
+	inline := strings.Index(precedence, "inline")
+	env := strings.Index(precedence, "QG_API_KEY")
+	saved := strings.LastIndex(precedence, "chave salva")
 	if inline < 0 || env < 0 || saved < 0 || inline >= env || env >= saved {
-		t.Fatalf("help must order inline > env > chave salva (idx %d, %d, %d):\n%s", inline, env, saved, out)
+		t.Fatalf("help must order inline > env > chave salva (idx %d, %d, %d):\n%s", inline, env, saved, precedence)
 	}
 }

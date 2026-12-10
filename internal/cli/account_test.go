@@ -188,7 +188,7 @@ func TestRunKeyHelpDocumentsPrecedence(t *testing.T) {
 	if code := runWithDeps([]string{"key", "--help"}, &stdout, &stderr, appDeps{}); code != exitSuccess {
 		t.Fatalf("exit = %d, want %d: %s", code, exitSuccess, stderr.String())
 	}
-	for _, want := range []string{"QG_API_KEY", "QUEBRAGALHO_API_KEY", "qg exec --api-key"} {
+	for _, want := range []string{"QG_API_KEY", "QUEBRAGALHO_API_KEY", "qg exec --api-key-stdin"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("key help missing %q:\n%s", want, stdout.String())
 		}

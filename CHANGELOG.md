@@ -5,6 +5,10 @@ o CLI. A versão mais nova está no topo.
 
 ## Não lançado
 
+### Mudanças
+
+- `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou a nova leitura pela entrada padrão com `--api-key-stdin`.
+
 ### Correções
 
 - Editar hooks em dois `qg` ao mesmo tempo não perde mais uma das edições: as duas alterações são mantidas.
