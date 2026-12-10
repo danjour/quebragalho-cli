@@ -9,16 +9,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/permissionjudge"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 )
@@ -51,33 +47,6 @@ func isImageRejectionError(err error) bool {
 	return false
 }
 
-type permissionRunState struct {
-	mu       sync.Mutex
-	cleanups []func()
-}
-
-func (state *permissionRunState) add(cleanup func()) {
-	if state == nil || cleanup == nil {
-		return
-	}
-	state.mu.Lock()
-	state.cleanups = append(state.cleanups, cleanup)
-	state.mu.Unlock()
-}
-
-func (state *permissionRunState) cleanup() {
-	if state == nil {
-		return
-	}
-	state.mu.Lock()
-	cleanups := state.cleanups
-	state.cleanups = nil
-	state.mu.Unlock()
-	for i := len(cleanups) - 1; i >= 0; i-- {
-		cleanups[i]()
-	}
-}
-
 const abortedToolResultNotice = "aborted: run halted by the repeated-failure guard"
 
 const droppedToolCallNotice = "Your previous tool call was malformed (it was missing a tool name) and was not executed. " +
@@ -105,17 +74,13 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 	}
 
-	turnSessions := options.TurnSessionProvider
-	if turnSessions == nil {
-		turnSessions = qgruntime.NewProviderTurnSessionProvider(provider, qgruntime.ProviderCapabilities{})
+	lifecycle := newRunLifecycle(&options)
+	if sessionErr := lifecycle.openSession(ctx, provider); sessionErr != nil {
+		return Result{}, sessionErr
 	}
-	session, sessionErr := turnSessions.OpenTurnSession(ctx)
-	if sessionErr != nil {
-		return Result{}, fmt.Errorf("agent: open turn session: %w", sessionErr)
-	}
-	defer func() { _ = session.Close() }()
-	_ = session.Prewarm(ctx)
-	provider = sessionProvider{session: session}
+	defer lifecycle.closeSession()
+	lifecycle.prewarmSession(ctx)
+	lifecycle.useSessionProvider()
 
 	maxTurns := options.MaxTurns
 	if maxTurns <= 0 {
@@ -132,8 +97,9 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		permissionMode = PermissionModeAuto
 	}
 	runPermissions := &permissionRunState{}
+	lifecycle.permissions = runPermissions
 	options.runPermissions = runPermissions
-	defer runPermissions.cleanup()
+	defer lifecycle.cleanupPermissions()
 
 	promptParts := buildSystemPromptParts(options)
 	planner := newContextPlanner(contextPlannerConfig{
@@ -169,16 +135,22 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 	}()
 
-	completionPolicy := newCompletionPolicy(options.SelfCorrect != nil)
+	completion := &turnCompletionStage{
+		options:     &options,
+		turn:        runTurn,
+		guards:      guards,
+		task:        task,
+		policy:      newCompletionPolicy(options.SelfCorrect != nil),
+		diagnostics: postEditDiagnostics,
+	}
 
 	result = Result{Messages: runTurn.snapshot()}
 	runTurn.emitStep(options)
 	dispatchSessionStart(ctx, options, prompt)
-	defer func() {
-		dispatchSessionEnd(context.WithoutCancel(ctx), options, result, err)
-	}()
+	defer lifecycle.sessionEnd(ctx, &result, &err)
 	recovery := &streamRecovery{options: &options, turn: runTurn, compactor: compactor, planner: planner}
 	pipeline := &toolExecutionPipeline{registry: registry, permissionMode: permissionMode, options: &options, turn: runTurn, guards: guards, task: task, diagnostics: postEditDiagnostics}
+	modelSwitch := &modelSwitchStage{options: &options, turn: runTurn, planner: planner, compactor: compactor, lifecycle: lifecycle}
 	for turn := 0; turn < maxTurns; turn++ {
 		result.Turns = turn + 1
 
@@ -195,7 +167,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		toolPartitionSpan.End()
 
 		compactionSpan := options.Trace.Span(trace.SpanCompaction)
-		runTurn.messages = compactor.maybeCompact(ctx, provider, runTurn.messages, exposed)
+		runTurn.messages = compactor.maybeCompact(ctx, lifecycle.provider, runTurn.messages, exposed)
 		runTurn.suffixFused = false
 		compactionSpan.End()
 		plan := planner.Plan(runTurn.messages, exposed, options.ReasoningEffort)
@@ -203,7 +175,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		recordContextPlan(options, plan)
 
 		callRetry := newModelCallRetrier(options)
-		stream, err := recovery.openStream(ctx, provider, callRetry, &request, exposed)
+		stream, err := recovery.openStream(ctx, lifecycle.provider, callRetry, &request, exposed)
 		if err != nil {
 			result.Messages = runTurn.snapshot()
 			return result, err
@@ -211,7 +183,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 
 		forwardingOpts := recovery.forwardingOptions()
 
-		collected, err := recovery.collect(ctx, provider, stream, request, exposed, callRetry, forwardingOpts)
+		collected, err := recovery.collect(ctx, lifecycle.provider, stream, request, exposed, callRetry, forwardingOpts)
 		if err != nil {
 			result.Messages = runTurn.snapshot()
 			return result, err
@@ -231,56 +203,10 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		runTurn.emitStep(options)
 
 		if len(collected.ToolCalls) == 0 {
-			if collected.DroppedToolCalls > 0 {
-				runTurn.appendSuffixNote(droppedToolCallNotice)
-				continue
-			}
-			if guards.observeTurn(collected) {
-				result.FinalAnswer = noOutputStopAnswer(result.Turns)
-				result.Messages = runTurn.snapshot()
-				runTurn.emitStep(options)
+			if completion.finishWithoutToolCalls(ctx, collected, &result) {
 				return result, nil
 			}
-			if strings.TrimSpace(collected.Text) == "" {
-				runTurn.appendSuffixNote("Your previous response had no visible output and no tool calls. " +
-					"Continue the task by using a tool or reply with your final answer.")
-				continue
-			}
-			if options.RequireCompletionSignal {
-				completionContext := task.completionContext(runTurn.messages, guards.pendingPlanItems())
-				evaluation := completionPolicy.evaluate(collected.Text, completionContext)
-				task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
-				switch evaluation.Decision {
-				case CompletionIncomplete:
-					result.Incomplete = true
-					result.IncompleteReason = evaluation.Reason
-					result.FinalAnswer = collected.Text
-					result.Messages = runTurn.snapshot()
-					runTurn.emitStep(options)
-					return result, nil
-				case CompletionUncertain:
-					switch evaluation.Action {
-					case completionActionContinue:
-						options.Trace.Counter(trace.CounterCompletionNudges, 1)
-						runTurn.appendSuffixNote(continueNudge(evaluation.Reason))
-					case completionActionSemanticCheck:
-						options.Trace.Counter(trace.CounterAcceptanceChecks, 1)
-						runTurn.appendSuffixNote(acceptanceVerificationNudge(completionContext.Objective))
-					}
-					continue
-				case CompletionComplete:
-				}
-			} else {
-				task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: completionEvaluation{Decision: CompletionComplete}})
-			}
-			if nudge := postEditDiagnostics.drainFinal(ctx); nudge != "" {
-				runTurn.appendSuffixNote(nudge)
-				continue
-			}
-			result.FinalAnswer = collected.Text
-			result.Messages = runTurn.snapshot()
-			runTurn.emitStep(options)
-			return result, nil
+			continue
 		}
 
 		guards.observeTurn(collected)
@@ -328,43 +254,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			}
 		}
 
-		if turnRequestedModel != "" && (options.ModelSessionSwitcher != nil || options.ModelSwitcher != nil) {
-			var newSessions qgruntime.TurnSessionProvider
-			var switchErr error
-			if options.ModelSessionSwitcher != nil {
-				newSessions, switchErr = options.ModelSessionSwitcher(ctx, turnRequestedModel)
-			} else {
-				var newProvider Provider
-				newProvider, switchErr = options.ModelSwitcher(ctx, turnRequestedModel)
-				if switchErr == nil && newProvider != nil {
-					newSessions = qgruntime.NewProviderTurnSessionProvider(newProvider, qgruntime.ProviderCapabilities{})
-				}
-			}
-			if switchErr != nil {
-				runTurn.appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + switchErr.Error() + ". Continuing on " + options.Model + ".")
-			} else if newSessions != nil {
-				newSession, openErr := newSessions.OpenTurnSession(ctx)
-				if openErr != nil {
-					runTurn.appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + openErr.Error() + ". Continuing on " + options.Model + ".")
-				} else {
-					_ = session.Close()
-					session = newSession
-					_ = session.Prewarm(ctx)
-					provider = sessionProvider{session: session}
-					options.Model = turnRequestedModel
-					options.Trace.Counter(trace.CounterModelSwitches, 1)
-					window := 0
-					if options.ContextWindowFor != nil {
-						window = options.ContextWindowFor(turnRequestedModel)
-					}
-					if window > 0 && compactor.enabled {
-						options.ContextWindow = window
-						planner.config.contextWindow = window
-					}
-					compactor.switchModel(turnRequestedModel, window)
-				}
-			}
-		}
+		modelSwitch.apply(ctx, turnRequestedModel)
 
 		if collected.DroppedToolCalls > 0 {
 			runTurn.appendSuffixNote(droppedToolCallNotice)
@@ -389,7 +279,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		runTurn.appendSuffixNote(nudge)
 	}
 	finalExposed, _ := partitionToolsCached(registry, permissionMode, options, runTurn.loaded, runTurn.toolDefCache)
-	if answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, provider, planner, runTurn.messages, finalExposed, options); strings.TrimSpace(answer) != "" {
+	if answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, lifecycle.provider, planner, runTurn.messages, finalExposed, options); strings.TrimSpace(answer) != "" {
 		result.FinalAnswer = answer
 		result.FinishReason = finishReason
 		result.Messages = copyMessages(finalMessages)
@@ -582,309 +472,6 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 	return pipeline.execute(ctx, call)
 }
 
-const sandboxNamespaceLimitedReason = "sandbox output is limited to the sandbox PID namespace; host/global state requires approval"
-
-func maybeRetryUnsandboxedAfterSandboxRestriction(ctx context.Context, registry *tools.Registry, call ToolCall, tool tools.Tool, args map[string]any, result tools.Result, permissionMode PermissionMode, options Options, progressCallback func(streamjson.Event)) (tools.Result, *ToolResult, bool, PermissionDecisionAction, string, []string, error) {
-	if retryResult, directResult, retried, action, reason, abortErr := maybeRetryWithNetworkAfterSandboxDenial(ctx, registry, call, tool, args, result, permissionMode, options, progressCallback); retried || directResult != nil || abortErr != nil {
-		return retryResult, directResult, retried, action, reason, nil, abortErr
-	}
-	if !sandboxRestrictedShellRetryCandidate(call, args, result, options) {
-		return result, nil, false, "", "", nil, nil
-	}
-	requestEvent := sandboxRestrictionRetryEvent(call, tool, args, permissionMode, options, result)
-	request := permissionRequestFromEvent(requestEvent, args, options)
-	request.SandboxEscalation = true
-	if permissionMode == PermissionModeUnsafe {
-		retryArgs := unsandboxedRetryArgs(args)
-		retry := runToolForUnsandboxedRetry(ctx, registry, call.Name, call.ID, retryArgs, permissionMode, options, progressCallback)
-		return retry, nil, true, PermissionDecisionAllow, "unsafe permission mode permits unsandboxed retry", nil, nil
-	}
-	decision, err := requestPermission(ctx, request, options)
-	if err != nil {
-		decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
-	}
-	decision.Action = normalizePermissionDecisionAction(decision.Action)
-	requestEvent.JudgeNote = strings.TrimSpace(decision.JudgeNote)
-	reason := strings.TrimSpace(decision.Reason)
-	if reason == "" {
-		reason = request.Reason
-	}
-	switch decision.Action {
-	case PermissionDecisionAllow, PermissionDecisionAllowStrict, PermissionDecisionAllowForSession, PermissionDecisionAllowPrefix, PermissionDecisionAlwaysAllowPrefix:
-		prefix := []string(nil)
-		if decision.Action == PermissionDecisionAllowPrefix || decision.Action == PermissionDecisionAlwaysAllowPrefix {
-			if len(request.CommandPrefix) == 0 {
-				emitDeniedPermission(options, call, requestEvent, reason)
-				denied := deniedPermissionResult(call, reason, requestEvent)
-				return result, &denied, true, decision.Action, reason, nil, nil
-			}
-			prefix = append([]string(nil), request.CommandPrefix...)
-			if options.Sandbox != nil {
-				if decision.Action == PermissionDecisionAlwaysAllowPrefix {
-					if grant, err := persistCommandPrefixGrant(call.Name, prefix, reason, options); err == nil {
-						prefix = append([]string(nil), grant.Prefix...)
-					}
-				} else {
-					options.Sandbox.GrantCommandPrefixForSession(call.Name, prefix)
-				}
-			}
-		}
-		retryArgs := unsandboxedRetryArgs(args)
-		retry := runToolForUnsandboxedRetry(ctx, registry, call.Name, call.ID, retryArgs, permissionMode, options, progressCallback)
-		return retry, nil, true, decision.Action, reason, prefix, nil
-	case PermissionDecisionCancel:
-		emitCanceledPermission(options, call, requestEvent, reason)
-		canceled := canceledPermissionResult(call, reason, requestEvent)
-		return result, &canceled, true, decision.Action, reason, nil, fmt.Errorf("%w for %s", ErrPermissionApprovalCanceled, call.Name)
-	default:
-		emitDeniedPermission(options, call, requestEvent, reason)
-		denied := deniedPermissionResult(call, reason, requestEvent)
-		return result, &denied, true, decision.Action, reason, nil, nil
-	}
-}
-
-func maybeRetryWithNetworkAfterSandboxDenial(ctx context.Context, registry *tools.Registry, call ToolCall, tool tools.Tool, args map[string]any, result tools.Result, permissionMode PermissionMode, options Options, progressCallback func(streamjson.Event)) (tools.Result, *ToolResult, bool, PermissionDecisionAction, string, error) {
-	if !sandboxDeniedNetworkRetryCandidate(call, args, result, options) {
-		return result, nil, false, "", "", nil
-	}
-	requestEvent := sandboxDeniedNetworkRetryEvent(call, tool, args, permissionMode, options, result)
-	request := permissionRequestFromEvent(requestEvent, args, options)
-	if permissionMode == PermissionModeUnsafe {
-		cleanup, err := grantNetworkForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeTurn, options)
-		if err != nil {
-			reason := "failed to grant network permission: " + err.Error()
-			emitDeniedPermission(options, call, requestEvent, reason)
-			denied := deniedPermissionResult(call, reason, requestEvent)
-			return result, &denied, true, PermissionDecisionAllow, reason, nil
-		}
-		if cleanup != nil {
-			defer cleanup()
-		}
-		retry := runToolForNetworkRetry(ctx, registry, call.Name, call.ID, args, permissionMode, options, progressCallback)
-		return retry, nil, true, PermissionDecisionAllow, "unsafe permission mode permits sandbox network retry", nil
-	}
-	decision, err := requestPermission(ctx, request, options)
-	if err != nil {
-		decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
-	}
-	decision.Action = normalizePermissionDecisionAction(decision.Action)
-	requestEvent.JudgeNote = strings.TrimSpace(decision.JudgeNote)
-	reason := strings.TrimSpace(decision.Reason)
-	if reason == "" {
-		reason = request.Reason
-	}
-	switch decision.Action {
-	case PermissionDecisionAllow, PermissionDecisionAllowStrict, PermissionDecisionAllowForSession:
-		scope := sandbox.PermissionGrantScopeTurn
-		if decision.Action == PermissionDecisionAllowForSession {
-			scope = sandbox.PermissionGrantScopeSession
-		}
-		cleanup, err := grantNetworkForSandboxPrompt(requestEvent, scope, options)
-		if err != nil {
-			reason := "failed to grant network permission: " + err.Error()
-			emitDeniedPermission(options, call, requestEvent, reason)
-			denied := deniedPermissionResult(call, reason, requestEvent)
-			return result, &denied, true, decision.Action, reason, nil
-		}
-		if cleanup != nil {
-			defer cleanup()
-		}
-		retry := runToolForNetworkRetry(ctx, registry, call.Name, call.ID, args, permissionMode, options, progressCallback)
-		return retry, nil, true, decision.Action, reason, nil
-	case PermissionDecisionCancel:
-		emitCanceledPermission(options, call, requestEvent, reason)
-		canceled := canceledPermissionResult(call, reason, requestEvent)
-		return result, &canceled, true, decision.Action, reason, fmt.Errorf("%w for %s", ErrPermissionApprovalCanceled, call.Name)
-	default:
-		emitDeniedPermission(options, call, requestEvent, reason)
-		denied := deniedPermissionResult(call, reason, requestEvent)
-		return result, &denied, true, decision.Action, reason, nil
-	}
-}
-
-func sandboxDeniedNetworkRetryCandidate(call ToolCall, args map[string]any, result tools.Result, options Options) bool {
-	if options.Sandbox == nil || !isShellCommandTool(call.Name) {
-		return false
-	}
-	if result.ExecutionOutcome != nil {
-		denial := result.ExecutionOutcome.Denial
-		if denial == nil || denial.Capability.Kind != execution.CapabilityExternalNetwork {
-			return false
-		}
-	} else {
-		if result.Meta[tools.SandboxLikelyDeniedMeta] != "true" || result.Meta[tools.SandboxDenialKindMeta] != tools.SandboxDenialKindNetwork {
-			return false
-		}
-	}
-	if value, _ := args["sandbox_permissions"].(string); strings.TrimSpace(value) == string(tools.SandboxPermissionsRequireEscalated) {
-		return false
-	}
-	return true
-}
-
-func sandboxDeniedNetworkRetryEvent(call ToolCall, tool tools.Tool, args map[string]any, permissionMode PermissionMode, options Options, result tools.Result) PermissionEvent {
-	risk := sandbox.Classify(sandbox.Request{
-		ToolName:          call.Name,
-		SideEffect:        sandbox.SideEffect(tool.Safety().SideEffect),
-		Permission:        sandbox.Permission(tool.Safety().Permission),
-		PermissionGranted: false,
-		PermissionMode:    sandbox.PermissionMode(permissionMode),
-		Args:              args,
-		Reason:            sandbox.ReasonNetworkBlocked,
-	})
-	risk = ensureRiskCategory(risk, "network", sandbox.RiskCritical)
-	reason := sandbox.ReasonNetworkBlocked
-	if keyword := strings.TrimSpace(result.Meta[tools.SandboxDenialKeywordMeta]); keyword != "" {
-		reason += " (" + keyword + ")"
-	}
-	return PermissionEvent{
-		ToolCallID:     call.ID,
-		ToolName:       call.Name,
-		Action:         PermissionActionPrompt,
-		Permission:     string(tools.PermissionPrompt),
-		PermissionMode: permissionMode,
-		Autonomy:       options.Autonomy,
-		SideEffect:     string(tools.SideEffectShell),
-		Reason:         sandbox.ReasonNetworkBlocked,
-		DecisionReason: reason,
-		Scope:          permissionScope(call.Name, args),
-		Risk:           risk,
-		CommandPrefix:  proposedCommandPrefixInDir(call.Name, args, effectiveCommandBaseDir(options)),
-	}
-}
-
-func sandboxRestrictedShellRetryCandidate(call ToolCall, args map[string]any, result tools.Result, options Options) bool {
-	if options.Sandbox == nil || !isShellCommandTool(call.Name) {
-		return false
-	}
-	if !options.Sandbox.UnsandboxedExecutionAllowed() {
-		return false
-	}
-	if value, _ := args["sandbox_permissions"].(string); strings.TrimSpace(value) == string(tools.SandboxPermissionsRequireEscalated) {
-		return false
-	}
-	return sandboxDeniedShellResult(result) || sandboxNamespaceLimitedShellResult(result)
-}
-
-func sandboxDeniedShellResult(result tools.Result) bool {
-	if result.ExecutionOutcome != nil {
-		denial := result.ExecutionOutcome.Denial
-		return denial != nil &&
-			denial.Source == execution.DenialSourcePlatformSandbox &&
-			denial.Capability.Kind == execution.CapabilityUnrestricted &&
-			denial.Recoverable &&
-			denial.NextAction == execution.DenialNextActionRequestApproval
-	}
-	return result.Status == tools.StatusError && result.Meta[tools.SandboxLikelyDeniedMeta] == "true"
-}
-
-func sandboxNamespaceLimitedShellResult(result tools.Result) bool {
-	if result.Status != tools.StatusOK {
-		return false
-	}
-	if result.Meta["sandbox_wrapped"] != "true" {
-		return false
-	}
-	if result.Meta["sandbox_backend"] != string(sandbox.BackendLinuxBwrap) && result.Meta["sandbox_target_backend"] != string(sandbox.BackendLinuxBwrap) {
-		return false
-	}
-	output := strings.ToLower(result.Output)
-	return strings.Contains(output, "bwrap ") &&
-		strings.Contains(output, "--unshare-pid") &&
-		strings.Contains(output, "-- /bin/sh -c")
-}
-
-func sandboxRestrictionRetryEvent(call ToolCall, tool tools.Tool, args map[string]any, permissionMode PermissionMode, options Options, result tools.Result) PermissionEvent {
-	reason := sandboxRestrictionRetryReason(result)
-	if keyword := strings.TrimSpace(result.Meta[tools.SandboxDenialKeywordMeta]); keyword != "" {
-		reason += " (" + keyword + ")"
-	}
-	risk := sandbox.Classify(sandbox.Request{
-		ToolName:          call.Name,
-		SideEffect:        sandbox.SideEffect(tool.Safety().SideEffect),
-		Permission:        sandbox.Permission(tool.Safety().Permission),
-		PermissionGranted: false,
-		PermissionMode:    sandbox.PermissionMode(permissionMode),
-		Args:              args,
-		Reason:            reason,
-	})
-	return PermissionEvent{
-		ToolCallID:     call.ID,
-		ToolName:       call.Name,
-		Action:         PermissionActionPrompt,
-		Permission:     string(tools.PermissionPrompt),
-		PermissionMode: permissionMode,
-		Autonomy:       options.Autonomy,
-		SideEffect:     string(tools.SideEffectShell),
-		Reason:         reason,
-		Scope:          permissionScope(call.Name, args),
-		Risk:           risk,
-		CommandPrefix:  proposedCommandPrefixInDir(call.Name, args, effectiveCommandBaseDir(options)),
-	}
-}
-
-func sandboxRestrictionRetryReason(result tools.Result) string {
-	if sandboxDeniedShellResult(result) {
-		if reason := strings.TrimSpace(result.Meta[tools.SandboxDenialReasonMeta]); reason != "" {
-			return reason
-		}
-		return "sandbox blocked command execution"
-	}
-	if sandboxNamespaceLimitedShellResult(result) {
-		return sandboxNamespaceLimitedReason
-	}
-	return "sandbox blocked command execution"
-}
-
-func runToolForNetworkRetry(ctx context.Context, registry *tools.Registry, name string, toolCallID string, args map[string]any, permissionMode PermissionMode, options Options, progressCallback func(streamjson.Event)) tools.Result {
-	return registry.RunWithOptions(ctx, name, cloneArgs(args), tools.RunOptions{
-		PermissionGranted:          true,
-		PermissionMode:             string(permissionMode),
-		Autonomy:                   options.Autonomy,
-		Sandbox:                    options.Sandbox,
-		ToolCallID:                 toolCallID,
-		SessionID:                  options.SessionID,
-		Model:                      options.Model,
-		ReasoningEffort:            options.ReasoningEffort,
-		Depth:                      options.Depth,
-		Cwd:                        options.Cwd,
-		FileTracker:                options.FileTracker,
-		DeferFileObservationCommit: true,
-		EnabledTools:               options.EnabledTools,
-		DisabledTools:              options.DisabledTools,
-		Progress:                   progressCallback,
-	})
-}
-
-func unsandboxedRetryArgs(args map[string]any) map[string]any {
-	retryArgs := cloneArgs(args)
-	if retryArgs == nil {
-		retryArgs = map[string]any{}
-	}
-	retryArgs["sandbox_permissions"] = string(tools.SandboxPermissionsRequireEscalated)
-	return retryArgs
-}
-
-func runToolForUnsandboxedRetry(ctx context.Context, registry *tools.Registry, name string, toolCallID string, args map[string]any, permissionMode PermissionMode, options Options, progressCallback func(streamjson.Event)) tools.Result {
-	return registry.RunWithOptions(ctx, name, args, tools.RunOptions{
-		PermissionGranted:          true,
-		PermissionMode:             string(permissionMode),
-		Autonomy:                   options.Autonomy,
-		Sandbox:                    options.Sandbox,
-		ToolCallID:                 toolCallID,
-		SessionID:                  options.SessionID,
-		Model:                      options.Model,
-		ReasoningEffort:            options.ReasoningEffort,
-		Depth:                      options.Depth,
-		Cwd:                        options.Cwd,
-		FileTracker:                options.FileTracker,
-		DeferFileObservationCommit: true,
-		EnabledTools:               options.EnabledTools,
-		DisabledTools:              options.DisabledTools,
-		Progress:                   progressCallback,
-	})
-}
-
 func toolResultFromPrePermissionReject(call ToolCall, result tools.Result) ToolResult {
 	result = tools.ScrubResultSecrets(result)
 	output, outputRedacted := scrubInterceptedOutput(result.Output)
@@ -920,174 +507,6 @@ func toolResultFromPrePermissionReject(call ToolCall, result tools.Result) ToolR
 		LoadedTools:     loadedToolsFromResult(meta),
 		RequestedModel:  meta["escalate_to_model"],
 	}
-}
-
-func hooksSuppressed(options Options) bool {
-	return options.PermissionMode == PermissionModePlan
-}
-
-func dispatchBeforeTool(ctx context.Context, options Options, call ToolCall, args map[string]any) (hooks.DispatchOutcome, bool) {
-	if options.Hooks == nil {
-		return hooks.DispatchOutcome{}, false
-	}
-	outcome := options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event:      hooks.EventBeforeTool,
-		ToolName:   call.Name,
-		ToolCallID: call.ID,
-		Payload: map[string]any{
-			"event":      string(hooks.EventBeforeTool),
-			"tool":       call.Name,
-			"toolCallId": call.ID,
-			"sessionId":  options.SessionID,
-			"cwd":        options.Cwd,
-			"args":       args,
-		},
-	})
-	return outcome, outcome.Blocked
-}
-
-func dispatchAfterTool(ctx context.Context, options Options, call ToolCall, args map[string]any, result tools.Result) string {
-	if options.Hooks == nil || hooksSuppressed(options) {
-		return ""
-	}
-	outcome := options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event:      hooks.EventAfterTool,
-		ToolName:   call.Name,
-		ToolCallID: call.ID,
-		Payload: map[string]any{
-			"event":        string(hooks.EventAfterTool),
-			"tool":         call.Name,
-			"toolCallId":   call.ID,
-			"sessionId":    options.SessionID,
-			"cwd":          options.Cwd,
-			"status":       string(result.Status),
-			"changedFiles": result.ChangedFiles,
-		},
-	})
-	return strings.TrimSpace(strings.Join(outcome.Messages, "\n"))
-}
-
-func dispatchSessionStart(ctx context.Context, options Options, prompt string) {
-	if options.Hooks == nil || hooksSuppressed(options) {
-		return
-	}
-	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event: hooks.EventSessionStart,
-		Payload: map[string]any{
-			"event":        string(hooks.EventSessionStart),
-			"sessionId":    options.SessionID,
-			"cwd":          options.Cwd,
-			"provider":     options.ProviderName,
-			"model":        options.Model,
-			"depth":        options.Depth,
-			"tag":          options.Tag,
-			"sessionTitle": options.SessionTitle,
-			"prompt":       prompt,
-		},
-	})
-}
-
-func dispatchPermissionRequest(ctx context.Context, options Options, request PermissionRequest) {
-	if options.Hooks == nil || hooksSuppressed(options) {
-		return
-	}
-	payload := map[string]any{
-		"event":          string(hooks.EventPermissionRequest),
-		"sessionId":      options.SessionID,
-		"cwd":            options.Cwd,
-		"toolCallId":     request.ToolCallID,
-		"tool":           request.ToolName,
-		"permission":     request.Permission,
-		"permissionMode": string(request.PermissionMode),
-		"risk":           request.Risk,
-		"reason":         request.Reason,
-		"scope":          request.Scope,
-	}
-	if note := strings.TrimSpace(request.JudgeNote); note != "" {
-		payload["judgeNote"] = note
-	}
-	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event:      hooks.EventPermissionRequest,
-		ToolName:   request.ToolName,
-		ToolCallID: request.ToolCallID,
-		Payload:    payload,
-	})
-}
-
-func dispatchAskUser(ctx context.Context, options Options, request AskUserRequest) {
-	if options.Hooks == nil || hooksSuppressed(options) {
-		return
-	}
-	questions := make([]string, 0, len(request.Questions))
-	for _, question := range request.Questions {
-		questions = append(questions, question.Question)
-	}
-	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event:      hooks.EventAskUser,
-		ToolCallID: request.ToolCallID,
-		Payload: map[string]any{
-			"event":      string(hooks.EventAskUser),
-			"sessionId":  options.SessionID,
-			"cwd":        options.Cwd,
-			"toolCallId": request.ToolCallID,
-			"header":     request.Header,
-			"questions":  questions,
-		},
-	})
-}
-
-func dispatchSessionEnd(ctx context.Context, options Options, result Result, runErr error) {
-	if options.Hooks == nil || hooksSuppressed(options) {
-		return
-	}
-	payload := map[string]any{
-		"event":        string(hooks.EventSessionEnd),
-		"sessionId":    options.SessionID,
-		"cwd":          options.Cwd,
-		"provider":     options.ProviderName,
-		"model":        options.Model,
-		"turns":        result.Turns,
-		"stopReason":   string(result.StopReason),
-		"finishReason": result.FinishReason,
-		"incomplete":   result.Incomplete,
-	}
-	if runErr != nil {
-		payload["error"] = runErr.Error()
-	}
-	options.Hooks.Dispatch(ctx, hooks.DispatchInput{
-		Event:   hooks.EventSessionEnd,
-		Payload: payload,
-	})
-}
-
-func blockedByHookResult(call ToolCall, outcome hooks.DispatchOutcome) ToolResult {
-	scrubbed := redaction.RedactString(outcome.Reason, redaction.Options{})
-	redacted := scrubbed != outcome.Reason
-	reason := strings.TrimSpace(scrubbed)
-	if reason == "" {
-		reason = "blocked by a beforeTool hook"
-	}
-	message := fmt.Sprintf("Error: %q was blocked by hook %q: %s", call.Name, outcome.BlockedBy, reason)
-	return ToolResult{
-		ToolCallID:   call.ID,
-		Name:         call.Name,
-		Status:       tools.StatusError,
-		Output:       message,
-		Redacted:     redacted,
-		DenialReason: DenialHookBlocked,
-	}
-}
-
-func appendHookFeedback(output string, feedback string) (string, bool) {
-	scrubbed := redaction.RedactString(feedback, redaction.Options{})
-	redacted := scrubbed != feedback
-	if strings.TrimSpace(scrubbed) == "" {
-		return output, redacted
-	}
-	if strings.TrimSpace(output) == "" {
-		return "Hook output:\n" + scrubbed, redacted
-	}
-	return output + "\n\nHook output:\n" + scrubbed, redacted
 }
 
 func isRetriableToolError(result ToolResult) bool {

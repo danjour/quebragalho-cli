@@ -1,0 +1,71 @@
+package agent
+
+import (
+	"context"
+	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
+)
+
+type turnCompletionStage struct {
+	options     *Options
+	turn        *turnState
+	guards      *guardState
+	task        *taskState
+	policy      *completionPolicy
+	diagnostics *asyncDiagnostics
+}
+
+func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collected qgruntime.CollectedStream, result *Result) bool {
+	if collected.DroppedToolCalls > 0 {
+		s.turn.appendSuffixNote(droppedToolCallNotice)
+		return false
+	}
+	if s.guards.observeTurn(collected) {
+		result.FinalAnswer = noOutputStopAnswer(result.Turns)
+		result.Messages = s.turn.snapshot()
+		s.turn.emitStep(*s.options)
+		return true
+	}
+	if strings.TrimSpace(collected.Text) == "" {
+		s.turn.appendSuffixNote("Your previous response had no visible output and no tool calls. " +
+			"Continue the task by using a tool or reply with your final answer.")
+		return false
+	}
+	if s.options.RequireCompletionSignal {
+		completionContext := s.task.completionContext(s.turn.messages, s.guards.pendingPlanItems())
+		evaluation := s.policy.evaluate(collected.Text, completionContext)
+		s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
+		switch evaluation.Decision {
+		case CompletionIncomplete:
+			result.Incomplete = true
+			result.IncompleteReason = evaluation.Reason
+			result.FinalAnswer = collected.Text
+			result.Messages = s.turn.snapshot()
+			s.turn.emitStep(*s.options)
+			return true
+		case CompletionUncertain:
+			switch evaluation.Action {
+			case completionActionContinue:
+				s.options.Trace.Counter(trace.CounterCompletionNudges, 1)
+				s.turn.appendSuffixNote(continueNudge(evaluation.Reason))
+			case completionActionSemanticCheck:
+				s.options.Trace.Counter(trace.CounterAcceptanceChecks, 1)
+				s.turn.appendSuffixNote(acceptanceVerificationNudge(completionContext.Objective))
+			}
+			return false
+		case CompletionComplete:
+		}
+	} else {
+		s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: completionEvaluation{Decision: CompletionComplete}})
+	}
+	if nudge := s.diagnostics.drainFinal(ctx); nudge != "" {
+		s.turn.appendSuffixNote(nudge)
+		return false
+	}
+	result.FinalAnswer = collected.Text
+	result.Messages = s.turn.snapshot()
+	s.turn.emitStep(*s.options)
+	return true
+}
