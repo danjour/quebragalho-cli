@@ -18,6 +18,7 @@ o CLI. A versão mais nova está no topo.
 - Cancelar uma sessão ACP não trava mais quando a conexão não responde ao cancelamento.
 - A mensagem de sessão aberta em outro terminal não mostra mais um PID antigo quando o registro do dono não pôde ser gravado.
 - Instalar plugin ou skill avisa quando a versão antiga não pôde ser removida, em vez de relatar sucesso e deixar restos para trás; a versão nova instalada continua valendo.
+- No Linux, quando o bloqueio de sockets Unix é pedido e o filtro seccomp não pode ser aplicado, o qg agora recusa a execução com erro claro em vez de rodar o comando sem essa proteção.
 
 ## 0.0.26 — 2026-12-08
 

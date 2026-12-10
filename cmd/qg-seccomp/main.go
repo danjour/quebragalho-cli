@@ -17,7 +17,8 @@ func main() {
 		os.Exit(2)
 	}
 	if err := sandbox.ApplyUnixSocketBlock(); err != nil {
-		fmt.Fprintln(os.Stderr, "qg-seccomp: warning: "+err.Error()+"; running without the Unix-socket filter")
+		fmt.Fprintln(os.Stderr, "qg-seccomp: não foi possível aplicar o bloqueio obrigatório de sockets Unix: "+err.Error())
+		os.Exit(125)
 	}
 	binary, err := exec.LookPath(os.Args[1])
 	if err != nil {

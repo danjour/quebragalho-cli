@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,120 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/testutil"
 )
+
+type linuxNetworkProbeServer struct {
+	host     string
+	port     string
+	accepted chan struct{}
+}
+
+func startLinuxEgressNetworkProbeServer(t *testing.T) *linuxNetworkProbeServer {
+	t.Helper()
+	bindIP := firstLinuxUpNonLoopbackIPv4()
+	if bindIP == "" {
+		t.Skip("no up non-loopback IPv4 interface is available for the local egress probe")
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort(bindIP, "0"))
+	if err != nil {
+		t.Fatalf("listen local egress probe on %s: %v", bindIP, err)
+	}
+	accepted := make(chan struct{}, 8)
+	t.Cleanup(func() {
+		_ = listener.Close()
+	})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			select {
+			case accepted <- struct{}{}:
+			default:
+			}
+			_ = conn.Close()
+		}
+	}()
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split local egress probe address %q: %v", listener.Addr(), err)
+	}
+	control, err := net.DialTimeout("tcp4", listener.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("control connection to local egress probe %q failed: %v", listener.Addr(), err)
+	}
+	_ = control.Close()
+	select {
+	case <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("local egress probe %q did not observe its control connection", listener.Addr())
+	}
+	return &linuxNetworkProbeServer{
+		host:     host,
+		port:     port,
+		accepted: accepted,
+	}
+}
+
+func firstLinuxUpNonLoopbackIPv4() string {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch value := addr.(type) {
+			case *net.IPNet:
+				ip = value.IP
+			case *net.IPAddr:
+				ip = value.IP
+			}
+			if ip4 := ip.To4(); ip4 != nil && !ip4.IsLoopback() && ip4.IsGlobalUnicast() {
+				return ip4.String()
+			}
+		}
+	}
+	return ""
+}
+
+func linuxPythonNetworkProbeScript(probe *linuxNetworkProbeServer) string {
+	return fmt.Sprintf("import socket; print('NETWORK_PROBE_ATTEMPT', flush=True); socket.create_connection(('%s', %s), 2).close(); print('NETWORK_PROBE_CONNECTED', flush=True)", probe.host, probe.port)
+}
+
+func useLinuxSandboxSmokeHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+}
+
+func assertLinuxNetworkProbeDenied(t *testing.T, output []byte, runErr error, probe *linuxNetworkProbeServer) {
+	t.Helper()
+	if runErr == nil {
+		t.Fatalf("sandbox allowed outbound network to the local egress probe; output=%s", output)
+	}
+	if !testutil.HasExactLine(string(output), "NETWORK_PROBE_ATTEMPT") {
+		t.Fatalf("probe attempt marker missing, so the command did not prove it reached the network attempt: err=%v output=%s", runErr, output)
+	}
+	if testutil.HasExactLine(string(output), "NETWORK_PROBE_CONNECTED") {
+		t.Fatalf("probe connected marker present in supposedly denied output: %s", output)
+	}
+	select {
+	case <-probe.accepted:
+		t.Fatal("sandboxed command reached the local egress probe")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
 
 func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
@@ -52,6 +168,9 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	}
 	t.Setenv("HOME", credentialHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(credentialHome, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(credentialHome, ".local", "share"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(credentialHome, ".local", "state"))
 	secretDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(secretDir, "secret.txt"), []byte("hidden\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile secret: %v", err)
@@ -275,14 +394,13 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 
 	if python, err := exec.LookPath("python3"); err == nil && python != "" {
 		t.Run("network deny", func(t *testing.T) {
+			probe := startLinuxEgressNetworkProbeServer(t)
 			output, runErr := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{
 				Name: python,
-				Args: []string{"-c", "import socket; socket.create_connection(('1.1.1.1', 80), 2).close()"},
+				Args: []string{"-c", linuxPythonNetworkProbeScript(probe)},
 				Dir:  root,
 			})
-			if runErr == nil {
-				t.Fatalf("sandbox allowed outbound network; output=%s", output)
-			}
+			assertLinuxNetworkProbeDenied(t, output, runErr, probe)
 		})
 	} else {
 		t.Log("python3 not found; skipping real network deny probe")
@@ -330,14 +448,13 @@ func TestLinuxLandlockRealSandboxSmoke(t *testing.T) {
 	}
 
 	if python, err := exec.LookPath("python3"); err == nil && python != "" {
+		probe := startLinuxEgressNetworkProbeServer(t)
 		output, runErr = runLinuxLandlockSmokeCommand(t, helper, profile, root, []string{
 			python,
 			"-c",
-			"import socket; socket.create_connection(('1.1.1.1', 80), 2).close()",
+			linuxPythonNetworkProbeScript(probe),
 		})
-		if runErr == nil {
-			t.Fatalf("Landlock mode allowed outbound network; output=%s", output)
-		}
+		assertLinuxNetworkProbeDenied(t, output, runErr, probe)
 	} else {
 		t.Log("python3 not found; skipping Landlock network deny probe")
 	}
@@ -357,6 +474,7 @@ func TestLinuxHelperAllowsIsolatedLoopbackWithoutExternalEgress(t *testing.T) {
 	}
 
 	root := t.TempDir()
+	useLinuxSandboxSmokeHome(t, t.TempDir())
 	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
 	loopbackScript := strings.Join([]string{
 		"import socket",
@@ -378,14 +496,13 @@ func TestLinuxHelperAllowsIsolatedLoopbackWithoutExternalEgress(t *testing.T) {
 		t.Fatalf("isolated loopback failed: %v\n%s", runErr, output)
 	}
 
+	probe := startLinuxEgressNetworkProbeServer(t)
 	output, runErr = runLinuxSandboxSmokeCommand(t, engine, CommandSpec{
 		Name: python,
-		Args: []string{"-c", "import socket; socket.create_connection(('1.1.1.1', 80), 1).close()"},
+		Args: []string{"-c", linuxPythonNetworkProbeScript(probe)},
 		Dir:  root,
 	})
-	if runErr == nil {
-		t.Fatalf("sandbox allowed external egress while isolated loopback was enabled: %s", output)
-	}
+	assertLinuxNetworkProbeDenied(t, output, runErr, probe)
 }
 
 func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {

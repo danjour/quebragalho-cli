@@ -23,7 +23,9 @@ func TestExecCommandNetworkDenialPromptsRetry(t *testing.T) {
 	if !backend.Available || backend.Name != sandbox.BackendMacOSSeatbelt {
 		t.Skipf("host sandbox backend is not seatbelt: %s", backend.Message)
 	}
+	useNetworkDenialTestHome(t)
 	root := t.TempDir()
+	probe := startEgressNetworkProbeServer(t)
 	engine := sandbox.NewEngine(sandbox.EngineOptions{
 		WorkspaceRoot: root,
 		Policy:        sandbox.DefaultPolicy(),
@@ -35,18 +37,9 @@ func TestExecCommandNetworkDenialPromptsRetry(t *testing.T) {
 		RunWithSandbox(context.Context, map[string]any, *sandbox.Engine) Result
 	})
 	result := tool.RunWithSandbox(ctx, map[string]any{
-		"cmd": "python3 -c \"import socket; socket.create_connection(('93.184.216.34', 443), timeout=5)\"",
+		"cmd": pythonSocketProbeCommand("python3", probe.host, probe.port),
 	}, engine)
-	if result.Status != StatusError {
-		t.Fatalf("denied network must fail, got %s: %s", result.Status, result.Output)
-	}
-	outcome := result.ExecutionOutcome
-	if outcome == nil || outcome.Denial == nil {
-		t.Fatalf("denied network must carry a structured denial, got outcome %#v", outcome)
-	}
-	if outcome.Denial.Capability.Kind != execution.CapabilityExternalNetwork {
-		t.Fatalf("denial capability = %q, want external_network", outcome.Denial.Capability.Kind)
-	}
+	assertNetworkProbeDenied(t, result, probe)
 }
 
 func TestExecCommandNetworkDenialFallbackOutputSignature(t *testing.T) {
@@ -57,6 +50,7 @@ func TestExecCommandNetworkDenialFallbackOutputSignature(t *testing.T) {
 	if !backend.Available || backend.Name != sandbox.BackendMacOSSeatbelt {
 		t.Skipf("host sandbox backend is not seatbelt: %s", backend.Message)
 	}
+	useNetworkDenialTestHome(t)
 	root := t.TempDir()
 	engine := sandbox.NewEngine(sandbox.EngineOptions{
 		WorkspaceRoot: root,
