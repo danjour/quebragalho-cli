@@ -603,7 +603,7 @@ func (m model) persistSnapshot(snap sessions.ContinuationSnapshot) {
 		m.snapshotWriter.QueueRewrite(snap)
 		return
 	}
-	_ = m.sessionStore.WriteContinuation(snap)
+	_ = m.sessionStore.Continuations().Rewrite(snap)
 }
 
 func (m model) setReconstructedContinuation(events []sessions.Event, notice string) model {

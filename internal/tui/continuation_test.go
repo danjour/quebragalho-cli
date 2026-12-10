@@ -366,6 +366,9 @@ func TestTUIContinuationSurvivesTriggers(t *testing.T) {
 		m.input.SetValue("/rewind 0")
 		updated, _ := m.Update(testKey(tea.KeyEnter))
 		m = updated.(model)
+		if snap, err := testSessionStoreOf(m).ReadContinuation(m.activeSession.SessionID); err != nil || snap != nil {
+			t.Fatalf("rewind must invalidate the continuation snapshot, got %#v err=%v", snap, err)
+		}
 
 		m = runTextTurn(t, m, "after rewind")
 		assertRealHistoryTurn(t, provider, 2, "after rewind", "")

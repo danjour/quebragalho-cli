@@ -2,10 +2,7 @@ package sessions
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
@@ -27,57 +24,6 @@ type ContinuationSnapshot struct {
 	Messages        []qgruntime.Message `json:"messages"`
 	LoadedTools     []string            `json:"loadedTools,omitempty"`
 	SavedAt         string              `json:"savedAt"`
-}
-
-func (store *Store) continuationPath(sessionID string) string {
-	return filepath.Join(store.sessionPath(sessionID), ContinuationFile)
-}
-
-func (store *Store) WriteContinuation(snap ContinuationSnapshot) error {
-	if !ValidSessionID(snap.SessionID) {
-		return fmt.Errorf("invalid qg session id %q", snap.SessionID)
-	}
-	if len(snap.Messages) == 0 {
-		return fmt.Errorf("qg continuation requires messages")
-	}
-	snap.Version = continuationVersion
-	if strings.TrimSpace(snap.SavedAt) == "" {
-		snap.SavedAt = store.timestamp()
-	}
-	data, err := json.Marshal(snap)
-	if err != nil {
-		return fmt.Errorf("encode qg continuation: %w", err)
-	}
-	data = append(data, '\n')
-	path := store.continuationPath(snap.SessionID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create qg session dir: %w", err)
-	}
-	if err := store.writeFileAtomicSync(path, data, 0o600); err != nil {
-		return fmt.Errorf("write qg continuation: %w", err)
-	}
-	return nil
-}
-
-func (store *Store) ReadContinuation(sessionID string) (*ContinuationSnapshot, error) {
-	if !ValidSessionID(sessionID) {
-		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
-	}
-	data, err := os.ReadFile(store.continuationPath(sessionID))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var snap ContinuationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		return nil, fmt.Errorf("invalid qg continuation %s: %w", sessionID, err)
-	}
-	if err := ValidateContinuationSnapshot(sessionID, &snap); err != nil {
-		return nil, err
-	}
-	return &snap, nil
 }
 
 func ValidateContinuationSnapshot(sessionID string, snap *ContinuationSnapshot) error {
@@ -122,17 +68,6 @@ func ValidateContinuationSnapshot(sessionID string, snap *ContinuationSnapshot) 
 		if !answered {
 			return fmt.Errorf("invalid qg continuation %s: tool call %q has no result", sessionID, id)
 		}
-	}
-	return nil
-}
-
-func (store *Store) InvalidateContinuation(sessionID string) error {
-	if !ValidSessionID(sessionID) {
-		return fmt.Errorf("invalid qg session id %q", sessionID)
-	}
-	err := os.Remove(store.continuationPath(sessionID))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	return nil
 }

@@ -161,7 +161,7 @@ func (recorder *execSessionRecorder) saveContinuation(modelID, provider, effort 
 		return
 	}
 	repaired := sessions.RepairOrphanToolCalls(messages)
-	_ = recorder.prepared.Store.WriteContinuation(sessions.ContinuationSnapshot{
+	_ = recorder.prepared.Store.Continuations().Write(sessions.ContinuationSnapshot{
 		SessionID:       recorder.prepared.Session.SessionID,
 		ModelID:         modelID,
 		Provider:        provider,
@@ -176,7 +176,7 @@ func (recorder *execSessionRecorder) invalidateContinuation() {
 	if recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return
 	}
-	_ = recorder.prepared.Store.InvalidateContinuation(recorder.prepared.Session.SessionID)
+	_ = recorder.prepared.Store.Continuations().Invalidate(recorder.prepared.Session.SessionID)
 }
 
 func (recorder *execSessionRecorder) warnIfRecordingFailed(stderr io.Writer, format execOutputFormat) {

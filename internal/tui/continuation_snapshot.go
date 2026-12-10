@@ -12,7 +12,7 @@ import (
 var syncSnapshotWrites = false
 
 type continuationWriter struct {
-	store *sessions.Store
+	continuations sessions.ContinuationBackend
 
 	mu       sync.Mutex
 	pending  map[string]pendingWrite
@@ -28,23 +28,24 @@ type continuationWriter struct {
 }
 
 type pendingWrite struct {
-	snap  sessions.ContinuationSnapshot
-	runID int64
+	snap    sessions.ContinuationSnapshot
+	runID   int64
+	rewrite bool
 }
 
-func newContinuationWriter(store *sessions.Store) *continuationWriter {
+func newContinuationWriter(continuations sessions.ContinuationBackend) *continuationWriter {
 	return &continuationWriter{
-		store:    store,
-		pending:  map[string]pendingWrite{},
-		lastRun:  map[string]int64{},
-		lastSeq:  map[string]int{},
-		failures: map[string]int{},
-		wake:     make(chan struct{}, 1),
+		continuations: continuations,
+		pending:       map[string]pendingWrite{},
+		lastRun:       map[string]int64{},
+		lastSeq:       map[string]int{},
+		failures:      map[string]int{},
+		wake:          make(chan struct{}, 1),
 	}
 }
 
 func (w *continuationWriter) Queue(snap sessions.ContinuationSnapshot, runID int64) bool {
-	if w == nil || w.store == nil {
+	if w == nil || w.continuations == nil {
 		return false
 	}
 	if strings.TrimSpace(snap.SessionID) == "" || len(snap.Messages) == 0 {
@@ -66,11 +67,11 @@ func (w *continuationWriter) Queue(snap sessions.ContinuationSnapshot, runID int
 	}
 	w.lastRun[snap.SessionID] = runID
 	w.lastSeq[snap.SessionID] = snap.EventSeq
-	return w.persistLocked(snap, runID)
+	return w.persistLocked(snap, runID, false)
 }
 
 func (w *continuationWriter) QueueRewrite(snap sessions.ContinuationSnapshot) bool {
-	if w == nil || w.store == nil {
+	if w == nil || w.continuations == nil {
 		return false
 	}
 	if strings.TrimSpace(snap.SessionID) == "" || len(snap.Messages) == 0 {
@@ -81,13 +82,13 @@ func (w *continuationWriter) QueueRewrite(snap sessions.ContinuationSnapshot) bo
 	}
 	w.mu.Lock()
 	w.lastSeq[snap.SessionID] = snap.EventSeq
-	return w.persistLocked(snap, 0)
+	return w.persistLocked(snap, 0, true)
 }
 
-func (w *continuationWriter) persistLocked(snap sessions.ContinuationSnapshot, runID int64) bool {
+func (w *continuationWriter) persistLocked(snap sessions.ContinuationSnapshot, runID int64, rewrite bool) bool {
 	if syncSnapshotWrites {
 		w.mu.Unlock()
-		if err := w.store.WriteContinuation(snap); err != nil {
+		if err := w.write(snap, rewrite); err != nil {
 			w.mu.Lock()
 			w.failures[snap.SessionID]++
 			notify := w.failures[snap.SessionID] == 3 && w.onRepeatedFailure != nil
@@ -103,13 +104,20 @@ func (w *continuationWriter) persistLocked(snap sessions.ContinuationSnapshot, r
 		w.mu.Unlock()
 		return true
 	}
-	w.pending[snap.SessionID] = pendingWrite{snap: snap, runID: runID}
+	w.pending[snap.SessionID] = pendingWrite{snap: snap, runID: runID, rewrite: rewrite}
 	w.mu.Unlock()
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
 	return true
+}
+
+func (w *continuationWriter) write(snap sessions.ContinuationSnapshot, rewrite bool) error {
+	if rewrite {
+		return w.continuations.Rewrite(snap)
+	}
+	return w.continuations.Write(snap)
 }
 
 func (w *continuationWriter) Flush(timeout time.Duration) bool {
@@ -147,7 +155,7 @@ func (w *continuationWriter) loop() {
 			w.inFlight = true
 			w.mu.Unlock()
 			for _, pending := range batch {
-				if err := w.store.WriteContinuation(pending.snap); err != nil {
+				if err := w.write(pending.snap, pending.rewrite); err != nil {
 					w.mu.Lock()
 					w.failures[pending.snap.SessionID]++
 					notify := w.failures[pending.snap.SessionID] == 3 && w.onRepeatedFailure != nil

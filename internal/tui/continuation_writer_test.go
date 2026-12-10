@@ -38,10 +38,48 @@ func readWriterSnapshot(t *testing.T, store *sessions.Store, sessionID string) s
 	return *snap
 }
 
+type continuationBackendSpy struct {
+	writes   int
+	rewrites int
+}
+
+func (spy *continuationBackendSpy) Write(sessions.ContinuationSnapshot) error {
+	spy.writes++
+	return nil
+}
+
+func (spy *continuationBackendSpy) Rewrite(sessions.ContinuationSnapshot) error {
+	spy.rewrites++
+	return nil
+}
+
+func (spy *continuationBackendSpy) Read(string) (*sessions.ContinuationSnapshot, error) {
+	return nil, nil
+}
+
+func (spy *continuationBackendSpy) Invalidate(string) error {
+	return nil
+}
+
+func TestContinuationWriterUsesBackendWriteModes(t *testing.T) {
+	backend := &continuationBackendSpy{}
+	w := newContinuationWriter(backend)
+	snap := buildContinuationSnapshot("sess_modes", "m", "p", "", "", 1, writerTestMessages("x"), nil)
+	if !w.Queue(snap, 1) {
+		t.Fatal("normal write must queue")
+	}
+	if !w.QueueRewrite(snap) {
+		t.Fatal("rewrite must queue")
+	}
+	if backend.writes != 1 || backend.rewrites != 1 {
+		t.Fatalf("backend writes = %d rewrites = %d, want 1 and 1", backend.writes, backend.rewrites)
+	}
+}
+
 func TestContinuationWriterDropsStaleRun(t *testing.T) {
 	withAsyncWriter(t, func() {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
-		w := newContinuationWriter(store)
+		w := newContinuationWriter(store.Continuations())
 		newer := buildContinuationSnapshot("sess_b1", "m", "p", "", "", 10, writerTestMessages("new"), nil)
 		if !w.Queue(newer, 2) {
 			t.Fatal("newer run must queue")
@@ -70,7 +108,7 @@ func TestContinuationWriterDropsStaleRun(t *testing.T) {
 func TestContinuationWriterCoalescesPerSession(t *testing.T) {
 	withAsyncWriter(t, func() {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
-		w := newContinuationWriter(store)
+		w := newContinuationWriter(store.Continuations())
 		for seq := 1; seq <= 5; seq++ {
 			snap := buildContinuationSnapshot("sess_c", "m", "p", "", "", seq, writerTestMessages(fmt.Sprintf("v%d", seq)), nil)
 			if !w.Queue(snap, 7) {
@@ -90,7 +128,7 @@ func TestContinuationWriterCoalescesPerSession(t *testing.T) {
 func TestContinuationWriterRewriteCoalescesLastWins(t *testing.T) {
 	withAsyncWriter(t, func() {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
-		w := newContinuationWriter(store)
+		w := newContinuationWriter(store.Continuations())
 		runSnap := buildContinuationSnapshot("sess_rw", "m", "p", "", "", 10, writerTestMessages("run-wire"), nil)
 		if !w.Queue(runSnap, 3) {
 			t.Fatal("run write must queue")
@@ -116,7 +154,7 @@ func TestContinuationWriterRewriteCoalescesLastWins(t *testing.T) {
 func TestContinuationWriterConcurrentQueue(t *testing.T) {
 	withAsyncWriter(t, func() {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
-		w := newContinuationWriter(store)
+		w := newContinuationWriter(store.Continuations())
 		var wg sync.WaitGroup
 		for g := 0; g < 8; g++ {
 			wg.Add(1)
@@ -144,7 +182,7 @@ func BenchmarkContinuationWriterQueueLarge(b *testing.B) {
 	syncSnapshotWrites = false
 	defer func() { syncSnapshotWrites = prev }()
 	store := sessions.NewStore(sessions.StoreOptions{RootDir: b.TempDir()})
-	w := newContinuationWriter(store)
+	w := newContinuationWriter(store.Continuations())
 	big := make([]byte, 1024*1024)
 	for i := range big {
 		big[i] = byte(i)
@@ -183,7 +221,7 @@ func TestContinuationWriterReportsRepeatedFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: blocker})
-		w := newContinuationWriter(store)
+		w := newContinuationWriter(store.Continuations())
 		var calls []string
 		w.onRepeatedFailure = func(sessionID string) { calls = append(calls, sessionID) }
 		for i := 0; i < 4; i++ {

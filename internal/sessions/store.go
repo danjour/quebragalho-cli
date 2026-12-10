@@ -221,11 +221,12 @@ type StoreOptions struct {
 }
 
 type Store struct {
-	RootDir      string
-	now          func() time.Time
-	locksMu      sync.Mutex
-	sessionLocks map[string]*sync.Mutex
-	idCounter    atomic.Uint64
+	RootDir       string
+	now           func() time.Time
+	locksMu       sync.Mutex
+	sessionLocks  map[string]*sync.Mutex
+	idCounter     atomic.Uint64
+	continuations ContinuationBackend
 }
 
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -239,7 +240,9 @@ func NewStore(options StoreOptions) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{RootDir: rootDir, now: now, sessionLocks: map[string]*sync.Mutex{}}
+	store := &Store{RootDir: rootDir, now: now, sessionLocks: map[string]*sync.Mutex{}}
+	store.continuations = &continuationV1Backend{store: store}
+	return store
 }
 
 func DefaultRoot(env map[string]string) string {
