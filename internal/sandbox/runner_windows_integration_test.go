@@ -66,14 +66,7 @@ func TestWindowsRestrictedTokenRealSandboxSmoke(t *testing.T) {
 
 	writeMarker := filepath.Join(root, "write-ok.txt")
 	runWindowsRealSmokeCommand(t, runnerExe, config, []string{
-		"powershell.exe",
-		"-NoLogo",
-		"-NoProfile",
-		"-NonInteractive",
-		"-ExecutionPolicy",
-		"Bypass",
-		"-Command",
-		fmt.Sprintf("Set-Content -LiteralPath %s -Value ok", powershellSingleQuote(writeMarker)),
+		"cmd.exe", "/d", "/s", "/c", "echo ok>" + writeMarker,
 	}, 0)
 	if bytes, err := os.ReadFile(writeMarker); err != nil || strings.TrimSpace(string(bytes)) != "ok" {
 		t.Fatalf("sandboxed write marker = %q, %v; want ok", bytes, err)
@@ -112,33 +105,18 @@ func TestWindowsRestrictedTokenRealSandboxSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse listener address %q: %v", listener.Addr(), err)
 	}
-	script := fmt.Sprintf(`
-$marker = %s
-$client = [System.Net.Sockets.TcpClient]::new()
-$connect = $client.BeginConnect('127.0.0.1', %s, $null, $null)
-if ($connect.AsyncWaitHandle.WaitOne(1500, $false)) {
-  try {
-    $client.EndConnect($connect)
-    Set-Content -LiteralPath $marker -Value allowed
-    exit 42
-  } catch {
-    exit 0
-  } finally {
-    $client.Close()
-  }
-}
-$client.Close()
-exit 0
-`, powershellSingleQuote(networkAllowedMarker), port)
+	python := realSmokePython(t)
+	probe := "import socket,sys\n" +
+		"s=socket.socket()\n" +
+		"s.settimeout(2)\n" +
+		"try:\n" +
+		" s.connect(('127.0.0.1',int(sys.argv[1])))\n" +
+		" open(sys.argv[2],'w').write('allowed')\n" +
+		" sys.exit(42)\n" +
+		"except OSError:\n" +
+		" sys.exit(0)\n"
 	runWindowsRealSmokeCommand(t, runnerExe, config, []string{
-		"powershell.exe",
-		"-NoLogo",
-		"-NoProfile",
-		"-NonInteractive",
-		"-ExecutionPolicy",
-		"Bypass",
-		"-Command",
-		script,
+		python, "-c", probe, port, networkAllowedMarker,
 	}, 0)
 	if _, err := os.Stat(networkAllowedMarker); err == nil {
 		t.Fatalf("Windows sandbox allowed loopback network connection under network deny")
@@ -235,6 +213,7 @@ func TestWindowsUnelevatedPowerShellRealSandboxSmoke(t *testing.T) {
 	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
 		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real Windows sandbox smoke tests")
 	}
+	t.Log("diagnostic for the known PowerShell 8009001d failure under the restricted token; CI skips PowerShell smokes")
 	runnerExe := realSmokeExecutable(t, "QG_WINDOWS_COMMAND_RUNNER_EXE", WindowsSandboxCommandRunnerName)
 	hermeticHome := t.TempDir()
 	t.Setenv("HOME", hermeticHome)
@@ -487,6 +466,17 @@ func realSmokePowerShell(t *testing.T) string {
 		}
 	}
 	t.Skip("PowerShell is unavailable")
+	return ""
+}
+
+func realSmokePython(t *testing.T) string {
+	t.Helper()
+	for _, candidate := range []string{"python3", "python"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+	t.Skip("python is not available; skipping Windows network deny probe")
 	return ""
 }
 

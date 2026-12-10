@@ -231,11 +231,16 @@ func TestLinuxBwrapPrivateTempRemountsExplicitReadRootsUnderTemp(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux bwrap temp root assertions use Unix paths")
 	}
-	workspace := t.TempDir()
-	explicitRead := t.TempDir()
-	if _, err := os.Stat(explicitRead); err != nil {
-		t.Fatalf("Stat explicit read root: %v", err)
+	workspace, err := os.MkdirTemp("/tmp", "qg-workspace-")
+	if err != nil {
+		t.Fatalf("MkdirTemp workspace: %v", err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(workspace) })
+	explicitRead, err := os.MkdirTemp("/tmp", "qg-explicit-read-")
+	if err != nil {
+		t.Fatalf("MkdirTemp explicit read root: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(explicitRead) })
 	profile := PermissionProfile{
 		FileSystem: FileSystemPolicy{
 			Kind:       FileSystemRestricted,
