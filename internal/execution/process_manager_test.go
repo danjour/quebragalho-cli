@@ -331,7 +331,7 @@ func TestManagedProcessCollectRespectsDeadlineUnderContinuousOutput(t *testing.T
 
 	wait := 200 * time.Millisecond
 	started := time.Now()
-	_, _ = process.collect(context.Background(), wait)
+	_, _ = process.collect(context.Background(), wait, nil)
 	if elapsed := time.Since(started); elapsed > 5*wait {
 		t.Fatalf("collect took %v under continuous output, want close to %v", elapsed, wait)
 	}
@@ -356,7 +356,7 @@ func TestManagedProcessCollectCapsCumulativeOutput(t *testing.T) {
 		close(process.done)
 	}()
 
-	output, truncated := process.collect(context.Background(), time.Second)
+	output, truncated := process.collect(context.Background(), time.Second, nil)
 	if len(output) > maxPendingOutputBytes {
 		t.Fatalf("collected %d bytes, want <= %d", len(output), maxPendingOutputBytes)
 	}
@@ -392,6 +392,67 @@ func TestProcessPruningDoesNotRaceTouch(t *testing.T) {
 	}
 	close(stop)
 	writer.Wait()
+}
+
+func TestProcessManagerStartRegistersYieldBeforeTransport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test command uses a POSIX shell")
+	}
+	root := t.TempDir()
+	manager := NewProcessManager(ProcessManagerOptions{})
+	command := exec.Command("/bin/sh", "-c", "sleep 30")
+	signal := yieldnow.New()
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx := yieldnow.WithSignal(runCtx, signal)
+	transportEntered := make(chan struct{})
+	releaseTransport := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseTransport) }) }
+	defer release()
+	manager.startTransport = func(command *exec.Cmd, output io.Writer, tty bool) (io.WriteCloser, bool, func(), error) {
+		close(transportEntered)
+		<-releaseTransport
+		return startProcessTransport(command, output, tty)
+	}
+	type startOut struct {
+		result ProcessResult
+		err    error
+		took   time.Duration
+	}
+	done := make(chan startOut, 1)
+	go func() {
+		start := time.Now()
+		result, err := manager.Start(ctx, ProcessStart{
+			Prepared: PreparedCommand{Command: command}, Request: processManagerRequest(root, command),
+		}, 30*time.Second)
+		done <- startOut{result: result, err: err, took: time.Since(start)}
+	}()
+	select {
+	case <-transportEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start never entered the process transport")
+	}
+	if !signal.Request() {
+		t.Fatal("Start published no yield waiter before entering the process transport")
+	}
+	release()
+	var out startOut
+	select {
+	case out = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start did not wake after the transport opened")
+	}
+	if out.err != nil {
+		t.Fatalf("Start: %v", out.err)
+	}
+	if out.result.Exited {
+		t.Fatalf("woken Start must report the process still running, got %#v", out.result)
+	}
+	if out.took >= 10*time.Second {
+		t.Fatalf("woken Start took %v, want an early return well before the 30s yield", out.took)
+	}
+	manager.Stop(out.result.ProcessID)
 }
 
 func TestProcessManagerStartWakesOnYieldNow(t *testing.T) {

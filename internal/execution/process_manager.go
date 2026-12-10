@@ -123,6 +123,8 @@ func (manager *ProcessManager) Start(ctx context.Context, input ProcessStart, wa
 	buffer := newProcessOutputBuffer()
 	request := input.Request
 	observer := NewChangeObserver(request.WorkspaceRoots[0])
+	wake, release := yieldnow.FromContext(ctx).Park()
+	defer release()
 	stdin, tty, transportCleanup, err := manager.startTransport(command, buffer, input.TTY)
 	if err != nil {
 		if input.Prepared.Cleanup != nil {
@@ -179,10 +181,10 @@ func (manager *ProcessManager) Start(ctx context.Context, input ProcessStart, wa
 		}
 		process.markDone(waitErr, commandExitCode(waitErr), adapterReport, reportErr, changes)
 	}()
-	result := process.collectResult(ctx, clampInitialProcessWait(wait), false)
+	result := process.collectResult(ctx, clampInitialProcessWait(wait), false, wake)
 	if ctx != nil && ctx.Err() != nil && !result.Exited {
 		process.terminate()
-		more := process.collectResult(context.Background(), time.Second, true)
+		more := process.collectResult(context.Background(), time.Second, true, nil)
 		var mergeTruncated bool
 		result.Output, mergeTruncated = appendBoundedProcessOutputString(result.Output, more.Output)
 		result.OutputTruncated = result.OutputTruncated || more.OutputTruncated
@@ -216,7 +218,9 @@ func (manager *ProcessManager) Continue(ctx context.Context, input ProcessContin
 			return ProcessResult{}, err
 		}
 	}
-	result := process.collectResult(ctx, clampContinuationWait(input.Wait, len(input.Input) == 0), input.Interrupt)
+	wake, release := yieldnow.FromContext(ctx).Park()
+	defer release()
+	result := process.collectResult(ctx, clampContinuationWait(input.Wait, len(input.Input) == 0), input.Interrupt, wake)
 	if result.Exited {
 		manager.Remove(process.id)
 	}
@@ -431,8 +435,8 @@ func (process *managedProcess) markDone(err error, exitCode int, report AdapterR
 	})
 }
 
-func (process *managedProcess) collectResult(ctx context.Context, wait time.Duration, interrupted bool) ProcessResult {
-	output, truncated := process.collect(ctx, wait)
+func (process *managedProcess) collectResult(ctx context.Context, wait time.Duration, interrupted bool, wake <-chan struct{}) ProcessResult {
+	output, truncated := process.collect(ctx, wait, wake)
 	process.mu.Lock()
 	exitCode := 0
 	exited := process.state == procDone
@@ -450,12 +454,10 @@ func (process *managedProcess) collectResult(ctx context.Context, wait time.Dura
 	return result
 }
 
-func (process *managedProcess) collect(ctx context.Context, wait time.Duration) (string, bool) {
+func (process *managedProcess) collect(ctx context.Context, wait time.Duration, wake <-chan struct{}) (string, bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	wake, release := yieldnow.FromContext(ctx).Park()
-	defer release()
 	deadline := time.Now().Add(wait)
 	var output []byte
 	truncated := false
