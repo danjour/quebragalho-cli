@@ -92,8 +92,10 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return exitCrash
 	}
 	if len(models) > 0 {
-		if _, err := fmt.Fprintf(stdout, "próximo: qg exec %q --model %s\n", "hello", provideronboarding.QuoteCommandArg(models[0].ID)); err != nil {
-			return exitCrash
+		if model := provideronboarding.QuoteCommandArg(strings.TrimSpace(models[0].ID)); model != "" {
+			if _, err := fmt.Fprintf(stdout, "próximo: qg exec %q --model %s\n", "hello", model); err != nil {
+				return exitCrash
+			}
 		}
 	}
 	return exitSuccess

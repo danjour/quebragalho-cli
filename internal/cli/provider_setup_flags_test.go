@@ -63,42 +63,59 @@ func TestProviderSetupParsersCommonFlagsCharacterization(t *testing.T) {
 			return commonProviderAddParse(options), help, err
 		},
 	}
-	forms := map[string][]string{
-		"separate values": {
-			"qg",
-			"--name", "fast provider",
-			"--model", "modelo çamlı",
-			"--base-url", "https://gateway.example/v1",
-			"--api-key-env", "FAST_API_KEY",
-		},
-		"inline values": {
-			"qg",
-			"--name=fast provider",
-			"--model=modelo çamlı",
-			"--base-url=https://gateway.example/v1",
-			"--api-key-env=FAST_API_KEY",
-		},
-	}
-	want := commonProviderSetupFlags{
+	commonValues := commonProviderSetupFlags{
 		catalogID: "qg",
 		name:      "fast provider",
 		model:     "modelo çamlı",
 		baseURL:   "https://gateway.example/v1",
 		apiKeyEnv: "FAST_API_KEY",
 	}
+	cases := []struct {
+		name string
+		args []string
+		want commonProviderSetupFlags
+	}{
+		{
+			name: "separate values",
+			args: []string{
+				"qg",
+				"--name", "fast provider",
+				"--model", "modelo çamlı",
+				"--base-url", "https://gateway.example/v1",
+				"--api-key-env", "FAST_API_KEY",
+			},
+			want: commonValues,
+		},
+		{
+			name: "inline values",
+			args: []string{
+				"qg",
+				"--name=fast provider",
+				"--model=modelo çamlı",
+				"--base-url=https://gateway.example/v1",
+				"--api-key-env=FAST_API_KEY",
+			},
+			want: commonValues,
+		},
+		{
+			name: "inline leading dash model",
+			args: []string{"qg", "--model=-fast"},
+			want: commonProviderSetupFlags{catalogID: "qg", model: "-fast"},
+		},
+	}
 
 	for parserName, parse := range parsers {
-		for formName, args := range forms {
-			t.Run(parserName+"/"+formName, func(t *testing.T) {
-				got, help, err := parse(args)
+		for _, tt := range cases {
+			t.Run(parserName+"/"+tt.name, func(t *testing.T) {
+				got, help, err := parse(tt.args)
 				if err != nil {
 					t.Fatalf("parse error = %v", err)
 				}
 				if help {
 					t.Fatal("help = true, want false")
 				}
-				if got != want {
-					t.Fatalf("parsed common flags = %#v, want %#v", got, want)
+				if got != tt.want {
+					t.Fatalf("parsed common flags = %#v, want %#v", got, tt.want)
 				}
 			})
 		}
@@ -121,64 +138,45 @@ func TestProviderSetupParsersErrorCharacterization(t *testing.T) {
 		},
 	}
 	cases := []struct {
-		name string
-		args []string
-		want string
+		name         string
+		args         []string
+		want         string
+		wantByParser map[string]string
 	}{
 		{name: "missing separate value", args: []string{"qg", "--model"}, want: "--model requires a value"},
 		{name: "separate value looks like flag", args: []string{"qg", "--model", "-fast"}, want: "--model requires a value"},
 		{name: "missing inline value", args: []string{"qg", "--model="}, want: "--model requires a value"},
 		{name: "unknown flag", args: []string{"qg", "--bogus"}, want: `unknown flag "--bogus"`},
 		{name: "extra positional", args: []string{"qg", "extra"}, want: `unexpected argument "extra"`},
+		{
+			name: "missing catalog id",
+			wantByParser: map[string]string{
+				"setup":           "",
+				"providers setup": "provider catalog id is required",
+				"providers add":   "provider catalog id is required",
+			},
+		},
 	}
 
 	for parserName, parse := range parsers {
 		for _, tt := range cases {
 			t.Run(parserName+"/"+tt.name, func(t *testing.T) {
+				want := tt.want
+				if tt.wantByParser != nil {
+					want = tt.wantByParser[parserName]
+				}
 				err := parse(tt.args)
-				if err == nil || err.Error() != tt.want {
-					t.Fatalf("parse error = %v, want %q", err, tt.want)
+				if want == "" {
+					if err != nil {
+						t.Fatalf("parse error = %v, want nil", err)
+					}
+					return
+				}
+				if err == nil || err.Error() != want {
+					t.Fatalf("parse error = %v, want %q", err, want)
 				}
 			})
 		}
-	}
-}
-
-func TestProviderSetupParsersInlineLeadingDashModelCharacterization(t *testing.T) {
-	setup, _, err := parseSetupArgs([]string{"qg", "--model=-fast"})
-	if err != nil || setup.model != "-fast" {
-		t.Fatalf("parseSetupArgs inline leading-dash model = %#v, %v", setup, err)
-	}
-	providerSetup, _, err := parseProviderSetupArgs([]string{"qg", "--model=-fast"})
-	if err != nil || providerSetup.model != "-fast" {
-		t.Fatalf("parseProviderSetupArgs inline leading-dash model = %#v, %v", providerSetup, err)
-	}
-	providerAdd, _, err := parseProviderAddArgs([]string{"qg", "--model=-fast"})
-	if err != nil || providerAdd.model != "-fast" {
-		t.Fatalf("parseProviderAddArgs inline leading-dash model = %#v, %v", providerAdd, err)
-	}
-}
-
-func TestProviderCatalogIDRequirementCharacterization(t *testing.T) {
-	if _, _, err := parseSetupArgs(nil); err != nil {
-		t.Fatalf("parseSetupArgs(nil) error = %v, want nil", err)
-	}
-	for name, parse := range map[string]func([]string) error{
-		"providers setup": func(args []string) error {
-			_, _, err := parseProviderSetupArgs(args)
-			return err
-		},
-		"providers add": func(args []string) error {
-			_, _, err := parseProviderAddArgs(args)
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := parse(nil)
-			if err == nil || err.Error() != "provider catalog id is required" {
-				t.Fatalf("parse error = %v, want provider catalog id is required", err)
-			}
-		})
 	}
 }
 
@@ -240,9 +238,10 @@ func TestProviderCommandQuotingCharacterization(t *testing.T) {
 	}{
 		{name: "plain", value: "plain-model", want: "plain-model"},
 		{name: "spaces", value: "my loaded model", want: `"my loaded model"`},
-		{name: "quotes", value: `say "hi"`, want: `"say \"hi\""`},
+		{name: "quotes are omitted", value: `say "hi"`, want: ""},
 		{name: "unicode", value: "modelo-çamlı", want: "modelo-çamlı"},
 		{name: "unicode spaces", value: "modelo çamlı", want: `"modelo çamlı"`},
+		{name: "at after first character", value: "user/model@revision", want: "user/model@revision"},
 		{name: "empty", value: "", want: `""`},
 	}
 
@@ -252,11 +251,61 @@ func TestProviderCommandQuotingCharacterization(t *testing.T) {
 				t.Fatalf("QuoteCommandArg(%q) = %q, want %q", tt.value, got, tt.want)
 			}
 			if tt.value != "" {
-				if got, want := provideronboarding.UseCommand(tt.value), "qg providers use "+tt.want; got != want {
-					t.Fatalf("UseCommand(%q) = %q, want %q", tt.value, got, want)
+				wantUse := ""
+				wantCheck := ""
+				if tt.want != "" {
+					wantUse = "qg providers use " + tt.want
+					wantCheck = "qg providers check " + tt.want + " --connectivity"
+				}
+				if got := provideronboarding.UseCommand(tt.value); got != wantUse {
+					t.Fatalf("UseCommand(%q) = %q, want %q", tt.value, got, wantUse)
+				}
+				if got := provideronboarding.CheckCommand(tt.value, true); got != wantCheck {
+					t.Fatalf("CheckCommand(%q) = %q, want %q", tt.value, got, wantCheck)
 				}
 			}
 		})
+	}
+
+	unsafeValues := []string{
+		"$(touch pwned)",
+		"`touch pwned`",
+		`say "hi"`,
+		"it's",
+		`a\b`,
+		"!pwned",
+		"%PATH%",
+		"a;b",
+		"a&b",
+		"a|b",
+		"a<b",
+		"a>b",
+		"a(b",
+		"a)b",
+		"a{b",
+		"a}b",
+		"a*b",
+		"a?b",
+		"a[b",
+		"a]b",
+		"a~b",
+		"a#b",
+		"a^b",
+		"@args",
+		"a\nb",
+		"a\tb",
+		"\x1b[31m",
+	}
+	for _, value := range unsafeValues {
+		if got := provideronboarding.QuoteCommandArg(value); got != "" {
+			t.Fatalf("QuoteCommandArg(%q) = %q, want the value to be omitted", value, got)
+		}
+		if got := provideronboarding.UseCommand(value); got != "" {
+			t.Fatalf("UseCommand(%q) = %q, want no suggested command", value, got)
+		}
+		if got := provideronboarding.CheckCommand(value, true); got != "" {
+			t.Fatalf("CheckCommand(%q) = %q, want no suggested command", value, got)
+		}
 	}
 }
 
@@ -375,9 +424,6 @@ func TestProvidersSetupSuggestedAddCommandRoundTripsThroughRealParser(t *testing
 	}
 	profile := config.ProviderProfile{CatalogID: "qg", Name: "fast provider", APIKeyEnv: "FAST_API_KEY"}
 	command := providerSetupAddCommand(options, profile)
-	if !strings.Contains(command, `--model="-modelo çamlı"`) {
-		t.Fatalf("providers setup must render a leading-dash model inline, got %q", command)
-	}
 	args := requireSuggestedCommandPrefix(t, command, "qg", "providers", "add")
 
 	parsed, help, err := parseProviderAddArgs(args)
@@ -389,13 +435,30 @@ func TestProvidersSetupSuggestedAddCommandRoundTripsThroughRealParser(t *testing
 	}
 }
 
+func TestProvidersSetupSuggestedAddCommandOmitsUnsafeValues(t *testing.T) {
+	for _, model := range []string{"$(touch pwned)", "`touch pwned`", `model "quoted"`} {
+		options := providerSetupOptions{catalogID: "qg", name: "fast provider", model: model, setActive: true}
+		profile := config.ProviderProfile{CatalogID: "qg", Name: "fast provider", APIKeyEnv: "FAST_API_KEY"}
+		if got := providerSetupAddCommand(options, profile); got != "" {
+			t.Fatalf("providerSetupAddCommand with unsafe model %q = %q, want no suggested command", model, got)
+		}
+	}
+}
+
 func TestSetupSuggestedCheckCommandRoundTripsThroughRealParser(t *testing.T) {
-	name := `provider "çamlı"`
+	name := "provider çamlı"
 	args := requireSuggestedCommandPrefix(t, setupCheckCommand(name), "qg", "providers", "check")
 
 	parsed, help, err := parseProviderCheckArgs(args)
 	if err != nil || help || parsed.name != name || !parsed.connectivity {
 		t.Fatalf("setup check command = %#v, help %v, err %v", parsed, help, err)
+	}
+}
+
+func TestSetupSuggestedCheckCommandOmitsUnsafeProviderName(t *testing.T) {
+	name := `provider "çamlı"`
+	if got, want := setupCheckCommand(name), "qg providers check --connectivity"; got != want {
+		t.Fatalf("setupCheckCommand(%q) = %q, want the valueless fallback %q", name, got, want)
 	}
 }
 

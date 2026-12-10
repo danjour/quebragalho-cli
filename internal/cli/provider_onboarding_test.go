@@ -43,6 +43,27 @@ func TestRunProvidersUseSetsActiveProvider(t *testing.T) {
 	}
 }
 
+func TestRunProvidersUseOmitsNextCommandForUnsafeProviderName(t *testing.T) {
+	const unsafeName = `fast "provider"`
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	writeProviderOnboardingConfig(t, configPath, config.FileConfig{
+		Providers: []config.ProviderProfile{
+			{Name: unsafeName, ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://api.example/v1", Model: "model-a"},
+		},
+	})
+
+	exitCode := runWithDeps([]string{"providers", "use", unsafeName}, &stdout, &stderr, providerSetupDeps(configPath))
+
+	if exitCode != exitSuccess {
+		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "próximo:") {
+		t.Fatalf("unsafe provider name produced a suggested command: %q", stdout.String())
+	}
+}
+
 func TestRunProvidersUseJSONIncludesActiveProviderAndConfigPath(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -342,6 +363,22 @@ func TestRunProvidersSetupPrintsCommandPlan(t *testing.T) {
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("expected empty stderr, got %q", stderr.String())
+	}
+}
+
+func TestRunProvidersSetupOmitsAddCommandForUnsafeModel(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	configPath := filepath.Join(t.TempDir(), "config.json")
+
+	exitCode := runWithDeps([]string{"providers", "setup", "qg", "--name", "fast", "--model", "$(touch pwned)"}, &stdout, &stderr, providerSetupDeps(configPath))
+
+	if exitCode != exitSuccess {
+		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
+	}
+	output := stdout.String()
+	if strings.Contains(output, "$(touch pwned)") || strings.Contains(output, "qg providers add") {
+		t.Fatalf("unsafe model rendered in the suggested add command: %q", output)
 	}
 }
 

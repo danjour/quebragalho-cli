@@ -397,7 +397,9 @@ func formatSetupComplete(result tui.SetupResult) string {
 func setupTryThisExample(profile config.ProviderProfile) string {
 	example := `qg exec "say hello in one short sentence"`
 	if model := strings.TrimSpace(profile.Model); model != "" {
-		example += " --model " + provideronboarding.QuoteCommandArg(model)
+		if quoted := provideronboarding.QuoteCommandArg(model); quoted != "" {
+			example += " --model " + quoted
+		}
 	}
 	return example
 }
@@ -411,7 +413,11 @@ func setupCheckCommand(name string) string {
 	if name == "" {
 		return "qg providers check --connectivity"
 	}
-	return "qg providers check " + provideronboarding.QuoteCommandArg(name) + " --connectivity"
+	quoted := provideronboarding.QuoteCommandArg(name)
+	if quoted == "" {
+		return "qg providers check --connectivity"
+	}
+	return "qg providers check " + quoted + " --connectivity"
 }
 
 func writeSetupHelp(w io.Writer) error {

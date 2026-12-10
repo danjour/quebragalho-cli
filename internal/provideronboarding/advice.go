@@ -1,7 +1,6 @@
 package provideronboarding
 
 import (
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -95,18 +94,22 @@ func ProviderActions(profile config.ProviderProfile, active bool) []Action {
 	name := strings.TrimSpace(profile.Name)
 	actions := make([]Action, 0, 3)
 	if name != "" && !active {
-		actions = append(actions, Action{
-			Label:   "Use provider",
-			Command: UseCommand(name),
-			Detail:  "Make " + name + " the active provider.",
-		})
+		if command := UseCommand(name); command != "" {
+			actions = append(actions, Action{
+				Label:   "Use provider",
+				Command: command,
+				Detail:  "Make " + name + " the active provider.",
+			})
+		}
 	}
 	if name != "" {
-		actions = append(actions, Action{
-			Label:   "Check provider",
-			Command: CheckCommand(name, false),
-			Detail:  "Validate the provider profile without probing network connectivity.",
-		})
+		if command := CheckCommand(name, false); command != "" {
+			actions = append(actions, Action{
+				Label:   "Check provider",
+				Command: command,
+				Detail:  "Validate the provider profile without probing network connectivity.",
+			})
+		}
 	}
 	if action, ok := MissingCredentialAction(profile); ok {
 		actions = append(actions, action)
@@ -217,18 +220,24 @@ func JoinCommand(parts ...string) string {
 
 func QuoteCommandArg(value string) string {
 	if value == "" {
-		return strconv.Quote(value)
+		return `""`
 	}
-	for _, r := range value {
+	for index, r := range value {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			continue
 		}
 		switch r {
-		case '-', '_', '.', '/', ':', '@':
+		case '-', '_', '.', '/', ':', ' ':
 			continue
-		default:
-			return strconv.Quote(value)
+		case '@':
+			if index > 0 {
+				continue
+			}
 		}
+		return ""
+	}
+	if strings.Contains(value, " ") {
+		return `"` + value + `"`
 	}
 	return value
 }

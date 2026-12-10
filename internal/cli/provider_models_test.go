@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -37,6 +39,47 @@ func TestRunProvidersModelsListsDiscoveredModels(t *testing.T) {
 	for _, want := range []string{"Modelos do provedor (work)", "team/model-a — first", "team/model-b", "Modelos encontrados: 2", "--model team/model-a"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRunProvidersModelsOmitsNextCommandForShellActiveModelID(t *testing.T) {
+	isolateCLIUserState(t)
+	const maliciousID = "$(touch pwned)"
+	payload, err := json.Marshal(map[string]any{"data": []map[string]string{{"id": maliciousID}}})
+	if err != nil {
+		t.Fatalf("encode models response: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	deps := commandCenterDeps(t)
+	deps.resolveConfig = func(_ string, _ config.Overrides) (config.ResolvedConfig, error) {
+		profile := config.ProviderProfile{
+			Name:         "untrusted",
+			ProviderKind: config.ProviderKindOpenAICompatible,
+			BaseURL:      server.URL + "/v1",
+			APIKey:       "sk-test",
+		}
+		return config.ResolvedConfig{ActiveProvider: "untrusted", Providers: []config.ProviderProfile{profile}, Provider: profile}, nil
+	}
+	deps.discoverProviderModels = func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+		return providermodeldiscovery.Discover(ctx, profile, providermodeldiscovery.Options{HTTPClient: server.Client()})
+	}
+
+	exitCode := runWithDeps([]string{"providers", "models"}, &stdout, &stderr, deps)
+
+	if exitCode != exitSuccess {
+		t.Fatalf("exit = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
+	}
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		if strings.HasPrefix(line, "próximo:") {
+			t.Fatalf("shell-active provider model ID must not be rendered in a suggested command:\n%s", stdout.String())
 		}
 	}
 }
