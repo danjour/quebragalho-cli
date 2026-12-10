@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -144,5 +146,56 @@ func TestRunSetupWithoutVerifyDoesNotProbe(t *testing.T) {
 	exitCode := runWithDeps([]string{"setup", "qg"}, &stdout, &stderr, deps)
 	if exitCode != exitSuccess {
 		t.Fatalf("exit code = %d, want %d: %s", exitCode, exitSuccess, stderr.String())
+	}
+}
+
+func TestRunSetupVerifyUsesAPIKeyFromNamedEnv(t *testing.T) {
+	isolateCLIUserState(t)
+	const goodKey = "sk-good-setup-verify"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer "+goodKey {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	runSetup := func(key string) (int, string, string) {
+		t.Setenv("QG_API_KEY", key)
+		var stdout, stderr bytes.Buffer
+		deps := appDeps{
+			userConfigPath: func() (string, error) { return configPath, nil },
+			probeProviderHealth: func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
+				options.HTTPClient = server.Client()
+				return providerhealth.Probe(ctx, options)
+			},
+		}
+		code := runWithDeps([]string{"setup", "qg", "--api-key-env", "QG_API_KEY", "--base-url", server.URL + "/v1", "--verify"}, &stdout, &stderr, deps)
+		return code, stdout.String(), stderr.String()
+	}
+
+	code, stdout, stderr := runSetup(goodKey)
+	if code != exitSuccess {
+		t.Fatalf("valid key exit = %d, want %d; stdout=%q stderr=%q", code, exitSuccess, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "verified:") {
+		t.Fatalf("valid key should produce a verified setup result, got stdout=%q stderr=%q", stdout, stderr)
+	}
+
+	code, stdout, stderr = runSetup("sk-wrong-setup-verify")
+	if code != exitProvider {
+		t.Fatalf("invalid key exit = %d, want %d; stdout=%q stderr=%q", code, exitProvider, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "The provider rejected the API key.") {
+		t.Fatalf("invalid key must keep the auth rejection message, got stderr=%q", stderr)
 	}
 }

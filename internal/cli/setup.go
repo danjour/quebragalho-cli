@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
@@ -130,6 +131,13 @@ type setupVerification struct {
 func verifySetupProvider(deps appDeps, profile config.ProviderProfile) (setupVerification, error) {
 	if deps.probeProviderHealth == nil {
 		return setupVerification{Ran: false, Summary: "probe unavailable; skipped"}, nil
+	}
+	if strings.TrimSpace(profile.APIKey) == "" {
+		getenv := deps.getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		profile.APIKey = profile.EnvAPIKey(getenv)
 	}
 	if !profileHasCredential(profile) && !baseURLIsLoopback(profile.BaseURL) {
 		name := strings.TrimSpace(profile.Name)

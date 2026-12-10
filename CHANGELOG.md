@@ -14,6 +14,8 @@ o CLI. A versão mais nova está no topo.
 
 ### Correções
 
+- `qg setup qg --api-key-env NOME --verify` passa a usar a chave da variável indicada na verificação; uma chave inválida continua sendo recusada com o mesmo erro.
+- Com `--auto medium`, o `qg exec` passa a oferecer ao modelo as ferramentas de escrita e de shell dentro do projeto; a execução continua passando pelo isolamento e pelas permissões. O `tool_search` não anuncia mais como disponível uma ferramenta que a próxima rodada não poderia chamar.
 - Comandos sugeridos pelo qg não incluem mais valores vindos do provedor que o terminal poderia executar.
 - O plano mostrado por `qg providers setup` não sugere mais um comando inválido quando o modelo começa com `-`: ele passa a usar `--model=valor`, aceito pelo próprio `qg providers add`.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
