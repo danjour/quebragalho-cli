@@ -1,0 +1,13 @@
+callback snapshot 1 len=2 hash=a755680a048af2b5c7af1b3def0f32af7300e7b940481bbc25a82331f6976c99 loaded=[]
+provider main request 1 request_hash=d98c88d93cd4dda9501e592fe7fbbf129f4409fbdcf930cc6bb4700ca05ba852 messages_hash=a755680a048af2b5c7af1b3def0f32af7300e7b940481bbc25a82331f6976c99 effort="medium" cache="char-session" tools=[char_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"read"]
+callback tool-call-start id=m1 name=char_read
+callback tool-call-delta id=m1 fragment="{\"path\":"
+callback snapshot 2 len=3 hash=858f93468229030372f90eada82845124e8cd1d7a33c0f800e2fcd38b58c6fd3 loaded=[]
+callback tool-call id=m1 name=char_read args="{\"path\":"
+callback tool-result id=m1 name=char_read status=error denial= output="Error: Failed to parse arguments for char_read: unexpected end of JSON input\n\nArguments as received (invalid JSON, middle omitted when long):\n{\"path\":"
+callback snapshot 3 len=4 hash=562f2966416b5704e189ea21a3beb8013e53adfd6ac48f5519cf01abff325f1b loaded=[]
+provider main request 2 request_hash=f8d9c4b14376810ebfbf675fb48e5593c6b22f3a713b0f282ec89bd62cff09a8 messages_hash=562f2966416b5704e189ea21a3beb8013e53adfd6ac48f5519cf01abff325f1b effort="medium" cache="char-session" tools=[char_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"read";assistant:"" calls=[m1/char_read/"{}"];tool:"Error: Failed to parse arguments for char_read: unexpected end of JSON input\n\nArguments as received (invalid JSON, middle omitted when long):\n{\"path\":" tool_call_id=m1 error=true]
+callback text "recovered final"
+callback snapshot 4 len=5 hash=c930bfbbac00ad5a96527f6aa3de133d0d0df6a1da31976f055de343d36b7b70 loaded=[]
+callback snapshot 5 len=5 hash=c930bfbbac00ad5a96527f6aa3de133d0d0df6a1da31976f055de343d36b7b70 loaded=[]
+run final="recovered final" turns=2 messages_len=5 messages_hash=c930bfbbac00ad5a96527f6aa3de133d0d0df6a1da31976f055de343d36b7b70 incomplete=false incomplete_reason=""

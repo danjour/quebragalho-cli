@@ -1,0 +1,6 @@
+callback snapshot 1 len=4 hash=b7692bb1b9a50d1bfb7902d2677ad9df47b652d974390ae5f21eca1b94a96ac5 loaded=[]
+provider main request 1 request_hash=d63f0b78b4c6b68b9163d52b2e222ac1eb2f521aff1f0b4c0905d001ffed57b6 messages_hash=b7692bb1b9a50d1bfb7902d2677ad9df47b652d974390ae5f21eca1b94a96ac5 effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"prior question";assistant:"prior answer";user:"next question"]
+callback text "continued answer"
+callback snapshot 2 len=5 hash=4a5b07b12700d192a87480d6e870bb689d5e15916a7e6b27467c96d605b798d6 loaded=[]
+callback snapshot 3 len=5 hash=4a5b07b12700d192a87480d6e870bb689d5e15916a7e6b27467c96d605b798d6 loaded=[]
+run final="continued answer" turns=1 messages_len=5 messages_hash=4a5b07b12700d192a87480d6e870bb689d5e15916a7e6b27467c96d605b798d6 incomplete=false incomplete_reason=""

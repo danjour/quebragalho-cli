@@ -1,0 +1,18 @@
+callback snapshot 1 len=2 hash=ba9cff01ba979e3e63118637258adcb2ac602cec88055c47c153a3c9b1499fde loaded=[]
+provider main request 1 request_hash=ebc48f27e9e1338f49dc14a1ae22c63e82984f805fd9507d435bb7f6c3220af3 messages_hash=ba9cff01ba979e3e63118637258adcb2ac602cec88055c47c153a3c9b1499fde effort="medium" cache="char-session" tools=[char_barrier_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"read both"]
+callback tool-call-start id=p1 name=char_barrier_read
+callback tool-call-delta id=p1 fragment="{\"id\":\"a\"}"
+callback tool-call-start id=p2 name=char_barrier_read
+callback tool-call-delta id=p2 fragment="{\"id\":\"b\"}"
+callback snapshot 2 len=3 hash=e74ea53332cb64568c79e60d3a787dbd0131c1afd2630b051344503ab58fbf8c loaded=[]
+callback tool-call id=p1 name=char_barrier_read args="{\"id\":\"a\"}"
+callback tool-result id=p1 name=char_barrier_read status=ok denial= output="read a"
+callback tool-call id=p2 name=char_barrier_read args="{\"id\":\"b\"}"
+callback tool-result id=p2 name=char_barrier_read status=ok denial= output="read b"
+callback snapshot 3 len=5 hash=9fedd357817ee46a649feff2e6afff70a3f64beb57dca9625bde7e8f3df672ca loaded=[]
+provider main request 2 request_hash=5bb0675bc0410322a79739ca271a8a1487a2fb305e5191ff2b37b6ccabc937eb messages_hash=9fedd357817ee46a649feff2e6afff70a3f64beb57dca9625bde7e8f3df672ca effort="medium" cache="char-session" tools=[char_barrier_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"read both";assistant:"" calls=[p1/char_barrier_read/"{\"id\":\"a\"}",p2/char_barrier_read/"{\"id\":\"b\"}"];tool:"read a" tool_call_id=p1;tool:"read b" tool_call_id=p2]
+callback text "batch done"
+callback snapshot 4 len=6 hash=065014efeb743c180ccb58c4379435e25d22e3e89d968ff5eee2f88dd8d2e9ee loaded=[]
+callback snapshot 5 len=6 hash=065014efeb743c180ccb58c4379435e25d22e3e89d968ff5eee2f88dd8d2e9ee loaded=[]
+run barrier-concurrent=true
+run final="batch done" turns=2 messages_len=6 messages_hash=065014efeb743c180ccb58c4379435e25d22e3e89d968ff5eee2f88dd8d2e9ee incomplete=false incomplete_reason=""

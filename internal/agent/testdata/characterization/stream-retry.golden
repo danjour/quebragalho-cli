@@ -1,0 +1,13 @@
+callback snapshot 1 len=2 hash=fef70e26d7d2ccf3ae1a53c55c9bfb9cc4081d052beb82d199e9e89440a5ba8b loaded=[]
+provider main request 1 request_hash=e173d1e9320c19484074e3861891064036e3d7b21da2db7de74d3c35418e485a messages_hash=fef70e26d7d2ccf3ae1a53c55c9bfb9cc4081d052beb82d199e9e89440a5ba8b effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"go"]
+callback text "partial"
+callback reasoning "<retry-notice discarded=true>"
+callback retry-wait active attempt=2 max=10 discarded=true summary="500 Internal Server Error"
+callback retry-sleep
+provider main request 2 request_hash=e173d1e9320c19484074e3861891064036e3d7b21da2db7de74d3c35418e485a messages_hash=fef70e26d7d2ccf3ae1a53c55c9bfb9cc4081d052beb82d199e9e89440a5ba8b effort="medium" cache="char-session" tools=[] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"go"]
+callback retry-wait inactive
+callback text "final"
+callback usage model=char-model input=11 output=3 cached=2 cache_write=0 reasoning=0 summarizer=false
+callback snapshot 2 len=3 hash=1a4c597b1ae9eca948d8fc7696e8a88d8a29896278eb3c64403c6c9e45ad3f3b loaded=[]
+callback snapshot 3 len=3 hash=1a4c597b1ae9eca948d8fc7696e8a88d8a29896278eb3c64403c6c9e45ad3f3b loaded=[]
+run final="final" turns=1 messages_len=3 messages_hash=1a4c597b1ae9eca948d8fc7696e8a88d8a29896278eb3c64403c6c9e45ad3f3b incomplete=false incomplete_reason=""

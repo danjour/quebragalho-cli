@@ -1,0 +1,12 @@
+callback snapshot 1 len=2 hash=d8902aba265d7b5234bea4ecf8e1190f2ad4625a96e53fbf473a1cb32e2e6df2 loaded=[]
+provider main request 1 request_hash=c05c83bc26960592cf58e6cd9d60f1d0dddf30ea33547b75284db048cd2191a7 messages_hash=d8902aba265d7b5234bea4ecf8e1190f2ad4625a96e53fbf473a1cb32e2e6df2 effort="medium" cache="char-session" tools=[char_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"loop"]
+callback tool-call-start id=max1 name=char_read
+callback tool-call-delta id=max1 fragment="{}"
+callback snapshot 2 len=3 hash=848cf2b255128da6bc3a94eddc56a7bee6e41bf6f2e3fe47115d659b83935c3c loaded=[]
+callback tool-call id=max1 name=char_read args="{}"
+callback tool-result id=max1 name=char_read status=ok denial= output="char_read ok"
+callback snapshot 3 len=4 hash=8cce2544accb334ef51bc23b8ef2b2aeaf69c29fabd887bd27e134a5c78601c9 loaded=[]
+provider main request 2 request_hash=277dabae0780bef171411efc0babc2fd96574652f34b7a14d9e13f9212c97b1e messages_hash=0f028a013916ac64a0519c55adb2c22d71e228652c4b816192a69fec25516102 effort="medium" cache="char-session" tools=[char_read] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"loop";assistant:"" calls=[max1/char_read/"{}"];tool:"char_read ok" tool_call_id=max1;user:"You have reached the tool-turn limit. Do not call tools. Give a concise final answer now: summarize what you completed, what you found, and any remaining blockers."]
+callback text "forced final answer"
+callback snapshot 4 len=6 hash=a67a640582f4cfd147e09870572f811e8e56808af400b0629d564e0cedb763f2 loaded=[]
+run final="forced final answer" turns=1 messages_len=6 messages_hash=a67a640582f4cfd147e09870572f811e8e56808af400b0629d564e0cedb763f2 incomplete=false incomplete_reason=""

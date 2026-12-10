@@ -1,0 +1,23 @@
+callback snapshot 1 len=2 hash=7ca89c5e6b5180ef0ed72cd3ef98cb8373e0a88b1eac582da9a93556c8d5978e loaded=[]
+hook session-start
+provider main request 1 request_hash=653b2187dc24ba51403eae9a5a8a16be802a1aaba304e0829547f4f598f8621f messages_hash=7ca89c5e6b5180ef0ed72cd3ef98cb8373e0a88b1eac582da9a93556c8d5978e effort="medium" cache="char-session" tools=[char_hook_read,char_hook_write] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"hook"]
+callback tool-call-start id=h1 name=char_hook_read
+callback tool-call-delta id=h1 fragment="{}"
+callback tool-call-start id=h2 name=char_hook_write
+callback tool-call-delta id=h2 fragment="{}"
+callback snapshot 2 len=3 hash=167bc9fe9cdc4c7c66aefbb9c626d184b9c9fd6a615d584ab1af838643280966 loaded=[]
+callback tool-call id=h1 name=char_hook_read args="{}"
+hook before-read-ok
+hook after-read-feedback
+callback tool-result id=h1 name=char_hook_read status=ok denial= output="read output\n\nHook output:\nafter feedback"
+callback tool-call id=h2 name=char_hook_write args="{}"
+hook before-write-block
+callback tool-result id=h2 name=char_hook_write status=error denial=hook_blocked output="Error: \"char_hook_write\" was blocked by hook \"before-write\": before veto"
+callback snapshot 3 len=5 hash=0c730d9f7091f169f9d91826f6152c0c9d00865b637204ff2fc06d741715147e loaded=[]
+provider main request 2 request_hash=7af26ddba7d18d80730eee65d2e028e6957504d2fd54d286f6b92af3d91d9591 messages_hash=0c730d9f7091f169f9d91826f6152c0c9d00865b637204ff2fc06d741715147e effort="medium" cache="char-session" tools=[char_hook_read,char_hook_write] messages=[system:"sys\n\n<session>\nActive model: char-model\nUse the active provider/model above when"...<6901 bytes elided>..."ommand segment it is meant to authorize.";user:"hook";assistant:"" calls=[h1/char_hook_read/"{}",h2/char_hook_write/"{}"];tool:"read output\n\nHook output:\nafter feedback" tool_call_id=h1;tool:"Error: \"char_hook_write\" was blocked by hook \"before-write\": before veto" tool_call_id=h2 error=true]
+callback text "hooks done"
+callback snapshot 4 len=6 hash=36412753573a83e8ddf97f7429400982ab286e56a16260af3566abe378fa8797 loaded=[]
+callback snapshot 5 len=6 hash=36412753573a83e8ddf97f7429400982ab286e56a16260af3566abe378fa8797 loaded=[]
+hook session-end
+run hook-tool-runs read=1 write=0
+run final="hooks done" turns=2 messages_len=6 messages_hash=36412753573a83e8ddf97f7429400982ab286e56a16260af3566abe378fa8797 incomplete=false incomplete_reason=""
