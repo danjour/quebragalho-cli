@@ -227,6 +227,38 @@ func TestLinuxBwrapRootReadUsesReadOnlyHostRoot(t *testing.T) {
 	}
 }
 
+func TestLinuxBwrapPrivateTempRemountsExplicitReadRootsUnderTemp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux bwrap temp root assertions use Unix paths")
+	}
+	workspace := t.TempDir()
+	explicitRead := t.TempDir()
+	if _, err := os.Stat(explicitRead); err != nil {
+		t.Fatalf("Stat explicit read root: %v", err)
+	}
+	profile := PermissionProfile{
+		FileSystem: FileSystemPolicy{
+			Kind:       FileSystemRestricted,
+			ReadRoots:  []string{string(filepath.Separator), explicitRead},
+			WriteRoots: []WritableRoot{{Root: workspace}},
+			AllowTemp:  true,
+		},
+		Network: NetworkPolicy{Mode: NetworkAllow},
+	}
+
+	args := buildLinuxBwrapFilesystemPlan(profile).Args
+	assertArgsContainSequence(t, args, "--perms", "1777", "--tmpfs", "/tmp")
+	assertArgsContainSequence(t, args, "--ro-bind", explicitRead, explicitRead)
+	tmpfsIndex := argsSequenceIndex(args, "--perms", "1777", "--tmpfs", "/tmp")
+	readIndex := argsSequenceIndex(args, "--ro-bind", explicitRead, explicitRead)
+	if tmpfsIndex < 0 || readIndex < 0 || tmpfsIndex > readIndex {
+		t.Fatalf("explicit read root under /tmp must be remounted after private /tmp; args=%#v", args)
+	}
+	if argsContainSequence(args, "--bind", "/tmp", "/tmp") {
+		t.Fatalf("explicit read roots must not rebind the host /tmp itself: %#v", args)
+	}
+}
+
 func TestLinuxBwrapTempUsesPrivateTmpfs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux bwrap temp root assertions use Unix paths")

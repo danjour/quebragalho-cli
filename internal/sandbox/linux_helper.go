@@ -264,6 +264,7 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 	privateTemp := linuxBwrapPrivateTempEnabled(fs)
 	if privateTemp {
 		args = append(args, "--perms", "1777", "--tmpfs", "/tmp")
+		args = appendLinuxPrivateTempReadRootBinds(args, fs)
 	}
 	for _, root := range linuxSortedWriteRoots(fs.WriteRoots) {
 		if !pathExists(root.Root) {
@@ -310,6 +311,71 @@ func linuxBwrapPrivateTempEnabled(fs FileSystemPolicy) bool {
 
 func isLinuxHostTempRoot(path string) bool {
 	return canonicalLinuxSandboxPath(path) == canonicalLinuxSandboxPath("/tmp")
+}
+
+func linuxPathWithinHostTemp(path string) bool {
+	canonical := canonicalLinuxSandboxPath(path)
+	tmpCanonical := canonicalLinuxSandboxPath("/tmp")
+	if canonical == "" || tmpCanonical == "" {
+		return false
+	}
+	if canonical == tmpCanonical {
+		return false
+	}
+	return pathWithinRoot(tmpCanonical, canonical)
+}
+
+func linuxReadRootCoveredByWriteRoots(readRoot string, writeRoots []WritableRoot) bool {
+	normalizedRead := normalizeProfilePath(readRoot)
+	if normalizedRead == "" {
+		return true
+	}
+	for _, writeRoot := range writeRoots {
+		if strings.TrimSpace(writeRoot.Root) == "" {
+			continue
+		}
+		if isLinuxHostTempRoot(writeRoot.Root) {
+			continue
+		}
+		if !pathExists(writeRoot.Root) {
+			continue
+		}
+		if pathWithinRoot(normalizeProfilePath(writeRoot.Root), normalizedRead) {
+			return true
+		}
+	}
+	return false
+}
+
+func appendLinuxPrivateTempReadRootBinds(args []string, fs FileSystemPolicy) []string {
+	seen := map[string]struct{}{}
+	for _, root := range fs.ReadRoots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		if isLinuxHostTempRoot(root) {
+			continue
+		}
+		if !linuxPathWithinHostTemp(root) {
+			continue
+		}
+		if !pathExists(root) {
+			continue
+		}
+		if linuxReadRootCoveredByWriteRoots(root, fs.WriteRoots) {
+			continue
+		}
+		key := normalizeProfilePath(root)
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		args = append(args, "--ro-bind", root, root)
+	}
+	return args
 }
 
 func canonicalLinuxSandboxPath(path string) string {

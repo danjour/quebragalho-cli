@@ -146,7 +146,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[core]\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile .git/config: %v", err)
 	}
-	credentialHome := t.TempDir()
+	credentialHome := testutil.TempDirOutsideDefaultTemp(t)
 	configHome := filepath.Join(credentialHome, "config")
 	for _, path := range []string{
 		filepath.Join(credentialHome, ".aws"),
@@ -171,7 +171,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(credentialHome, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(credentialHome, ".local", "share"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(credentialHome, ".local", "state"))
-	secretDir := t.TempDir()
+	secretDir := testutil.TempDirOutsideDefaultTemp(t)
 	if err := os.WriteFile(filepath.Join(secretDir, "secret.txt"), []byte("hidden\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile secret: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 
 	t.Run("fresh home and non-git workspace launch", func(t *testing.T) {
 		freshRoot := t.TempDir()
-		freshHome := t.TempDir()
+		freshHome := testutil.TempDirOutsideDefaultTemp(t)
 		freshEngine := NewEngine(EngineOptions{WorkspaceRoot: freshRoot, Policy: DefaultPolicy(), Backend: backend})
 		output, runErr := runLinuxSandboxSmokeCommand(t, freshEngine, CommandSpec{
 			Name: "/bin/sh",
@@ -245,7 +245,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("credential store created during the session stays hidden", func(t *testing.T) {
-		raceHome := t.TempDir()
+		raceHome := testutil.TempDirOutsideDefaultTemp(t)
 		raceConfig := filepath.Join(raceHome, "config")
 		raceStore := filepath.Join(raceConfig, "qg")
 		tokenPath := filepath.Join(raceStore, "oauth-tokens.json")
@@ -289,7 +289,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("user plugin root inside the denied config dir stays readable", func(t *testing.T) {
-		pluginHome := t.TempDir()
+		pluginHome := testutil.TempDirOutsideDefaultTemp(t)
 		pluginConfig := filepath.Join(pluginHome, "config")
 		pluginRoot := filepath.Join(pluginConfig, "qg", "plugins", "demo")
 		if err := os.MkdirAll(pluginRoot, 0o700); err != nil {
@@ -323,24 +323,28 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("credential store created after launch stays hidden on the next run", func(t *testing.T) {
-		lateHome := t.TempDir()
+		lateHome := testutil.TempDirOutsideDefaultTemp(t)
 		lateConfig := filepath.Join(lateHome, "config")
 		lateStore := filepath.Join(lateConfig, "qg")
+		lateToken := filepath.Join(lateStore, "oauth-tokens.json")
 		if err := os.MkdirAll(lateStore, 0o700); err != nil {
 			t.Fatalf("MkdirAll late credential store: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(lateStore, "oauth-tokens.json"), []byte("token\n"), 0o600); err != nil {
+		if err := os.WriteFile(lateToken, []byte("late-credential-hidden\n"), 0o600); err != nil {
 			t.Fatalf("WriteFile late token: %v", err)
 		}
 		lateEngine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
 		output, runErr := runLinuxSandboxSmokeCommand(t, lateEngine, CommandSpec{
 			Name: "/bin/sh",
-			Args: []string{"-c", "cat " + shellQuote(filepath.Join(lateStore, "oauth-tokens.json"))},
+			Args: []string{"-c", "cat " + shellQuote(lateToken)},
 			Dir:  root,
 			Env:  []string{"HOME=" + lateHome, "XDG_CONFIG_HOME=" + lateConfig},
 		})
-		if runErr == nil || strings.Contains(string(output), "token") {
+		if runErr == nil || strings.Contains(string(output), "late-credential-hidden") {
 			t.Fatalf("credential store created before this run stayed readable: err=%v output=%s", runErr, output)
+		}
+		if _, err := os.Stat(lateToken); err != nil {
+			t.Fatalf("late credential file missing on the host, so the sandbox did not prove a denial: %v", err)
 		}
 	})
 

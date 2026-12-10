@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 func TestWindowsRestrictedTokenRealSandboxSmoke(t *testing.T) {
@@ -228,6 +229,156 @@ func TestWindowsUnelevatedRealSandboxSmoke(t *testing.T) {
 			t.Fatalf("stat ProgramData marker: %v", err)
 		}
 	}
+}
+
+func TestWindowsUnelevatedPowerShellRealSandboxSmoke(t *testing.T) {
+	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
+		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real Windows sandbox smoke tests")
+	}
+	runnerExe := realSmokeExecutable(t, "QG_WINDOWS_COMMAND_RUNNER_EXE", WindowsSandboxCommandRunnerName)
+	hermeticHome := t.TempDir()
+	t.Setenv("HOME", hermeticHome)
+	t.Setenv("USERPROFILE", hermeticHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(hermeticHome, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(hermeticHome, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(hermeticHome, ".local", "share"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(hermeticHome, ".local", "state"))
+	t.Setenv("AppData", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir())
+	root := t.TempDir()
+	sandboxHome := filepath.Join(root, ".qg-sandbox")
+	profile := PermissionProfile{
+		FileSystem: FileSystemPolicy{
+			Kind:                 FileSystemRestricted,
+			ReadRoots:            []string{root},
+			WriteRoots:           []WritableRoot{{Root: root, ProtectedMetadataNames: []string{".git", ".qg", ".agents"}}},
+			IncludePlatformRoots: true,
+			AllowTemp:            true,
+		},
+		Network: NetworkPolicy{Mode: NetworkDeny},
+	}
+	config := WindowsSandboxCommandArgsOptions{
+		SandboxHome:       sandboxHome,
+		CommandCWD:        root,
+		WorkspaceRoots:    []string{root},
+		PermissionProfile: profile,
+		SandboxLevel:      WindowsSandboxLevelUnelevated,
+	}
+	writeMarker := filepath.Join(root, "unelevated-powershell-write-ok.txt")
+	runWindowsUnelevatedPowerShellSmokeCommand(t, runnerExe, config, []string{
+		"powershell.exe",
+		"-NoLogo",
+		"-NoProfile",
+		"-NonInteractive",
+		"-ExecutionPolicy",
+		"Bypass",
+		"-Command",
+		fmt.Sprintf("Set-Content -LiteralPath %s -Value ok", powershellSingleQuote(writeMarker)),
+	}, 0)
+	if bytes, err := os.ReadFile(writeMarker); err != nil || strings.TrimSpace(string(bytes)) != "ok" {
+		t.Fatalf("unelevated PowerShell sandboxed write marker = %q, %v; want ok", bytes, err)
+	}
+}
+
+func runWindowsUnelevatedPowerShellSmokeCommand(t *testing.T, runnerExe string, base WindowsSandboxCommandArgsOptions, command []string, wantCode int) {
+	t.Helper()
+	base.Command = command
+	args, err := BuildWindowsSandboxCommandArgs(base)
+	if err != nil {
+		t.Fatalf("BuildWindowsSandboxCommandArgs: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, runnerExe, args...)
+	output, err := cmd.CombinedOutput()
+	decoded := windowsSmokeDecodedOutput(output)
+	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == wantCode {
+		return
+	}
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			t.Fatalf("unelevated PowerShell sandbox command failed: exit code %d\ncommand: %q\noutput:\n%s", exitErr.ExitCode(), command, decoded)
+		}
+		t.Fatalf("unelevated PowerShell sandbox command failed: %v\ncommand: %q\noutput:\n%s", err, command, decoded)
+	}
+	if wantCode != 0 {
+		t.Fatalf("unelevated PowerShell sandbox command exit code = 0, want %d\ncommand: %q\noutput:\n%s", wantCode, command, decoded)
+	}
+}
+
+func windowsSmokeDecodedOutput(output []byte) string {
+	data := output
+	bigEndian := false
+	if len(data) >= 2 && data[0] == 0xFF && data[1] == 0xFE {
+		data = data[2:]
+	} else if len(data) >= 2 && data[0] == 0xFE && data[1] == 0xFF {
+		data = data[2:]
+		bigEndian = true
+	} else if !windowsSmokeLooksLikeUTF16(data) {
+		return string(output)
+	}
+	if len(data)%2 == 1 {
+		data = data[:len(data)-1]
+	}
+	if len(data) == 0 {
+		return ""
+	}
+	units := make([]uint16, 0, len(data)/2)
+	for i := 0; i+1 < len(data); i += 2 {
+		var unit uint16
+		if bigEndian {
+			unit = uint16(data[i])<<8 | uint16(data[i+1])
+		} else {
+			unit = uint16(data[i]) | uint16(data[i+1])<<8
+		}
+		units = append(units, unit)
+	}
+	decoded := string(utf16.Decode(units))
+	decoded = strings.Trim(decoded, "\x00\n\r \t")
+	if decoded == "" {
+		return string(output)
+	}
+	return decoded
+}
+
+func windowsSmokeLooksLikeUTF16(data []byte) bool {
+	if len(data) < 4 {
+		return false
+	}
+	zeros := 0
+	for _, b := range data {
+		if b == 0x00 {
+			zeros++
+		}
+	}
+	if zeros == 0 {
+		return false
+	}
+	if len(data)%2 != 0 {
+		return false
+	}
+	evenZeros := 0
+	oddZeros := 0
+	for i, b := range data {
+		if b != 0x00 {
+			continue
+		}
+		if i%2 == 0 {
+			evenZeros++
+		} else {
+			oddZeros++
+		}
+	}
+	if oddZeros == 0 && evenZeros == 0 {
+		return false
+	}
+	if oddZeros >= evenZeros && oddZeros*2 >= len(data)/4 {
+		return true
+	}
+	if evenZeros > oddZeros && evenZeros*2 >= len(data)/4 {
+		return true
+	}
+	return zeros*4 >= len(data)
 }
 
 func TestWindowsRestrictedTokenNestedPipeCapture(t *testing.T) {
