@@ -168,15 +168,15 @@ func TestLegacyLockCompatibilityLeavesLockFileBytesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(data) != "legacy holder\n" {
 		t.Fatalf("legacy lock bytes changed: %q", data)
-	}
-	if err := lock.Release(); err != nil {
-		t.Fatal(err)
 	}
 }
 
