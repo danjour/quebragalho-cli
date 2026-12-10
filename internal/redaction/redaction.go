@@ -228,7 +228,7 @@ func RedactString(value string, options Options) string {
 	if strings.Contains(redacted, `"`) {
 		redacted = jsonStringPattern.ReplaceAllStringFunc(redacted, func(match string) string {
 			parts := jsonStringPattern.FindStringSubmatch(match)
-			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], true, options) {
+			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], true, false, options) {
 				return match
 			}
 			return parts[1] + `"` + replacement + `"`
@@ -241,7 +241,7 @@ func RedactString(value string, options Options) string {
 				return match
 			}
 			value, quoted := assignedPatternValue(parts)
-			if !shouldRedactTextValueForKey(parts[1], value, quoted, options) {
+			if !shouldRedactTextValueForKey(parts[1], value, quoted, true, options) {
 				return match
 			}
 			if parts[3] != "" {
@@ -271,7 +271,7 @@ func RedactString(value string, options Options) string {
 	if strings.Contains(redacted, "=") {
 		redacted = queryPattern.ReplaceAllStringFunc(redacted, func(match string) string {
 			parts := queryPattern.FindStringSubmatch(match)
-			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], false, options) {
+			if len(parts) < 4 || !shouldRedactTextValueForKey(parts[2], parts[3], false, false, options) {
 				return match
 			}
 			return parts[1] + parts[2] + "=" + replacement
@@ -330,11 +330,11 @@ func assignedPatternValue(parts []string) (string, bool) {
 	return parts[5], false
 }
 
-func shouldRedactTextValueForKey(key, value string, quoted bool, options Options) bool {
+func shouldRedactTextValueForKey(key, value string, quoted bool, strictAPIKey bool, options Options) bool {
 	if !IsSensitiveKey(key, options) || !looksLikeAssignedSecretLiteral(value) {
 		return false
 	}
-	if isAPIKeyName(normalizeKey(key)) {
+	if strictAPIKey && isAPIKeyName(normalizeKey(key)) {
 		return looksLikeTokenLiteral(value, quoted)
 	}
 	return true
