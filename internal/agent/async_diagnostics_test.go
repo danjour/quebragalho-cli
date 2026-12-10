@@ -255,7 +255,22 @@ func TestRunFinalizationGateDeliversLateDiagnostics(t *testing.T) {
 
 	registry := tools.NewRegistry()
 	registry.Register(changedFilesTool{})
+	entered := make(chan struct{})
+	secondRequest := make(chan struct{})
+	release := make(chan struct{})
+	var enteredOnce sync.Once
+	var secondOnce sync.Once
+	go func() {
+		<-secondRequest
+		<-entered
+		close(release)
+	}()
 	provider := &mockProvider{
+		onRequest: func(count int) {
+			if count == 2 {
+				secondOnce.Do(func() { close(secondRequest) })
+			}
+		},
 		turns: [][]qgruntime.StreamEvent{
 			{
 				{Type: qgruntime.StreamEventToolCallStart, ToolCallID: "call-1", ToolName: "fake_edit"},
@@ -278,7 +293,8 @@ func TestRunFinalizationGateDeliversLateDiagnostics(t *testing.T) {
 		Registry: registry,
 		Cwd:      t.TempDir(),
 		FileDiagnostics: func(context.Context, string) string {
-			time.Sleep(100 * time.Millisecond)
+			enteredOnce.Do(func() { close(entered) })
+			<-release
 			return "main.go:1:1 error: boom"
 		},
 	})

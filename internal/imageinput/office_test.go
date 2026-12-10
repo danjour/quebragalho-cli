@@ -160,6 +160,11 @@ func xlsxCell(ref, cellType, style, inner string) string {
 
 func buildTestXLSXManySheets(t *testing.T, count int) []byte {
 	t.Helper()
+	return buildTestXLSXManySheetsWithTail(t, count, `</sheets></workbook>`)
+}
+
+func buildTestXLSXManySheetsWithTail(t *testing.T, count int, tail string) []byte {
+	t.Helper()
 	var workbook strings.Builder
 	workbook.WriteString(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>`)
 	var rels strings.Builder
@@ -169,7 +174,7 @@ func buildTestXLSXManySheets(t *testing.T, count int) []byte {
 		workbook.WriteString(`<sheet name="S` + fmt.Sprint(i+1) + `" sheetId="` + fmt.Sprint(i+1) + `" r:id="` + rid + `"/>`)
 		rels.WriteString(`<Relationship Id="` + rid + `" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>`)
 	}
-	workbook.WriteString(`</sheets></workbook>`)
+	workbook.WriteString(tail)
 	rels.WriteString(`</Relationships>`)
 	return buildOfficeTestZip(t, []officeTestZipEntry{
 		{name: "[Content_Types].xml", body: `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`},
@@ -637,16 +642,40 @@ func TestResolveDOCXHiddenStylesLargeChainIsLinear(t *testing.T) {
 }
 
 func TestLoadDocumentRejectsTooManyXLSXSheetsQuickly(t *testing.T) {
-	data := buildTestXLSXManySheets(t, 20000)
+	data := buildTestXLSXManySheetsWithTail(t, 20000, `</sheets>`+strings.Repeat(" ", 17<<20)+`</workbook>`)
 	root, name := writeOfficeTestDocument(t, "abas.xlsx", data)
-	start := time.Now()
 	_, err := LoadDocument(name, root, DocumentOptions{})
-	elapsed := time.Since(start)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "sheet") || !strings.Contains(strings.ToLower(err.Error()), "limit") {
-		t.Fatalf("workbook com abas demais deveria ser recusado com limite claro, veio %v", err)
+	if err == nil || !strings.Contains(err.Error(), "too many sheets") {
+		t.Fatalf("workbook com abas demais deveria ser recusado no limite antes de drenar o restante da parte, veio %v", err)
 	}
-	if elapsed > time.Second {
-		t.Fatalf("workbook com 20000 abas levou %s para ser recusado; teto 1s", elapsed)
+}
+
+type xlsxCountingReader struct {
+	reader io.Reader
+	read   int64
+}
+
+func (r *xlsxCountingReader) Read(buf []byte) (int, error) {
+	n, err := r.reader.Read(buf)
+	r.read += int64(n)
+	return n, err
+}
+
+func TestParseXLSXWorkbookStopsAtSheetLimitWithoutDrainingInput(t *testing.T) {
+	var workbook strings.Builder
+	workbook.WriteString(`<workbook><sheets>`)
+	for i := 0; i < maxXLSXSheets+1; i++ {
+		fmt.Fprintf(&workbook, `<sheet name="S%d" sheetId="%d" r:id="rId%d"/>`, i+1, i+1, i+1)
+	}
+	padding := strings.Repeat(` `, 1<<20)
+	input := workbook.String() + padding + `</sheets></workbook>`
+	reader := &xlsxCountingReader{reader: strings.NewReader(input)}
+	_, _, err := parseXLSXWorkbook(reader)
+	if err == nil || !strings.Contains(err.Error(), "too many sheets") {
+		t.Fatalf("parseXLSXWorkbook error = %v, want too many sheets", err)
+	}
+	if reader.read >= int64(len(input)) {
+		t.Fatalf("parser consumed all %d input bytes before rejecting the sheet limit", reader.read)
 	}
 }
 

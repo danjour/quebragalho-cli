@@ -5,6 +5,8 @@ on:
     paths:
       - "sdk/**"
       - "internal/streamjson/**"
+      - "internal/cli/**"
+      - "cmd/qg/**"
       - ".github/workflows/sdk.yml"
       - "docs/STREAM_JSON_PROTOCOL.md"
   push:
@@ -13,6 +15,8 @@ on:
     paths:
       - "sdk/**"
       - "internal/streamjson/**"
+      - "internal/cli/**"
+      - "cmd/qg/**"
       - ".github/workflows/sdk.yml"
 
 concurrency:
@@ -46,7 +50,20 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build real qg for the stream-json contract smoke
+        working-directory: ${{ github.workspace }}
+        run: go build -o "$RUNNER_TEMP/qg" ./cmd/qg
+
       - run: npm test
+        env:
+          QG_BINARY: ${{ runner.temp }}/qg
 
   python:
     name: Python SDK
@@ -61,8 +78,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build real qg for the stream-json contract smoke
+        working-directory: ${{ github.workspace }}
+        run: go build -o "$RUNNER_TEMP/qg" ./cmd/qg
+
       - name: Test
         run: PYTHONPATH=. python3 -W error -m unittest discover -s tests -t . -v
+        env:
+          QG_BINARY: ${{ runner.temp }}/qg
 
       - name: Build
         run: python3 -m pip install --quiet build && python3 -m build

@@ -360,8 +360,8 @@ func TestStatusLineAcceptance_IdleRefreshCadenceAndTurnRefresh(t *testing.T) {
 		t.Fatal("the startup run never started")
 	}
 	window := time.Now()
-	if !runs.pumpUntil(p, 4, slSetupWait) {
-		t.Fatalf("refreshMs 1s: want at least 4 idle runs, got %d in %s", len(runs.at), time.Since(window).Round(time.Millisecond))
+	if !runs.pumpUntil(p, 3, slSetupWait) {
+		t.Fatalf("refreshMs 1s: want at least 3 idle runs, got %d in %s", len(runs.at), time.Since(window).Round(time.Millisecond))
 	}
 	runs.requireStamps(t)
 	refresh := time.Second

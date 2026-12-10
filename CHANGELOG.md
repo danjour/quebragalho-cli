@@ -16,6 +16,7 @@ o CLI. A versão mais nova está no topo.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
 - Arquivos de trava internos que sejam links, ou que estejam ligados a mais de um caminho, passam a ser recusados em vez de o qg seguir o link ao proteger credenciais, sessões, permissões e instalações.
 - O qg não remove mais o arquivo de trava do login OAuth ao liberar a trava, evitando que dois processos renovem a mesma credencial ao mesmo tempo e um invalide o outro.
+- Planilhas `.xlsx` com abas demais são recusadas imediatamente com o motivo certo, mesmo quando o arquivo continua com muito conteúdo depois da lista de abas.
 - Editar hooks em dois `qg` ao mesmo tempo não perde mais uma das edições: as duas alterações são mantidas.
 - Renomear um provedor copia a chave para o nome novo antes de apagar a antiga: se apagar a antiga falhar, a renomeação vale mas o qg avisa que a chave ficou duplicada; se gravar falhar, a chave do nome que continua no disco é preservada.
 - O campo `fila` do `qg daemon status` mostra agora quantas sessões estão esperando por vaga, em vez de repetir o número de trabalhadores ocupados. A saída JSON mantém o campo `queueDepth` e ganha o campo `busy`.

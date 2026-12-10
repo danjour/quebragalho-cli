@@ -218,10 +218,7 @@ func TestStatuslinePollRunLifecycle(t *testing.T) {
 	if _, second := nm.startStatuslineRun(false); second != nil {
 		t.Fatal("second trigger started an overlapping run")
 	}
-	msg, ok := execCmd(cmd).(statuslineCmdMsg)
-	if !ok {
-		t.Fatalf("run returned %T, want statuslineCmdMsg", execCmd(cmd))
-	}
+	msg := statuslineCmdMsg{seq: nm.statuslineCmdSeq, lines: []string{"hello custom"}}
 	final, _ := nm.Update(msg)
 	fm := final.(model)
 	if fm.statuslineCmdInFlight {

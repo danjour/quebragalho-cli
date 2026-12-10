@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -129,6 +132,43 @@ test("breaking out of the stream kills the process", async () => {
     break;
   }
   await assert.rejects(run.result(), QGAbortError);
+});
+
+
+test("real qg binary emits the stream-json error contract", async (t) => {
+  const binary = process.env.QG_BINARY;
+  if (!binary) {
+    t.skip("set QG_BINARY to a real qg binary to run the stream-json contract smoke");
+    return;
+  }
+  const home = mkdtempSync(join(tmpdir(), "qg-contract-"));
+  const cleanEnv = {
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: join(home, "config"),
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_STATE_HOME: join(home, "state"),
+    XDG_CACHE_HOME: join(home, "cache"),
+    APPDATA: join(home, "appdata"),
+    LOCALAPPDATA: join(home, "local-appdata"),
+    QG_CRED_STORAGE: "file",
+    QG_API_KEY: "",
+    QUEBRAGALHO_API_KEY: "",
+    OPENAI_API_KEY: "",
+    ANTHROPIC_API_KEY: "",
+    GEMINI_API_KEY: "",
+    GOOGLE_API_KEY: "",
+    QG_PROVIDER: "",
+    QG_PROVIDER_COMMAND: "",
+  };
+  await assert.rejects(new QG({ binary, env: cleanEnv }).run("hi"), (err: unknown) => {
+    assert.ok(err instanceof QGRunError);
+    assert.equal(err.exitCode, 3);
+    assert.equal(err.code, "provider_error");
+    assert.equal(err.result.status, "error");
+    assert.match(err.message, /No provider configured/);
+    return true;
+  });
 });
 
 test("buildArgs omits unset options", () => {

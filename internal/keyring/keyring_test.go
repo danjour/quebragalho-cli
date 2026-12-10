@@ -2,9 +2,14 @@ package keyring
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeExit struct{ code int }
@@ -373,5 +378,113 @@ func TestMaxSecretLenUnboundedOffDarwin(t *testing.T) {
 		if n, bounded := newFake(goos).keyring().MaxSecretLen("qg", "oauth-tokens"); bounded || n != 0 {
 			t.Errorf("MaxSecretLen on %s = (%d, %v), want (0, false)", goos, n, bounded)
 		}
+	}
+}
+
+func TestKeyringLinuxProcessContractWithRealExecRunner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("process-script keyring contract runs on Unix runners")
+	}
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	log := filepath.Join(dir, "argv.log")
+	tool := filepath.Join(dir, "secret-tool")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> ` + shellQuoteTest(log) + `
+state=` + shellQuoteTest(state) + `
+case "$1" in
+store)
+  [ "$2" = --label ] && [ "$3" = qg ] && [ "$4" = service ] && [ "$6" = account ] || exit 2
+  secret=$(cat)
+  printf '%s\037%s\037%s\n' "$5" "$7" "$secret" >> "$state"
+  ;;
+lookup)
+  [ "$2" = service ] && [ "$4" = account ] || exit 2
+  while IFS=$(printf '\037') read -r service account secret; do
+    if [ "$service" = "$3" ] && [ "$account" = "$5" ]; then printf '%s' "$secret"; exit 0; fi
+  done < "$state" 2>/dev/null
+  exit 1
+  ;;
+clear)
+  [ "$2" = service ] && [ "$4" = account ] || exit 2
+  if [ -f "$state" ]; then
+    while IFS=$(printf '\037') read -r service account secret; do
+      if [ "$service" != "$3" ] || [ "$account" != "$5" ]; then printf '%s\037%s\037%s\n' "$service" "$account" "$secret"; fi
+    done < "$state" > "$state.tmp"
+    mv "$state.tmp" "$state"
+  fi
+  ;;
+*)
+  exit 2
+  ;;
+esac
+`
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	k := &Keyring{run: execRunner, goos: "linux"}
+	if err := k.Set("svc", "acct", "real-process-secret"); err != nil {
+		t.Fatalf("Set through execRunner: %v", err)
+	}
+	got, ok, err := k.Get("svc", "acct")
+	if err != nil || !ok || got != "real-process-secret" {
+		t.Fatalf("Get through execRunner = %q ok=%v err=%v", got, ok, err)
+	}
+	existed, err := k.Delete("svc", "acct")
+	if err != nil || !existed {
+		t.Fatalf("Delete through execRunner existed=%v err=%v", existed, err)
+	}
+	if _, ok, err := k.Get("svc", "acct"); err != nil || ok {
+		t.Fatalf("deleted key ok=%v err=%v", ok, err)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"store --label qg service svc account acct",
+		"lookup service svc account acct",
+		"clear service svc account acct",
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("secret-tool argv log missing %q:\n%s", want, data)
+		}
+	}
+}
+
+func shellQuoteTest(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func TestKeyringRealBackendRoundTrip(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("no supported real OS keyring backend on this platform")
+	}
+	tool := "secret-tool"
+	if runtime.GOOS == "darwin" {
+		tool = "security"
+	}
+	if _, err := exec.LookPath(tool); err != nil {
+		t.Skipf("real keyring backend unavailable: %s is not installed", tool)
+	}
+	k := New()
+	service := "qg-test-real-backend"
+	account := fmt.Sprintf("acct-%d-%d", os.Getpid(), time.Now().UnixNano())
+	if err := k.Set(service, account, "real-backend-probe"); err != nil {
+		lower := strings.ToLower(err.Error())
+		if strings.Contains(lower, "cannot autolaunch") || strings.Contains(lower, "couldn't connect") || strings.Contains(lower, "could not connect") || strings.Contains(lower, "org.freedesktop.secrets") || strings.Contains(lower, "interaction not allowed") {
+			t.Skipf("real keyring service unavailable in this runner: %v", err)
+		}
+		t.Fatalf("Set on real backend: %v", err)
+	}
+	t.Cleanup(func() { _, _ = k.Delete(service, account) })
+	got, ok, err := k.Get(service, account)
+	if err != nil || !ok || got != "real-backend-probe" {
+		t.Fatalf("Get on real backend = %q ok=%v err=%v", got, ok, err)
+	}
+	existed, err := k.Delete(service, account)
+	if err != nil || !existed {
+		t.Fatalf("Delete on real backend existed=%v err=%v", existed, err)
 	}
 }
