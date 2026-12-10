@@ -2,7 +2,9 @@ package sessions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -228,6 +230,32 @@ func (store *Store) ReadRehydratedEvents(sessionID string) ([]Event, error) {
 }
 
 func (store *Store) ReadRehydratedEventsWithPresence(sessionID string) ([]Event, bool, error) {
+	if !ValidSessionID(sessionID) {
+		return nil, false, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	path := store.eventsPath(sessionID)
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return []Event{}, false, nil
+		}
+		return nil, false, fmt.Errorf("read qg session events: %w", err)
+	}
+	size := info.Size()
+	endsWithNewline := true
+	if size > 0 {
+		tail := make([]byte, 1)
+		file, openErr := os.Open(path)
+		if openErr == nil {
+			if _, readErr := file.ReadAt(tail, size-1); readErr == nil {
+				endsWithNewline = tail[0] == '\n'
+			}
+			_ = file.Close()
+		}
+		if suffixEvents, ok := store.readRehydratedSuffix(sessionID, path, size, endsWithNewline); ok {
+			return suffixEvents, true, nil
+		}
+	}
 	events, present, err := store.ReadEventsWithPresence(sessionID)
 	if err != nil {
 		return nil, present, err
