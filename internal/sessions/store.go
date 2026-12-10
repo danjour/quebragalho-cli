@@ -241,7 +241,7 @@ func NewStore(options StoreOptions) *Store {
 		now = time.Now
 	}
 	store := &Store{RootDir: rootDir, now: now, sessionLocks: map[string]*sync.Mutex{}}
-	store.continuations = &continuationV1Backend{store: store}
+	store.continuations = newContinuationBackend(store)
 	return store
 }
 
