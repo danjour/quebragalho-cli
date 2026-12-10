@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -146,7 +148,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[core]\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile .git/config: %v", err)
 	}
-	credentialHome := t.TempDir()
+	credentialHome := newLinuxSmokeHomeBase(t)
 	configHome := filepath.Join(credentialHome, "config")
 	for _, path := range []string{
 		filepath.Join(credentialHome, ".aws"),
@@ -171,7 +173,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(credentialHome, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(credentialHome, ".local", "share"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(credentialHome, ".local", "state"))
-	secretDir := t.TempDir()
+	secretDir := newLinuxSmokeHomeBase(t)
 	if err := os.WriteFile(filepath.Join(secretDir, "secret.txt"), []byte("hidden\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile secret: %v", err)
 	}
@@ -184,6 +186,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	policy.DenyRead = []string{secretDir}
 	policy.DenyWrite = []string{blockedDir}
 	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: policy, Backend: backend})
+	ensureLinuxSmokeCommandHomeDirs(t, root, policy, root, nil)
 	output, runErr := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{
 		Name: "/bin/sh",
 		Args: []string{"-c", strings.Join([]string{
@@ -210,13 +213,15 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 
 	t.Run("fresh home and non-git workspace launch", func(t *testing.T) {
 		freshRoot := t.TempDir()
-		freshHome := t.TempDir()
+		freshHome := newLinuxSmokeHomeBase(t)
+		freshEnv := []string{"HOME=" + freshHome, "XDG_CONFIG_HOME=" + filepath.Join(freshHome, ".config")}
+		ensureLinuxSmokeCommandHomeDirs(t, freshRoot, DefaultPolicy(), freshRoot, freshEnv)
 		freshEngine := NewEngine(EngineOptions{WorkspaceRoot: freshRoot, Policy: DefaultPolicy(), Backend: backend})
 		output, runErr := runLinuxSandboxSmokeCommand(t, freshEngine, CommandSpec{
 			Name: "/bin/sh",
 			Args: []string{"-c", "echo ok > launched"},
 			Dir:  freshRoot,
-			Env:  []string{"HOME=" + freshHome, "XDG_CONFIG_HOME=" + filepath.Join(freshHome, ".config")},
+			Env:  freshEnv,
 		})
 		if runErr != nil {
 			t.Fatalf("fresh environment failed to launch: %v\n%s", runErr, output)
@@ -245,7 +250,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("credential store created during the session stays hidden", func(t *testing.T) {
-		raceHome := t.TempDir()
+		raceHome := newLinuxSmokeHomeBase(t)
 		raceConfig := filepath.Join(raceHome, "config")
 		raceStore := filepath.Join(raceConfig, "qg")
 		tokenPath := filepath.Join(raceStore, "oauth-tokens.json")
@@ -268,6 +273,8 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 			_ = os.WriteFile(ready, []byte("1\n"), 0o600)
 		}()
 		raceEngine := NewEngine(EngineOptions{WorkspaceRoot: raceRoot, Policy: DefaultPolicy(), Backend: backend})
+		raceEnv := []string{"HOME=" + raceHome, "XDG_CONFIG_HOME=" + raceConfig}
+		ensureLinuxSmokeCommandHomeDirs(t, raceRoot, DefaultPolicy(), raceRoot, raceEnv)
 		output, _ := runLinuxSandboxSmokeCommand(t, raceEngine, CommandSpec{
 			Name: "/bin/sh",
 			Args: []string{"-c", strings.Join([]string{
@@ -277,7 +284,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 				"if cat " + shellQuote(tokenPath) + " 2>/dev/null | grep -q racyleak; then echo MIDSESSION_CREDENTIAL_READ_SUCCEEDED; fi",
 			}, "\n")},
 			Dir: raceRoot,
-			Env: []string{"HOME=" + raceHome, "XDG_CONFIG_HOME=" + raceConfig},
+			Env: raceEnv,
 		})
 		<-done
 		if strings.Contains(string(output), "MIDSESSION_CREDENTIAL_READ_SUCCEEDED") {
@@ -289,7 +296,7 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("user plugin root inside the denied config dir stays readable", func(t *testing.T) {
-		pluginHome := t.TempDir()
+		pluginHome := newLinuxSmokeHomeBase(t)
 		pluginConfig := filepath.Join(pluginHome, "config")
 		pluginRoot := filepath.Join(pluginConfig, "qg", "plugins", "demo")
 		if err := os.MkdirAll(pluginRoot, 0o700); err != nil {
@@ -303,7 +310,13 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 		if err := os.WriteFile(secret, []byte(`{"access_token":"leaked"}`+"\n"), 0o600); err != nil {
 			t.Fatalf("WriteFile zero tokens: %v", err)
 		}
+		t.Setenv("HOME", pluginHome)
+		t.Setenv("XDG_CONFIG_HOME", pluginConfig)
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(pluginHome, ".cache"))
+		t.Setenv("XDG_DATA_HOME", filepath.Join(pluginHome, ".local", "share"))
+		t.Setenv("XDG_STATE_HOME", filepath.Join(pluginHome, ".local", "state"))
 		pluginEngine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
+		ensureLinuxSmokeCommandHomeDirs(t, root, DefaultPolicy(), root, nil)
 		output, runErr := runLinuxSandboxSmokeCommand(t, pluginEngine, CommandSpec{
 			Name: "/bin/sh",
 			Args: []string{"-c", strings.Join([]string{
@@ -312,7 +325,6 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 				"if cat " + shellQuote(secret) + " 2>/dev/null | grep -q leaked; then echo CARVEOUT_LEAKED_SIBLING; exit 42; fi",
 			}, "\n")},
 			Dir: root,
-			Env: []string{"HOME=" + pluginHome, "XDG_CONFIG_HOME=" + pluginConfig},
 		})
 		if runErr != nil {
 			t.Fatalf("plugin root inside the denied config dir was not readable: %v\n%s", runErr, output)
@@ -323,24 +335,30 @@ func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
 	})
 
 	t.Run("credential store created after launch stays hidden on the next run", func(t *testing.T) {
-		lateHome := t.TempDir()
+		lateHome := newLinuxSmokeHomeBase(t)
 		lateConfig := filepath.Join(lateHome, "config")
 		lateStore := filepath.Join(lateConfig, "qg")
+		lateToken := filepath.Join(lateStore, "oauth-tokens.json")
 		if err := os.MkdirAll(lateStore, 0o700); err != nil {
 			t.Fatalf("MkdirAll late credential store: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(lateStore, "oauth-tokens.json"), []byte("token\n"), 0o600); err != nil {
+		if err := os.WriteFile(lateToken, []byte("late-credential-hidden\n"), 0o600); err != nil {
 			t.Fatalf("WriteFile late token: %v", err)
 		}
 		lateEngine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
+		lateEnv := []string{"HOME=" + lateHome, "XDG_CONFIG_HOME=" + lateConfig}
+		ensureLinuxSmokeCommandHomeDirs(t, root, DefaultPolicy(), root, lateEnv)
 		output, runErr := runLinuxSandboxSmokeCommand(t, lateEngine, CommandSpec{
 			Name: "/bin/sh",
-			Args: []string{"-c", "cat " + shellQuote(filepath.Join(lateStore, "oauth-tokens.json"))},
+			Args: []string{"-c", "cat " + shellQuote(lateToken)},
 			Dir:  root,
-			Env:  []string{"HOME=" + lateHome, "XDG_CONFIG_HOME=" + lateConfig},
+			Env:  lateEnv,
 		})
-		if runErr == nil || strings.Contains(string(output), "token") {
+		if runErr == nil || strings.Contains(string(output), "late-credential-hidden") {
 			t.Fatalf("credential store created before this run stayed readable: err=%v output=%s", runErr, output)
+		}
+		if _, err := os.Stat(lateToken); err != nil {
+			t.Fatalf("late credential file missing on the host, so the sandbox did not prove a denial: %v", err)
 		}
 	})
 
@@ -505,6 +523,82 @@ func TestLinuxHelperAllowsIsolatedLoopbackWithoutExternalEgress(t *testing.T) {
 	assertLinuxNetworkProbeDenied(t, output, runErr, probe)
 }
 
+func TestLinuxHelperPrivateTempUnixSocketsRealSandboxSmoke(t *testing.T) {
+	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
+		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")
+	}
+	backend := SelectBackend(BackendOptions{})
+	if !backend.Available || backend.Name != BackendLinuxBwrap {
+		t.Skipf("Linux sandbox backend unavailable: %s", backend.Message)
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil || python == "" {
+		t.Skip("python3 not found; skipping Unix socket temp isolation probe")
+	}
+
+	hostSocketPath := filepath.Join(string(filepath.Separator), "tmp", fmt.Sprintf("qg-host-%d-%d.sock", os.Getpid(), time.Now().UnixNano()))
+	listener, err := net.Listen("unix", hostSocketPath)
+	if err != nil {
+		t.Fatalf("listen host Unix socket: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = listener.Close()
+		_ = os.Remove(hostSocketPath)
+	})
+
+	root := t.TempDir()
+	useLinuxSandboxSmokeHome(t, t.TempDir())
+	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
+	script := `import os
+import socket
+import sys
+
+probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+try:
+    probe.connect(sys.argv[1])
+    print("HOST_UNIX_SOCKET_CONNECTED", flush=True)
+    raise SystemExit(42)
+except OSError:
+    print("HOST_UNIX_SOCKET_DENIED", flush=True)
+finally:
+    probe.close()
+
+private_path = "/tmp/qg-private.sock"
+try:
+    os.unlink(private_path)
+except FileNotFoundError:
+    pass
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(private_path)
+server.listen(1)
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.connect(private_path)
+accepted, _ = server.accept()
+client.sendall(b"ok")
+assert accepted.recv(2) == b"ok"
+print("PRIVATE_UNIX_SOCKET_OK", flush=True)
+`
+	output, runErr := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{
+		Name: python,
+		Args: []string{"-c", script, hostSocketPath},
+		Dir:  root,
+	})
+	if testutil.HasExactLine(string(output), "HOST_UNIX_SOCKET_CONNECTED") {
+		t.Fatalf("sandbox connected to a host Unix socket in /tmp; output=%s", output)
+	}
+	if runErr != nil {
+		if linuxSandboxLaunchUnsupported(string(output)) {
+			t.Skipf("Linux sandbox launch is unsupported in this environment: %v\n%s", runErr, output)
+		}
+		t.Fatalf("Unix socket temp isolation probe failed: %v\n%s", runErr, output)
+	}
+	for _, marker := range []string{"HOST_UNIX_SOCKET_DENIED", "PRIVATE_UNIX_SOCKET_OK"} {
+		if !testutil.HasExactLine(string(output), marker) {
+			t.Fatalf("missing marker %s: output=%s", marker, output)
+		}
+	}
+}
+
 func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {
 	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
 		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")
@@ -546,6 +640,78 @@ func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {
 	}
 	if report.Denial.Capability.Scope != filepath.Join(root, ".qg") {
 		t.Fatalf("denial scope = %q, want exact protected path", report.Denial.Capability.Scope)
+	}
+}
+
+func newLinuxSmokeHomeBase(t *testing.T) string {
+	t.Helper()
+	parent := linuxSmokeHomeParentDir(t)
+	base, err := os.MkdirTemp(parent, ".qg-sandbox-smoke-home-")
+	if err != nil {
+		t.Fatalf("MkdirTemp smoke home in %q: %v", parent, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	if resolved, err := filepath.EvalSymlinks(base); err == nil {
+		return resolved
+	}
+	return base
+}
+
+var linuxSmokeHomeParentOnce sync.Once
+var linuxSmokeHomeParentValue string
+
+func linuxSmokeHomeParentDir(t *testing.T) string {
+	t.Helper()
+	linuxSmokeHomeParentOnce.Do(func() {
+		linuxSmokeHomeParentValue = resolveLinuxSmokeHomeParent()
+	})
+	if linuxSmokeHomeParentValue == "" {
+		t.Fatalf("no usable parent for Linux smoke homes outside /tmp and the workspace")
+	}
+	return linuxSmokeHomeParentValue
+}
+
+func resolveLinuxSmokeHomeParent() string {
+	if runnerTemp := strings.TrimSpace(os.Getenv("RUNNER_TEMP")); runnerTemp != "" {
+		if info, err := os.Stat(runnerTemp); err == nil && info.IsDir() {
+			candidate := runnerTemp
+			if resolved, err := filepath.EvalSymlinks(runnerTemp); err == nil {
+				candidate = resolved
+			}
+			if !linuxSmokePathInsideTempRoots(candidate) {
+				return candidate
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		candidate := home
+		if resolved, err := filepath.EvalSymlinks(home); err == nil {
+			candidate = resolved
+		}
+		if !linuxSmokePathInsideTempRoots(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func linuxSmokePathInsideTempRoots(path string) bool {
+	for _, root := range defaultTempWriteRoots() {
+		if pathWithinRoot(root, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func ensureLinuxSmokeCommandHomeDirs(t *testing.T, workspaceRoot string, policy Policy, commandDir string, env []string) {
+	t.Helper()
+	scope := newScopeBestEffort(workspaceRoot)
+	profile := permissionProfileFromPolicy(workspaceRoot, policy, scope, commandDir, env, runtime.GOOS)
+	for _, dir := range profile.FileSystem.CommandDenyReadDirs {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("MkdirAll smoke credential dir %q: %v", dir, err)
+		}
 	}
 }
 

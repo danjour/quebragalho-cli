@@ -8,6 +8,7 @@ o CLI. A versão mais nova está no topo.
 ### Mudanças
 
 - `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou a nova leitura pela entrada padrão com `--api-key-stdin`.
+- No Linux, cada comando no isolamento passa a usar um `/tmp` separado e novo: arquivos e sockets criados ali não aparecem no `/tmp` do computador nem no `/tmp` dos próximos comandos.
 
 ### Correções
 
@@ -28,6 +29,7 @@ o CLI. A versão mais nova está no topo.
 - Instalar plugin ou skill avisa quando a versão antiga não pôde ser removida, em vez de relatar sucesso e deixar restos para trás; a versão nova instalada continua valendo.
 - No Linux, quando o bloqueio de sockets Unix é pedido e o filtro seccomp não pode ser aplicado, o qg agora recusa a execução com erro claro em vez de rodar o comando sem essa proteção.
 - Erros de configuração, eventos `stream-json` e a auditoria de hooks passaram a usar a mesma proteção contra segredos; saídas de hooks não gravam mais chaves e tokens em texto puro, e a leitura de código não apaga mais referências comuns a variáveis de ambiente.
+- No Linux, o `/tmp` separado do isolamento voltou a mostrar pastas liberadas para leitura dentro de `/tmp`, em vez de escondê-las.
 
 ## 0.0.26 — 2026-12-08
 
