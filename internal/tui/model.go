@@ -5824,12 +5824,8 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 				}
 			}
 			queueLiveEvents([]pendingSessionEvent{{
-				Type: sessions.EventToolCall,
-				Payload: map[string]any{
-					"id":        call.ID,
-					"name":      call.Name,
-					"arguments": call.Arguments,
-				},
+				Type:    sessions.EventToolCall,
+				Payload: sessions.ToolCallPayload(call.ID, call.Name, call.Arguments),
 			}})
 			if m.sessionStore != nil && m.activeSession.SessionID != "" {
 				var args map[string]any
@@ -5931,8 +5927,8 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 				m.sendAgentRow(runID, row)
 			}
 			queueLiveEvents([]pendingSessionEvent{{
-				Type:    tuiPermissionEventType(event),
-				Payload: event,
+				Type:    sessions.PermissionEventType(string(event.Action)),
+				Payload: sessions.PermissionPayload(event.SessionPayloadInput()),
 			}})
 			if onPermission != nil {
 				onPermission(event)
@@ -5971,7 +5967,7 @@ func (m model) runAgentWithOptions(runID int, runCtx context.Context, prompt str
 			m.sendAgentRow(runID, receipt)
 			usageEvents = append(usageEvents, event)
 			usageModelIDs = append(usageModelIDs, callModelID)
-			payload := usage.EventUsagePayload(event)
+			payload := sessions.UsagePayload(event)
 			payload["model"] = callModelID
 			if event.Summarizer {
 				payload["summarizer"] = true
@@ -6105,16 +6101,6 @@ func (m model) sendAskUserRequest(runID int, request agent.AskUserRequest, answe
 	m.runtimeMessageSink(askUserRequestMsg{runID: runID, request: request, answer: answer})
 }
 
-func tuiPermissionEventType(event agent.PermissionEvent) sessions.EventType {
-	if event.Action == agent.PermissionActionPrompt {
-		return sessions.EventPermissionRequest
-	}
-	if event.Action == agent.PermissionActionAllow || event.Action == agent.PermissionActionDeny || event.Action == agent.PermissionActionCancel {
-		return sessions.EventPermissionDecision
-	}
-	return sessions.EventPermission
-}
-
 func (m model) sendAgentRow(runID int, row transcriptRow) {
 	if m.runtimeMessageSink == nil {
 		return
@@ -6181,28 +6167,22 @@ func toolResultDetail(result agent.ToolResult) string {
 
 func toolResultSessionPayload(result agent.ToolResult) map[string]any {
 	output := result.ModelOutput()
-	payload := map[string]any{
-		"toolCallId": result.ToolCallID,
-		"name":       result.Name,
-		"status":     string(result.Status),
-		"output":     output,
+	input := sessions.ToolResultPayloadInput{
+		ToolCallID:   result.ToolCallID,
+		Name:         result.Name,
+		Status:       string(result.Status),
+		Output:       output,
+		Meta:         result.Meta,
+		Redacted:     result.Redacted,
+		ChangedFiles: result.ChangedFiles,
 	}
 	if preview := toolResultDetail(result); strings.TrimSpace(preview) != "" && preview != output {
-		payload["displayPreview"] = preview
-	}
-	if result.Redacted {
-		payload["redacted"] = true
-	}
-	if len(result.Meta) > 0 {
-		payload["meta"] = result.Meta
-	}
-	if len(result.ChangedFiles) > 0 {
-		payload["changedFiles"] = result.ChangedFiles
+		input.DisplayPreview = preview
 	}
 	if len(result.ChangeSummaries) > 0 {
-		payload["changeSummaries"] = result.ChangeSummaries
+		input.ChangeSummaries = result.ChangeSummaries
 	}
-	return payload
+	return sessions.ToolResultPayload(input)
 }
 
 func toolResultRowText(result agent.ToolResult) string {

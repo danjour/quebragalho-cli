@@ -439,7 +439,7 @@ func toolCallIdentityKeyAllowed(toolName, key string) bool {
 	return toolCallIdentityKeysByTool[strings.ToLower(strings.TrimSpace(toolName))][lowered]
 }
 
-var toolCallIdentityFields = []string{"id", "name"}
+var toolCallIdentityFields = []string{"id", "toolCallId", "name"}
 
 func toolCallIdentity(event Event) Event {
 	var decoded map[string]json.RawMessage

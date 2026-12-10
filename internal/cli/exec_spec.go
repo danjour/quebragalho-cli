@@ -18,7 +18,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specmode"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/usage"
 )
 
 type execSpecDraftRun struct {
@@ -126,44 +125,33 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 		OnText:           writer.text,
 		OnToolCall: func(call agent.ToolCall) {
 			writer.toolCall(call, run.registry)
-			sessionRecorder.append(sessions.EventToolCall, map[string]any{
-				"id":        call.ID,
-				"name":      call.Name,
-				"arguments": call.Arguments,
-			})
+			sessionRecorder.append(sessions.EventToolCall, sessions.ToolCallPayload(call.ID, call.Name, call.Arguments))
 			if checkpoint, ok := sessionRecorder.captureCheckpoint(run.workspaceRoot, call); ok {
 				writer.checkpoint(checkpoint)
 			}
 		},
 		OnPermission: func(event agent.PermissionEvent) {
 			writer.permission(event)
-			sessionRecorder.append(sessionPermissionEventType(event), event)
+			sessionRecorder.append(sessions.PermissionEventType(string(event.Action)), sessions.PermissionPayload(event.SessionPayloadInput()))
 		},
 		OnToolResult: func(result agent.ToolResult) {
 			writer.toolResult(result)
 			if info, ok := execSpecDraftInfoFromToolResult(result); ok {
 				draftInfo = info
 			}
-			payload := map[string]any{
-				"toolCallId": result.ToolCallID,
-				"name":       result.Name,
-				"status":     string(result.Status),
-				"output":     result.Output,
-			}
-			if len(result.Meta) > 0 {
-				payload["meta"] = result.Meta
-			}
-			if result.Redacted {
-				payload["redacted"] = true
-			}
-			if len(result.ChangedFiles) > 0 {
-				payload["changedFiles"] = result.ChangedFiles
-			}
-			sessionRecorder.append(sessions.EventToolResult, payload)
+			sessionRecorder.append(sessions.EventToolResult, sessions.ToolResultPayload(sessions.ToolResultPayloadInput{
+				ToolCallID:   result.ToolCallID,
+				Name:         result.Name,
+				Status:       string(result.Status),
+				Output:       result.Output,
+				Meta:         result.Meta,
+				Redacted:     result.Redacted,
+				ChangedFiles: result.ChangedFiles,
+			}))
 		},
 		OnUsage: func(u agent.Usage) {
 			writer.usage(u)
-			sessionRecorder.append(sessions.EventUsage, usage.EventUsagePayload(u))
+			sessionRecorder.append(sessions.EventUsage, sessions.UsagePayload(u))
 		},
 	})
 	run.notifier.Notify(notify.Completion, notify.DefaultMessage(notify.Completion))
