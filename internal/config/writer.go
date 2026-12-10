@@ -177,6 +177,24 @@ func RenameProvider(path string, oldName string, newName string) (result FileCon
 		return FileConfig{}, err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
+	store, err := ProviderKeyStoreAt(filepath.Dir(path))
+	if err != nil {
+		return FileConfig{}, err
+	}
+	return renameProviderWithStore(path, oldName, newName, store)
+}
+
+type storedCredentialBackend interface {
+	Get(provider string) (string, bool, error)
+	Set(provider string, key string) error
+	Delete(provider string) (bool, error)
+}
+
+func renameProviderWithStore(path string, oldName string, newName string, store storedCredentialBackend) (FileConfig, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return FileConfig{}, fmt.Errorf("config path is required")
+	}
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
 	if oldName == "" || newName == "" {
@@ -211,46 +229,90 @@ func RenameProvider(path string, oldName string, newName string) (result FileCon
 	}
 
 	previousName := cfg.Providers[index].Name
-	keyMigrated := false
-	if cfg.Providers[index].APIKeyStored {
-		if err := migrateStoredProviderKey(path, previousName, newName); err != nil {
-			return FileConfig{}, fmt.Errorf("migrate stored key for %q: %w", oldName, err)
+	if !cfg.Providers[index].APIKeyStored || strings.EqualFold(previousName, newName) {
+		applyProviderRename(&cfg, index, previousName, newName)
+		if err := writeConfigFile(path, cfg); err != nil {
+			return FileConfig{}, err
 		}
-		keyMigrated = true
+		return cfg, nil
 	}
-	if strings.EqualFold(strings.TrimSpace(cfg.ActiveProvider), strings.TrimSpace(previousName)) {
-		cfg.ActiveProvider = newName
+	if store == nil {
+		return FileConfig{}, fmt.Errorf("credential store is required to rename %q", oldName)
 	}
-	cfg.Providers[index].Name = newName
-	if err := writeConfigFile(path, cfg); err != nil {
-		if keyMigrated {
-			_ = migrateStoredProviderKey(path, newName, previousName)
-		}
+
+	key, ok, err := store.Get(previousName)
+	if err != nil {
 		return FileConfig{}, err
+	}
+	if !ok || strings.TrimSpace(key) == "" {
+		applyProviderRename(&cfg, index, previousName, newName)
+		if err := writeConfigFile(path, cfg); err != nil {
+			return FileConfig{}, err
+		}
+		return cfg, nil
+	}
+
+	if err := store.Set(newName, key); err != nil {
+		return FileConfig{}, err
+	}
+	applyProviderRename(&cfg, index, previousName, newName)
+	if err := writeConfigFile(path, cfg); err != nil {
+		return FileConfig{}, resolveRenameWriteError(path, newName, previousName, store, err)
+	}
+	if _, err := store.Delete(previousName); err != nil {
+		return cfg, fmt.Errorf("provider %q renamed to %q, but the old stored key could not be deleted and remains duplicated: %w", oldName, newName, err)
 	}
 	return cfg, nil
 }
 
-func migrateStoredProviderKey(configPath string, oldName string, newName string) error {
-	if strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(newName)) {
-		return nil
+func applyProviderRename(cfg *FileConfig, index int, previousName string, newName string) {
+	if strings.EqualFold(strings.TrimSpace(cfg.ActiveProvider), strings.TrimSpace(previousName)) {
+		cfg.ActiveProvider = newName
 	}
-	store, err := ProviderKeyStoreAt(filepath.Dir(configPath))
+	cfg.Providers[index].Name = newName
+}
+
+func resolveRenameWriteError(path string, newName string, previousName string, store storedCredentialBackend, writeErr error) error {
+	usesNew, usesOld, verified := diskProviderNames(path, newName, previousName)
+	if !verified {
+		return errors.Join(writeErr, fmt.Errorf("kept the copied stored key under %q because the on-disk config could not be verified", newName))
+	}
+	if usesNew && !usesOld {
+		if _, err := store.Delete(previousName); err != nil {
+			return errors.Join(writeErr, fmt.Errorf("stored key for %q remains duplicated under the old name: %w", previousName, err))
+		}
+		return writeErr
+	}
+	if usesNew {
+		return errors.Join(writeErr, fmt.Errorf("config on disk references both %q and %q; stored keys were kept under both names", previousName, newName))
+	}
+	if _, err := store.Delete(newName); err != nil {
+		return errors.Join(writeErr, fmt.Errorf("orphaned stored key may remain under %q: %w", newName, err))
+	}
+	return writeErr
+}
+
+func diskProviderNames(path string, newName string, previousName string) (bool, bool, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return false, false, false
 	}
-	key, ok, err := store.Get(oldName)
-	if err != nil {
-		return err
+	disk := FileConfig{}
+	if err := json.Unmarshal(data, &disk); err != nil {
+		return false, false, false
 	}
-	if !ok || strings.TrimSpace(key) == "" {
-		return nil
+	usesNew := false
+	usesOld := false
+	for _, provider := range disk.Providers {
+		name := strings.TrimSpace(provider.Name)
+		if strings.EqualFold(name, newName) {
+			usesNew = true
+		}
+		if strings.EqualFold(name, previousName) {
+			usesOld = true
+		}
 	}
-	if err := store.Set(newName, key); err != nil {
-		return err
-	}
-	_, _ = store.Delete(oldName)
-	return nil
+	return usesNew, usesOld, true
 }
 
 func SetProviderModel(path string, name string, model string) (FileConfig, error) {

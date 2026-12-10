@@ -11,6 +11,7 @@ type StatusReport struct {
 	Workers    []WorkerStatus  `json:"workers"`
 	Sessions   []SessionStatus `json:"sessions"`
 	QueueDepth int             `json:"queueDepth"`
+	Busy       int             `json:"busy"`
 }
 
 type WorkerStatus struct {

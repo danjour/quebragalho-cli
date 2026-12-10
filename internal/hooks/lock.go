@@ -15,8 +15,7 @@ const (
 	auditLockRetryDelay = 20 * time.Millisecond
 )
 
-func (store *AuditStore) lockAudit() (func(), error) {
-	lockPath := store.auditPath + ".lock"
+func acquireHooksLock(lockPath string, name string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, err
 	}
@@ -27,11 +26,15 @@ func (store *AuditStore) lockAudit() (func(), error) {
 			return func() { _ = lock.Release() }, nil
 		}
 		if !errors.Is(err, lockutil.ErrLockHeld) {
-			return nil, fmt.Errorf("hooks: acquire audit lock: %w", err)
+			return nil, fmt.Errorf("hooks: acquire %s lock: %w", name, err)
 		}
 		if !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("hooks: timed out acquiring audit lock")
+			return nil, fmt.Errorf("hooks: timed out acquiring %s lock", name)
 		}
 		time.Sleep(auditLockRetryDelay)
 	}
+}
+
+func (store *AuditStore) lockAudit() (func(), error) {
+	return acquireHooksLock(store.auditPath+".lock", "audit")
 }

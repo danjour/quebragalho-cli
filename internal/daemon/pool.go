@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -60,6 +61,7 @@ type Pool struct {
 	draining bool
 	active   map[int]WorkerHandle
 	nextID   int
+	waiters  atomic.Int32
 
 	drainOnce sync.Once
 	drained   chan struct{}
@@ -114,6 +116,8 @@ func (p *Pool) acquire(ctx context.Context) error {
 	if draining {
 		return ErrPoolDraining
 	}
+	p.waiters.Add(1)
+	defer p.waiters.Add(-1)
 	if p.preSelectHook != nil {
 		p.preSelectHook()
 	}
@@ -136,7 +140,9 @@ func (p *Pool) acquire(ctx context.Context) error {
 
 func (p *Pool) release() { <-p.slots }
 
-func (p *Pool) QueueDepth() int { return len(p.slots) }
+func (p *Pool) QueueDepth() int { return int(p.waiters.Load()) }
+
+func (p *Pool) Busy() int { return len(p.slots) }
 
 type Sink interface {
 	Line(line string)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -140,14 +141,42 @@ func TestWriteFileAtomicallyIgnoresParentDirSyncError(t *testing.T) {
 
 	origDir := atomicSyncDir
 	defer func() { atomicSyncDir = origDir }()
-	atomicSyncDir = func(string) error { return errors.New("ENOTSUP: dir sync not supported") }
+	for _, dirErr := range []error{syscall.EINVAL, syscall.ENOTSUP, syscall.EOPNOTSUPP} {
+		atomicSyncDir = func(string) error { return dirErr }
+		if err := WriteFileAtomically(target, []byte("new-content"), 0o600); err != nil {
+			t.Fatalf("dir-sync %v must be tolerated, got: %v", dirErr, err)
+		}
+		data, err := os.ReadFile(target)
+		if err != nil || string(data) != "new-content" {
+			t.Fatalf("read back = %q err=%v, want the published content", data, err)
+		}
+	}
+}
 
-	if err := WriteFileAtomically(target, []byte("new-content"), 0o600); err != nil {
-		t.Fatalf("dir-sync failure must be best-effort, got: %v", err)
+func TestWriteFileAtomicallyPropagatesParentDirSyncError(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "state.json")
+
+	origDir := atomicSyncDir
+	defer func() { atomicSyncDir = origDir }()
+	atomicSyncDir = func(string) error { return errors.New("sync failed") }
+
+	if err := WriteFileAtomically(target, []byte("new-content"), 0o600); err == nil {
+		t.Fatal("dir-sync failure must fail the write")
 	}
 	data, err := os.ReadFile(target)
 	if err != nil || string(data) != "new-content" {
 		t.Fatalf("read back = %q err=%v, want the published content", data, err)
+	}
+}
+
+func TestSyncParentDirPropagatesOpenError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("syncParentDir is a no-op on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "missing-dir")
+	if err := syncParentDir(dir); err == nil {
+		t.Fatal("sync of a missing directory must fail")
 	}
 }
 

@@ -467,6 +467,7 @@ func (s *Server) handleStatus(conn net.Conn) {
 		Workers:    s.opts.Pool.WorkerStats(),
 		Sessions:   s.opts.Manager.Statuses(),
 		QueueDepth: s.opts.Pool.QueueDepth(),
+		Busy:       s.opts.Pool.Busy(),
 	}
 	_ = WriteControl(conn, Ctrl{Type: CtrlStatusResult, Status: &report})
 }
