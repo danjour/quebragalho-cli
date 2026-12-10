@@ -144,6 +144,70 @@ jobs:
       - name: Test (Windows, no race)
         run: go test -count=1 -timeout 35m ./...
 
+      - name: Build Windows sandbox helpers
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "qg-sandbox-bin"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $runner = Join-Path $out "qg-windows-command-runner.exe"
+          $setup = Join-Path $out "qg-windows-sandbox-setup.exe"
+          go build -o $runner ./cmd/qg-windows-command-runner
+          go build -o $setup ./cmd/qg-windows-sandbox-setup
+          "QG_WINDOWS_COMMAND_RUNNER_EXE=$runner" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "QG_WINDOWS_SANDBOX_SETUP_EXE=$setup" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run real Windows sandbox smokes
+        shell: pwsh
+        env:
+          QG_SANDBOX_REAL_SMOKE: "1"
+        run: go test ./internal/sandbox -run 'RealSandboxSmoke' -count=1 -v
+
+  sandbox-smoke-linux:
+    name: Linux real sandbox smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install bubblewrap when missing
+        run: |
+          if ! command -v bwrap >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends bubblewrap
+          fi
+
+      - name: Allow unprivileged user namespaces
+        run: |
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          else
+            echo "kernel.apparmor_restrict_unprivileged_userns is not present; no AppArmor relaxation needed"
+          fi
+
+      - name: Build Linux sandbox helpers
+        run: |
+          mkdir -p "$RUNNER_TEMP/qg-sandbox-bin"
+          go build -o "$RUNNER_TEMP/qg-sandbox-bin/qg-linux-sandbox" ./cmd/qg-linux-sandbox
+          go build -o "$RUNNER_TEMP/qg-sandbox-bin/qg-seccomp" ./cmd/qg-seccomp
+          echo "$RUNNER_TEMP/qg-sandbox-bin" >> "$GITHUB_PATH"
+
+      - name: Run real Linux sandbox smokes
+        env:
+          QG_SANDBOX_REAL_SMOKE: "1"
+        run: go test ./internal/sandbox -run 'RealSandboxSmoke|AllowsIsolatedLoopback' -count=1 -v
+
   smoke:
     name: Smoke + cross-compile
     runs-on: ubuntu-latest

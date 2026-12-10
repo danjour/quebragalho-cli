@@ -164,6 +164,9 @@ func buildLinuxSandboxBwrapPlan(options LinuxSandboxBwrapOptions) (linuxSandboxB
 	if commandCWD == "" {
 		commandCWD = config.SandboxPolicyCWD
 	}
+	if linuxBwrapPrivateTempEnabled(config.PermissionProfile.FileSystem) && (isLinuxHostTempRoot(config.SandboxPolicyCWD) || isLinuxHostTempRoot(commandCWD)) {
+		return linuxSandboxBwrapPlan{}, errors.New("linux sandbox cannot isolate /tmp when the command working directory is /tmp itself; use a subdirectory")
+	}
 	innerArgs, err := BuildLinuxSandboxCommandArgs(LinuxSandboxCommandArgsOptions{
 		SandboxPolicyCWD:     config.SandboxPolicyCWD,
 		CommandCWD:           commandCWD,
@@ -258,8 +261,15 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 	if fs.AllowTemp {
 		fs.WriteRoots = linuxWriteRootsWithTemp(fs)
 	}
+	privateTemp := linuxBwrapPrivateTempEnabled(fs)
+	if privateTemp {
+		args = append(args, "--perms", "1777", "--tmpfs", "/tmp")
+	}
 	for _, root := range linuxSortedWriteRoots(fs.WriteRoots) {
 		if !pathExists(root.Root) {
+			continue
+		}
+		if privateTemp && isLinuxHostTempRoot(root.Root) {
 			continue
 		}
 		args = append(args, "--bind", root.Root, root.Root)
@@ -292,6 +302,26 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 		Args:                   args,
 		ProtectedCreateTargets: dedupeStrings(protectedCreateTargets),
 	}
+}
+
+func linuxBwrapPrivateTempEnabled(fs FileSystemPolicy) bool {
+	return fs.Kind != FileSystemUnrestricted && fs.AllowTemp
+}
+
+func isLinuxHostTempRoot(path string) bool {
+	return canonicalLinuxSandboxPath(path) == canonicalLinuxSandboxPath("/tmp")
+}
+
+func canonicalLinuxSandboxPath(path string) string {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(trimmed)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved
+	}
+	return cleaned
 }
 
 func linuxWriteRootsWithTemp(fs FileSystemPolicy) []WritableRoot {

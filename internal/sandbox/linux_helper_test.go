@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -133,8 +134,9 @@ func TestBuildLinuxSandboxBwrapArgsWrapsInnerSeccompStage(t *testing.T) {
 	if argsContainSequence(bwrapArgs, "--tmpfs", "/") {
 		t.Fatalf("default workspace-write profile must not start from an empty root: %#v", bwrapArgs)
 	}
-	if argsContainSequence(bwrapArgs, "--tmpfs", "/tmp") {
-		t.Fatalf("default workspace-write profile must not replace host /tmp: %#v", bwrapArgs)
+	assertArgsContainSequence(t, bwrapArgs, "--perms", "1777", "--tmpfs", "/tmp")
+	if argsContainSequence(bwrapArgs, "--bind", "/tmp", "/tmp") {
+		t.Fatalf("default workspace-write profile must not bind host /tmp: %#v", bwrapArgs)
 	}
 	if stringSliceContains(bwrapArgs, "--clearenv") {
 		t.Fatalf("Linux bwrap args must preserve caller environment like upstream: %#v", bwrapArgs)
@@ -143,6 +145,32 @@ func TestBuildLinuxSandboxBwrapArgsWrapsInnerSeccompStage(t *testing.T) {
 		if stringSliceContains(bwrapArgs, unwanted) {
 			t.Fatalf("Linux bwrap args should match upstream namespace set; found %s in %#v", unwanted, bwrapArgs)
 		}
+	}
+}
+
+func TestBuildLinuxSandboxBwrapPlanRejectsHostTempAsCommandRoot(t *testing.T) {
+	helperPath := filepath.Join(t.TempDir(), LinuxSandboxHelperName)
+	if err := os.WriteFile(helperPath, []byte("helper"), 0o755); err != nil {
+		t.Fatalf("WriteFile helper: %v", err)
+	}
+	args, err := BuildLinuxSandboxCommandArgs(LinuxSandboxCommandArgsOptions{
+		SandboxPolicyCWD:  "/tmp",
+		PermissionProfile: DefaultPermissionProfile("/tmp"),
+		Command:           []string{"true"},
+	})
+	if err != nil {
+		t.Fatalf("BuildLinuxSandboxCommandArgs: %v", err)
+	}
+	config, err := ParseLinuxSandboxHelperArgs(args)
+	if err != nil {
+		t.Fatalf("ParseLinuxSandboxHelperArgs: %v", err)
+	}
+	_, err = buildLinuxSandboxBwrapPlan(LinuxSandboxBwrapOptions{
+		Config:     config,
+		HelperPath: helperPath,
+	})
+	if err == nil || !strings.Contains(err.Error(), "cannot isolate /tmp") {
+		t.Fatalf("buildLinuxSandboxBwrapPlan error = %v, want private-/tmp workspace rejection", err)
 	}
 }
 
@@ -199,12 +227,11 @@ func TestLinuxBwrapRootReadUsesReadOnlyHostRoot(t *testing.T) {
 	}
 }
 
-func TestLinuxBwrapTempUsesHostWriteRoots(t *testing.T) {
+func TestLinuxBwrapTempUsesPrivateTmpfs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux bwrap temp root assertions use Unix paths")
 	}
 	tmpdir := t.TempDir()
-	t.Setenv("TMPDIR", tmpdir)
 	workspace := filepath.Join(tmpdir, "workspace")
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		t.Fatalf("MkdirAll workspace: %v", err)
@@ -220,22 +247,35 @@ func TestLinuxBwrapTempUsesHostWriteRoots(t *testing.T) {
 	}
 
 	args := buildLinuxBwrapFilesystemPlan(profile).Args
-	if argsContainSequence(args, "--tmpfs", "/tmp") {
-		t.Fatalf("workspace-write temp access must bind host /tmp, not create private tmpfs: %#v", args)
-	}
-	for _, tempRoot := range defaultTempWriteRoots() {
-		if pathExists(tempRoot) {
-			assertArgsContainSequence(t, args, "--bind", tempRoot, tempRoot)
-		}
+	assertArgsContainSequence(t, args, "--perms", "1777", "--tmpfs", "/tmp")
+	if argsContainSequence(args, "--bind", "/tmp", "/tmp") {
+		t.Fatalf("restricted temp access must not bind the host /tmp: %#v", args)
 	}
 	assertArgsContainSequence(t, args, "--bind", workspace, workspace)
+	tmpfsIndex := argsSequenceIndex(args, "--perms", "1777", "--tmpfs", "/tmp")
+	workspaceIndex := argsSequenceIndex(args, "--bind", workspace, workspace)
+	if tmpfsIndex < 0 || workspaceIndex < 0 || tmpfsIndex > workspaceIndex {
+		t.Fatalf("private /tmp must be mounted before a workspace nested under it; args=%#v", args)
+	}
+}
 
-	if runtime.GOOS == "linux" {
-		tmpdirBind := argsSequenceIndex(args, "--bind", tmpdir, tmpdir)
-		workspaceBind := argsSequenceIndex(args, "--bind", workspace, workspace)
-		if tmpdirBind < 0 || workspaceBind < 0 || tmpdirBind > workspaceBind {
-			t.Fatalf("broader temp root must be bound before nested workspace root; args=%#v", args)
-		}
+func TestLinuxBwrapExplicitHostTempRootRequiresAllowTempOff(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux bwrap temp root assertions use Unix paths")
+	}
+	profile := PermissionProfile{
+		FileSystem: FileSystemPolicy{
+			Kind:       FileSystemRestricted,
+			ReadRoots:  []string{string(filepath.Separator)},
+			WriteRoots: []WritableRoot{{Root: "/tmp"}},
+		},
+		Network: NetworkPolicy{Mode: NetworkAllow},
+	}
+
+	args := buildLinuxBwrapFilesystemPlan(profile).Args
+	assertArgsContainSequence(t, args, "--bind", "/tmp", "/tmp")
+	if argsContainSequence(args, "--tmpfs", "/tmp") {
+		t.Fatalf("an explicit /tmp write root without AllowTemp must keep the host path: %#v", args)
 	}
 }
 

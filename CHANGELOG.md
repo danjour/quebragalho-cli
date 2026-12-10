@@ -8,6 +8,7 @@ o CLI. A versão mais nova está no topo.
 ### Mudanças
 
 - `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou a nova leitura pela entrada padrão com `--api-key-stdin`.
+- No Linux, cada comando no isolamento passa a usar um `/tmp` separado e novo: arquivos e sockets criados ali não aparecem no `/tmp` do computador nem no `/tmp` dos próximos comandos.
 
 ### Correções
 

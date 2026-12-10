@@ -505,6 +505,82 @@ func TestLinuxHelperAllowsIsolatedLoopbackWithoutExternalEgress(t *testing.T) {
 	assertLinuxNetworkProbeDenied(t, output, runErr, probe)
 }
 
+func TestLinuxHelperPrivateTempUnixSocketsRealSandboxSmoke(t *testing.T) {
+	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
+		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")
+	}
+	backend := SelectBackend(BackendOptions{})
+	if !backend.Available || backend.Name != BackendLinuxBwrap {
+		t.Skipf("Linux sandbox backend unavailable: %s", backend.Message)
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil || python == "" {
+		t.Skip("python3 not found; skipping Unix socket temp isolation probe")
+	}
+
+	hostSocketPath := filepath.Join(string(filepath.Separator), "tmp", fmt.Sprintf("qg-host-%d-%d.sock", os.Getpid(), time.Now().UnixNano()))
+	listener, err := net.Listen("unix", hostSocketPath)
+	if err != nil {
+		t.Fatalf("listen host Unix socket: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = listener.Close()
+		_ = os.Remove(hostSocketPath)
+	})
+
+	root := t.TempDir()
+	useLinuxSandboxSmokeHome(t, t.TempDir())
+	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
+	script := `import os
+import socket
+import sys
+
+probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+try:
+    probe.connect(sys.argv[1])
+    print("HOST_UNIX_SOCKET_CONNECTED", flush=True)
+    raise SystemExit(42)
+except OSError:
+    print("HOST_UNIX_SOCKET_DENIED", flush=True)
+finally:
+    probe.close()
+
+private_path = "/tmp/qg-private.sock"
+try:
+    os.unlink(private_path)
+except FileNotFoundError:
+    pass
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(private_path)
+server.listen(1)
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.connect(private_path)
+accepted, _ = server.accept()
+client.sendall(b"ok")
+assert accepted.recv(2) == b"ok"
+print("PRIVATE_UNIX_SOCKET_OK", flush=True)
+`
+	output, runErr := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{
+		Name: python,
+		Args: []string{"-c", script, hostSocketPath},
+		Dir:  root,
+	})
+	if testutil.HasExactLine(string(output), "HOST_UNIX_SOCKET_CONNECTED") {
+		t.Fatalf("sandbox connected to a host Unix socket in /tmp; output=%s", output)
+	}
+	if runErr != nil {
+		if linuxSandboxLaunchUnsupported(string(output)) {
+			t.Skipf("Linux sandbox launch is unsupported in this environment: %v\n%s", runErr, output)
+		}
+		t.Fatalf("Unix socket temp isolation probe failed: %v\n%s", runErr, output)
+	}
+	for _, marker := range []string{"HOST_UNIX_SOCKET_DENIED", "PRIVATE_UNIX_SOCKET_OK"} {
+		if !testutil.HasExactLine(string(output), marker) {
+			t.Fatalf("missing marker %s: output=%s", marker, output)
+		}
+	}
+}
+
 func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {
 	if os.Getenv("QG_SANDBOX_REAL_SMOKE") != "1" {
 		t.Skip("set QG_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")

@@ -464,6 +464,20 @@ The user config holds things that should follow the user across projects (defaul
 
 The sandbox `additionalWriteRoots` key is **ignored in project config** by design — a checked-out repo cannot widen its own sandbox. Set it in the user config or pass `--add-dir` per-invocation.
 
+On Linux, each sandboxed command receives a fresh private `/tmp`: files and Unix sockets created there are visible to that command, but not to the host `/tmp` or to later commands. Use `TMPDIR` when a tool needs the persistent per-workspace temporary directory that QG prepares. Host Unix sockets outside `/tmp` can still be visible when their directories are part of the read-only system view, so network denial is not a complete local-IPC boundary.
+
+`sandbox.blockUnixSockets` is an opt-in Linux hardening setting for projects that must not use Unix-domain IPC at all:
+
+```json
+{
+  "sandbox": {
+    "blockUnixSockets": true
+  }
+}
+```
+
+When enabled, the Linux helper rejects new `socket(AF_UNIX)` calls before starting the command. This is intentionally not the default: many legitimate development tools use Unix sockets inside their own private temporary directory, including local databases, Git fsmonitor, language servers, and test servers. Enable it only for high-risk commands or projects that you know do not need those tools; it is stricter than the private `/tmp` boundary and can break otherwise valid builds.
+
 The optional permission judge is likewise a user-only setting:
 
 ```json
