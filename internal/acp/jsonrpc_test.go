@@ -264,6 +264,46 @@ func TestConnServeReportsReaderPanicAsTerminalError(t *testing.T) {
 	}
 }
 
+func TestInterruptibleReaderCancelDoesNotWaitForUnclosableReader(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	entered := make(chan struct{})
+	read := testReader(func(p []byte) (int, error) {
+		select {
+		case <-entered:
+		default:
+			close(entered)
+		}
+		<-release
+		return 0, io.EOF
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	r := newInterruptibleReader(ctx, read, nil)
+	type readOutcome struct {
+		n   int
+		err error
+	}
+	done := make(chan readOutcome, 1)
+	go func() {
+		n, err := r.Read(make([]byte, 8))
+		done <- readOutcome{n, err}
+	}()
+
+	<-entered
+	cancel()
+	select {
+	case res := <-done:
+		if !errors.Is(res.err, context.Canceled) {
+			t.Fatalf("Read returned (%d, %v), want context.Canceled", res.n, res.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Read did not return after cancellation: it waits forever for the unclosable reader")
+	}
+	if got := r.generation(); got != 1 {
+		t.Fatalf("generation = %d, want 1 (the cancellation must be recorded)", got)
+	}
+}
+
 func TestConnRequestResponse(t *testing.T) {
 	a, b, stop := connPair(t)
 	defer stop()

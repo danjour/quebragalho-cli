@@ -157,7 +157,9 @@ func (store *Store) TryAcquireSessionLock(sessionID string) (*SessionLock, error
 		return nil, err
 	}
 	pidText := strconv.Itoa(os.Getpid())
-	_ = os.WriteFile(sidecarPath, []byte(pidText), 0o600)
+	if err := os.WriteFile(sidecarPath, []byte(pidText), 0o600); err != nil {
+		_ = os.Remove(sidecarPath)
+	}
 	presenceRegistry.Lock()
 	presenceRegistry.held[path] = &presenceHolder{file: file, release: release, refs: 1}
 	presenceRegistry.Unlock()

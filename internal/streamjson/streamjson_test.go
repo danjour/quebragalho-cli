@@ -1,6 +1,7 @@
 package streamjson
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -245,6 +246,29 @@ func TestResolveImagesRejectsBadInputs(t *testing.T) {
 		Images: []InputImage{{MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(oversize)}}}}
 	if _, err := ResolveImages(bigEvent); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("expected oversize rejection, got %v", err)
+	}
+}
+
+func TestResolveImagesAcceptsImagesAtTheExactLimit(t *testing.T) {
+	padded := 0
+	for _, size := range []int{maxStreamImageBytes - 2, maxStreamImageBytes - 1, maxStreamImageBytes} {
+		raw := bytes.Repeat([]byte{0x01}, size)
+		encoded := base64.StdEncoding.EncodeToString(raw)
+		if base64.StdEncoding.DecodedLen(len(encoded)) > maxStreamImageBytes {
+			padded++
+		}
+		events := []InputEvent{{SchemaVersion: SchemaVersion, Type: InputMessage, Role: "user", Content: "a",
+			Images: []InputImage{{MediaType: "image/png", Data: encoded}}}}
+		images, err := ResolveImages(events)
+		if err != nil {
+			t.Fatalf("ResolveImages rejected %d bytes at or under the limit: %v", size, err)
+		}
+		if len(images) != 1 || len(images[0].Data) != size {
+			t.Fatalf("resolved image size = %d, want %d", len(images[0].Data), size)
+		}
+	}
+	if padded == 0 {
+		t.Fatal("test setup must include a size whose base64 padding overestimates the decoded length")
 	}
 }
 

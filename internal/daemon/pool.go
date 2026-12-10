@@ -302,6 +302,27 @@ func (p *Pool) Drain() {
 			p.logf("drain: killing straggler worker pid=%d", h.Pid())
 			_ = h.Kill()
 		}
+
+		reapDeadline := time.Now().Add(p.opts.KillTimeout)
+		for time.Now().Before(reapDeadline) {
+			p.mu.Lock()
+			n := len(p.active)
+			p.mu.Unlock()
+			if n == 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		p.mu.Lock()
+		stragglers := make([]int, 0, len(p.active))
+		for _, h := range p.active {
+			stragglers = append(stragglers, h.Pid())
+		}
+		p.mu.Unlock()
+		for _, pid := range stragglers {
+			p.logf("drain: worker pid=%d did not exit after kill", pid)
+		}
 	})
 }
 

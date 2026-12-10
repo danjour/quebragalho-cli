@@ -213,7 +213,7 @@ func ResolveImages(events []InputEvent) ([]qgruntime.ImageBlock, error) {
 	var images []qgruntime.ImageBlock
 	for _, event := range events {
 		for _, image := range event.Images {
-			if base64.StdEncoding.DecodedLen(len(image.Data)) > maxStreamImageBytes {
+			if len(image.Data) > base64.StdEncoding.EncodedLen(maxStreamImageBytes) {
 				return nil, ProtocolError{fmt.Sprintf("Stream-json image exceeds the %d byte limit.", maxStreamImageBytes)}
 			}
 			data, err := base64.StdEncoding.DecodeString(image.Data)

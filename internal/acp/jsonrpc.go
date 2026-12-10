@@ -185,8 +185,12 @@ func (r *interruptibleReader) Read(p []byte) (int, error) {
 				r.closeOnce.Do(func() { _ = r.closer.Close() })
 			}
 		}
-		res := <-resultCh
-		return res.n, res.err
+		select {
+		case res := <-resultCh:
+			return res.n, res.err
+		default:
+			return 0, r.ctx.Err()
+		}
 	}
 }
 

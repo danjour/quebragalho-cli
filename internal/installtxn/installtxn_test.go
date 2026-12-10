@@ -10,6 +10,62 @@ import (
 	"testing"
 )
 
+func TestCommitDirReportsCleanupFailureAfterCommit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not block removal on windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the directory permissions this test relies on")
+	}
+	root := t.TempDir()
+	target := filepath.Join(root, "demo")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "version"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staged, cleanup, err := StageDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if err := os.MkdirAll(staged, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staged, "version"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Dir(staged)
+	backup := filepath.Join(workspace, "previous")
+
+	err = CommitDir(target, staged, func() error {
+		if err := os.Chmod(backup, 0o555); err != nil {
+			t.Fatalf("seal the superseded backup: %v", err)
+		}
+		return nil
+	})
+	t.Cleanup(func() {
+		_ = os.Chmod(backup, 0o755)
+	})
+	if err == nil {
+		t.Fatal("CommitDir reported success while the superseded backup could not be retired")
+	}
+	if !strings.Contains(err.Error(), "committed") {
+		t.Fatalf("cleanup failure must be reported as committed, got: %v", err)
+	}
+	data, readErr := os.ReadFile(filepath.Join(target, "version"))
+	if readErr != nil || string(data) != "new" {
+		t.Fatalf("the committed install must stay live when only cleanup fails: got %q err %v", data, readErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(workspace, markerFileName)); statErr != nil {
+		t.Fatalf("the failed cleanup must keep its marker for a later recovery: %v", statErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(backup, "version")); statErr != nil {
+		t.Fatalf("the superseded backup must survive a failed cleanup: %v", statErr)
+	}
+}
+
 func TestCommitDirRestoresPreviousInstallWhenPublishFails(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "demo")
@@ -73,7 +129,9 @@ func TestCleanupWorkspacePreservesRetainedPreviousInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cleanupWorkspace(workspace)
+	if err := cleanupWorkspace(workspace); err != nil {
+		t.Fatalf("cleanup of a retained previous install must be a no-op: %v", err)
+	}
 
 	if _, err := os.Stat(previous); err != nil {
 		t.Fatalf("cleanup removed retained previous install: %v", err)
