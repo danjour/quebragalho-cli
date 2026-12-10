@@ -76,6 +76,83 @@ func TestContinuationWriterUsesBackendWriteModes(t *testing.T) {
 	}
 }
 
+type continuationBlockingBackend struct {
+	started  chan struct{}
+	release  chan struct{}
+	once     sync.Once
+	mu       sync.Mutex
+	writes   int
+	rewrites int
+}
+
+func newContinuationBlockingBackend() *continuationBlockingBackend {
+	return &continuationBlockingBackend{started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (backend *continuationBlockingBackend) Write(sessions.ContinuationSnapshot) error {
+	backend.once.Do(func() { close(backend.started) })
+	<-backend.release
+	backend.mu.Lock()
+	backend.writes++
+	backend.mu.Unlock()
+	return nil
+}
+
+func (backend *continuationBlockingBackend) Rewrite(sessions.ContinuationSnapshot) error {
+	backend.once.Do(func() { close(backend.started) })
+	<-backend.release
+	backend.mu.Lock()
+	backend.rewrites++
+	backend.mu.Unlock()
+	return nil
+}
+
+func (backend *continuationBlockingBackend) Read(string) (*sessions.ContinuationSnapshot, error) {
+	return nil, nil
+}
+
+func (backend *continuationBlockingBackend) Invalidate(string) error {
+	return nil
+}
+
+func (backend *continuationBlockingBackend) counts() (int, int) {
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	return backend.writes, backend.rewrites
+}
+
+func TestContinuationWriterRewriteStaysStickyWhenQueueReplacesPending(t *testing.T) {
+	withAsyncWriter(t, func() {
+		backend := newContinuationBlockingBackend()
+		w := newContinuationWriter(backend)
+		first := buildContinuationSnapshot("sess_sticky", "m", "p", "", "", 1, writerTestMessages("first"), nil)
+		if !w.Queue(first, 1) {
+			t.Fatal("first write must queue")
+		}
+		select {
+		case <-backend.started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("writer did not consume the first write")
+		}
+		rewrite := buildContinuationSnapshot("sess_sticky", "m", "p", "", "", 2, writerTestMessages("rewrite"), nil)
+		if !w.QueueRewrite(rewrite) {
+			t.Fatal("rewrite must queue")
+		}
+		newer := buildContinuationSnapshot("sess_sticky", "m", "p", "", "", 3, writerTestMessages("newer"), nil)
+		if !w.Queue(newer, 1) {
+			t.Fatal("newer queue write must replace the pending rewrite")
+		}
+		close(backend.release)
+		if !w.Flush(10 * time.Second) {
+			t.Fatal("flush timed out")
+		}
+		writes, rewrites := backend.counts()
+		if writes != 1 || rewrites != 1 {
+			t.Fatalf("backend writes = %d rewrites = %d, want 1 and 1", writes, rewrites)
+		}
+	})
+}
+
 func TestContinuationWriterDropsStaleRun(t *testing.T) {
 	withAsyncWriter(t, func() {
 		store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})

@@ -222,7 +222,7 @@ func TestReadContinuationRejectsForeignSessionID(t *testing.T) {
 		t.Fatal("expected no snapshot yet")
 	}
 	snap := ContinuationSnapshot{SessionID: "sess_aaa", ModelID: "m", EventSeq: 0, Messages: []qgruntime.Message{{Role: qgruntime.MessageRoleSystem, Content: "s"}}}
-	if err := store.WriteContinuation(snap); err != nil {
+	if err := (&continuationV1Backend{store: store}).Write(snap); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(store.RootDir, "sess_aaa", ContinuationFile))

@@ -2,9 +2,8 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -227,14 +226,32 @@ func assertRealHistoryTurn(t *testing.T, provider *scriptedProvider, index int, 
 	}
 }
 
+func readContinuationSnapshotForTest(t *testing.T, store *sessions.Store, sessionID string) sessions.ContinuationSnapshot {
+	t.Helper()
+	snap, err := store.ReadContinuation(sessionID)
+	if err != nil {
+		t.Fatalf("ReadContinuation: %v", err)
+	}
+	if snap == nil {
+		t.Fatal("snapshot missing")
+	}
+	return *snap
+}
+
+func continuationSnapshotContainsForTest(t *testing.T, snap sessions.ContinuationSnapshot, substr string) bool {
+	t.Helper()
+	data, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal continuation snapshot: %v", err)
+	}
+	return strings.Contains(string(data), substr)
+}
+
 func assertSnapshotFileClean(t *testing.T, store *sessions.Store, sessionID string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatalf("snapshot missing: %v", err)
-	}
-	if strings.Contains(string(data), "Previous session context") {
-		t.Fatal("snapshot file must never contain the textual summary")
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
+	if continuationSnapshotContainsForTest(t, snap, "Previous session context") {
+		t.Fatal("snapshot must never contain the textual summary")
 	}
 }
 
@@ -261,11 +278,8 @@ func TestModelSwitchDropsForeignReasoning(t *testing.T) {
 	})
 	m = runTextTurn(t, m, "first")
 	assertSnapshotFileClean(t, store, m.activeSession.SessionID)
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "family A thinks") {
+	snap := readContinuationSnapshotForTest(t, store, m.activeSession.SessionID)
+	if !continuationSnapshotContainsForTest(t, snap, "family A thinks") {
 		t.Fatal("setup: snapshot must carry the recorded reasoning")
 	}
 

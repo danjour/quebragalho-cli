@@ -104,6 +104,7 @@ func (w *continuationWriter) persistLocked(snap sessions.ContinuationSnapshot, r
 		w.mu.Unlock()
 		return true
 	}
+	rewrite = rewrite || w.pending[snap.SessionID].rewrite
 	w.pending[snap.SessionID] = pendingWrite{snap: snap, runID: runID, rewrite: rewrite}
 	w.mu.Unlock()
 	select {
