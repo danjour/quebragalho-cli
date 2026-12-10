@@ -1269,15 +1269,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case peerMessageMsg:
-		admitted := m.canAcceptPeerMessage(msg.message)
-		if msg.admit != nil {
-			msg.admit <- admitted
-		}
-		if !admitted {
-			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "Dropped peer message because the inbound queue is full."})
-			return m, nil
-		}
-		return m.handlePeerMessage(msg.message)
+		return m.handlePeerMessageMsg(msg)
 	case peerStatusMsg:
 		return m.handlePeerStatus(msg.event), nil
 	case peerHeldReleasedMsg:
@@ -1289,53 +1281,17 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case peerApprovalExpiredMsg:
 		return m.handlePeerApprovalExpired(msg.messageID)
 	case peerReceiptErrorMsg:
-		if msg.err != nil {
-			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "peer receipt: " + msg.err.Error()})
-		}
-		return m, nil
+		return m.handlePeerReceiptError(msg)
 	case peerRuntimeErrorMsg:
-		if msg.err != nil {
-			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "peer messaging unavailable: " + msg.err.Error()})
-		}
-		return m, nil
+		return m.handlePeerRuntimeError(msg)
 	case composerBlinkMsg:
-		if !m.composerBlinkTicking || msg.seq != m.composerBlinkSeq {
-			return m, nil
-		}
-		switch {
-		case !m.terminalFocused:
-			m.composerCursorVisible = false
-			m.composerBlinkTicking = false
-			return m, nil
-		case m.now().Sub(m.lastCharTime) < composerTypingIdleThreshold:
-			m.composerCursorVisible = true
-			m.composerBlinkIdleTicks = 0
-		default:
-			m.composerBlinkIdleTicks++
-			if m.composerBlinkIdleTicks >= composerBlinkIdleTicksBeforeSettle {
-				m.composerCursorVisible = true
-				m.composerBlinkTicking = false
-				return m, nil
-			}
-			m.composerCursorVisible = !m.composerCursorVisible
-		}
-		return m, composerBlinkCmd(m.composerBlinkSeq)
+		return m.handleComposerBlink(msg)
 	case tea.BackgroundColorMsg:
-		m.hasDarkBg = msg.IsDark()
-		applyTheme(m.themeMode, m.hasDarkBg)
-		return m, nil
+		return m.handleBackgroundColor(msg)
 	case updateCheckMsg:
-		cfg := updatenotice.Config{}
-		if m.updateNotice != nil {
-			cfg = *m.updateNotice
-		}
-		m.updateAvailable = updatenotice.PromptVersion(cfg, msg.state)
-		return m, scheduleUpdateCheck()
+		return m.handleUpdateCheck(msg)
 	case updateCheckTickMsg:
-		if !m.updateCheckEnabled() {
-			return m, nil
-		}
-		return m, m.updateCheckCmd()
+		return m.handleUpdateCheckTick(msg)
 	case tea.MouseMsg:
 		if mouseRelease(msg) {
 			if m.transcriptSelection.dragging {
@@ -1352,54 +1308,21 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleMouse(msg)
 	case transcriptCopiedMsg:
-		m.copyStatusSeq++
-		if msg.err != nil {
-			m.copyStatus = "Falha ao copiar"
-		} else {
-			m.transcriptSelection = transcriptSelectionState{}
-			m.copyStatus = "Copiado!"
-		}
-		seq := m.copyStatusSeq
-		return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
-			return transcriptCopyStatusExpiredMsg{seq: seq}
-		})
+		return m.handleTranscriptCopied(msg)
 	case transcriptCopyStatusExpiredMsg:
-		if msg.seq == m.copyStatusSeq {
-			m.copyStatus = ""
-		}
-		return m, nil
+		return m.handleTranscriptCopyStatusExpired(msg)
 	case transientNoticeExpiredMsg:
-		if msg.seq == m.transientNoticeSeq {
-			m.transientNotice = transientNotice{}
-		}
-		return m, nil
+		return m.handleTransientNoticeExpired(msg)
 	case exitConfirmExpiredMsg:
-		if msg.seq == m.exitConfirmSeq {
-			m.exitConfirmActive = false
-		}
-		return m, nil
+		return m.handleExitConfirmExpired(msg)
 	case cancelConfirmExpiredMsg:
-		if msg.seq == m.cancelConfirmSeq {
-			m.cancelConfirmActive = false
-		}
-		return m, nil
+		return m.handleCancelConfirmExpired(msg)
 	case sendNowDrainTimeoutMsg:
-		if !m.drainSendNowTimeout(msg.seq) {
-			return m, nil
-		}
-		next, cmd := m.launchPendingSendNow(false)
-		return next, cmd
+		return m.handleSendNowDrainTimeout(msg)
 	case leaderExpiredMsg:
-		if msg.seq == m.leaderSeq {
-			m.leaderPending = false
-		}
-		return m, nil
+		return m.handleLeaderExpired(msg)
 	case dragEdgeScrollTickMsg:
-		if msg.seq != m.edgeScrollSeq || m.edgeScrollDelta == 0 || !m.transcriptSelection.active {
-			return m, nil
-		}
-		m = m.dragToEdgeScroll(m.edgeScrollDelta, m.edgeScrollMouseX)
-		return m, dragEdgeScrollTickCmd(m.edgeScrollSeq)
+		return m.handleDragEdgeScrollTick(msg)
 	case typedPathCheckMsg:
 		return m.typedPathCheck(msg)
 	case clipboardReadMsg:
@@ -1435,28 +1358,13 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case attachmentOpenFailedMsg:
-		return m.appendImageNotice("Não foi possível abrir o anexo: " + msg.err.Error()), nil
+		return m.handleAttachmentOpenFailed(msg)
 	case fileLinkOpenFailedMsg:
-		return m.appendSystemNotice("Não foi possível abrir o arquivo: " + msg.err.Error()), nil
+		return m.handleFileLinkOpenFailed(msg)
 	case attachmentThumbnailMsg:
-		next := m.storeAttachmentThumbnail(msg)
-		if next.btw.active && next.btw.parent != nil {
-			parent := *next.btw.parent
-			parent = parent.storeAttachmentThumbnail(msg)
-			next.btw.parent = &parent
-		}
-		return next, nil
+		return m.handleAttachmentThumbnail(msg)
 	case videoFramesMsg:
-		if m.btw.active && m.btw.parent != nil {
-			if _, ok := m.btw.parent.pendingVideoExtractions[msg.id]; ok {
-				parent := *m.btw.parent
-				parent, cmd := parent.completeVideoFrames(msg)
-				m.btw.parent = &parent
-				return m, cmd
-			}
-			return m, nil
-		}
-		return m.completeVideoFrames(msg)
+		return m.handleVideoFrames(msg)
 	case tea.PasteMsg:
 		if m.terminalAttach != nil {
 			return m.handleTerminalAttachPaste(msg.Content)
@@ -1504,11 +1412,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case terminalAutoAttachTickMsg:
 		return m.pollTerminalAutoAttach(msg)
 	case usageAccountResult:
-		if m.picker != nil && m.picker == msg.picker {
-			m.picker.accountLoading = false
-			m.picker.account = &msg
-		}
-		return m, nil
+		return m.handleUsageAccountResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
 		if !m.lastKeyTime.IsZero() && now.Sub(m.lastKeyTime) < 100*time.Millisecond {
@@ -2082,55 +1986,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentRetryClearMsg:
 		return m.handleAgentRetryClear(msg)
 	case spinner.TickMsg:
-		m.stampSwarmDone()
-		m.housekeepSubagents(m.now())
-		if m.subchat.active {
-			if row, ok := m.subchatPanelRow(); ok && row.state == subagentRunning {
-				m.subchat.pollReload(m.sessionStore, m.now())
-			}
-		}
-		if !m.pending && !m.compactInFlight && !m.doctorInFlight {
-			if m.sidebarHasAgents() && !m.reducedMotion {
-				var cmd tea.Cmd
-				m.spinner, cmd = m.spinner.Update(msg)
-				m.spinnerPhase++
-				m.spinnerTicking = true
-				return m, cmd
-			}
-			if m.subagentsPanelVisible() {
-				m.spinnerTicking = true
-				return m, subagentTickCmd()
-			}
-			m.spinnerTicking = false
-			return m, nil
-		}
-		m.spinnerTicking = true
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		if !m.reducedMotion {
-			m.spinnerPhase++
-		}
-		if m.compactInFlight {
-			if !m.reducedMotion {
-				m.compactFrame++
-			}
-			m = m.setCompactStatusRow(m.compactText(true))
-		}
-		if m.doctorInFlight {
-			if !m.reducedMotion {
-				m.doctorFrame++
-			}
-			m = m.setDoctorStatusRow(m.doctorConnectivityRunningText())
-		}
-		return m, cmd
+		return m.handleSpinnerTick(msg)
 	case streamingFadeTickMsg:
-		if !m.fadeActive {
-			return m, nil
-		}
-		return m, streamingFadeTick()
+		return m.handleStreamingFadeTick(msg)
 	case streamClearFlushMsg:
-		cmd, _ := m.streamTransition(StreamEvClearFlush, streamArgs{})
-		return m, cmd
+		return m.handleStreamClearFlush(msg)
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -2152,18 +2012,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case askUserRequestMsg:
 		return m.handleAskUserRequest(msg)
 	case loopTickMsg:
-		if msg.seq != m.loopSeq || len(m.loops) == 0 {
-			m.loopTicking = false
-			return m, nil
-		}
-		var fireCmd tea.Cmd
-		m, fireCmd = m.fireDueLoopIfIdle()
-		return m, tea.Batch(fireCmd, m.scheduleLoopTick())
+		return m.handleLoopTick(msg)
 	case agentResponseMsg:
 		return m.handleAgentResponse(msg)
 	case snapshotWriteFailedMsg:
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: "Não consegui salvar o histórico exato desta conversa; ao retomar, o qg reconstruirá a partir do histórico salvo."})
-		return m, nil
+		return m.handleSnapshotWriteFailed(msg)
 	case sessionTitleGeneratedMsg:
 		return m.handleSessionTitleGenerated(msg)
 	case recapIdleMsg:
@@ -2171,67 +2024,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case recapGeneratedMsg:
 		return m.handleRecapGenerated(msg)
 	case compactResultMsg:
-		if !m.compactInFlight {
-			return m, nil
-		}
-		m.compactInFlight = false
-		m.compactFrame = 0
-		m.lastCompactResult = nil
-		m.lastCompactError = ""
-		if msg.err != nil {
-			m.lastCompactError = msg.err.Error()
-			m = m.setCompactStatusRow(m.compactText(true))
-			return m.launchParkedSendNowAfterCompaction()
-		}
-		if msg.hasSessionSnapshot {
-			m.activeSession = msg.activeSession
-			m.sessionEvents = append([]sessions.Event{}, msg.sessionEvents...)
-			m.transcript = append([]transcriptRow{}, msg.transcript...)
-			m.resetFlushFrontier("· compactado ·")
-			m = m.rewriteSnapshotFromEvents()
-		} else {
-			m.continuation = turnContinuation{}
-			if m.sessionStore != nil && m.activeSession.SessionID != "" {
-				_ = m.sessionStore.InvalidateContinuation(m.activeSession.SessionID)
-			}
-		}
-		m.meterLive = false
-		if msg.result.Compacted {
-			m.cacheCompactedPending = true
-			m.postCompactTokens = compactedContextTokens(m.continuation.messages, m.sessionEvents, msg.result.AfterTokens)
-			m.hasPostCompactTokens = m.postCompactTokens > 0
-		}
-		m.lastCompactResult = &msg.result
-		if msg.hasCompactionUsage && msg.compactionUsage.TotalTokens() > 0 {
-			var goalChanged bool
-			m, goalChanged = m.recordCompactionUsage(msg.compactionModel, msg.compactionUsage)
-			if goalChanged && msg.hasSessionSnapshot {
-				m = m.rewriteSnapshotFromEvents()
-			}
-		}
-		m = m.setCompactStatusRow(m.compactText(true))
-		return m.launchParkedSendNowAfterCompaction()
+		return m.handleCompactResult(msg)
 	case planUpdateMsg:
 		return m.handlePlanUpdate(msg)
 	case planStepExplanationMsg:
-		if msg.gen != m.planDetailGen {
-			return m, nil
-		}
-		if m.stepExplanation == nil {
-			m.stepExplanation = map[string]string{}
-		}
-		text := strings.TrimSpace(msg.text)
-		if msg.err != nil {
-			text = ""
-		}
-		m.stepExplanation[msg.key] = text
-		if m.planDetailOpen && m.planDetailStep == msg.stepIndex &&
-			msg.stepIndex >= 0 && msg.stepIndex < len(m.plan.steps) &&
-			planStepExplanationKey(m.plan.steps[msg.stepIndex]) == msg.key {
-			m.transcript = dropTranscriptRowsByID(m.transcript, planStepDetailRowID)
-			m.transcript = m.appendPlanStepCard(msg.stepIndex, text, false)
-		}
-		return m, nil
+		return m.handlePlanStepExplanation(msg)
 	case agentUsageProgressMsg:
 		return m.handleAgentUsageProgress(msg)
 	case agentCompactionContextMsg:
@@ -2243,11 +2040,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case specialistCompleteMsg:
 		return m.handleSpecialistComplete(msg)
 	case subagentStopDoneMsg:
-		if msg.err != nil {
-			delete(m.subagents.pendingStop, msg.key)
-			m = m.showTransientNoticeInline("parar subagente: "+strings.TrimSpace(msg.err.Error()), transientNoticeWarning)
-		}
-		return m, nil
+		return m.handleSubagentStopDone(msg)
 	case specialistProgressMsg:
 		return m.handleSpecialistProgress(msg)
 	case specialistUsageMsg:
@@ -2259,58 +2052,23 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case swarmSessionsMsg:
 		return m.handleSwarmSessions(msg)
 	case doctorCommandResultMsg:
-		if msg.id == 0 || msg.id == m.doctorCommandSeq {
-			m.doctorInFlight = false
-			m.doctorFrame = 0
-			m = m.setDoctorStatusRow(msg.text)
-		}
-		return m, nil
+		return m.handleDoctorCommandResult(msg)
 	case sandboxSetupCommandResultMsg:
-		if msg.id == 0 || msg.id == m.sandboxSetupSeq {
-			m.sandboxSetupInFlight = false
-			m = m.setSandboxSetupStatusRow(sandboxSetupResultText(msg.result))
-		}
-		return m, nil
+		return m.handleSandboxSetupCommandResult(msg)
 	case prStateMsg:
-		m.prState = msg.state
-		if strings.TrimSpace(msg.branch) != "" {
-			m.gitBranch = strings.TrimSpace(msg.branch)
-		}
-		return m, nil
+		return m.handlePRState(msg)
 	case gitSweepMsg:
 		return m.handleGitSweepMsg(msg), nil
 	case prWatcherStartedMsg:
-		if msg.stop == nil {
-			return m, nil
-		}
-		if m.prWatcherStop != nil {
-			m.prWatcherStop()
-		}
-		m.prWatcherStop = msg.stop
-		return m, nil
+		return m.handlePRWatcherStarted(msg)
 	case bashResultMsg:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: msg.output})
-		return m, nil
+		return m.handleBashResult(msg)
 	case statuslineCmdMsg:
 		return m.applyStatuslineCmdMsg(msg)
 	case statuslineSetupValidatedMsg:
 		return m.applyStatuslineSetupValidated(msg), nil
 	case statuslineTickMsg:
-		cmd, err := m.statusTransition(StatusEvTick, statusArgs{gen: msg.gen})
-		if err != nil {
-			return m, nil
-		}
-		if !m.statuslineCommandActive() {
-			return m, nil
-		}
-		refresh := time.Duration(m.statuslineCfg.EffectiveRefreshMs()) * time.Millisecond
-		delay := refresh
-		if !m.statuslineCmdStartedAt.IsZero() {
-			if remaining := refresh - m.now().Sub(m.statuslineCmdStartedAt); remaining > 0 && remaining < delay {
-				delay = remaining
-			}
-		}
-		return m, batchCommands(cmd, statuslineTickCmdAfter(delay, m.statuslineTickGen))
+		return m.handleStatuslineTick(msg)
 	case setupKeyCheckMsg:
 		return m.applySetupKeyCheck(msg), nil
 	case setupDeviceStartedMsg:
