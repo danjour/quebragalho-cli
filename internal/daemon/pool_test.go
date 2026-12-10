@@ -84,6 +84,44 @@ func (c *collectSink) Line(line string) {
 	c.mu.Unlock()
 }
 
+type slowDeathWorker struct {
+	pid          int
+	killed       chan struct{}
+	killOnce     sync.Once
+	waitReturned atomic.Int32
+	delay        time.Duration
+}
+
+func (w *slowDeathWorker) Stdout() Lines { return &fakeLines{} }
+func (w *slowDeathWorker) Wait() (int, error) {
+	<-w.killed
+	time.Sleep(w.delay)
+	w.waitReturned.Store(1)
+	return 0, nil
+}
+func (w *slowDeathWorker) Kill() error {
+	w.killOnce.Do(func() { close(w.killed) })
+	return nil
+}
+func (w *slowDeathWorker) Pid() int { return w.pid }
+
+type neverDyingWorker struct {
+	pid      int
+	killed   chan struct{}
+	killOnce sync.Once
+}
+
+func (w *neverDyingWorker) Stdout() Lines { return &fakeLines{} }
+func (w *neverDyingWorker) Wait() (int, error) {
+	<-w.killed
+	select {}
+}
+func (w *neverDyingWorker) Kill() error {
+	w.killOnce.Do(func() { close(w.killed) })
+	return nil
+}
+func (w *neverDyingWorker) Pid() int { return w.pid }
+
 func TestPoolRunStreamsAndSucceeds(t *testing.T) {
 	launcher, calls := seqLauncher(&fakeWorker{pid: 1, out: []string{"a", "b"}, exitCode: 0})
 	pool, err := NewPool(PoolOptions{Size: 2, Launcher: launcher})
@@ -231,6 +269,69 @@ func TestPoolDrainKillsStraggler(t *testing.T) {
 
 	if _, err := pool.Run(context.Background(), WorkerSpec{Session: "b"}, &collectSink{}); !errors.Is(err, ErrPoolDraining) {
 		t.Fatalf("Run after drain err = %v, want ErrPoolDraining", err)
+	}
+}
+
+func TestPoolDrainWaitsForKilledWorkers(t *testing.T) {
+	worker := &slowDeathWorker{pid: 7, killed: make(chan struct{}), delay: 100 * time.Millisecond}
+	launcher := func(context.Context, WorkerSpec) (WorkerHandle, error) { return worker, nil }
+	pool, _ := NewPool(PoolOptions{Size: 1, Launcher: launcher, MaxAttempts: 1, KillTimeout: 300 * time.Millisecond})
+
+	runDone := make(chan struct{})
+	go func() {
+		_, _ = pool.Run(context.Background(), WorkerSpec{Session: "a"}, &collectSink{})
+		close(runDone)
+	}()
+	testutil.WaitFor(t, "worker active", func() bool { return len(pool.WorkerStats()) == 1 })
+
+	drained := make(chan struct{})
+	go func() {
+		pool.Drain()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Drain did not return")
+	}
+	if worker.waitReturned.Load() != 1 {
+		t.Fatal("Drain returned before the killed worker was reaped")
+	}
+	select {
+	case <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("run did not finish after drain kill")
+	}
+}
+
+func TestPoolDrainGivesUpOnImmortalWorkers(t *testing.T) {
+	worker := &neverDyingWorker{pid: 9, killed: make(chan struct{})}
+	launcher := func(context.Context, WorkerSpec) (WorkerHandle, error) { return worker, nil }
+	logged := make(chan string, 16)
+	pool, _ := NewPool(PoolOptions{
+		Size: 1, Launcher: launcher, MaxAttempts: 1, KillTimeout: 100 * time.Millisecond,
+		Log: func(msg string) { logged <- msg },
+	})
+
+	runDone := make(chan struct{})
+	go func() {
+		_, _ = pool.Run(context.Background(), WorkerSpec{Session: "a"}, &collectSink{})
+		close(runDone)
+	}()
+	testutil.WaitFor(t, "worker active", func() bool { return len(pool.WorkerStats()) == 1 })
+
+	drained := make(chan struct{})
+	go func() {
+		pool.Drain()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Drain hung on a worker that never exits")
+	}
+	if len(pool.WorkerStats()) != 1 {
+		t.Fatal("immortal worker must still be reported after Drain gives up")
 	}
 }
 

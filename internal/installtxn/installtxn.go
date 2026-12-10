@@ -31,7 +31,7 @@ func StageDir(dir string) (stage string, cleanup func(), err error) {
 	if err != nil {
 		return "", func() {}, fmt.Errorf("create install staging dir: %w", err)
 	}
-	return filepath.Join(workspace, "staged"), func() { cleanupWorkspace(workspace) }, nil
+	return filepath.Join(workspace, "staged"), func() { _ = cleanupWorkspace(workspace) }, nil
 }
 
 func CommitDir(target string, staged string, publish func() error) error {
@@ -62,9 +62,13 @@ func CommitDir(target string, staged string, publish func() error) error {
 		return rollback(target, backup, hadPrevious, err)
 	}
 	if hadPrevious {
-		_ = os.RemoveAll(backup)
+		if err := os.RemoveAll(backup); err != nil {
+			return fmt.Errorf("install committed but could not retire previous install: %w", err)
+		}
 	}
-	cleanupWorkspace(workspace)
+	if err := cleanupWorkspace(workspace); err != nil {
+		return fmt.Errorf("install committed but could not clear transaction workspace: %w", err)
+	}
 	return nil
 }
 
@@ -73,7 +77,7 @@ func RemoveDir(target string, publish func() error) error {
 	if err != nil {
 		return fmt.Errorf("create removal staging dir: %w", err)
 	}
-	defer cleanupWorkspace(workspace)
+	defer func() { _ = cleanupWorkspace(workspace) }()
 	backup := filepath.Join(workspace, "previous")
 	marker := filepath.Join(workspace, markerFileName)
 	if err := os.WriteFile(marker, []byte(markerMagic+"\ntarget "+filepath.Base(target)+"\n"), 0o600); err != nil {
@@ -173,7 +177,7 @@ func recoverWorkspace(workspace string, target string, backup string, name strin
 		if err := os.Rename(backup, target); err != nil {
 			return fmt.Errorf("restore interrupted install %s: %w", name, err)
 		}
-		cleanupWorkspace(workspace)
+		_ = cleanupWorkspace(workspace)
 		return nil
 	}
 	if !info.IsDir() {
@@ -217,7 +221,7 @@ func restoreOverTarget(workspace string, target string, backup string, name stri
 	if err := os.RemoveAll(failed); err != nil {
 		return fmt.Errorf("remove superseded install %s: %w", name, err)
 	}
-	cleanupWorkspace(workspace)
+	_ = cleanupWorkspace(workspace)
 	return nil
 }
 
@@ -285,11 +289,11 @@ func rollback(target string, backup string, hadPrevious bool, cause error) error
 	return cause
 }
 
-func cleanupWorkspace(workspace string) {
+func cleanupWorkspace(workspace string) error {
 	if _, err := os.Stat(filepath.Join(workspace, "previous")); err == nil {
-		return
+		return nil
 	}
-	_ = os.RemoveAll(workspace)
+	return os.RemoveAll(workspace)
 }
 
 func WriteFileAtomically(path string, data []byte, perm os.FileMode) error {

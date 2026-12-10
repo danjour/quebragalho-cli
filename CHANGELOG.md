@@ -14,6 +14,10 @@ o CLI. A versão mais nova está no topo.
 - Mensagens enviadas com `/agora` ou com o atalho de envio imediato entram na rodada de forma confiável: antes, se a ferramenta acordasse rápido demais, a rodada podia continuar sem ler a mensagem.
 - A leitura, criação e edição de arquivos pelo agente passaram a abrir os caminhos a partir da raiz permitida, impedindo que uma troca rápida de atalho redirecione a operação para fora do espaço permitido.
 - A tabela de instalação (`docs/INSTALL.md`) não diz mais que os métodos públicos (mise, `go install`, fonte) exigem acesso: o repositório e o módulo são públicos. A referência de variáveis de ambiente (`docs/ENVIRONMENT.md`) passa a documentar `QG_PROVIDER`, `QG_API_KEY` (e `QUEBRAGALHO_API_KEY`), `QG_SKILLS_DIR`, `QG_MCP_OAUTH_TOKENS_PATH`, `QG_GITHUB_API` e `MAX_MCP_OUTPUT_TOKENS`.
+- O modo stream-json aceita imagens com exatamente o tamanho máximo permitido, em vez de recusá-las por causa do arredondamento do base64.
+- Cancelar uma sessão ACP não trava mais quando a conexão não responde ao cancelamento.
+- A mensagem de sessão aberta em outro terminal não mostra mais um PID antigo quando o registro do dono não pôde ser gravado.
+- Instalar plugin ou skill avisa quando a versão antiga não pôde ser removida, em vez de relatar sucesso e deixar restos para trás; a versão nova instalada continua valendo.
 
 ## 0.0.26 — 2026-12-08
 
