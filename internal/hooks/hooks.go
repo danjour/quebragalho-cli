@@ -15,6 +15,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
 type Event string
@@ -476,6 +477,11 @@ func (store *AuditStore) AppendStarted(input AppendStartedInput) (AuditEvent, er
 }
 
 func (store *AuditStore) AppendCompleted(input AppendCompletedInput) (AuditEvent, error) {
+	results := append([]AuditResult(nil), input.Results...)
+	for index := range results {
+		results[index].Stdout = redaction.RedactString(results[index].Stdout, redaction.Options{})
+		results[index].Stderr = redaction.RedactString(results[index].Stderr, redaction.Options{})
+	}
 	return store.append(AuditEvent{
 		Type:       "hook_execution_completed",
 		HookID:     input.HookID,
@@ -483,7 +489,7 @@ func (store *AuditStore) AppendCompleted(input AppendCompletedInput) (AuditEvent
 		Matcher:    input.Matcher,
 		ToolCallID: input.ToolCallID,
 		Status:     input.Status,
-		Results:    input.Results,
+		Results:    results,
 		DurationMs: input.DurationMs,
 	})
 }

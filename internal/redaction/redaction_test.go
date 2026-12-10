@@ -6,6 +6,28 @@ import (
 	"testing"
 )
 
+func TestRedactStringRedactsShortAPIKeyInQueryAndJSON(t *testing.T) {
+	query := "https://proxy.example/v1?api_key=query-secret&mode=test"
+	gotQuery := RedactString(query, Options{})
+	if strings.Contains(gotQuery, "query-secret") {
+		t.Fatalf("query string leaked short api_key: %q", gotQuery)
+	}
+	if !strings.Contains(gotQuery, "api_key="+RedactedSecret) {
+		t.Fatalf("query string missing redaction marker: %q", gotQuery)
+	}
+	if !strings.Contains(gotQuery, "mode=test") {
+		t.Fatalf("query string dropped unrelated param: %q", gotQuery)
+	}
+	payload := `{"api_key":"query-secret"}`
+	gotJSON := RedactString(payload, Options{})
+	if strings.Contains(gotJSON, "query-secret") {
+		t.Fatalf("JSON leaked short api_key: %q", gotJSON)
+	}
+	if !strings.Contains(gotJSON, RedactedSecret) {
+		t.Fatalf("JSON missing redaction marker: %q", gotJSON)
+	}
+}
+
 func TestRedactStringCoversCommonSecretShapes(t *testing.T) {
 	input := strings.Join([]string{
 		`{"apiKey":"sk-proj-abcdefghijklmnopqrstuvwxyz"}`,

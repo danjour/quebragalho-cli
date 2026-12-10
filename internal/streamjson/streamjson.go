@@ -12,6 +12,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
@@ -157,7 +158,7 @@ func FormatEvent(event Event) (string, error) {
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return "", err
 	}
-	redacted := redactValue(payload)
+	redacted := redaction.RedactValue(payload, redaction.Options{})
 	output, err := json.Marshal(redacted)
 	if err != nil {
 		return "", err
@@ -292,110 +293,4 @@ var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
 func isValidID(value string) bool {
 	return idPattern.MatchString(value)
-}
-
-var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`(?i)(api[_-]?key)\s*[=:]\s*["']?[A-Za-z0-9._-]{12,}`),
-	regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._-]{16,}`),
-}
-
-func redactValue(value any) any {
-	switch typed := value.(type) {
-	case string:
-		return redactString(typed)
-	case []any:
-		next := make([]any, len(typed))
-		for index, item := range typed {
-			next[index] = redactValue(item)
-		}
-		return next
-	case map[string]any:
-		next := make(map[string]any, len(typed))
-		for key, item := range typed {
-			if isSensitiveKey(key) {
-				next[key] = "[REDACTED]"
-				continue
-			}
-			next[key] = redactValue(item)
-		}
-		return next
-	default:
-		return value
-	}
-}
-
-var sensitiveKeyNames = map[string]bool{
-	"accesstoken":   true,
-	"apikey":        true,
-	"authorization": true,
-	"bearer":        true,
-	"clientsecret":  true,
-	"credential":    true,
-	"credentials":   true,
-	"idtoken":       true,
-	"password":      true,
-	"passwd":        true,
-	"privatekey":    true,
-	"pwd":           true,
-	"refreshtoken":  true,
-	"secret":        true,
-	"token":         true,
-}
-
-func isSensitiveKey(key string) bool {
-	normalized := normalizeSensitiveKey(key)
-	if sensitiveKeyNames[normalized] {
-		return true
-	}
-	for _, suffix := range []string{"apikey", "clientsecret", "accesstoken", "refreshtoken", "idtoken", "privatekey"} {
-		if strings.HasSuffix(normalized, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeSensitiveKey(key string) string {
-	var normalized strings.Builder
-	for _, char := range strings.ToLower(key) {
-		if (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') {
-			normalized.WriteRune(char)
-		}
-	}
-	return normalized.String()
-}
-
-func redactString(value string) string {
-	redacted := value
-	for _, pattern := range secretPatterns {
-		redacted = pattern.ReplaceAllStringFunc(redacted, func(match string) string {
-			for _, prefix := range []string{"apiKey=", "api_key=", "api-key=", "Bearer "} {
-				if strings.HasPrefix(strings.ToLower(match), strings.ToLower(prefix)) {
-					return match[:len(prefix)] + "[REDACTED]"
-				}
-			}
-			if strings.HasPrefix(match, "sk-") && !knownOpenAIKeyPrefix(match) &&
-				!secretMatchHasDigit(match) && strings.Contains(strings.TrimPrefix(match, "sk-"), "-") {
-				return match
-			}
-			return "[REDACTED]"
-		})
-	}
-	return redacted
-}
-
-func knownOpenAIKeyPrefix(match string) bool {
-	return strings.HasPrefix(match, "sk-proj-") ||
-		strings.HasPrefix(match, "sk-svcacct-") ||
-		strings.HasPrefix(match, "sk-admin-")
-}
-
-func secretMatchHasDigit(s string) bool {
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			return true
-		}
-	}
-	return false
 }
