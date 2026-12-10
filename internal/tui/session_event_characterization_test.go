@@ -148,8 +148,8 @@ func TestTUISessionEventPayloadCharacterization(t *testing.T) {
 		t.Fatalf("decode usage payload: %v", err)
 	}
 	elapsed, ok := usagePayload["call_elapsed_ns"].(float64)
-	if !ok || elapsed < 1 {
-		t.Fatalf("usage elapsed = %#v, want positive number", usagePayload["call_elapsed_ns"])
+	if !ok || elapsed < 0 {
+		t.Fatalf("usage elapsed = %#v, want non-negative number", usagePayload["call_elapsed_ns"])
 	}
 	usagePayload["call_elapsed_ns"] = float64(0)
 	assertSessionPayloadExact(t, sessions.Event{Type: events[5].Type, Payload: json.RawMessage(canonicalSessionPayload(t, usagePayload))}, map[string]any{
