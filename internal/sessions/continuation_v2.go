@@ -16,7 +16,6 @@ import (
 const (
 	continuationV2Version          = 2
 	continuationV2DirName          = "continuation"
-	continuationV2ManifestFile     = "manifest.json"
 	continuationV2BaseFile         = "base.json"
 	continuationV2DeltasFile       = "deltas.jsonl"
 	continuationV2GenerationPrefix = "gen-"
@@ -60,10 +59,6 @@ func (store *Store) continuationV2RootPath(sessionID string) string {
 	return filepath.Join(store.sessionPath(sessionID), continuationV2DirName)
 }
 
-func (store *Store) continuationV2ManifestPath(sessionID string) string {
-	return filepath.Join(store.continuationV2RootPath(sessionID), continuationV2ManifestFile)
-}
-
 func (store *Store) continuationV2GenerationPath(sessionID, generation string) string {
 	return filepath.Join(store.continuationV2RootPath(sessionID), continuationV2GenerationPrefix+generation)
 }
@@ -76,41 +71,30 @@ func (store *Store) continuationV2DeltasPath(sessionID, generation string) strin
 	return filepath.Join(store.continuationV2GenerationPath(sessionID, generation), continuationV2DeltasFile)
 }
 
-func (store *Store) readContinuationV2(sessionID string) (*ContinuationSnapshot, bool, error) {
-	manifestData, err := os.ReadFile(store.continuationV2ManifestPath(sessionID))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, true, fmt.Errorf("read qg continuation v2 manifest: %w", err)
-	}
-	var manifest continuationV2Manifest
-	if err := json.Unmarshal(manifestData, &manifest); err != nil {
-		return nil, true, nil
-	}
+func (store *Store) readContinuationV2(sessionID string, manifest continuationV2Manifest) (*ContinuationSnapshot, error) {
 	if !validContinuationV2Manifest(sessionID, manifest) {
-		return nil, true, nil
+		return nil, nil
 	}
 	baseData, err := os.ReadFile(store.continuationV2BasePath(sessionID, manifest.Generation))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, true, nil
+			return nil, nil
 		}
-		return nil, true, fmt.Errorf("read qg continuation v2 base: %w", err)
+		return nil, fmt.Errorf("read qg continuation v2 base: %w", err)
 	}
 	var base continuationV2Base
 	if err := json.Unmarshal(baseData, &base); err != nil {
-		return nil, true, nil
+		return nil, nil
 	}
 	if !validContinuationV2Metadata(sessionID, manifest.Generation, base.continuationV2Metadata) {
-		return nil, true, nil
+		return nil, nil
 	}
 	if len(base.Messages) != manifest.BaseCount {
-		return nil, true, nil
+		return nil, nil
 	}
 	deltas, valid, err := readContinuationV2Deltas(store.continuationV2DeltasPath(sessionID, manifest.Generation))
 	if err != nil || !valid {
-		return nil, true, err
+		return nil, err
 	}
 	messages := append([]qgruntime.Message(nil), base.Messages...)
 	metadata := base.continuationV2Metadata
@@ -118,16 +102,19 @@ func (store *Store) readContinuationV2(sessionID string) (*ContinuationSnapshot,
 	eventSeq := base.EventSeq
 	for _, delta := range deltas {
 		if !validContinuationV2Metadata(sessionID, manifest.Generation, delta.continuationV2Metadata) {
-			return nil, true, nil
+			return nil, nil
 		}
-		if delta.From != count || delta.To <= delta.From {
-			return nil, true, nil
+		if delta.From != count || delta.To < delta.From {
+			return nil, nil
 		}
-		if len(delta.Messages) != delta.To-delta.From {
-			return nil, true, nil
+		if delta.To == delta.From && len(delta.Messages) != 0 {
+			return nil, nil
+		}
+		if delta.To > delta.From && len(delta.Messages) != delta.To-delta.From {
+			return nil, nil
 		}
 		if delta.EventSeq < eventSeq {
-			return nil, true, nil
+			return nil, nil
 		}
 		messages = append(messages, delta.Messages...)
 		count = delta.To
@@ -148,9 +135,9 @@ func (store *Store) readContinuationV2(sessionID string) (*ContinuationSnapshot,
 		SavedAt:         metadata.SavedAt,
 	}
 	if err := ValidateContinuationSnapshot(sessionID, snap); err != nil {
-		return nil, true, nil
+		return nil, nil
 	}
-	return snap, true, nil
+	return snap, nil
 }
 
 func validContinuationV2Manifest(sessionID string, manifest continuationV2Manifest) bool {

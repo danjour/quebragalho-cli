@@ -55,8 +55,8 @@ func TestContinuationV1RoundTripExact(t *testing.T) {
 		LoadedTools:     []string{"read_file", "write_file", "mcp__srv__tool"},
 		SavedAt:         "2026-12-10T12:00:00Z",
 	}
-	if err := store.WriteContinuation(snap); err != nil {
-		t.Fatalf("WriteContinuation: %v", err)
+	if err := (&continuationV1Backend{store: store}).Write(snap); err != nil {
+		t.Fatalf("WriteContinuation v1: %v", err)
 	}
 	loaded, err := store.ReadContinuation(session.SessionID)
 	if err != nil {
@@ -173,8 +173,8 @@ func TestContinuationV1RewindInvalidation(t *testing.T) {
 		EventSeq:  3,
 		Messages:  []qgruntime.Message{{Role: qgruntime.MessageRoleSystem, Content: "system"}},
 	}
-	if err := store.WriteContinuation(snap); err != nil {
-		t.Fatalf("WriteContinuation: %v", err)
+	if err := (&continuationV1Backend{store: store}).Write(snap); err != nil {
+		t.Fatalf("WriteContinuation v1: %v", err)
 	}
 	if _, err := store.ApplyRewind(session.SessionID, t.TempDir(), 1); err != nil {
 		t.Fatalf("ApplyRewind: %v", err)

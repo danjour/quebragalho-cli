@@ -40,14 +40,7 @@ func TestCompactRewritesSnapshot(t *testing.T) {
 	if len(m.continuation.messages) == 0 {
 		t.Fatal("compact must rewrite continuation from the post-compact log")
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("compact must rewrite (not delete) the snapshot: %v", err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("rewritten snapshot must decode: %v", err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, m.activeSession.SessionID)
 	if snap.EventSeq != m.activeSession.EventCount {
 		t.Fatalf("rewritten snapshot head = %d, want log head %d", snap.EventSeq, m.activeSession.EventCount)
 	}
@@ -76,14 +69,7 @@ func TestRewindRewritesSnapshot(t *testing.T) {
 	if len(m.continuation.messages) == 0 {
 		t.Fatal("rewind must rewrite continuation from the post-rewind log")
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("rewind must rewrite (not delete) the snapshot: %v", err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("rewritten snapshot must decode: %v", err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, m.activeSession.SessionID)
 	if snap.EventSeq != m.activeSession.EventCount {
 		t.Fatalf("rewritten snapshot head = %d, want log head %d", snap.EventSeq, m.activeSession.EventCount)
 	}
@@ -205,19 +191,12 @@ func TestCancelledRunLateWriteKeepsNewerTurn(t *testing.T) {
 	updated, _ = m.Update(late)
 	m = updated.(model)
 
-	data, err := os.ReadFile(snapPath)
-	if err != nil {
-		t.Fatalf("snapshot missing: %v", err)
-	}
-	if strings.Contains(string(data), "slow ok") {
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
+	if continuationSnapshotContainsForTest(t, snap, "slow ok") {
 		t.Fatal("stale run A overwrote newer turn B in the snapshot (B1)")
 	}
-	if !strings.Contains(string(data), "B done") {
+	if !continuationSnapshotContainsForTest(t, snap, "B done") {
 		t.Fatal("newer turn B missing from the snapshot after A's late drain")
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("snapshot must decode: %v", err)
 	}
 	if snap.EventSeq != headAfterB {
 		t.Fatalf("snapshot head = %d, want B's head %d", snap.EventSeq, headAfterB)
@@ -313,14 +292,7 @@ func TestResumeRestoresModelThroughProviderRebuild(t *testing.T) {
 		t.Fatalf("setup requests = %d, want 1", len(oldProvider.requests))
 	}
 
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	snap.ModelID = restored
 	snap.ReasoningEffort = "xhigh"
 	if err := store.WriteContinuation(snap); err != nil {
@@ -368,14 +340,7 @@ func TestResumeRejectsForeignGoalKey(t *testing.T) {
 	m = runTextTurn(t, m, "hi")
 	sessionID := m.activeSession.SessionID
 
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	snap.GoalKey = "another goal"
 	if err := store.WriteContinuation(snap); err != nil {
 		t.Fatal(err)
@@ -477,12 +442,29 @@ func assertMultiToolImageWire(t *testing.T, req qgruntime.CompletionRequest, pri
 	}
 }
 
+func snapshotStorageContains(path, substr string) bool {
+	if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), substr) {
+		return true
+	}
+	root := filepath.Join(filepath.Dir(path), "continuation")
+	found := false
+	_ = filepath.WalkDir(root, func(filePath string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || found {
+			return nil
+		}
+		if data, readErr := os.ReadFile(filePath); readErr == nil && strings.Contains(string(data), substr) {
+			found = true
+		}
+		return nil
+	})
+	return found
+}
+
 func waitForSnapshotContent(t *testing.T, path, substr string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		data, err := os.ReadFile(path)
-		if err == nil && strings.Contains(string(data), substr) {
+		if snapshotStorageContains(path, substr) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -612,8 +594,7 @@ func waitForSnapshotCall(t *testing.T, path, callID string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		data, err := os.ReadFile(path)
-		if err == nil && strings.Contains(string(data), callID) {
+		if snapshotStorageContains(path, callID) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -740,14 +721,7 @@ func TestCompactPreservesLoadedDeferredTools(t *testing.T) {
 		t.Fatal("/compact dropped the loaded deferred tools from the continuation")
 	}
 
-	data, err := os.ReadFile(filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, m.activeSession.SessionID)
 	if len(snap.LoadedTools) != 1 || snap.LoadedTools[0] != "slow_deploy" {
 		t.Fatalf("rewritten snapshot LoadedTools = %#v, want [slow_deploy]", snap.LoadedTools)
 	}
@@ -813,14 +787,7 @@ func TestResumeRestoresRecordedProvider(t *testing.T) {
 		t.Fatalf("setup requests = %d, want 1", len(oldProvider.requests))
 	}
 
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	snap.Provider = "backup-provider"
 	if err := store.WriteContinuation(snap); err != nil {
 		t.Fatal(err)
@@ -889,14 +856,7 @@ func TestResumeKeepsCurrentProviderWithWarning(t *testing.T) {
 	m = runTextTurn(t, m, "hi")
 	sessionID := m.activeSession.SessionID
 
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	snap.Provider = "ghost-provider"
 	if err := store.WriteContinuation(snap); err != nil {
 		t.Fatal(err)

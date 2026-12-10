@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type ContinuationBackend interface {
@@ -21,8 +22,10 @@ type continuationV1Backend struct {
 }
 
 type continuationStoreBackend struct {
-	store *Store
-	v1    *continuationV1Backend
+	store  *Store
+	v1     *continuationV1Backend
+	mu     sync.Mutex
+	states map[string]*continuationV2WriteState
 }
 
 func (store *Store) Continuations() ContinuationBackend {
@@ -37,7 +40,7 @@ func (store *Store) Continuations() ContinuationBackend {
 
 func newContinuationBackend(store *Store) ContinuationBackend {
 	v1 := &continuationV1Backend{store: store}
-	return &continuationStoreBackend{store: store, v1: v1}
+	return &continuationStoreBackend{store: store, v1: v1, states: map[string]*continuationV2WriteState{}}
 }
 
 func (store *Store) continuationPath(sessionID string) string {
@@ -87,38 +90,62 @@ func (backend *continuationV1Backend) Rewrite(snap ContinuationSnapshot) error {
 }
 
 func (backend *continuationStoreBackend) Write(snap ContinuationSnapshot) error {
-	return backend.v1.Write(snap)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	return backend.writeContinuationV2Locked(snap, false)
 }
 
 func (backend *continuationStoreBackend) Rewrite(snap ContinuationSnapshot) error {
-	return backend.v1.Rewrite(snap)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	return backend.writeContinuationV2Locked(snap, true)
 }
 
 func (backend *continuationStoreBackend) Read(sessionID string) (*ContinuationSnapshot, error) {
 	if !ValidSessionID(sessionID) {
 		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
 	}
-	v2Snap, v2Present, err := backend.store.readContinuationV2(sessionID)
+	data, err := os.ReadFile(backend.store.continuationPath(sessionID))
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, err
 	}
-	if v2Present && v2Snap == nil {
-		return nil, nil
+	var envelope struct {
+		Version int `json:"v"`
 	}
-	v1Snap, v1Err := backend.v1.Read(sessionID)
-	if v2Present {
-		if v1Err == nil && v1Snap != nil && v1Snap.EventSeq > v2Snap.EventSeq {
-			return v1Snap, nil
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return nil, fmt.Errorf("invalid qg continuation %s: %w", sessionID, err)
+	}
+	switch envelope.Version {
+	case continuationVersion:
+		var snap ContinuationSnapshot
+		if err := json.Unmarshal(data, &snap); err != nil {
+			return nil, fmt.Errorf("invalid qg continuation %s: %w", sessionID, err)
 		}
-		return v2Snap, nil
+		if err := ValidateContinuationSnapshot(sessionID, &snap); err != nil {
+			return nil, err
+		}
+		return &snap, nil
+	case continuationV2Version:
+		var manifest continuationV2Manifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			return nil, nil
+		}
+		return backend.store.readContinuationV2(sessionID, manifest)
+	default:
+		return nil, fmt.Errorf("invalid qg continuation %s: unsupported version %d", sessionID, envelope.Version)
 	}
-	return v1Snap, v1Err
 }
 
 func (backend *continuationStoreBackend) Invalidate(sessionID string) error {
 	if !ValidSessionID(sessionID) {
 		return fmt.Errorf("invalid qg session id %q", sessionID)
 	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	delete(backend.states, sessionID)
 	v1Err := backend.v1.Invalidate(sessionID)
 	v2Err := os.RemoveAll(backend.store.continuationV2RootPath(sessionID))
 	if v2Err != nil {

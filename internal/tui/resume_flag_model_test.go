@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"charm.land/bubbletea/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -46,14 +44,7 @@ func TestResumeKeepsFlagModelUntilTheNextResume(t *testing.T) {
 		t.Helper()
 		m := mkModel(oldProvider)
 		m = runTextTurn(t, m, "hi")
-		raw, err := os.ReadFile(filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var snap sessions.ContinuationSnapshot
-		if err := json.Unmarshal(raw, &snap); err != nil {
-			t.Fatal(err)
-		}
+		snap := readContinuationSnapshotForTest(t, store, m.activeSession.SessionID)
 		snap.ModelID = recordedModel
 		if err := store.WriteContinuation(snap); err != nil {
 			t.Fatal(err)
@@ -177,14 +168,7 @@ func TestResumeDropsTheWireRecordedOnAnotherProvider(t *testing.T) {
 	m := mkModel("provider-a", false, "")
 	m = runTextTurn(t, m, "hi")
 	sessionID := m.activeSession.SessionID
-	raw, err := os.ReadFile(filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap sessions.ContinuationSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
-	}
+	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	for index := range snap.Messages {
 		snap.Messages[index].Reasoning = []qgruntime.ReasoningBlock{{Provider: "provider-a", Type: "thinking", Text: "because", Signature: "sig-from-provider-a"}}
 	}
