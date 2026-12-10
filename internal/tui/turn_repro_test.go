@@ -39,3 +39,25 @@ func TestReproCancelRunLeaksPendingStreamClear(t *testing.T) {
 		t.Fatalf("leaked pendingStreamClear fires ClearScreen while idle")
 	}
 }
+
+func TestTurnSettlePathsZeroSameSet(t *testing.T) {
+	m := newModel(context.Background(), Options{})
+	m.retryWait = &retryWaitState{}
+	m.pendingStreamClear = true
+	_, cancel := context.WithCancel(context.Background())
+	m = m.beginRun(cancel)
+	if m.retryWait != nil || m.pendingStreamClear {
+		t.Fatal("beginRun must clear retryWait and pendingStreamClear")
+	}
+	cancel()
+
+	m.retryWait = &retryWaitState{}
+	m.pendingStreamClear = true
+	m.pending = true
+	m.activeRunID = m.runID
+	m.runCancel = func() {}
+	m.cancelRun()
+	if m.retryWait != nil || m.pendingStreamClear {
+		t.Fatal("cancelRun must clear retryWait and pendingStreamClear")
+	}
+}

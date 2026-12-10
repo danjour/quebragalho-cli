@@ -14,19 +14,35 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-func TestSetupMediaGenerationWithoutQGAccount(t *testing.T) {
-	t.Setenv("QG_API_KEY", "")
-	tool, models, err := setupMediaGeneration(context.Background(), config.ProviderProfile{
-		Name: "openai", CatalogID: "openai", APIKey: "key",
-	}, t.TempDir())
-	if err != nil || tool != nil || models != nil {
-		t.Fatalf("setup = (%v, %v, %v), want tudo nil sem conta QG", tool, models, err)
+func waitMediaCatalogPublished(t *testing.T, catalog *agent.MediaCatalog, timeout time.Duration) []agent.MediaModel {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if models := catalog.Models(); models != nil {
+			return models
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("media catalog was not published")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	tool, models, err = setupMediaGeneration(context.Background(), config.ProviderProfile{
+}
+
+func TestStartMediaSetupWithoutQGAccountSkipsEverything(t *testing.T) {
+	t.Setenv("QG_API_KEY", "")
+	registry := tools.NewRegistry()
+	catalog := agent.NewMediaCatalog()
+	startMediaSetup(context.Background(), config.ProviderProfile{
+		Name: "openai", CatalogID: "openai", APIKey: "key",
+	}, t.TempDir(), registry, catalog)
+	startMediaSetup(context.Background(), config.ProviderProfile{
 		Name: "qg", CatalogID: providercatalog.QGID,
-	}, t.TempDir())
-	if err != nil || tool != nil || models != nil {
-		t.Fatalf("setup = (%v, %v, %v), want tudo nil sem chave", tool, models, err)
+	}, t.TempDir(), registry, catalog)
+	if _, ok := registry.Get(tools.GenerateImageToolName); ok {
+		t.Fatal("image tool registered without a QG account")
+	}
+	if catalog.Models() != nil {
+		t.Fatalf("catalog published without a QG account: %#v", catalog.Models())
 	}
 }
 
@@ -44,23 +60,6 @@ func hangingModelsServer(release <-chan struct{}) *httptest.Server {
 
 func mediaTestProfile(baseURL string) config.ProviderProfile {
 	return config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k", BaseURL: baseURL}
-}
-
-func TestSetupMediaGenerationBlocksWhileGatewayHangs(t *testing.T) {
-	release := make(chan struct{})
-	server := hangingModelsServer(release)
-	t.Cleanup(func() { close(release); server.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	start := time.Now()
-	_, _, err := setupMediaGeneration(ctx, mediaTestProfile(server.URL), t.TempDir())
-	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("esperava erro de prazo com o gateway pendurado")
-	}
-	if elapsed < 1500*time.Millisecond {
-		t.Fatalf("voltou em %v, want bloquear até o prazo (prova que a chamada é síncrona)", elapsed)
-	}
 }
 
 func TestStartMediaSetupDoesNotBlockStartup(t *testing.T) {
@@ -102,7 +101,7 @@ func TestStartMediaSetupDoesNotBlockStartup(t *testing.T) {
 	}
 }
 
-func TestSetupMediaGenerationRegistersToolAndCatalog(t *testing.T) {
+func TestStartMediaSetupRegistersToolAndCatalog(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -120,13 +119,13 @@ func TestSetupMediaGenerationRegistersToolAndCatalog(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
+	registry := tools.NewRegistry()
+	catalog := agent.NewMediaCatalog()
 	profile := config.ProviderProfile{Name: "qg", CatalogID: providercatalog.QGID, APIKey: "k"}
 	profile.BaseURL = server.URL
-	tool, models, err := setupMediaGeneration(context.Background(), profile, t.TempDir())
-	if err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-	if tool == nil {
+	startMediaSetup(context.Background(), profile, t.TempDir(), registry, catalog)
+	models := waitMediaCatalogPublished(t, catalog, 10*time.Second)
+	if _, ok := registry.Get(tools.GenerateImageToolName); !ok {
 		t.Fatal("ferramenta não registrada com conta QG e catálogo com imagem")
 	}
 	if len(models) != 1 || models[0].ID != "gpt-image-2.6" {

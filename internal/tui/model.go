@@ -5126,6 +5126,11 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	return m, tea.Batch(agentCmd, m.spinner.Tick)
 }
 
+func (m *model) clearTurnTransient() {
+	m.retryWait = nil
+	m.pendingStreamClear = false
+}
+
 func (m model) beginRun(cancel context.CancelFunc) model {
 	m = m.cancelIdleRecap()
 	if m.prepareRunCompletionWarning != nil {

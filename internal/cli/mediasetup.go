@@ -126,26 +126,6 @@ func setupVideoTool(profile config.ProviderProfile, workspaceRoot string, tracke
 	return tools.NewGenerateVideoTool(account, workspaceRoot, vt)
 }
 
-func setupMediaGeneration(ctx context.Context, profile config.ProviderProfile, workspaceRoot string) (tools.Tool, []agent.MediaModel, error) {
-	account := mediaAccountFor(profile)
-	if account == nil {
-		return nil, nil, nil
-	}
-	fetchCtx, cancel := context.WithTimeout(ctx, mediaCatalogTimeout)
-	defer cancel()
-	models, err := fetchMediaModels(fetchCtx, account)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(models) == 0 {
-		return nil, nil, nil
-	}
-	if !hasImageModel(models) {
-		return nil, models, nil
-	}
-	return tools.NewGenerateImageTool(account, workspaceRoot), models, nil
-}
-
 func hasImageModel(models []agent.MediaModel) bool {
 	for _, entry := range models {
 		if entry.Kind == agent.MediaKindImage {

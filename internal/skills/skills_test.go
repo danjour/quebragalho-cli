@@ -72,7 +72,7 @@ func TestLoadSkipsSymlinkedSkillFileEscapingRoot(t *testing.T) {
 		t.Skipf("symlink unavailable on this platform: %v", err)
 	}
 
-	loaded, err := LoadConfined(dir)
+	loaded, _, err := LoadFromRoots([]Root{ConfinedRoot(dir)})
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestLoadUserDoesNotHangOnLinkLoop(t *testing.T) {
 	}
 }
 
-func TestLoadConfinedRejectsSkillDirectoryLinkEscapingRoot(t *testing.T) {
+func TestConfinedRootRejectsSkillDirectoryLinkEscapingRoot(t *testing.T) {
 	dir := t.TempDir()
 	internal := writeSkillReturnDir(t, dir, filepath.Join("store", "internal"), "---\nname: internal\n---\ninternal body\n")
 	linkSkillDir(t, internal, filepath.Join(dir, "internal-link"))
@@ -209,23 +209,23 @@ func TestLoadConfinedRejectsSkillDirectoryLinkEscapingRoot(t *testing.T) {
 	writeSkill(t, outside, "evil", "---\nname: evil\n---\nTOP SECRET\n")
 	linkSkillDir(t, filepath.Join(outside, "evil"), filepath.Join(dir, "evil"))
 
-	loaded, err := LoadConfined(dir)
+	loaded, _, err := LoadFromRoots([]Root{ConfinedRoot(dir)})
 	if err != nil {
-		t.Fatalf("LoadConfined: %v", err)
+		t.Fatalf("LoadFromRoots: %v", err)
 	}
 	if len(loaded) != 1 || loaded[0].Name != "internal" {
 		t.Fatalf("a confined root must reject only the skill directory escaping it, got %#v", loaded)
 	}
 }
 
-func TestLoadConfinedFollowsLinksStayingInsideRoot(t *testing.T) {
+func TestConfinedRootFollowsLinksStayingInsideRoot(t *testing.T) {
 	dir := t.TempDir()
 	target := writeSkillReturnDir(t, dir, filepath.Join("store", "target"), "---\nname: internal-link\n---\ninternal body\n")
 	linkSkillDir(t, target, filepath.Join(dir, "shortcut"))
 
-	loaded, err := LoadConfined(dir)
+	loaded, _, err := LoadFromRoots([]Root{ConfinedRoot(dir)})
 	if err != nil {
-		t.Fatalf("LoadConfined: %v", err)
+		t.Fatalf("LoadFromRoots: %v", err)
 	}
 	if len(loaded) != 1 || loaded[0].Name != "internal-link" || loaded[0].Content != "internal body" {
 		t.Fatalf("in-root linked skill did not load from a confined root: %#v", loaded)

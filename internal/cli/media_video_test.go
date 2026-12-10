@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
-func TestSetupMediaGenerationPublishesVideoModels(t *testing.T) {
+func TestStartMediaSetupPublishesVideoModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/models" {
@@ -40,9 +42,12 @@ func TestSetupMediaGenerationPublishesVideoModels(t *testing.T) {
 			}]}`))
 	}))
 	t.Cleanup(server.Close)
-	_, models, err := setupMediaGeneration(context.Background(), mediaTestProfile(server.URL), t.TempDir())
-	if err != nil {
-		t.Fatalf("setup: %v", err)
+	registry := tools.NewRegistry()
+	catalog := agent.NewMediaCatalog()
+	startMediaSetup(context.Background(), mediaTestProfile(server.URL), t.TempDir(), registry, catalog)
+	models := waitMediaCatalogPublished(t, catalog, 10*time.Second)
+	if _, ok := registry.Get(tools.GenerateImageToolName); !ok {
+		t.Fatal("ferramenta de imagem não registrada com catálogo com imagem")
 	}
 	if len(models) != 4 {
 		t.Fatalf("models = %#v, want imagem + 3 vídeos (chat excluído)", models)
@@ -75,7 +80,7 @@ func TestSetupMediaGenerationPublishesVideoModels(t *testing.T) {
 	}
 }
 
-func TestSetupMediaGenerationVideoOnlySkipsImageTool(t *testing.T) {
+func TestStartMediaSetupVideoOnlySkipsImageTool(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path != "/models" {
@@ -89,11 +94,11 @@ func TestSetupMediaGenerationVideoOnlySkipsImageTool(t *testing.T) {
 			}]}`))
 	}))
 	t.Cleanup(server.Close)
-	tool, models, err := setupMediaGeneration(context.Background(), mediaTestProfile(server.URL), t.TempDir())
-	if err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-	if tool != nil {
+	registry := tools.NewRegistry()
+	catalog := agent.NewMediaCatalog()
+	startMediaSetup(context.Background(), mediaTestProfile(server.URL), t.TempDir(), registry, catalog)
+	models := waitMediaCatalogPublished(t, catalog, 10*time.Second)
+	if _, ok := registry.Get(tools.GenerateImageToolName); ok {
 		t.Fatal("video-only catalog must not register the image tool")
 	}
 	if len(models) != 1 || models[0].Kind != agent.MediaKindVideo {
