@@ -152,6 +152,90 @@ func TestRunProvidersCheckConnectivityOKPrintsExecNextAction(t *testing.T) {
 	}
 }
 
+func TestProviderCheckNextActionsOmitUnsafeProviderName(t *testing.T) {
+	const hostileName = "$(touch pwned)"
+	profile := config.ProviderProfile{Name: hostileName, ProviderKind: config.ProviderKindOpenAICompatible, APIKey: "sk-test", Model: "model-a"}
+	failHealth := providerhealth.Result{Status: providerhealth.StatusFail}
+	warnHealth := providerhealth.Result{Status: providerhealth.StatusWarn}
+	cases := []struct {
+		name         string
+		connectivity bool
+		health       providerhealth.Result
+		want         string
+	}{
+		{name: "without connectivity", want: "run qg providers check --connectivity"},
+		{name: "connectivity fail", connectivity: true, health: failHealth, want: "verify the API key, base URL, and model, then rerun qg providers check --connectivity"},
+		{name: "connectivity warn", connectivity: true, health: warnHealth, want: "review the warning, then rerun qg providers check --connectivity"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got := providerCheckNextActions(profile, tt.connectivity, tt.health)
+			if len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("providerCheckNextActions() = %#v, want %#v", got, []string{tt.want})
+			}
+			if strings.Contains(got[0], hostileName) {
+				t.Fatalf("hostile provider name rendered in next action: %q", got[0])
+			}
+		})
+	}
+}
+
+func TestProviderCheckNextActionsHumanOmitUnsafeProviderName(t *testing.T) {
+	const hostileName = "`touch pwned`"
+	profile := config.ProviderProfile{Name: hostileName, ProviderKind: config.ProviderKindOpenAICompatible, APIKey: "sk-test", Model: "model-a"}
+	failHealth := providerhealth.Result{Status: providerhealth.StatusFail}
+	cases := []struct {
+		name         string
+		connectivity bool
+		health       providerhealth.Result
+		want         string
+	}{
+		{name: "without connectivity", want: "rode qg providers check --connectivity"},
+		{name: "connectivity fail", connectivity: true, health: failHealth, want: "confira a chave de API, a URL base e o modelo, depois rode de novo qg providers check --connectivity"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got := providerCheckNextActionsHuman(profile, tt.connectivity, tt.health)
+			if len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("providerCheckNextActionsHuman() = %#v, want %#v", got, []string{tt.want})
+			}
+			if strings.Contains(got[0], hostileName) {
+				t.Fatalf("hostile provider name rendered in human next action: %q", got[0])
+			}
+		})
+	}
+}
+
+func TestProviderCheckReadyActionsOmitUnsafeModel(t *testing.T) {
+	health := providerhealth.Result{Status: providerhealth.StatusPass}
+	for _, model := range []string{"$(touch pwned)", "`touch pwned`"} {
+		profile := config.ProviderProfile{Name: "work", ProviderKind: config.ProviderKindOpenAICompatible, APIKey: "sk-test", Model: model}
+		gotJSON := providerCheckNextActions(profile, true, health)
+		if len(gotJSON) != 1 || gotJSON[0] != "provider is ready" {
+			t.Fatalf("providerCheckNextActions(model %q) = %#v, want provider-ready fallback", model, gotJSON)
+		}
+		gotHuman := providerCheckNextActionsHuman(profile, true, health)
+		if len(gotHuman) != 1 || gotHuman[0] != "provedor pronto" {
+			t.Fatalf("providerCheckNextActionsHuman(model %q) = %#v, want provider-ready fallback", model, gotHuman)
+		}
+	}
+}
+
+func TestProviderCheckMissingKeyNextActionOmitsUnsafeProviderName(t *testing.T) {
+	const hostileName = "$(touch pwned)"
+	profile := providerCheckGuidanceProfile()
+	profile.Name = hostileName
+
+	got := providerCheckMissingKeyNextAction(profile)
+	want := "defina QG_API_KEY (or QUEBRAGALHO_API_KEY) e rode de novo qg providers check"
+	if got != want {
+		t.Fatalf("providerCheckMissingKeyNextAction() = %q, want %q", got, want)
+	}
+	if strings.Contains(got, hostileName) {
+		t.Fatalf("hostile provider name rendered in missing-key action: %q", got)
+	}
+}
+
 func providerCheckGuidanceProfile() config.ProviderProfile {
 	return config.ProviderProfile{
 		Name:         "qg",

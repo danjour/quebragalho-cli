@@ -12,6 +12,7 @@ o CLI. A versão mais nova está no topo.
 
 ### Correções
 
+- Comandos sugeridos pelo qg não incluem mais valores vindos do provedor que o terminal poderia executar.
 - O plano mostrado por `qg providers setup` não sugere mais um comando inválido quando o modelo começa com `-`: ele passa a usar `--model=valor`, aceito pelo próprio `qg providers add`.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
 - Arquivos de trava internos que sejam links, ou que estejam ligados a mais de um caminho, passam a ser recusados em vez de o qg seguir o link ao proteger credenciais, sessões, permissões e instalações.

@@ -30,6 +30,16 @@ func TestFormatSetupCompleteIncludesTryThisExample(t *testing.T) {
 	}
 }
 
+func TestSetupTryThisExampleOmitsUnsafeModel(t *testing.T) {
+	example := setupTryThisExample(config.ProviderProfile{Model: "$(touch pwned)"})
+	if strings.Contains(example, "$(touch pwned)") || strings.Contains(example, "--model") {
+		t.Fatalf("unsafe model rendered in try-this example: %q", example)
+	}
+	if example != `qg exec "say hello in one short sentence"` {
+		t.Fatalf("try-this fallback = %q, want the valueless exec example", example)
+	}
+}
+
 func TestRunSetupVerifyReportsClassifiedProbeFailure(t *testing.T) {
 	t.Setenv("QUEBRAGALHO_API_KEY", "sk-test")
 	var stdout, stderr bytes.Buffer

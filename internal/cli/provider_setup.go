@@ -10,6 +10,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 )
 
@@ -183,23 +184,27 @@ func providerCheckErrorMessage(err error, profile config.ProviderProfile) string
 
 func providerCheckNextActions(profile config.ProviderProfile, connectivity bool, health providerhealth.Result) []string {
 	name := providerCheckName(profile)
+	checkCommand := providerCheckCommandOrActive(name, true)
 	if !connectivity {
-		return []string{fmt.Sprintf("run qg providers check %s --connectivity", name)}
+		return []string{"run " + checkCommand}
 	}
 	switch health.Status {
 	case providerhealth.StatusFail:
 		if _, missing := profile.MissingCredentialEnv(); missing && !profile.HasConfiguredCredential() {
-			return []string{fmt.Sprintf("set %s in your environment or run `qg login`, then rerun qg providers check %s --connectivity", providercatalog.KeyEnvHint, name)}
+			return []string{fmt.Sprintf("set %s in your environment or run `qg login`, then rerun %s", providercatalog.KeyEnvHint, checkCommand)}
 		}
-		return []string{fmt.Sprintf("verify the API key, base URL, and model, then rerun qg providers check %s --connectivity", name)}
+		return []string{"verify the API key, base URL, and model, then rerun " + checkCommand}
 	case providerhealth.StatusWarn:
-		return []string{fmt.Sprintf("review the warning, then rerun qg providers check %s --connectivity", name)}
+		return []string{"review the warning, then rerun " + checkCommand}
 	default:
 		model := strings.TrimSpace(profile.Model)
 		if model == "" {
 			return []string{"provider is ready"}
 		}
-		return []string{fmt.Sprintf("run qg exec %q --model %s", "hello", model)}
+		if command := providerExecModelCommand(model); command != "" {
+			return []string{"run " + command}
+		}
+		return []string{"provider is ready"}
 	}
 }
 
@@ -209,23 +214,27 @@ func humanKeyEnvHint() string {
 
 func providerCheckNextActionsHuman(profile config.ProviderProfile, connectivity bool, health providerhealth.Result) []string {
 	name := providerCheckName(profile)
+	checkCommand := providerCheckCommandOrActive(name, true)
 	if !connectivity {
-		return []string{fmt.Sprintf("rode qg providers check %s --connectivity", name)}
+		return []string{"rode " + checkCommand}
 	}
 	switch health.Status {
 	case providerhealth.StatusFail:
 		if _, missing := profile.MissingCredentialEnv(); missing && !profile.HasConfiguredCredential() {
-			return []string{fmt.Sprintf("defina %s no seu ambiente ou rode `qg login`, depois rode de novo qg providers check %s --connectivity", humanKeyEnvHint(), name)}
+			return []string{fmt.Sprintf("defina %s no seu ambiente ou rode `qg login`, depois rode de novo %s", humanKeyEnvHint(), checkCommand)}
 		}
-		return []string{fmt.Sprintf("confira a chave de API, a URL base e o modelo, depois rode de novo qg providers check %s --connectivity", name)}
+		return []string{"confira a chave de API, a URL base e o modelo, depois rode de novo " + checkCommand}
 	case providerhealth.StatusWarn:
-		return []string{fmt.Sprintf("reveja o aviso, depois rode de novo qg providers check %s --connectivity", name)}
+		return []string{"reveja o aviso, depois rode de novo " + checkCommand}
 	default:
 		model := strings.TrimSpace(profile.Model)
 		if model == "" {
 			return []string{"provedor pronto"}
 		}
-		return []string{fmt.Sprintf("rode qg exec %q --model %s", "hello", model)}
+		if command := providerExecModelCommand(model); command != "" {
+			return []string{"rode " + command}
+		}
+		return []string{"provedor pronto"}
 	}
 }
 
@@ -237,7 +246,25 @@ func providerCheckMissingKeyNextAction(profile config.ProviderProfile) string {
 	if apiKeyEnv == "" {
 		return ""
 	}
-	return fmt.Sprintf("defina %s e rode de novo qg providers check %s", providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckName(profile))
+	return fmt.Sprintf("defina %s e rode de novo %s", providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckCommandOrActive(providerCheckName(profile), false))
+}
+
+func providerCheckCommandOrActive(name string, connectivity bool) string {
+	if command := providerCheckCommand(name, connectivity); command != "" {
+		return command
+	}
+	if connectivity {
+		return "qg providers check --connectivity"
+	}
+	return "qg providers check"
+}
+
+func providerExecModelCommand(model string) string {
+	quoted := provideronboarding.QuoteCommandArg(model)
+	if quoted == "" {
+		return ""
+	}
+	return fmt.Sprintf("qg exec %q --model %s", "hello", quoted)
 }
 
 func providerCheckAPIKeyEnv(profile config.ProviderProfile) string {

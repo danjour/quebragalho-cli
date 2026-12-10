@@ -48,6 +48,20 @@ func TestUseAndCheckCommands(t *testing.T) {
 	}
 }
 
+func TestUseAndCheckCommandsOmitUnsafeProviderNames(t *testing.T) {
+	for _, name := range []string{"$(touch pwned)", "`touch pwned`", `fast "provider"`} {
+		if got := UseCommand(name); got != "" {
+			t.Fatalf("UseCommand(%q) = %q, want no suggested command", name, got)
+		}
+		if got := CheckCommand(name, true); got != "" {
+			t.Fatalf("CheckCommand(%q) = %q, want no suggested command", name, got)
+		}
+		if actions := ProviderActions(config.ProviderProfile{Name: name}, false); len(actions) != 0 {
+			t.Fatalf("ProviderActions(%q) = %#v, want no actions with shell-active values", name, actions)
+		}
+	}
+}
+
 func TestMissingCredentialActionUsesCatalogEnvWithoutSecrets(t *testing.T) {
 	profile := config.ProviderProfile{
 		Name:      "qg",

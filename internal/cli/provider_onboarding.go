@@ -82,7 +82,11 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Provedor ativo: %s\npróximo: %s\n", cfg.ActiveProvider, providerCheckCommand(cfg.ActiveProvider, false)); err != nil {
+	output := fmt.Sprintf("Provedor ativo: %s\n", cfg.ActiveProvider)
+	if next := providerCheckCommand(cfg.ActiveProvider, false); next != "" {
+		output += "próximo: " + next + "\n"
+	}
+	if _, err := fmt.Fprint(stdout, output); err != nil {
 		return exitCrash
 	}
 	if override != "" {
@@ -239,9 +243,15 @@ func formatProviderSetupPlan(plan providerSetupPlan) string {
 	if plan.EnvVar != "" {
 		lines = append(lines, "Defina "+plan.EnvVar+" com sua chave de API antes de rodar as verificações de conectividade.")
 	}
-	lines = append(lines, "Próximos comandos:", "  "+plan.AddCommand, "  "+plan.CheckCommand)
-	if plan.UseCommand != "" {
-		lines = append(lines, "  "+plan.UseCommand)
+	commands := make([]string, 0, 3)
+	for _, command := range []string{plan.AddCommand, plan.CheckCommand, plan.UseCommand} {
+		if command != "" {
+			commands = append(commands, "  "+command)
+		}
+	}
+	if len(commands) > 0 {
+		lines = append(lines, "Próximos comandos:")
+		lines = append(lines, commands...)
 	}
 	return strings.Join(lines, "\n")
 }
