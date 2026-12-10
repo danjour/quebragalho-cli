@@ -1,0 +1,18 @@
+options session=qg_20260605100100_1780653660000000000_1 provider=char-provider model=char-model effort="" style="concise" permission=auto continuation=0 loaded=[] extra=0 human="" images=0 tools=[char_read,create_goal,get_goal,update_goal] context=200000 auto_compact=0 callbacks{text=true,reasoning=true,tool=true,permission=true,ask=true,usage=true,step=true,retry=true} interleave=true yield=true turn_session=false self_correct=true
+msg usage-progress run=1 input=0 output=0 cached=0
+msg tool-stream-start run=1 id=call_read name=char_read
+msg tool-stream-delta run=1 id=call_read fragment="{}"
+msg agent-row run=1 kind=tool-call id=call_read tool=char_read status= text="tool call: char_read" detail="" final=false tools=0
+msg agent-row run=1 kind=tool-result id=call_read tool=char_read status=ok text="tool result: char_read ok char_read ok" detail="char_read ok" final=false tools=0
+msg agent-row run=1 kind=user id=interleave-1-1 tool= status= text="while working" detail="" final=false tools=0
+msg usage-progress run=1 input=0 output=0 cached=0
+msg agent-text run=1 delta="interleave answered"
+response run=1 err="<nil>" rows=4 usage=0 events=4 flushed=4 final_seen=true final="interleave answered" continuation=true spec=false
+msg tui.agentResponseMsg
+state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Welcome to QG. Type /help for commands." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=tool-call id=call_read tool=char_read status= text="tool call: char_read" detail="" final=false tools=0;kind=tool-result id=call_read tool=char_read status=ok text="tool result: char_read ok char_read ok" detail="char_read ok" final=false tools=0;kind=user id=interleave-1-1 tool= status= text="while working" detail="" final=false tools=0;kind=assistant id= tool= status= text="interleave answered" detail="" final=true tools=1]
+session-event 0 type=message payload={"content":"characterize","role":"user"}
+session-event 1 type=tool_call payload={"arguments":"{}","id":"call_read","name":"char_read"}
+session-event 2 type=tool_result payload={"meta":{"emitted_bytes":"12","estimated_tokens":"3","output_budget_category":"default","output_budget_estimated_original_tokens":"3","output_budget_estimated_retained_tokens":"3","output_budget_original_bytes":"12","output_budget_retained_bytes":"12","output_budget_spill_created":"false"},"name":"char_read","output":"char_read ok","status":"ok","toolCallId":"call_read"}
+session-event 3 type=message payload={"content":"while working","role":"user"}
+session-event 4 type=message payload={"content":"interleave answered","role":"assistant"}
+provider-request index=1 messages=5 interleave_at=4 previous=tool:"char_read ok" next=end

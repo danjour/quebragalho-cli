@@ -1,0 +1,20 @@
+options session=qg_20260605100100_1780653660000000000_1 provider=char-provider model=char-model effort="" style="concise" permission=ask continuation=0 loaded=[] extra=0 human="" images=0 tools=[char_write,create_goal,get_goal,update_goal] context=200000 auto_compact=0 callbacks{text=true,reasoning=true,tool=true,permission=true,ask=true,usage=true,step=true,retry=true} interleave=true yield=true turn_session=false self_correct=true
+msg usage-progress run=1 input=0 output=0 cached=0
+msg tool-stream-start run=1 id=call_write name=char_write
+msg tool-stream-delta run=1 id=call_write fragment="{}"
+msg agent-row run=1 kind=tool-call id=call_write tool=char_write status= text="tool call: char_write" detail="" final=false tools=0
+msg permission-request run=1 id=call_write tool=char_write action=prompt side=write reason="writes workspace state" scope="" decisions=[allow,deny]
+input key=d
+msg agent-row run=1 kind=permission id=call_write tool=char_write status= text="permission: char_write deny" detail="negado por você" final=false tools=0 permission_action=deny permission_decision=deny permission_reason="denied in TUI"
+msg agent-row run=1 kind=tool-result id=call_write tool=char_write status=error text="tool result: char_write error Error: Permission denied for char_write: denied in TUI" detail="Error: Permission denied for char_write: denied in TUI" final=false tools=0
+msg usage-progress run=1 input=0 output=0 cached=0
+msg agent-text run=1 delta="write refused"
+response run=1 err="<nil>" rows=4 usage=0 events=5 flushed=5 final_seen=true final="write refused" continuation=true spec=false
+msg tui.agentResponseMsg
+state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Welcome to QG. Type /help for commands." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=tool-call id=call_write tool=char_write status= text="tool call: char_write" detail="" final=false tools=0;kind=permission id=call_write tool=char_write status= text="permission: char_write prompt" detail="" final=false tools=0 permission_action=prompt permission_decision= permission_reason="";kind=permission id=call_write tool=char_write status= text="permission: char_write deny" detail="negado por você" final=false tools=0 permission_action=deny permission_decision=deny permission_reason="denied in TUI";kind=tool-result id=call_write tool=char_write status=error text="tool result: char_write error Error: Permission denied for char_write: denied in TUI" detail="Error: Permission denied for char_write: denied in TUI" final=false tools=0;kind=assistant id= tool= status= text="write refused" detail="" final=true tools=1]
+session-event 0 type=message payload={"content":"characterize","role":"user"}
+session-event 1 type=tool_call payload={"arguments":"{}","id":"call_write","name":"char_write"}
+session-event 2 type=permission_request payload={"action":"prompt","availableDecisions":["allow","deny"],"name":"char_write","permission":"prompt","permissionMode":"ask","reason":"writes workspace state","risk":{"categories":["write"],"level":"medium","reason":"medium risk: write"},"sideEffect":"write","toolCallId":"call_write"}
+session-event 3 type=permission_decision payload={"action":"deny","decisionAction":"deny","decisionReason":"denied in TUI","name":"char_write","permission":"prompt","permissionMode":"ask","reason":"writes workspace state","risk":{"categories":["write"],"level":"medium","reason":"medium risk: write"},"sideEffect":"write","toolCallId":"call_write"}
+session-event 4 type=tool_result payload={"meta":{"permission_action":"deny"},"name":"char_write","output":"Error: Permission denied for char_write: denied in TUI","status":"error","toolCallId":"call_write"}
+session-event 5 type=message payload={"content":"write refused","role":"assistant"}
