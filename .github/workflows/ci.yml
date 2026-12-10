@@ -117,11 +117,15 @@ jobs:
         run: go test -count=1 ./...
 
   test-windows:
-    name: Unit Tests (Windows)
+    name: Unit Tests (Windows/${{ matrix.slice }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [tui, agent-core, cli-commands, rest-a, rest-b]
 
     steps:
       # The runner's git converts line endings on checkout by default, and
@@ -142,7 +146,44 @@ jobs:
           cache: true
 
       - name: Test (Windows, no race)
-        run: go test -count=1 -timeout 35m ./...
+        shell: bash
+        env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          set -euo pipefail
+          module='github.com/quebragalho-dev/quebragalho-cli'
+          case "$SLICE" in
+            tui)
+              include='/internal/tui$'
+              ;;
+            agent-core)
+              include='/internal/(agent|tools|sandbox|execution|imageinput|sessions|worktrees)$'
+              ;;
+            cli-commands)
+              include='/(internal/cli|cmd/.+)$'
+              ;;
+            rest-a | rest-b)
+              include=''
+              ;;
+            *)
+              echo "unknown Windows test slice: $SLICE" >&2
+              exit 1
+              ;;
+          esac
+          exclude='/internal/(tui|agent|tools|sandbox|execution|imageinput|sessions|worktrees|cli)$|/cmd/.+$'
+          if [ "$SLICE" = rest-a ] || [ "$SLICE" = rest-b ]; then
+            parity=0
+            [ "$SLICE" = rest-b ] && parity=1
+            packages="$(go list ./... | grep -vE "$exclude" | awk -v parity="$parity" 'NR % 2 == parity' | tr '\n' ' ')"
+          else
+            packages="$(go list ./... | grep -E "$include" | tr '\n' ' ')"
+          fi
+          if [ -z "$packages" ]; then
+            echo "empty Windows test slice: $SLICE" >&2
+            exit 1
+          fi
+          printf 'Windows slice %s packages:\n%s\n' "$SLICE" "$packages"
+          go test -count=1 -timeout 25m $packages
 
       - name: Build Windows sandbox helpers
         shell: pwsh
@@ -287,6 +328,69 @@ jobs:
       # setup step.
       - name: Test with the race detector
         run: make test
+
+
+  race-macos:
+    name: Race Detector (macOS native slice)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test native macOS packages with the race detector
+        run: go test -race -count=1 -timeout 25m ./internal/update ./internal/sandbox ./internal/background ./internal/dictation ./internal/execution ./internal/imageinput ./internal/observability ./internal/tools ./internal/tui
+
+  race-windows:
+    name: Race Detector (Windows/${{ matrix.group }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, process]
+
+    steps:
+      # Keep fixture bytes exact for the same reason as the Windows test job.
+      - name: Keep repository line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test native Windows packages with the race detector
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          if [ "$GROUP" = core ]; then
+            packages='./internal/update ./internal/sandbox ./internal/execution ./internal/fsutil ./internal/installtxn ./internal/lockutil ./internal/privatedir ./internal/securefile ./internal/sessions ./internal/worktrees'
+          else
+            packages='./internal/background ./internal/cli ./internal/config ./internal/credstore ./internal/daemon ./internal/dictation ./internal/localcontrol ./internal/mcp ./internal/observability ./internal/peermsg ./internal/providers/providerio ./internal/skills ./internal/specialist ./internal/tools ./internal/tui'
+          fi
+          go test -race -count=1 -timeout 20m $packages
 
   security:
     name: Security & Code Health

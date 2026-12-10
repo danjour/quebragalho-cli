@@ -183,6 +183,14 @@ func (p *officePart) Read(buf []byte) (int, error) {
 	return n, err
 }
 
+func (p *officePart) abandon() {
+	if p.closed {
+		return
+	}
+	p.closed = true
+	_ = p.rc.Close()
+}
+
 func (p *officePart) Close() error {
 	if p.closed {
 		return nil

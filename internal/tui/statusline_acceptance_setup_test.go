@@ -175,10 +175,13 @@ func TestStatusLineAcceptance_StagingReplacedByAnotherDirRefused(t *testing.T) {
 	})
 	p := startSLPump(t, newSLModel(t, env, provider), 120, 40)
 	p.submit("/statusline quero uma linha minha")
-	frame := p.runFor(4 * time.Second)
+	frame, settled := p.waitFor(8*time.Second, slSetupSettled)
+	if !settled {
+		t.Fatalf("setup never settled:\n%s", plainFrame(frame))
+	}
 	if strings.Contains(plainFrame(frame), "Enter aplica") {
 		p.key(tea.KeyEscape)
-		p.runFor(time.Second)
+		p.runFor(100 * time.Millisecond)
 	}
 	if strings.Contains(plainFrame(frame), "SL-OTHER") {
 		t.Errorf("the preview ran the replacement directory's script")

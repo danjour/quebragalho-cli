@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import tempfile
 import unittest
 
 from quebragalho import (
@@ -83,6 +84,37 @@ class SyncTests(unittest.TestCase):
             for _ in run:
                 break
         self.assertIsNotNone(run._proc.returncode)
+
+
+    def test_real_qg_binary_stream_json_error_contract(self):
+        binary = os.environ.get("QG_BINARY")
+        if not binary:
+            self.skipTest("set QG_BINARY to a real qg binary to run the stream-json contract smoke")
+        with tempfile.TemporaryDirectory(prefix="qg-contract-") as home:
+            env = {
+                "HOME": home,
+                "USERPROFILE": home,
+                "XDG_CONFIG_HOME": os.path.join(home, "config"),
+                "XDG_DATA_HOME": os.path.join(home, "data"),
+                "XDG_STATE_HOME": os.path.join(home, "state"),
+                "XDG_CACHE_HOME": os.path.join(home, "cache"),
+                "APPDATA": os.path.join(home, "appdata"),
+                "LOCALAPPDATA": os.path.join(home, "local-appdata"),
+                "QG_CRED_STORAGE": "file",
+                "QG_API_KEY": "",
+                "QUEBRAGALHO_API_KEY": "",
+                "OPENAI_API_KEY": "",
+                "ANTHROPIC_API_KEY": "",
+                "GEMINI_API_KEY": "",
+                "GOOGLE_API_KEY": "",
+                "QG_PROVIDER": "",
+                "QG_PROVIDER_COMMAND": "",
+            }
+            with self.assertRaises(QGRunError) as cm:
+                QG(binary=binary, env=env).run("hi")
+        self.assertEqual((cm.exception.exit_code, cm.exception.code), (3, "provider_error"))
+        self.assertEqual(cm.exception.result.status, "error")
+        self.assertIn("No provider configured", str(cm.exception))
 
     def test_build_args(self):
         self.assertEqual(build_args(), ["exec", "--input-format", "stream-json", "--output-format", "stream-json"])

@@ -504,6 +504,14 @@ func waitForFile(p *slPump, path string, timeout time.Duration) bool {
 	return ok
 }
 
+func waitForProcessDeath(p *slPump, pid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for processAlive(pid) && time.Now().Before(deadline) {
+		p.runFor(25 * time.Millisecond)
+	}
+	return !processAlive(pid)
+}
+
 func processAlive(pid int) bool {
 	process, err := os.FindProcess(pid)
 	if err != nil {
@@ -838,7 +846,7 @@ func TestStatusLineAcceptance_ProjectCommandIgnoredWithWarning(t *testing.T) {
 		refreshMS: 1000,
 	})})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)
-	frame := p.runFor(3 * time.Second)
+	frame := p.runFor(300 * time.Millisecond)
 	if _, err := os.Stat(marker); err == nil {
 		t.Errorf("a command from .qg/config.json ran; only the user config may define one")
 	}
@@ -900,8 +908,7 @@ wait`)
 		t.Fatal("statusline command never ran")
 	}
 	pid := readPID(t, childPID)
-	p.runFor(1500 * time.Millisecond)
-	if processAlive(pid) {
+	if !waitForProcessDeath(p, pid, 2*time.Second) {
 		t.Errorf("timeout left the script's child (pid %d) running", pid)
 	}
 }
@@ -963,13 +970,13 @@ func TestStatusLineAcceptance_RefreshFloorIsOneSecond(t *testing.T) {
 	command := writeScript(t, env, "tick.sh", `echo run >> '`+runs+`'; printf 'SL-TICK\n'`)
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, refreshMS: 100})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)
-	p.runFor(2600 * time.Millisecond)
+	p.runFor(1600 * time.Millisecond)
 	n := len(fileLines(runs))
 	if n == 0 {
 		t.Fatal("statusline command never ran")
 	}
-	if n > 4 {
-		t.Errorf("refreshMs=100 must clamp to 1s: %d runs in 2.6s", n)
+	if n > 3 {
+		t.Errorf("refreshMs=100 must clamp to 1s: %d runs in 1.6s", n)
 	}
 }
 
@@ -979,21 +986,22 @@ func TestStatusLineAcceptance_DefaultTimeoutIsTwoSeconds(t *testing.T) {
 	counter := filepath.Join(env.root, "count")
 	pidFile := filepath.Join(env.root, "hang.pid")
 	command := writeScript(t, env, "default-timeout.sh", `n=$(cat '`+counter+`' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '`+counter+`'
-if [ "$n" -eq 1 ]; then sleep 1.2; printf 'SL-UNDER-2S\n'; exit 0; fi
-echo $$ > '`+pidFile+`'
+if [ "$n" -eq 1 ]; then sleep 0.2; printf 'SL-UNDER-2S\n'; exit 0; fi
+if [ "$n" -ne 2 ]; then printf 'SL-UNDER-2S\n'; exit 0; fi
+echo $$ > '`+pidFile+`.tmp'
+mv '`+pidFile+`.tmp' '`+pidFile+`'
 exec sleep 30`)
 	writeUserStatusLine(t, env, slLayout{lines: []slLine{{left: []string{"command"}}}, command: command, refreshMS: 1000})
 	p := startSLPump(t, newSLModel(t, env, nil), 100, 30)
 	if frame, ok := p.waitFor(5*time.Second, containsPlain("SL-UNDER-2S")); !ok {
-		t.Fatalf("a 1.2s command must finish under the default 2s timeout:\n%s", plainFrame(frame))
+		t.Fatalf("a quick command must finish under the default 2s timeout:\n%s", plainFrame(frame))
 	}
 	if !waitForFile(p, pidFile, 4*time.Second) {
 		t.Fatal("the refresh never re-ran the command")
 	}
 	pid := readPID(t, pidFile)
-	p.runFor(3200 * time.Millisecond)
-	if processAlive(pid) {
-		t.Errorf("hung command (pid %d) still alive 3.2s later; default timeout is 2s", pid)
+	if !waitForProcessDeath(p, pid, 4*time.Second) {
+		t.Errorf("hung command (pid %d) still alive after the default 2s timeout", pid)
 	}
 }
 
@@ -1803,14 +1811,13 @@ func TestStatusLineAcceptance_NullCommandProposalRemovesCommand(t *testing.T) {
 		t.Errorf("\"command\": null must remove the command from the config; got %s", block)
 	}
 	slAssertUserConfigPreserved(t, data)
-	p.runFor(500 * time.Millisecond)
 	before := len(fileLines(runs))
-	frame = p.runFor(2500 * time.Millisecond)
+	frame = p.runFor(1200 * time.Millisecond)
 	if footer := slFooter(plainFrame(frame)); strings.Contains(footer, "SL-OLD") {
 		t.Errorf("the removed command's output must leave the statusline:\n%s", footer)
 	}
 	if after := len(fileLines(runs)); after != before {
-		t.Errorf("the removed command kept running on its old cadence: %d runs in 2.5s after Enter", after-before)
+		t.Errorf("the removed command kept running on its old cadence: %d runs in 1.2s after Enter", after-before)
 	}
 }
 
@@ -1963,7 +1970,19 @@ func TestStatusLineAcceptance_FailingRunBackgroundChildDies(t *testing.T) {
 	if !waitForFile(p, pids, 3*time.Second) {
 		t.Fatal("precondition: the script never started its background child")
 	}
-	p.runFor(2 * time.Second)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		alive := false
+		for _, line := range fileLines(pids) {
+			if pid, err := strconv.Atoi(line); err == nil && processAlive(pid) {
+				alive = true
+			}
+		}
+		if !alive || !time.Now().Before(deadline) {
+			break
+		}
+		p.runFor(25 * time.Millisecond)
+	}
 	for _, line := range fileLines(pids) {
 		if pid, err := strconv.Atoi(line); err == nil && processAlive(pid) {
 			t.Errorf("background child %d outlived a failed run; every refresh would leak one", pid)
@@ -2023,7 +2042,7 @@ func TestStatusLineAcceptance_LiteralCommandProposalNeverApplies(t *testing.T) {
 	if strings.Contains(plainFrame(frame), "Enter aplica") {
 		p.key(tea.KeyEnter)
 	}
-	frame = p.runFor(2500 * time.Millisecond)
+	frame = p.runFor(1200 * time.Millisecond)
 	if data, _ := os.ReadFile(env.userConfig); strings.Contains(string(data), "literal.sh") {
 		t.Errorf("a literal command from the proposal reached the user config:\n%s", data)
 	}

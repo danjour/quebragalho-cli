@@ -35,12 +35,16 @@ type xlsxCellData struct {
 }
 
 func extractXLSX(pkg *officePackage) (Document, error) {
-	workbookData, err := pkg.readPart("xl/workbook.xml")
+	workbookPart, err := pkg.openPart("xl/workbook.xml")
 	if err != nil {
 		return Document{}, err
 	}
-	sheets, date1904, err := parseXLSXWorkbook(workbookData)
-	if err != nil {
+	sheets, date1904, parseErr := parseXLSXWorkbook(workbookPart)
+	if parseErr != nil {
+		workbookPart.abandon()
+		return Document{}, parseErr
+	}
+	if err := workbookPart.Close(); err != nil {
 		return Document{}, err
 	}
 	if len(sheets) == 0 {
@@ -116,8 +120,8 @@ func extractXLSX(pkg *officePackage) (Document, error) {
 	return Document{Text: text, Truncated: truncated}, nil
 }
 
-func parseXLSXWorkbook(data []byte) ([]xlsxSheetInfo, bool, error) {
-	scanner := newXMLScanner(bytes.NewReader(data))
+func parseXLSXWorkbook(reader io.Reader) ([]xlsxSheetInfo, bool, error) {
+	scanner := newXMLScanner(reader)
 	sheets := []xlsxSheetInfo{}
 	date1904 := false
 	for {

@@ -7,91 +7,189 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-const fakeRegistryNpm = `
-const fs = require('fs');
-const path = require('path');
-const state = process.env.FAKE_REGISTRY;
-const registry = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : { versions: [], tags: {}, tarballs: [] };
-registry.tarballs ||= [];
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_NPM_LOG, args.join(' ') + '\n');
-const save = () => fs.writeFileSync(state, JSON.stringify(registry));
-if (args[0] === 'view') {
-  const spec = args[1];
-  if (args[2] === 'version') {
-    const at = spec.lastIndexOf('@');
-    const version = spec.slice(at + 1);
-    if (!registry.hideVersionField && registry.versions.includes(version)) { process.stdout.write(version + '\n'); process.exit(0); }
-    process.exit(1);
-  }
-  if (args[2] === 'dist.tarball') {
-    const at = spec.lastIndexOf('@');
-    const version = spec.slice(at + 1);
-    if (registry.versions.includes(version)) {
-      process.stdout.write('https://registry.test/' + version + '.tgz\n');
-      process.exit(0);
-    }
-    process.exit(1);
-  }
-  if (args[2] === 'dist-tags.latest') {
-    if (registry.afterWrapper && registry.lagLatestReads > 0) {
-      registry.lagLatestReads -= 1;
-      save();
-      if (registry.staleLatest) { process.stdout.write(registry.staleLatest + '\n'); process.exit(0); }
-      process.exit(1);
-    }
-    if (registry.tags.latest) { process.stdout.write(registry.tags.latest + '\n'); process.exit(0); }
-    process.exit(1);
-  }
-  process.exit(1);
+type fakeNpmRegistry struct {
+	Versions          []string          `json:"versions"`
+	Tags              map[string]string `json:"tags"`
+	Tarballs          []string          `json:"tarballs"`
+	TarballAfterCalls map[string]int    `json:"tarballAfterCalls"`
+	TarballCalls      map[string]int    `json:"tarballCalls"`
+	HideVersionField  bool              `json:"hideVersionField"`
+	StaleLatest       string            `json:"staleLatest"`
+	LagLatestReads    int               `json:"lagLatestReads"`
+	AfterWrapper      bool              `json:"afterWrapper"`
 }
-if (args[0] === 'publish') {
-  const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
-  const tagIndex = args.indexOf('--tag');
-  const tag = tagIndex === -1 ? 'latest' : args[tagIndex + 1];
-  if (tag === 'latest') {
-    registry.afterWrapper = true;
-  }
-  registry.versions.push(pkg.version);
-  if (!registry.tarballAfterCalls || registry.tarballAfterCalls[pkg.version] === undefined) {
-    registry.tarballs.push(pkg.version);
-  }
-  registry.tags[tag] = pkg.version;
-  save();
-  process.exit(0);
+
+const fakeRegistryNpmScript = `#!/bin/sh
+state=$FAKE_REGISTRY
+printf '%s\n' "$*" >> "$FAKE_NPM_LOG"
+contains() {
+  [ -f "$state/$1" ] || return 1
+  while IFS= read -r value; do
+    [ "$value" = "$2" ] && return 0
+  done < "$state/$1"
+  return 1
 }
-process.exit(1);
+if [ "$1" = view ]; then
+  version=${2##*@}
+  case "$3" in
+  version)
+    [ ! -f "$state/hide_version_field" ] && contains versions "$version" || exit 1
+    printf '%s\n' "$version"
+    exit 0
+    ;;
+  dist.tarball)
+    contains versions "$version" || exit 1
+    printf 'https://registry.test/%s.tgz\n' "$version"
+    exit 0
+    ;;
+  dist-tags.latest)
+    if [ -f "$state/after_wrapper" ] && [ -f "$state/lag_latest_reads" ]; then
+      lag=$(cat "$state/lag_latest_reads")
+      if [ "$lag" -gt 0 ]; then
+        printf '%s\n' "$((lag - 1))" > "$state/lag_latest_reads"
+        if [ -f "$state/stale_latest" ]; then
+          cat "$state/stale_latest"
+          exit 0
+        fi
+        exit 1
+      fi
+    fi
+    if [ -f "$state/tag.latest" ]; then
+      cat "$state/tag.latest"
+      exit 0
+    fi
+    exit 1
+    ;;
+  esac
+  exit 1
+fi
+if [ "$1" = publish ]; then
+  line=$(cat package.json) || exit 1
+  version=$(printf '%s\n' "$line" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  [ -n "$version" ] || exit 1
+  tag=latest
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --tag ] && [ "$#" -gt 1 ]; then tag=$2; fi
+    shift
+  done
+  if [ "$tag" = latest ]; then touch "$state/after_wrapper"; fi
+  printf '%s\n' "$version" >> "$state/versions"
+  if [ ! -f "$state/tarball_after_calls.$version" ]; then
+    printf '%s\n' "$version" >> "$state/tarballs"
+  fi
+  printf '%s\n' "$version" > "$state/tag.$tag"
+  exit 0
+fi
+exit 1
 `
 
-const fakeRegistryCurl = `
-const fs = require('fs');
-const state = process.env.FAKE_REGISTRY;
-const registry = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : { versions: [], tags: {}, tarballs: [] };
-registry.tarballs ||= [];
-registry.tarballCalls ||= {};
-const url = process.argv[process.argv.length - 1];
-fs.appendFileSync(process.env.FAKE_NPM_LOG, 'curl GET ' + url + '\n');
-const match = url.match(/\/([^/]+)\.tgz$/);
-const version = match ? match[1] : '';
-const save = () => fs.writeFileSync(state, JSON.stringify(registry));
-if (registry.tarballs.includes(version)) {
-  process.exit(0);
-}
-registry.tarballCalls[version] = (registry.tarballCalls[version] || 0) + 1;
-const needed = registry.tarballAfterCalls && registry.tarballAfterCalls[version];
-if (typeof needed === 'number' && registry.tarballCalls[version] >= needed) {
-  registry.tarballs.push(version);
-  save();
-  process.exit(0);
-}
-save();
-process.exit(1);
+const fakeRegistryCurlScript = `#!/bin/sh
+state=$FAKE_REGISTRY
+for url in "$@"; do :; done
+printf 'curl GET %s\n' "$url" >> "$FAKE_NPM_LOG"
+version=${url##*/}
+version=${version%.tgz}
+if [ -f "$state/tarballs" ]; then
+  while IFS= read -r value; do
+    [ "$value" = "$version" ] && exit 0
+  done < "$state/tarballs"
+fi
+calls_file="$state/tarball_calls.$version"
+calls=0
+[ -f "$calls_file" ] && calls=$(cat "$calls_file")
+calls=$((calls + 1))
+printf '%s\n' "$calls" > "$calls_file"
+needed_file="$state/tarball_after_calls.$version"
+if [ -f "$needed_file" ]; then
+  needed=$(cat "$needed_file")
+  if [ "$calls" -ge "$needed" ]; then
+    printf '%s\n' "$version" >> "$state/tarballs"
+    exit 0
+  fi
+fi
+exit 1
 `
+
+func writeFakeRegistry(t *testing.T, f publishFixture, raw string) {
+	t.Helper()
+	var registry fakeNpmRegistry
+	if err := json.Unmarshal([]byte(raw), &registry); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.registry, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStateLines(t, filepath.Join(f.registry, "versions"), registry.Versions)
+	writeStateLines(t, filepath.Join(f.registry, "tarballs"), registry.Tarballs)
+	for tag, version := range registry.Tags {
+		writeFixtureFile(t, filepath.Join(f.registry, "tag."+tag), version+"\n", 0o644)
+	}
+	for version, calls := range registry.TarballAfterCalls {
+		writeFixtureFile(t, filepath.Join(f.registry, "tarball_after_calls."+version), strconv.Itoa(calls)+"\n", 0o644)
+	}
+	for version, calls := range registry.TarballCalls {
+		writeFixtureFile(t, filepath.Join(f.registry, "tarball_calls."+version), strconv.Itoa(calls)+"\n", 0o644)
+	}
+	if registry.HideVersionField {
+		writeFixtureFile(t, filepath.Join(f.registry, "hide_version_field"), "", 0o644)
+	}
+	if registry.StaleLatest != "" {
+		writeFixtureFile(t, filepath.Join(f.registry, "stale_latest"), registry.StaleLatest+"\n", 0o644)
+	}
+	if registry.LagLatestReads > 0 {
+		writeFixtureFile(t, filepath.Join(f.registry, "lag_latest_reads"), strconv.Itoa(registry.LagLatestReads)+"\n", 0o644)
+	}
+	if registry.AfterWrapper {
+		writeFixtureFile(t, filepath.Join(f.registry, "after_wrapper"), "", 0o644)
+	}
+}
+
+func writeStateLines(t *testing.T, path string, lines []string) {
+	t.Helper()
+	if len(lines) == 0 {
+		return
+	}
+	writeFixtureFile(t, path, strings.Join(lines, "\n")+"\n", 0o644)
+}
+
+func readStateLines(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func readFakeRegistry(f publishFixture) fakeNpmRegistry {
+	registry := fakeNpmRegistry{
+		Versions: readStateLines(filepath.Join(f.registry, "versions")),
+		Tarballs: readStateLines(filepath.Join(f.registry, "tarballs")),
+		Tags:     map[string]string{},
+	}
+	entries, err := os.ReadDir(f.registry)
+	if err != nil {
+		return registry
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "tag.") {
+			data, _ := os.ReadFile(filepath.Join(f.registry, entry.Name()))
+			registry.Tags[strings.TrimPrefix(entry.Name(), "tag.")] = strings.TrimSpace(string(data))
+		}
+	}
+	return registry
+}
 
 type publishFixture struct {
 	npmDir   string
@@ -112,6 +210,9 @@ func newPublishFixture(t *testing.T, name string, version string, platforms []st
 		registry: filepath.Join(root, "registry.json"),
 		npmLog:   filepath.Join(root, "npm-calls.log"),
 	}
+	if err := os.MkdirAll(f.registry, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	aliases := map[string]string{}
 	for _, platform := range platforms {
 		aliases[name+"-"+platform] = "npm:" + name + "@" + version + "-" + platform
@@ -124,10 +225,8 @@ func newPublishFixture(t *testing.T, name string, version string, platforms []st
 	}
 	writeFixtureFile(t, filepath.Join(f.npmDir, "wrapper", "package.json"), string(wrapper), 0o644)
 	shimDir := filepath.Join(root, "shims")
-	writeFixtureFile(t, filepath.Join(root, "fake-npm.js"), fakeRegistryNpm, 0o644)
-	writeFixtureFile(t, filepath.Join(root, "fake-curl.js"), fakeRegistryCurl, 0o644)
-	writeFixtureFile(t, filepath.Join(shimDir, "npm"), "#!/bin/sh\nexec node "+shellQuote(filepath.Join(root, "fake-npm.js"))+" \"$@\"\n", 0o755)
-	writeFixtureFile(t, filepath.Join(shimDir, "curl"), "#!/bin/sh\nexec node "+shellQuote(filepath.Join(root, "fake-curl.js"))+" \"$@\"\n", 0o755)
+	writeFixtureFile(t, filepath.Join(shimDir, "npm"), fakeRegistryNpmScript, 0o755)
+	writeFixtureFile(t, filepath.Join(shimDir, "curl"), fakeRegistryCurlScript, 0o755)
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_REGISTRY", f.registry)
 	t.Setenv("FAKE_NPM_LOG", f.npmLog)
@@ -166,17 +265,7 @@ func TestPublishPackagesOrderAndTags(t *testing.T) {
 		"publish --access public --ignore-scripts --tag platform",
 		"publish --access public --ignore-scripts",
 	})
-	raw, err := os.ReadFile(f.registry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var registry struct {
-		Versions []string          `json:"versions"`
-		Tags     map[string]string `json:"tags"`
-	}
-	if err := json.Unmarshal(raw, &registry); err != nil {
-		t.Fatal(err)
-	}
+	registry := readFakeRegistry(f)
 	if registry.Tags["latest"] != "0.0.16" || len(registry.Versions) != 3 {
 		t.Fatalf("registry = %+v, want three versions and latest 0.0.16", registry)
 	}
@@ -187,7 +276,7 @@ func TestPublishPackagesOrderAndTags(t *testing.T) {
 
 func TestPublishPackagesRerunSkipsWhatWentOut(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.16", []string{"linux-x64", "darwin-arm64"})
-	writeFixtureFile(t, f.registry, `{"versions":["0.0.16-linux-x64"],"tarballs":["0.0.16-linux-x64"],"tags":{"platform":"0.0.16-linux-x64","latest":"0.0.15"}}`, 0o644)
+	writeFakeRegistry(t, f, `{"versions":["0.0.16-linux-x64"],"tarballs":["0.0.16-linux-x64"],"tags":{"platform":"0.0.16-linux-x64","latest":"0.0.15"}}`)
 	output, err := f.run(t)
 	if err != nil {
 		t.Fatalf("publish-packages.sh failed: %v\n%s", err, output)
@@ -228,8 +317,8 @@ func installSleepRecorder(t *testing.T) string {
 
 func TestPublishPackagesWaitsForPlatformTarballsBeforeWrapper(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
-	writeFixtureFile(t, f.registry,
-		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":2}}`, 0o644)
+	writeFakeRegistry(t, f,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":2}}`)
 
 	output, err := f.run(t)
 	if err != nil {
@@ -261,8 +350,8 @@ func TestPublishPackagesWaitsForPlatformTarballsBeforeWrapper(t *testing.T) {
 func TestPublishPackagesFailsWhenAPlatformTarballNeverDownloads(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
 	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
-	writeFixtureFile(t, f.registry,
-		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":99}}`, 0o644)
+	writeFakeRegistry(t, f,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24-linux-x64":99}}`)
 
 	output, err := f.run(t)
 	if err == nil {
@@ -281,8 +370,8 @@ func TestPublishPackagesFailsWhenAPlatformTarballNeverDownloads(t *testing.T) {
 func TestPublishPackagesFailsWhenPublishedVersionMetadataNeverAppears(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
 	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
-	writeFixtureFile(t, f.registry,
-		`{"versions":[],"tags":{"latest":"0.0.23"},"hideVersionField":true}`, 0o644)
+	writeFakeRegistry(t, f,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"hideVersionField":true}`)
 
 	output, err := f.run(t)
 	if err == nil {
@@ -296,8 +385,8 @@ func TestPublishPackagesFailsWhenPublishedVersionMetadataNeverAppears(t *testing
 func TestPublishPackagesWaitsForWrapperTarballBeforeSuccess(t *testing.T) {
 	f := newPublishFixture(t, "@quebragalho/cli", "0.0.24", []string{"linux-x64"})
 	t.Setenv("QG_NPM_PUBLISH_RETRY_ATTEMPTS", "2")
-	writeFixtureFile(t, f.registry,
-		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24":99}}`, 0o644)
+	writeFakeRegistry(t, f,
+		`{"versions":[],"tags":{"latest":"0.0.23"},"tarballAfterCalls":{"0.0.24":99}}`)
 
 	output, err := f.run(t)
 	if err == nil {
@@ -313,8 +402,8 @@ func TestPublishPackagesWaitsUpToThirtyMinutesForLatestPropagation(t *testing.T)
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
 		t.Setenv("QG_NPM_PUBLISH_RETRY_DELAY", "")
-		writeFixtureFile(t, f.registry,
-			`{"versions":[],"tags":{"latest":"0.0.20"},"staleLatest":"0.0.20","lagLatestReads":18}`, 0o644)
+		writeFakeRegistry(t, f,
+			`{"versions":[],"tags":{"latest":"0.0.20"},"staleLatest":"0.0.20","lagLatestReads":18}`)
 
 		output, err := f.run(t)
 		if err != nil {
@@ -338,8 +427,8 @@ func TestPublishPackagesWaitsUpToThirtyMinutesForLatestPropagation(t *testing.T)
 		f := newPublishFixture(t, "@quebragalho/cli", "0.0.21", []string{"linux-x64"})
 		sleepLog := installSleepRecorder(t)
 		t.Setenv("QG_NPM_PUBLISH_RETRY_DELAY", "")
-		writeFixtureFile(t, f.registry,
-			`{"versions":[],"tags":{"latest":"0.0.20"},"staleLatest":"0.0.20","lagLatestReads":999}`, 0o644)
+		writeFakeRegistry(t, f,
+			`{"versions":[],"tags":{"latest":"0.0.20"},"staleLatest":"0.0.20","lagLatestReads":999}`)
 
 		output, err := f.run(t)
 		if err == nil {

@@ -24,8 +24,9 @@ import (
 )
 
 type mockProvider struct {
-	turns    [][]qgruntime.StreamEvent
-	requests []qgruntime.CompletionRequest
+	turns     [][]qgruntime.StreamEvent
+	requests  []qgruntime.CompletionRequest
+	onRequest func(int)
 }
 
 func TestPrePermissionRejectScrubsFileDiffs(t *testing.T) {
@@ -116,6 +117,9 @@ func TestTypedExecutionOutcomeOverridesLegacySandboxHeuristics(t *testing.T) {
 
 func (provider *mockProvider) StreamCompletion(ctx context.Context, request qgruntime.CompletionRequest) (<-chan qgruntime.StreamEvent, error) {
 	provider.requests = append(provider.requests, request)
+	if provider.onRequest != nil {
+		provider.onRequest(len(provider.requests))
+	}
 
 	events := []qgruntime.StreamEvent{{Type: qgruntime.StreamEventDone}}
 	if len(provider.turns) >= len(provider.requests) {

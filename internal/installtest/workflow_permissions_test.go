@@ -2,7 +2,10 @@ package installtest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -186,8 +189,13 @@ func workflowPermissionsContentsRead(perm any) bool {
 func TestCIRunsTheGoTestsOnWindows(t *testing.T) {
 	var doc struct {
 		Jobs map[string]struct {
-			RunsOn string `yaml:"runs-on"`
-			Steps  []struct {
+			RunsOn   string `yaml:"runs-on"`
+			Strategy struct {
+				Matrix struct {
+					Slice []string `yaml:"slice"`
+				} `yaml:"matrix"`
+			} `yaml:"strategy"`
+			Steps []struct {
 				Run string `yaml:"run"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
@@ -195,16 +203,88 @@ func TestCIRunsTheGoTestsOnWindows(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(readRepoText(t, ".github/workflows/ci.yml")), &doc); err != nil {
 		t.Fatalf("ci.yml: yaml: %v", err)
 	}
-	for name, job := range doc.Jobs {
-		if !strings.HasPrefix(job.RunsOn, "windows-") {
-			continue
+	job, ok := doc.Jobs["test-windows"]
+	if !ok || !strings.HasPrefix(job.RunsOn, "windows-") {
+		t.Fatal("ci.yml has no Windows test job, so the *_windows_test.go files run nowhere")
+	}
+	wantSlices := []string{"tui", "agent-core", "cli-commands", "rest-a", "rest-b"}
+	if !reflect.DeepEqual(job.Strategy.Matrix.Slice, wantSlices) {
+		t.Fatalf("Windows test slices = %v, want %v", job.Strategy.Matrix.Slice, wantSlices)
+	}
+	script := ""
+	for _, step := range job.Steps {
+		if strings.Contains(step.Run, "go test") && strings.Contains(step.Run, "go list ./...") {
+			script = step.Run
 		}
-		for _, step := range job.Steps {
-			if strings.Contains(step.Run, "go test") && strings.Contains(step.Run, "./...") {
-				return
+	}
+	if script == "" {
+		t.Fatal("the Windows test job never derives and tests Go packages")
+	}
+	if !strings.Contains(script, "go test -count=1 -timeout 25m $packages") {
+		t.Fatal("the Windows test job does not test the derived package slice")
+	}
+	special := map[string]string{
+		"tui":          `/internal/tui$`,
+		"agent-core":   `/internal/(agent|tools|sandbox|execution|imageinput|sessions|worktrees)$`,
+		"cli-commands": `/(internal/cli|cmd/.+)$`,
+	}
+	exclude := `/internal/(tui|agent|tools|sandbox|execution|imageinput|sessions|worktrees|cli)$|/cmd/.+$`
+	for _, pattern := range special {
+		if !strings.Contains(script, "include='"+pattern+"'") {
+			t.Fatalf("Windows test script missing include pattern %s", pattern)
+		}
+	}
+	if !strings.Contains(script, "exclude='"+exclude+"'") {
+		t.Fatal("Windows test script missing the rest-slice exclusion pattern")
+	}
+	cmd := exec.Command("go", "list", "./...")
+	cmd.Dir = repoRoot(t)
+	cmd.Env = append(os.Environ(), "GOOS=windows")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list ./... for windows: %v", err)
+	}
+	excludeRe := regexp.MustCompile(exclude)
+	specialRe := map[string]*regexp.Regexp{}
+	for slice, pattern := range special {
+		specialRe[slice] = regexp.MustCompile(pattern)
+	}
+	counts := map[string]int{}
+	var missing, duplicated []string
+	var rest []string
+	for _, pkg := range strings.Fields(string(out)) {
+		matches := 0
+		for slice, re := range specialRe {
+			if re.MatchString(pkg) {
+				counts[slice]++
+				matches++
 			}
 		}
-		t.Fatalf("ci.yml job %q runs on Windows but never runs go test ./...", name)
+		excluded := excludeRe.MatchString(pkg)
+		switch {
+		case matches == 0 && excluded:
+			missing = append(missing, pkg)
+		case matches > 0 && !excluded:
+			duplicated = append(duplicated, pkg)
+		case matches > 1:
+			duplicated = append(duplicated, pkg)
+		case !excluded:
+			rest = append(rest, pkg)
+		}
 	}
-	t.Fatal("ci.yml has no job that runs the Go tests on Windows, so the *_windows_test.go files run nowhere")
+	for i := range rest {
+		if (i+1)%2 == 0 {
+			counts["rest-a"]++
+		} else {
+			counts["rest-b"]++
+		}
+	}
+	if len(missing) > 0 || len(duplicated) > 0 {
+		t.Fatalf("Windows slices do not partition go list ./... exactly once; missing=%v duplicated=%v", missing, duplicated)
+	}
+	for _, slice := range wantSlices {
+		if counts[slice] == 0 {
+			t.Fatalf("Windows slice %s is empty", slice)
+		}
+	}
 }
