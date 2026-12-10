@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,28 +13,18 @@ import (
 
 const fileLockTimeout = 5 * time.Second
 
-func acquireFileLock(lockPath string, now func() time.Time) (func(), error) {
-	if now == nil {
-		now = time.Now
-	}
+func acquireFileLock(lockPath string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, err
 	}
-	deadline := now().Add(fileLockTimeout)
-	for {
-		lock, err := lockutil.TryAcquireFileLock(lockPath)
-		if err == nil {
-			return func() {
-				_ = os.Remove(lockPath)
-				_ = lock.Release()
-			}, nil
-		}
-		if !errors.Is(err, lockutil.ErrLockHeld) {
-			return nil, fmt.Errorf("oauth: acquire token lock: %w", err)
-		}
-		if now().After(deadline) {
-			return nil, fmt.Errorf("oauth: timed out acquiring token lock %s", filepath.Base(lockPath))
-		}
-		time.Sleep(10 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), fileLockTimeout)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, 10*time.Millisecond, lockPath)
+	if err == nil {
+		return func() { _ = lock.Release() }, nil
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("oauth: timed out acquiring token lock %s", filepath.Base(lockPath))
+	}
+	return nil, fmt.Errorf("oauth: acquire token lock: %w", err)
 }

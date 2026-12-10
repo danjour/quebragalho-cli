@@ -1,13 +1,13 @@
 package sandbox
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
@@ -86,20 +86,16 @@ func lockWindowsUnelevatedSetupMarkerFile(path string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(grantLockTimeout)
-	for {
-		lock, err := lockutil.TryAcquireFileLock(lockPath, lockutil.WithLegacyLockCompatibility())
-		if err == nil {
-			return func() { _ = lock.Release() }, nil
-		}
-		if !errors.Is(err, lockutil.ErrLockHeld) {
-			return nil, err
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("timed out waiting for windows unelevated setup marker lock at %s", lockPath)
-		}
-		time.Sleep(grantLockRetry)
+	ctx, cancel := context.WithTimeout(context.Background(), grantLockTimeout)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, grantLockRetry, lockPath, lockutil.WithLegacyLockCompatibility())
+	if err == nil {
+		return func() { _ = lock.Release() }, nil
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("timed out waiting for windows unelevated setup marker lock at %s", lockPath)
+	}
+	return nil, err
 }
 
 func recordWindowsUnelevatedAppliedPlan(sandboxHome string, applied WindowsUnelevatedAppliedPlan) error {

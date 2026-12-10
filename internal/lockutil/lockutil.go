@@ -1,6 +1,7 @@
 package lockutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var (
@@ -55,6 +57,25 @@ type FileLock struct {
 
 func TryAcquireFileLock(path string, options ...FileLockOption) (*FileLock, error) {
 	return TryAcquireFileLockAt(filepath.Dir(path), path, options...)
+}
+
+func AcquireFileLockWithRetry(ctx context.Context, interval time.Duration, path string, options ...FileLockOption) (*FileLock, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for {
+		lock, err := TryAcquireFileLock(path, options...)
+		if err == nil || !errors.Is(err, ErrLockHeld) {
+			return lock, err
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			_ = timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func AcquireFileLock(path string, options ...FileLockOption) (*FileLock, error) {

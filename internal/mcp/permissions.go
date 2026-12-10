@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -463,20 +464,16 @@ func (store *PermissionStore) lockStateFile() (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(store.filePath), 0o700); err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(permissionLockTimeout)
-	for {
-		lock, err := lockutil.TryAcquireFileLock(lockPath, lockutil.WithLegacyLockCompatibility())
-		if err == nil {
-			return func() { _ = lock.Release() }, nil
-		}
-		if !errors.Is(err, lockutil.ErrLockHeld) {
-			return nil, err
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("timed out waiting for MCP permissions lock at %s", lockPath)
-		}
-		time.Sleep(permissionLockRetry)
+	ctx, cancel := context.WithTimeout(context.Background(), permissionLockTimeout)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, permissionLockRetry, lockPath, lockutil.WithLegacyLockCompatibility())
+	if err == nil {
+		return func() { _ = lock.Release() }, nil
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("timed out waiting for MCP permissions lock at %s", lockPath)
+	}
+	return nil, err
 }
 
 func emptyState() permissionFile {

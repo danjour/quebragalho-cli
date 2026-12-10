@@ -230,20 +230,14 @@ func publishInstalledDir(stageDir, installDir string) error {
 }
 
 func acquireToolInstallLock(ctx context.Context, lockPath, toolName string) (func() error, error) {
-	for {
-		lock, err := lockutil.TryAcquireFileLock(lockPath, lockutil.WithLegacyLockCompatibility())
-		if err == nil {
-			return lock.Release, nil
-		}
-		if !errors.Is(err, lockutil.ErrLockHeld) {
-			return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("aguardar trava de instalação do %s: %w", toolName, ctx.Err())
-		case <-time.After(toolInstallLockPoll):
-		}
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, toolInstallLockPoll, lockPath, lockutil.WithLegacyLockCompatibility())
+	if err == nil {
+		return lock.Release, nil
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("aguardar trava de instalação do %s: %w", toolName, err)
+	}
+	return nil, fmt.Errorf("travar instalação do %s: %w", toolName, err)
 }
 
 func fetchAndVerifyReleaseAsset(ctx context.Context, baseClient *http.Client, downloadURL, assetName, expectedSHA256, toolName string, maxBytes int64) ([]byte, error) {

@@ -444,7 +444,7 @@ func TestStoreKeyringReaderDoesNotBlockOrMissDuringSlowWriter(t *testing.T) {
 	mustSave(t, writer, "second", bigToken("b"))
 
 	lockPath := writer.blob.(keyringBlob).lockPath
-	unlock, err := acquireFileLock(lockPath, time.Now)
+	unlock, err := acquireFileLock(lockPath)
 	if err != nil {
 		t.Fatalf("acquireFileLock: %v", err)
 	}

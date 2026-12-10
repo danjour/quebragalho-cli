@@ -1,6 +1,7 @@
 package lockutil
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -100,6 +101,61 @@ func TestSharedFileLocksOverlapAndExcludeExclusiveLocks(t *testing.T) {
 	}
 	if err := exclusive.Release(); err != nil {
 		t.Fatalf("release exclusive lock: %v", err)
+	}
+}
+
+func TestAcquireFileLockWithRetryAcquiresAfterRelease(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	first, err := TryAcquireFileLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		lock *FileLock
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		lock, err := AcquireFileLockWithRetry(ctx, 5*time.Millisecond, path)
+		done <- result{lock: lock, err: err}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("retrying acquire: %v", got.err)
+		}
+		if err := got.lock.Release(); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("retrying acquire did not finish")
+	}
+}
+
+func TestAcquireFileLockWithRetryReturnsContextDeadline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	first, err := TryAcquireFileLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Release() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if lock, err := AcquireFileLockWithRetry(ctx, 5*time.Millisecond, path); !errors.Is(err, context.DeadlineExceeded) {
+		if lock != nil {
+			_ = lock.Release()
+		}
+		t.Fatalf("retrying acquire error = %v, want context deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("retrying acquire returned after %s, long past the context deadline", elapsed)
 	}
 }
 
