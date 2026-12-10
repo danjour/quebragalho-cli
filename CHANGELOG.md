@@ -30,6 +30,7 @@ o CLI. A versão mais nova está no topo.
 - No Linux, quando o bloqueio de sockets Unix é pedido e o filtro seccomp não pode ser aplicado, o qg agora recusa a execução com erro claro em vez de rodar o comando sem essa proteção.
 - Erros de configuração, eventos `stream-json` e a auditoria de hooks passaram a usar a mesma proteção contra segredos; saídas de hooks não gravam mais chaves e tokens em texto puro, e a leitura de código não apaga mais referências comuns a variáveis de ambiente.
 - No Linux, o `/tmp` separado do isolamento voltou a mostrar pastas liberadas para leitura dentro de `/tmp`, em vez de escondê-las.
+- No Linux, o bloqueio de sockets Unix e a proteção de rede isolada agora sempre valem para o comando executado (antes, podiam não ser aplicados em raros casos).
 
 ## 0.0.26 — 2026-12-08
 

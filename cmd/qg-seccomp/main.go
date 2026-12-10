@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
 func main() {
+	runtime.LockOSThread()
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: qg-seccomp <command> [args...]")
 		os.Exit(2)
