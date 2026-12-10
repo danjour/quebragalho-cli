@@ -35,6 +35,128 @@ func unsafeMode(options RunOptions) bool {
 	return options.PermissionMode == string(sandbox.PermissionUnsafe)
 }
 
+type rootedResolvedPath struct {
+	absolutePath     string
+	relativePath     string
+	rootPath         string
+	rootRelativePath string
+}
+
+func containedPathRelative(root string, target string) (string, bool) {
+	relative, err := filepath.Rel(root, target)
+	if err != nil {
+		return "", false
+	}
+	if relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+		return "", false
+	}
+	return relative, true
+}
+
+func rootedResolutionFor(root string, absolutePath string, relativePath string) (rootedResolvedPath, error) {
+	resolved := rootedResolvedPath{absolutePath: absolutePath, relativePath: relativePath}
+	canonicalRoot, err := filepath.Abs(root)
+	if err != nil {
+		return resolved, err
+	}
+	canonicalRoot, err = filepath.EvalSymlinks(canonicalRoot)
+	if err != nil {
+		return resolved, err
+	}
+	rootRelative, ok := containedPathRelative(canonicalRoot, absolutePath)
+	if ok {
+		resolved.rootPath = canonicalRoot
+		resolved.rootRelativePath = rootRelative
+	}
+	return resolved, nil
+}
+
+func resolveScopedRootedPathWithResolver(workspaceRoot string, scope PathScope, requestedPath string, unsafe bool, useReadRoots bool, resolver func(string, string, bool) (string, string, error)) (rootedResolvedPath, error) {
+	if requestedPath == "" || !filepath.IsAbs(requestedPath) || scope == nil {
+		absolutePath, relativePath, err := resolver(workspaceRoot, requestedPath, unsafe)
+		if err != nil {
+			return rootedResolvedPath{}, err
+		}
+		return rootedResolutionFor(workspaceRoot, absolutePath, relativePath)
+	}
+	var roots []string
+	var err error
+	if useReadRoots {
+		roots, err = scopedReadRoots(workspaceRoot, scope)
+	} else {
+		roots, err = scopedRoots(workspaceRoot, scope)
+	}
+	if err != nil {
+		return rootedResolvedPath{}, err
+	}
+	var firstErr error
+	var firstUnrooted rootedResolvedPath
+	hasUnrooted := false
+	for index, root := range roots {
+		candidate := sandbox.NormalizePrefixForRoot(requestedPath, root)
+		absolutePath, relativePath, err := resolver(root, candidate, unsafe)
+		if err == nil {
+			if index > 0 {
+				relativePath = absolutePath
+			}
+			resolved, rootedErr := rootedResolutionFor(root, absolutePath, relativePath)
+			if rootedErr != nil {
+				if firstErr == nil {
+					firstErr = rootedErr
+				}
+				continue
+			}
+			if resolved.rootPath != "" {
+				return resolved, nil
+			}
+			if !unsafe {
+				if firstErr == nil {
+					firstErr = outsideWorkspaceError(requestedPath)
+				}
+				continue
+			}
+			if !hasUnrooted {
+				firstUnrooted = resolved
+				hasUnrooted = true
+			}
+			continue
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if hasUnrooted {
+		return firstUnrooted, nil
+	}
+	return rootedResolvedPath{}, firstErr
+}
+
+func resolveScopedReadRootedPath(workspaceRoot string, scope PathScope, requestedPath string, unsafe bool) (rootedResolvedPath, error) {
+	if spillPath, ok := resolveSpillReadPath(requestedPath); ok {
+		resolved := rootedResolvedPath{absolutePath: spillPath, relativePath: spillPath}
+		root, err := filepath.EvalSymlinks(spillRootPath())
+		if err != nil {
+			return rootedResolvedPath{}, err
+		}
+		rootRelative, contained := containedPathRelative(root, spillPath)
+		if !contained {
+			return rootedResolvedPath{}, fmt.Errorf("%s must stay inside the spill directory", requestedPath)
+		}
+		resolved.rootPath = root
+		resolved.rootRelativePath = rootRelative
+		return resolved, nil
+	}
+	return resolveScopedRootedPathWithResolver(workspaceRoot, scope, requestedPath, unsafe, true, resolveWorkspacePath)
+}
+
+func resolveScopedRootedPath(workspaceRoot string, scope PathScope, requestedPath string, unsafe bool) (rootedResolvedPath, error) {
+	return resolveScopedRootedPathWithResolver(workspaceRoot, scope, requestedPath, unsafe, false, resolveWorkspacePath)
+}
+
+func resolveScopedTargetRootedPath(workspaceRoot string, scope PathScope, requestedPath string, unsafe bool) (rootedResolvedPath, error) {
+	return resolveScopedRootedPathWithResolver(workspaceRoot, scope, requestedPath, unsafe, false, resolveWorkspaceTargetPath)
+}
+
 func resolveWorkspacePath(workspaceRoot string, requestedPath string, unsafe bool) (string, string, error) {
 	if requestedPath == "" {
 		requestedPath = "."
@@ -196,7 +318,7 @@ func recheckWorkspaceWriteTarget(workspaceRoot string, requestedPath string, uns
 			}
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			symlinkRelative, err := filepath.Rel(root, current)
 			if err != nil {
 				symlinkRelative = current
@@ -300,31 +422,6 @@ func resolveScopedPath(workspaceRoot string, scope PathScope, requestedPath stri
 	for index, root := range roots {
 		candidate := sandbox.NormalizePrefixForRoot(requestedPath, root)
 		absolute, relative, err := resolveWorkspacePath(root, candidate, unsafe)
-		if err == nil {
-			if index > 0 {
-				return absolute, absolute, nil
-			}
-			return absolute, relative, nil
-		}
-		if firstErr == nil {
-			firstErr = err
-		}
-	}
-	return "", "", firstErr
-}
-
-func resolveScopedTargetPath(workspaceRoot string, scope PathScope, requestedPath string, unsafe bool) (string, string, error) {
-	if requestedPath == "" || !filepath.IsAbs(requestedPath) || scope == nil {
-		return resolveWorkspaceTargetPath(workspaceRoot, requestedPath, unsafe)
-	}
-	roots, err := scopedRoots(workspaceRoot, scope)
-	if err != nil {
-		return "", "", err
-	}
-	var firstErr error
-	for index, root := range roots {
-		candidate := sandbox.NormalizePrefixForRoot(requestedPath, root)
-		absolute, relative, err := resolveWorkspaceTargetPath(root, candidate, unsafe)
 		if err == nil {
 			if index > 0 {
 				return absolute, absolute, nil

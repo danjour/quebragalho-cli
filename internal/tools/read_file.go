@@ -128,18 +128,28 @@ func (tool readFileTool) run(args map[string]any, options RunOptions, directBudg
 		}
 	}
 
-	absolutePath, relativePath, err := resolveScopedReadPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
+	resolvedPath, err := resolveScopedReadRootedPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
 	if err != nil {
 		return errorResult("Error reading file " + requestedPath + ": " + err.Error())
 	}
+	root, err := openResolvedFileRoot(resolvedPath)
+	if err != nil {
+		return errorResult("Error reading file " + resolvedPath.relativePath + ": " + err.Error())
+	}
+	if root != nil {
+		defer root.Close()
+	}
+	target := fileTargetForResolved(resolvedPath, root)
+	absolutePath := resolvedPath.absolutePath
+	relativePath := resolvedPath.relativePath
 
-	stats, err := scanReadFileStatsWithRange(absolutePath, startLine, readRangeEndOrdinal(startLine, endLine, maxLines))
+	stats, err := scanReadFileStatsWithRange(target, startLine, readRangeEndOrdinal(startLine, endLine, maxLines))
 	if err != nil {
 		return errorResult("Error reading file " + relativePath + ": " + err.Error())
 	}
 	options.FileTracker.RecordHash(absolutePath, stats.hash, stats.info)
 	if byteMode {
-		result, seenStart, seenEnd := renderReadFileBytes(absolutePath, relativePath, stats.bytes, byteOffset, byteLimit)
+		result, seenStart, seenEnd := renderReadFileBytes(target, relativePath, stats.bytes, byteOffset, byteLimit)
 		if result.Status == StatusOK && !result.Truncated && seenEnd > seenStart {
 			if options.deferFileObservation {
 				result.pendingFileObservation = &pendingFileObservation{
@@ -159,7 +169,7 @@ func (tool readFileTool) run(args map[string]any, options RunOptions, directBudg
 	if directBudget {
 		maxBytes = readOutputBudgetBytes
 	}
-	result := renderReadFileRange(absolutePath, relativePath, stats, startLine, endLine, maxLines, maxBytes)
+	result := renderReadFileRange(target, relativePath, stats, startLine, endLine, maxLines, maxBytes)
 	if result.Status == StatusOK && result.Meta["truncation_reason"] != "byte_budget" {
 		seenStart, seenEnd := renderedReadRange(stats.lines, startLine, endLine, maxLines)
 		if options.deferFileObservation {
@@ -195,7 +205,7 @@ func renderedReadRange(total, start, end, maxLines int) (int, int) {
 	return start, end
 }
 
-func renderReadFileRange(absolutePath string, relativePath string, stats readFileStats, startLine int, endLine int, maxLines int, maxBytes int) Result {
+func renderReadFileRange(target fileTarget, relativePath string, stats readFileStats, startLine int, endLine int, maxLines int, maxBytes int) Result {
 	total := stats.lines
 	if startLine > total {
 		return okResult(fmt.Sprintf("File: %s\n(offset %d is past the end of the file, which has %d lines)", relativePath, startLine, total))
@@ -235,7 +245,7 @@ func renderReadFileRange(absolutePath string, relativePath string, stats readFil
 		budgetedOutput.WriteString("\n")
 	}
 	budgetedOutput.WriteString("\n")
-	if err := appendReadFileRange(budgetedOutput, absolutePath, startLine, stats.rangeStart, stats.rangeEnd); err != nil {
+	if err := appendReadFileRange(budgetedOutput, target, startLine, stats.rangeStart, stats.rangeEnd); err != nil {
 		return errorResult("Error reading file " + relativePath + ": " + err.Error())
 	}
 	if truncated {
@@ -274,12 +284,12 @@ type readFileStats struct {
 	rangeEnd   int64
 }
 
-func scanReadFileStats(path string) (readFileStats, error) {
-	return scanReadFileStatsWithRange(path, 1, 0)
+func scanReadFileStats(target fileTarget) (readFileStats, error) {
+	return scanReadFileStatsWithRange(target, 1, 0)
 }
 
-func scanReadFileStatsWithRange(path string, startLine int, endOrdinal int64) (readFileStats, error) {
-	file, err := os.Open(path)
+func scanReadFileStatsWithRange(target fileTarget, startLine int, endOrdinal int64) (readFileStats, error) {
+	file, err := target.openRead()
 	if err != nil {
 		return readFileStats{}, err
 	}
@@ -379,11 +389,11 @@ func readRangeEndOrdinal(startLine int, endLine int, maxLines int) int64 {
 	return endOrdinal
 }
 
-func renderReadFileBytes(path, relativePath string, total, requestedStart, limit int) (Result, int, int) {
+func renderReadFileBytes(target fileTarget, relativePath string, total, requestedStart, limit int) (Result, int, int) {
 	if requestedStart >= total {
 		return okResult(fmt.Sprintf("File: %s\n(byte_offset %d is past the end of the file, which has %d bytes)", relativePath, requestedStart, total)), 0, 0
 	}
-	file, err := os.Open(path)
+	file, err := target.openRead()
 	if err != nil {
 		return errorResult("Error reading file " + relativePath + ": " + err.Error()), 0, 0
 	}
@@ -420,8 +430,8 @@ func renderReadFileBytes(path, relativePath string, total, requestedStart, limit
 	return Result{Status: StatusOK, Output: output, Meta: map[string]string{"next_byte_offset": strconv.Itoa(end)}}, start, end
 }
 
-func appendReadFileRange(output *outputBudgetBuilder, path string, startLine int, rangeStart int64, rangeEnd int64) error {
-	file, err := os.Open(path)
+func appendReadFileRange(output *outputBudgetBuilder, target fileTarget, startLine int, rangeStart int64, rangeEnd int64) error {
+	file, err := target.openRead()
 	if err != nil {
 		return err
 	}

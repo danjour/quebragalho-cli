@@ -121,7 +121,14 @@ func maybeFormatWrittenFile(ctx context.Context, absolutePath string, writtenCon
 	if info, err := os.Stat(absolutePath); err == nil {
 		restoreMode = info.Mode().Perm()
 	}
-	return maybeFormatWrittenFileScoped(ctx, filepath.Dir(absolutePath), nil, absolutePath, writtenContent, restoreMode)
+	rootPath := filepath.Dir(absolutePath)
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		return formatOnWriteResult{Content: writtenContent}
+	}
+	defer root.Close()
+	target := fileTarget{absolutePath: absolutePath, rootPath: rootPath, root: root, rootRelativePath: filepath.Base(absolutePath)}
+	return maybeFormatWrittenFileTarget(ctx, target, writtenContent, restoreMode)
 }
 
 func detectShellCommandIssue(command string, goos string) *shellIssue {
