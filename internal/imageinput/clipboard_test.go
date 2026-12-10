@@ -1,6 +1,7 @@
 package imageinput
 
 import (
+	"os"
 	"reflect"
 	"testing"
 )
@@ -22,6 +23,9 @@ func TestImageMIMETypesEmpty(t *testing.T) {
 }
 
 func TestReadClipboardImage(t *testing.T) {
+	if os.Getenv("QG_CLIPBOARD_INTEGRATION") != "1" {
+		t.Skip("defina QG_CLIPBOARD_INTEGRATION=1 para rodar o teste real da área de transferência")
+	}
 	data, mediaType, err := ReadClipboardImage()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
