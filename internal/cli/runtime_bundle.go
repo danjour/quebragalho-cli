@@ -55,7 +55,7 @@ func newRuntimeScope(workspaceRoot string, additionalRoots []string, addDirs []s
 }
 
 func (b *runtimeBundle) prepareWorkspace(options *execOptions) error {
-	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, b.deps)
+	workspaceRoot, err := resolveWorkspaceRootWithView(options.cwd, b.deps.workspaceView())
 	if err != nil {
 		return err
 	}
@@ -64,11 +64,12 @@ func (b *runtimeBundle) prepareWorkspace(options *execOptions) error {
 	if !options.worktree {
 		return nil
 	}
-	prepared, err := b.deps.prepareWorktree(context.Background(), worktrees.Options{
+	worktree := b.deps.worktreeView()
+	prepared, err := worktree.prepareWorktree(context.Background(), worktrees.Options{
 		Cwd:      workspaceRoot,
 		Name:     options.worktreeName,
 		BaseDir:  options.worktreeDir,
-		Now:      b.deps.now,
+		Now:      worktree.now,
 		LeasePID: os.Getpid(),
 	})
 	if err != nil {
@@ -92,7 +93,7 @@ func (b *runtimeBundle) buildRegistry(options *execOptions) error {
 		return nil
 	}
 	maxTeamSize := 0
-	if swarmCfg, cfgErr := b.deps.resolveConfig(b.workspaceRoot, config.Overrides{}); cfgErr == nil {
+	if swarmCfg, cfgErr := b.deps.configView().resolveConfig(b.workspaceRoot, config.Overrides{}); cfgErr == nil {
 		maxTeamSize = swarmCfg.Swarm.MaxTeamSize
 	}
 	rt, err := registerSpecialistTools(b.registry, b.workspaceRoot, maxTeamSize)
@@ -116,7 +117,7 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 	}
 	b.permissionMode = mode
 	if options.useSpec {
-		specmode.RegisterDraftTools(b.registry, b.workspaceRoot, b.deps.now)
+		specmode.RegisterDraftTools(b.registry, b.workspaceRoot, b.deps.worktreeView().now)
 	}
 	mr, _ := modelregistry.DefaultRegistry()
 	b.modelRegistry = mr
@@ -124,8 +125,8 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 }
 
 func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
-	b.sessionStore = execSessionStore(b.deps)
-	resolved, err := b.deps.resolveConfig(b.workspaceRoot, overrides)
+	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
+	resolved, err := b.deps.configView().resolveConfig(b.workspaceRoot, overrides)
 	if err != nil {
 		return err
 	}
@@ -146,7 +147,7 @@ func (b *runtimeBundle) buildSandbox(options *execOptions) error {
 	for _, tool := range tools.CoreToolsScoped(b.workspaceRoot, scope) {
 		b.registry.Register(tool)
 	}
-	engine, err := buildExecSandboxEngine(b.workspaceRoot, b.resolved, b.deps, scope)
+	engine, err := buildExecSandboxEngineWithView(b.workspaceRoot, b.resolved, b.deps.sandboxView(), scope)
 	if err != nil {
 		return err
 	}
@@ -171,14 +172,14 @@ func (b *runtimeBundle) applyPlanMode(options *execOptions) {
 }
 
 func (b *runtimeBundle) checkRunServerNames(options *execOptions) error {
-	return checkExecMCPServerNamesForWorkspace(b.workspaceRoot, b.trustRoot, b.deps, options.mcpServers)
+	return checkExecMCPServerNamesForWorkspaceWithView(b.workspaceRoot, b.trustRoot, b.deps.mcpView(), options.mcpServers)
 }
 
 func (b *runtimeBundle) registerConfiguredMCP(options *execOptions) error {
 	if b.permissionMode == agent.PermissionModePlan {
 		return nil
 	}
-	runtime, skip, err := registerMCPToolsForWorkspace(context.Background(), b.workspaceRoot, b.registry, b.deps, execMCPAutonomy(*options), b.trustRoot, b.runner)
+	runtime, skip, err := registerMCPToolsForWorkspaceWithView(context.Background(), b.workspaceRoot, b.registry, b.deps.mcpView(), execMCPAutonomy(*options), b.trustRoot, b.runner)
 	if err != nil {
 		return err
 	}
@@ -188,7 +189,7 @@ func (b *runtimeBundle) registerConfiguredMCP(options *execOptions) error {
 }
 
 func (b *runtimeBundle) activateExtensions(options *execOptions) {
-	b.plugins = activatePlugins(b.workspaceRoot, b.registry, b.deps, b.stderr, options.outputFormat, b.trustRoot, b.runner)
+	b.plugins = activatePluginsWithView(b.workspaceRoot, b.registry, b.deps.pluginView(), b.stderr, options.outputFormat, b.trustRoot, b.runner)
 	registerLocalControlTools(b.registry, b.workspaceRoot, b.resolved.LocalControl)
 }
 
@@ -205,7 +206,7 @@ func (b *runtimeBundle) connectRunServers(options *execOptions, stdout io.Writer
 	}
 	var notConnected map[string]config.MCPServerConfig
 	var err error
-	b.runMCP, notConnected, err = registerExecMCPServers(context.Background(), b.registry, b.deps, stderr, b.permissionMode, execMCPAutonomy(*options), b.workspaceRoot, b.runner, options.mcpServers, options.enabledTools)
+	b.runMCP, notConnected, err = registerExecMCPServersWithView(context.Background(), b.registry, b.deps.mcpView(), stderr, b.permissionMode, execMCPAutonomy(*options), b.workspaceRoot, b.runner, options.mcpServers, options.enabledTools)
 	if err != nil {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
 	}
@@ -223,7 +224,7 @@ func (b *runtimeBundle) combinedMCP() mcpToolRuntime {
 }
 
 func (b *runtimeBundle) buildProvider() error {
-	provider, err := buildProvider(b.resolved, b.deps)
+	provider, err := buildProviderWithView(b.resolved, b.deps.providerView())
 	if err != nil {
 		return err
 	}
@@ -245,7 +246,8 @@ func (b *runtimeBundle) shutdown() {
 		closeSpecialistRuntime(b.stderr, b.specialist)
 	}
 	if b.worktreeLock {
-		if releaseErr := b.deps.releaseWorktree(context.Background(), worktrees.Options{Cwd: b.trustRoot}, b.worktreePath); releaseErr != nil {
+		worktree := b.deps.worktreeView()
+		if releaseErr := worktree.releaseWorktree(context.Background(), worktrees.Options{Cwd: b.trustRoot}, b.worktreePath); releaseErr != nil {
 			_, _ = fmt.Fprintf(b.stderr, "qg: failed to release worktree lock on %s: %s\n", redactCLIString(b.worktreePath), redactCLIString(releaseErr.Error()))
 		}
 	}

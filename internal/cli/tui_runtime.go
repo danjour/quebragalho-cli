@@ -111,7 +111,7 @@ func setupRuntimeMedia(ctx context.Context, profile config.ProviderProfile, work
 }
 
 func (b *tuiRuntimeBundle) resolveWorkspace() error {
-	workspaceRoot, err := b.deps.getwd()
+	workspaceRoot, err := b.deps.workspaceView().getwd()
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 			_, _ = fmt.Fprintln(b.stderr, notice)
 		}
 	}
-	resolved, err := b.deps.resolveConfig(b.workspaceRoot, overrides)
+	resolved, err := b.deps.configView().resolveConfig(b.workspaceRoot, overrides)
 	if b.modelFlag != "" && (errors.Is(err, config.ErrNoActiveProvider) || (err == nil && !config.HasProviderProfile(resolved.Provider))) {
 		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m")
 		b.modelFlag = ""
@@ -148,16 +148,17 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 }
 
 func (b *tuiRuntimeBundle) prepareUpdateAndPaths() (int, bool) {
+	browserView := b.deps.browserView()
 	tui.ApplyUpdatePromptTheme(b.theme, b.resolved.Preferences.Theme, os.Getenv("QG_THEME"))
 	if code, proceed := runUpdateStartup(context.Background(), b.stderr, updateStartupDeps{
 		currentVersion: version,
 		stdinIsTTY:     term.IsTerminal(os.Stdin.Fd()),
-		env:            b.deps.getenv,
+		env:            browserView.getenv,
 		args:           os.Args,
 		runPrompt:      tui.RunUpdatePrompt,
 		openURL: func(url string) error {
-			if b.deps.openBrowser != nil {
-				return b.deps.openBrowser(context.Background(), url)
+			if browserView.openBrowser != nil {
+				return browserView.openBrowser(context.Background(), url)
 			}
 			return browser.Open(context.Background(), url)
 		},
@@ -175,7 +176,7 @@ func (b *tuiRuntimeBundle) prepareUpdateAndPaths() (int, bool) {
 	}); !proceed {
 		return code, false
 	}
-	userConfigPath, err := b.deps.userConfigPath()
+	userConfigPath, err := browserView.userConfigPath()
 	if err != nil {
 		return writeAppError(b.stderr, "failed to resolve user config path: "+err.Error(), 1), false
 	}
@@ -214,7 +215,7 @@ func (b *tuiRuntimeBundle) buildScope() error {
 }
 
 func (b *tuiRuntimeBundle) buildProvider() error {
-	provider, err := buildProvider(b.resolved, b.deps)
+	provider, err := buildProviderWithView(b.resolved, b.deps.providerView())
 	if err != nil {
 		return err
 	}
@@ -236,7 +237,8 @@ func (b *tuiRuntimeBundle) setupMedia(ctx context.Context) {
 
 func (b *tuiRuntimeBundle) buildRunnerAndSandbox() error {
 	b.runner = execution.NewRunner(nil)
-	sandboxStore, err := b.deps.newSandboxStore()
+	sandboxDeps := b.deps.sandboxView()
+	sandboxStore, err := sandboxDeps.newSandboxStore()
 	if err != nil {
 		return errors.New("failed to initialize sandbox grants: " + err.Error())
 	}
@@ -246,7 +248,7 @@ func (b *tuiRuntimeBundle) buildRunnerAndSandbox() error {
 		_, _ = fmt.Fprintln(b.stderr, "[qg] "+notice)
 	}
 	b.sandboxStore = sandboxStore
-	b.sandboxBackend = b.deps.selectSandboxBackend(sandbox.BackendOptions{})
+	b.sandboxBackend = sandboxDeps.selectSandboxBackend(sandbox.BackendOptions{})
 	b.sandboxEngine = sandbox.NewEngine(sandbox.EngineOptions{
 		WorkspaceRoot:    b.workspaceRoot,
 		Policy:           applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), b.resolved.Sandbox),
@@ -269,23 +271,24 @@ func (b *tuiRuntimeBundle) registerSpecialists() error {
 }
 
 func (b *tuiRuntimeBundle) registerConfiguredMCP() error {
+	mcpDeps := b.deps.mcpView()
 	mcpExcludeProject, mcpTrustErrored := resolveTrust(b.workspaceRoot)
 	b.mcpExclude = mcpExcludeProject
 	b.mcpSkip = trustSkip{
 		excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(b.workspaceRoot),
 		trustCheckErrored:     mcpTrustErrored,
 	}
-	mcpConfig, err := b.deps.resolveMCPConfig(b.workspaceRoot, mcpExcludeProject)
+	mcpConfig, err := mcpDeps.resolveMCPConfig(b.workspaceRoot, mcpExcludeProject)
 	if err != nil {
 		return err
 	}
 	b.mcpConfig = mcpConfig
-	mcpPermissionStore, err := b.deps.newMCPStore()
+	mcpPermissionStore, err := mcpDeps.newMCPStore()
 	if err != nil {
 		return errors.New("failed to initialize MCP permissions: " + err.Error())
 	}
 	b.mcpPermStore = mcpPermissionStore
-	mcpTokenStore, err := b.deps.newMCPTokenStore()
+	mcpTokenStore, err := mcpDeps.newMCPTokenStore()
 	if err != nil {
 		_, _ = fmt.Fprintf(b.stderr, "[qg] warning: failed to initialize MCP OAuth tokens: %s\n", err)
 		mcpTokenStore = nil
@@ -297,7 +300,7 @@ func (b *tuiRuntimeBundle) registerConfiguredMCP() error {
 	b.optionalMCP = optionalMCPConfig
 	b.configuredMCP = mcpToolRuntime(noopMCPRuntime{})
 	if len(criticalMCPConfig.Servers) > 0 {
-		runtime, registerErr := b.deps.registerMCPTools(context.Background(), b.registry, criticalMCPConfig, mcp.RegisterOptions{
+		runtime, registerErr := mcpDeps.registerMCPTools(context.Background(), b.registry, criticalMCPConfig, mcp.RegisterOptions{
 			PermissionStore: mcpPermissionStore,
 			Autonomy:        mcp.AutonomyLow,
 			Execution:       b.runner,
@@ -320,11 +323,11 @@ func (b *tuiRuntimeBundle) registerConfiguredMCP() error {
 }
 
 func (b *tuiRuntimeBundle) activateExtensions() {
-	b.plugins = activatePlugins(b.workspaceRoot, b.registry, b.deps, b.stderr, execOutputText, b.trustRoot, b.runner)
+	b.plugins = activatePluginsWithView(b.workspaceRoot, b.registry, b.deps.pluginView(), b.stderr, execOutputText, b.trustRoot, b.runner)
 	if b.permissionMode == "" {
 		b.permissionMode = agent.PermissionModeAsk
 	}
-	b.sessionStore = b.deps.newSessionStore()
+	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
 	peerClass := peermsg.PermissionPrompting
 	if b.permissionMode == agent.PermissionModeUnsafe {
 		peerClass = peermsg.PermissionBypass
@@ -362,7 +365,7 @@ func (b *tuiRuntimeBundle) startOptionalMCP() {
 			Execution:       b.runner,
 			WorkspaceRoot:   b.workspaceRoot,
 		},
-		b.deps.registerMCPTools,
+		b.deps.mcpView().registerMCPTools,
 		func() {
 			registerToolSearchIfEligible(b.registry, b.resolved.Tools.DeferThreshold, b.permissionMode, nil, nil)
 		},

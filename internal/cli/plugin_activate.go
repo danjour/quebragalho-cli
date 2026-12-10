@@ -22,35 +22,7 @@ type pluginActivation struct {
 }
 
 func activatePlugins(workspaceRoot string, registry *tools.Registry, deps appDeps, stderr io.Writer, format execOutputFormat, trustRoot string, runners ...*execution.Runner) pluginActivation {
-	excludeProject, trustCheckErrored := resolveTrust(trustRoot)
-	skip := trustSkip{
-		excludedProjectConfig: excludeProject && projectPluginsDirExists(workspaceRoot),
-		trustCheckErrored:     trustCheckErrored,
-	}
-
-	loaded, err := deps.loadPlugins(plugins.LoadOptions{Cwd: workspaceRoot, ExcludeProject: excludeProject})
-	if err != nil {
-		writePluginActivationWarning(stderr, format, "failed to load plugins: "+err.Error())
-		registry.Register(plugins.NewSkillTool(deps.skillsDir(), nil))
-		return pluginActivation{trustSkip: skip}
-	}
-
-	for _, diagnostic := range loaded.Diagnostics {
-		writePluginActivationWarning(stderr, format, formatLoadDiagnostic(diagnostic))
-	}
-
-	var runner *execution.Runner
-	if len(runners) > 0 {
-		runner = runners[0]
-	}
-	result := plugins.Activate(registry, loaded.Plugins, plugins.ActivateOptions{Cwd: workspaceRoot, Execution: runner})
-	for _, warning := range result.Warnings {
-		writePluginActivationWarning(stderr, format, warning)
-	}
-
-	registry.Register(plugins.NewSkillTool(deps.skillsDir(), result.SkillRoots))
-
-	return pluginActivation{hooks: result.Hooks, skillRoots: result.SkillRoots, trustSkip: skip}
+	return activatePluginsWithView(workspaceRoot, registry, deps.pluginView(), stderr, format, trustRoot, runners...)
 }
 
 func projectPluginsDirExists(workspaceRoot string) bool {

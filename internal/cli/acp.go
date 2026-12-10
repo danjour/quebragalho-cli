@@ -70,7 +70,7 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 	if err != nil {
 		return nil, err
 	}
-	engine, err := buildExecSandboxEngine(workspaceRoot, resolved, deps, scope)
+	engine, err := buildExecSandboxEngineWithView(workspaceRoot, resolved, deps.sandboxView(), scope)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +84,8 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 		MediaCatalog:   mediaCatalog,
 	}
 	if mode != agent.PermissionModePlan {
-		runtime, trustSkip, err := registerMCPToolsForWorkspaceWithOptions(
-			ctx, workspaceRoot, registry, deps, mcp.AutonomyLow, workspaceRoot,
+		runtime, trustSkip, err := registerMCPToolsForWorkspaceWithOptionsView(
+			ctx, workspaceRoot, registry, deps.mcpView(), mcp.AutonomyLow, workspaceRoot,
 			mcp.RegisterOptions{Execution: execution.NewRunner(engine), AdvertiseInAuto: true},
 		)
 		if err != nil {
@@ -130,7 +130,7 @@ func acpMCPSetupNotices(skip trustSkip, runtime mcpToolRuntime) []string {
 
 func acpWorkspaceRootResolver(deps appDeps) func(string) (string, error) {
 	return func(cwd string) (string, error) {
-		root, err := resolveWorkspaceRoot(cwd, deps)
+		root, err := resolveWorkspaceRootWithView(cwd, deps.workspaceView())
 		if err != nil {
 			return "", err
 		}
