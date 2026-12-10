@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -60,11 +59,21 @@ func (tool editFileTool) RunWithOptions(ctx context.Context, args map[string]any
 		return errorResult("Error: Invalid arguments for edit_file: " + err.Error())
 	}
 
-	absolutePath, relativePath, err := resolveScopedPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
+	resolvedPath, err := resolveScopedRootedPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
 	if err != nil {
 		return errorResult("Error reading " + requestedPath + ": " + err.Error())
 	}
-	contentBytes, err := os.ReadFile(absolutePath)
+	root, err := openResolvedFileRoot(resolvedPath)
+	if err != nil {
+		return errorResult("Error reading " + resolvedPath.relativePath + ": " + err.Error())
+	}
+	if root != nil {
+		defer root.Close()
+	}
+	target := fileTargetForResolved(resolvedPath, root)
+	absolutePath := resolvedPath.absolutePath
+	relativePath := resolvedPath.relativePath
+	contentBytes, priorInfo, err := target.readFile()
 	if err != nil {
 		return errorResult("Error reading " + relativePath + ": " + err.Error())
 	}
@@ -77,10 +86,6 @@ func (tool editFileTool) RunWithOptions(ctx context.Context, args map[string]any
 		}
 	}
 	content := string(contentBytes)
-	priorInfo, err := os.Stat(absolutePath)
-	if err != nil {
-		return errorResult("Error reading " + relativePath + ": " + err.Error())
-	}
 	occurrences := strings.Count(content, oldString)
 
 	if occurrences == 0 && strings.Contains(content, "\r\n") && !strings.Contains(oldString, "\r\n") {
@@ -138,16 +143,16 @@ func (tool editFileTool) RunWithOptions(ctx context.Context, args map[string]any
 	if err := recheckScopedWriteTarget(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options)); err != nil {
 		return errorResult("Error writing " + relativePath + ": " + err.Error())
 	}
-	if err := commitFileContents(absolutePath, priorInfo, &content, updated); err != nil {
+	if err := commitFileContents(target, priorInfo, &content, updated); err != nil {
 		return errorResult("Error writing " + relativePath + ": " + err.Error())
 	}
 	modelKnownContent := updated
-	formatting := maybeFormatWrittenFileScoped(ctx, tool.workspaceRoot, tool.scope, absolutePath, updated, priorInfo.Mode().Perm())
+	formatting := maybeFormatWrittenFileTarget(ctx, target, updated, priorInfo.Mode().Perm())
 	updated = formatting.Content
 	finalContentKnown := formatting.ContentKnown
 	newInfo := formatting.Info
 	if newInfo == nil {
-		newInfo, _ = os.Stat(absolutePath)
+		newInfo, _ = target.stat()
 	}
 	if !finalContentKnown {
 		options.FileTracker.Forget(absolutePath)

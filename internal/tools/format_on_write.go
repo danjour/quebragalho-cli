@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
 var formatOnWriteTimeout = 10 * time.Second
@@ -84,26 +82,36 @@ var runFormatOnWriteCommand = func(ctx context.Context, binaryPath string, argum
 
 var readFormattedFile = readRootedFile
 
-func maybeFormatWrittenFileScoped(ctx context.Context, workspaceRoot string, scope PathScope, absolutePath string, writtenContent string, restoreMode os.FileMode) formatOnWriteResult {
+func formatOnWriteCommand(absolutePath string) ([]string, string, bool) {
+	command, ok := formatterCommands[strings.ToLower(filepath.Ext(absolutePath))]
+	if !ok {
+		return nil, "", false
+	}
+	binaryPath, err := exec.LookPath(command[0])
+	if err != nil {
+		return nil, "", false
+	}
+	return command, binaryPath, true
+}
+
+func maybeFormatWrittenFileTarget(ctx context.Context, target fileTarget, writtenContent string, restoreMode os.FileMode) formatOnWriteResult {
 	unformatted := formatOnWriteResult{Content: writtenContent, ContentKnown: true}
 	if !formatOnWriteEnabled() {
 		return unformatted
 	}
-	command, ok := formatterCommands[strings.ToLower(filepath.Ext(absolutePath))]
+	command, binaryPath, ok := formatOnWriteCommand(target.absolutePath)
 	if !ok {
 		return unformatted
 	}
-	binaryPath, err := exec.LookPath(command[0])
-	if err != nil {
-		return unformatted
-	}
-	root, relativePath, err := openFormattedFileRoot(workspaceRoot, scope, absolutePath)
-	if err != nil {
+	if target.root == nil {
 		unformatted.ContentKnown = false
 		return unformatted
 	}
-	defer root.Close()
+	return runFormatOnWriteRoot(ctx, target.root, target.rootRelativePath, target.absolutePath, writtenContent, restoreMode, command, binaryPath)
+}
 
+func runFormatOnWriteRoot(ctx context.Context, root *os.Root, relativePath string, absolutePath string, writtenContent string, restoreMode os.FileMode, command []string, binaryPath string) formatOnWriteResult {
+	unformatted := formatOnWriteResult{Content: writtenContent, ContentKnown: true}
 	formatCtx, cancel := context.WithTimeout(ctx, formatOnWriteTimeout)
 	defer cancel()
 	arguments := append(append([]string(nil), command[1:]...), absolutePath)
@@ -142,41 +150,4 @@ func restoreFormattedFile(root *os.Root, relativePath string, content string, mo
 		return err
 	}
 	return file.Close()
-}
-
-func openFormattedFileRoot(workspaceRoot string, scope PathScope, absolutePath string) (*os.Root, string, error) {
-	roots, err := scopedRoots(workspaceRoot, scope)
-	if err != nil {
-		return nil, "", err
-	}
-	var firstErr error
-	for _, configuredRoot := range roots {
-		resolvedRoot, err := filepath.Abs(configuredRoot)
-		if err == nil {
-			resolvedRoot, err = filepath.EvalSymlinks(resolvedRoot)
-		}
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		candidate := sandbox.NormalizePrefixForRoot(absolutePath, resolvedRoot)
-		relativePath, err := filepath.Rel(resolvedRoot, candidate)
-		if err != nil || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) || filepath.IsAbs(relativePath) {
-			continue
-		}
-		root, err := os.OpenRoot(resolvedRoot)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		return root, relativePath, nil
-	}
-	if firstErr != nil {
-		return nil, "", firstErr
-	}
-	return nil, "", fmt.Errorf("%s must stay inside the configured write roots", absolutePath)
 }

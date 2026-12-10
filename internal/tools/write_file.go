@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -35,7 +34,6 @@ func NewScopedWriteFileTool(workspaceRoot string, scope PathScope) Tool {
 		},
 		workspaceRoot: normalizeWorkspaceRoot(workspaceRoot),
 		scope:         scope,
-		readFile:      os.ReadFile,
 	}
 }
 
@@ -57,14 +55,31 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 		return errorResult("Error: Invalid arguments for write_file: " + err.Error())
 	}
 
-	absolutePath, relativePath, err := resolveScopedTargetPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
+	resolvedPath, err := resolveScopedTargetRootedPath(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options))
 	if err != nil {
 		return errorResult("Error writing file " + requestedPath + ": " + err.Error())
+	}
+	root, err := openResolvedFileRoot(resolvedPath)
+	if err != nil {
+		return errorResult("Error writing file " + resolvedPath.relativePath + ": " + err.Error())
+	}
+	if root != nil {
+		defer root.Close()
+	}
+	target := fileTargetForResolved(resolvedPath, root)
+	absolutePath := resolvedPath.absolutePath
+	relativePath := resolvedPath.relativePath
+	readFile := func(path string) ([]byte, error) {
+		if tool.readFile != nil {
+			return tool.readFile(path)
+		}
+		content, _, err := target.readFile()
+		return content, err
 	}
 
 	existed := false
 	var priorInfo os.FileInfo
-	if info, err := os.Stat(absolutePath); err == nil {
+	if info, err := target.stat(); err == nil {
 		existed = true
 		priorInfo = info
 		if !overwrite {
@@ -79,7 +94,7 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 			return errorResult(fileUnseenMessage(relativePath))
 		}
 		if _, tracked := options.FileTracker.Version(absolutePath); tracked {
-			current, rerr := tool.readFile(absolutePath)
+			current, rerr := readFile(absolutePath)
 			if rerr != nil {
 				return errorResult(fileConflictMessage(relativePath))
 			}
@@ -92,13 +107,13 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 	priorContent := ""
 	priorContentKnown := !existed
 	if existed {
-		if prev, rerr := tool.readFile(absolutePath); rerr == nil {
+		if prev, rerr := readFile(absolutePath); rerr == nil {
 			priorContent = string(prev)
 			priorContentKnown = true
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o755); err != nil {
+	if err := target.mkdirAllParents(0o755); err != nil {
 		return errorResult("Error writing file " + relativePath + ": " + err.Error())
 	}
 	if err := recheckScopedWriteTarget(tool.workspaceRoot, tool.scope, requestedPath, unsafeMode(options)); err != nil {
@@ -108,7 +123,7 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 	if priorContentKnown {
 		expectedContent = &priorContent
 	}
-	if err := commitFileContents(absolutePath, priorInfo, expectedContent, content); err != nil {
+	if err := commitFileContents(target, priorInfo, expectedContent, content); err != nil {
 		return errorResult("Error writing file " + relativePath + ": " + err.Error())
 	}
 	modelKnownContent := content
@@ -116,12 +131,12 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 	if priorInfo != nil {
 		restoreMode = priorInfo.Mode().Perm()
 	}
-	formatting := maybeFormatWrittenFileScoped(ctx, tool.workspaceRoot, tool.scope, absolutePath, content, restoreMode)
+	formatting := maybeFormatWrittenFileTarget(ctx, target, content, restoreMode)
 	content = formatting.Content
 	finalContentKnown := formatting.ContentKnown
 	newInfo := formatting.Info
 	if newInfo == nil {
-		newInfo, _ = os.Stat(absolutePath)
+		newInfo, _ = target.stat()
 	}
 	if finalContentKnown {
 		options.FileTracker.Record(absolutePath, []byte(content), newInfo)

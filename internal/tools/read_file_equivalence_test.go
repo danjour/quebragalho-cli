@@ -185,14 +185,15 @@ func TestReadFileRangeMatchesReferenceImplementation(t *testing.T) {
 		}
 		for _, tc := range ranges {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
-				stats, err := scanReadFileStatsWithRange(path, tc.start, readRangeEndOrdinal(tc.start, tc.end, tc.maxLines))
+				target := fileTarget{absolutePath: path}
+				stats, err := scanReadFileStatsWithRange(target, tc.start, readRangeEndOrdinal(tc.start, tc.end, tc.maxLines))
 				if err != nil {
 					t.Fatal(err)
 				}
 				if stats.lines != refLines || stats.bytes != refBytes || stats.hash != refHash {
 					t.Fatalf("stats=(lines %d bytes %d hash %s), reference=(%d %d %s)", stats.lines, stats.bytes, stats.hash, refLines, refBytes, refHash)
 				}
-				got := renderReadFileRange(path, name, stats, tc.start, tc.end, tc.maxLines, tc.maxBytes)
+				got := renderReadFileRange(target, name, stats, tc.start, tc.end, tc.maxLines, tc.maxBytes)
 				want := referenceRenderReadFileRange(path, name, refLines, tc.start, tc.end, tc.maxLines, tc.maxBytes)
 				if got.Status != want.Status || got.Output != want.Output || got.Truncated != want.Truncated || !reflect.DeepEqual(got.Meta, want.Meta) {
 					t.Fatalf("result differs\nstatus %q/%q truncated %v/%v meta %#v/%#v\nwant:\n%s\ngot:\n%s", got.Status, want.Status, got.Truncated, want.Truncated, got.Meta, want.Meta, want.Output, got.Output)
