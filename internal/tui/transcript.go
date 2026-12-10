@@ -30,6 +30,18 @@ const (
 	rowMediaImage
 )
 
+type transcriptDedupKeyRef struct {
+	index int
+	token uint64
+}
+
+type transcriptDedupState struct {
+	keys   map[string]transcriptDedupKeyRef
+	length int
+	tail   uint64
+	next   uint64
+}
+
 type transcriptRow struct {
 	kind       rowKind
 	id         string
@@ -44,6 +56,8 @@ type transcriptRow struct {
 	permission *agent.PermissionEvent
 	askUser    *agent.AskUserRequest
 	expanded   bool
+	dedupState *transcriptDedupState
+	dedupToken uint64
 
 	changedFiles    []string
 	changeSummaries []execution.Change
@@ -144,31 +158,97 @@ func appendRow(rows []transcriptRow, kind rowKind, text string) []transcriptRow 
 }
 
 func appendTranscriptRow(rows []transcriptRow, row transcriptRow) []transcriptRow {
-	if hasTranscriptRow(rows, row) {
-		return rows
+	rows, state := transcriptDedupRowsAndState(rows)
+	if key := transcriptRowKey(row); key != "" {
+		var dup bool
+		rows, state, dup = transcriptDedupHas(rows, state, key)
+		if dup {
+			return rows
+		}
 	}
-	return append(rows, row)
+	return appendTranscriptRowWithState(rows, state, row)
 }
 
 func appendTranscriptRowsDedup(rows []transcriptRow, newRows []transcriptRow) []transcriptRow {
 	if len(newRows) == 0 {
 		return rows
 	}
-	seen := make(map[string]struct{}, len(rows)+len(newRows))
-	for _, existing := range rows {
-		if key := transcriptRowKey(existing); key != "" {
-			seen[key] = struct{}{}
-		}
-	}
+	rows, state := transcriptDedupRowsAndState(rows)
 	for _, row := range newRows {
 		if key := transcriptRowKey(row); key != "" {
-			if _, dup := seen[key]; dup {
+			var dup bool
+			rows, state, dup = transcriptDedupHas(rows, state, key)
+			if dup {
 				continue
 			}
-			seen[key] = struct{}{}
 		}
-		rows = append(rows, row)
+		rows = appendTranscriptRowWithState(rows, state, row)
 	}
+	return rows
+}
+
+func transcriptDedupRowsAndState(rows []transcriptRow) ([]transcriptRow, *transcriptDedupState) {
+	if len(rows) > 0 {
+		last := rows[len(rows)-1]
+		if state := last.dedupState; state != nil && state.length == len(rows) && state.tail == last.dedupToken {
+			return rows, state
+		}
+	}
+	return rebuildTranscriptDedupRowsAndState(rows)
+}
+
+func rebuildTranscriptDedupRowsAndState(rows []transcriptRow) ([]transcriptRow, *transcriptDedupState) {
+	out := make([]transcriptRow, len(rows))
+	copy(out, rows)
+	state := &transcriptDedupState{
+		keys:   make(map[string]transcriptDedupKeyRef, len(out)),
+		length: len(out),
+		next:   1,
+	}
+	for index := range out {
+		token := state.next
+		state.next++
+		out[index].dedupState = state
+		out[index].dedupToken = token
+		if key := transcriptRowKey(out[index]); key != "" {
+			state.keys[key] = transcriptDedupKeyRef{index: index, token: token}
+		}
+	}
+	if len(out) > 0 {
+		state.tail = out[len(out)-1].dedupToken
+	}
+	return out, state
+}
+
+func transcriptDedupHas(rows []transcriptRow, state *transcriptDedupState, key string) ([]transcriptRow, *transcriptDedupState, bool) {
+	ref, ok := state.keys[key]
+	if !ok {
+		return rows, state, false
+	}
+	if ref.index >= 0 && ref.index < len(rows) {
+		candidate := rows[ref.index]
+		if candidate.dedupState == state && candidate.dedupToken == ref.token && transcriptRowKey(candidate) == key {
+			return rows, state, true
+		}
+	}
+	rows, state = rebuildTranscriptDedupRowsAndState(rows)
+	_, dup := state.keys[key]
+	return rows, state, dup
+}
+
+func appendTranscriptRowWithState(rows []transcriptRow, state *transcriptDedupState, row transcriptRow) []transcriptRow {
+	key := transcriptRowKey(row)
+	index := len(rows)
+	token := state.next
+	state.next++
+	row.dedupState = state
+	row.dedupToken = token
+	rows = append(rows, row)
+	if key != "" {
+		state.keys[key] = transcriptDedupKeyRef{index: index, token: token}
+	}
+	state.length++
+	state.tail = token
 	return rows
 }
 
@@ -195,19 +275,6 @@ func collapseRepeatedStatusCard(rows []transcriptRow, newResult transcriptRow) [
 		return rows
 	}
 	return append(rows[:n-3], newCall)
-}
-
-func hasTranscriptRow(rows []transcriptRow, row transcriptRow) bool {
-	key := transcriptRowKey(row)
-	if key == "" {
-		return false
-	}
-	for _, existing := range rows {
-		if transcriptRowKey(existing) == key {
-			return true
-		}
-	}
-	return false
 }
 
 func transcriptRowKey(row transcriptRow) string {

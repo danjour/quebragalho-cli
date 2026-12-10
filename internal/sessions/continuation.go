@@ -145,15 +145,23 @@ func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationS
 	if err != nil {
 		return false, nil, err
 	}
+	fresh, delta := CheckContinuationFreshness(events, snap)
+	return fresh, delta, nil
+}
+
+func CheckContinuationFreshness(events []Event, snap *ContinuationSnapshot) (bool, []Event) {
+	if snap == nil {
+		return false, nil
+	}
 	if len(events) == 0 {
-		return true, nil, nil
+		return true, nil
 	}
 	last := events[len(events)-1].Sequence
 	if last <= snap.EventSeq {
 		if last < snap.EventSeq {
-			return false, nil, nil
+			return false, nil
 		}
-		return true, nil, nil
+		return true, nil
 	}
 	var delta []Event
 	for _, event := range events {
@@ -181,12 +189,12 @@ func (store *Store) CheckContinuationFresh(sessionID string, snap *ContinuationS
 			if id := eventToolCallID(event.Payload); id != "" && covered[id] {
 				continue
 			}
-			return false, delta, nil
+			return false, delta
 		default:
-			return false, delta, nil
+			return false, delta
 		}
 	}
-	return true, delta, nil
+	return true, delta
 }
 
 const interruptedToolResultNotice = "interrupted: run halted before the tool result was recorded"
@@ -386,6 +394,16 @@ func (store *Store) BackfillOrphanResults(sessionID string, snap *ContinuationSn
 	events, err := store.ReadEvents(sessionID)
 	if err != nil {
 		return 0, err
+	}
+	return store.BackfillOrphanResultsWithEvents(sessionID, events, snap)
+}
+
+func (store *Store) BackfillOrphanResultsWithEvents(sessionID string, events []Event, snap *ContinuationSnapshot) (int, error) {
+	if !ValidSessionID(sessionID) {
+		return 0, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	if snap == nil || len(snap.Messages) == 0 {
+		return 0, nil
 	}
 	loggedCalls := map[string]bool{}
 	loggedResults := map[string]bool{}

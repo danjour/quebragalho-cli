@@ -28,7 +28,7 @@ type streamCharSnapshot struct {
 func snapStreamChar(m model, cmdClear bool) streamCharSnapshot {
 	s := streamCharSnapshot{
 		text:       m.streamingTextString(),
-		reasoning:  m.streamingReasoning,
+		reasoning:  m.streamingReasoningString(),
 		toolID:     m.streamCallID,
 		toolName:   m.streamCallName,
 		hasDecoder: m.streamCallDecoder != nil,
