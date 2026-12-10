@@ -8,15 +8,17 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
 const (
 	IndexFileName  = "search-index.json"
-	indexSchema    = 1
+	indexSchema    = 2
 	defaultLimit   = 20
 	defaultContext = 80
 )
@@ -77,6 +79,7 @@ type IndexEntry struct {
 	Type      sessions.EventType `json:"type"`
 	CreatedAt string             `json:"createdAt"`
 	Text      string             `json:"text"`
+	EndOffset int64              `json:"endOffset,omitempty"`
 }
 
 func Sessions(query string, options Options) (Result, error) {
@@ -152,6 +155,11 @@ func LoadIndex(store *sessions.Store, session sessions.Metadata, options LoadOpt
 		if ok && current(index, session) {
 			return index, nil
 		}
+		if ok {
+			if extended, err := extendIndex(store, session, index, options.Now); err == nil {
+				return extended, nil
+			}
+		}
 	}
 	return RebuildIndex(store, session, options.Now)
 }
@@ -160,7 +168,7 @@ func RebuildIndex(store *sessions.Store, session sessions.Metadata, now func() t
 	if now == nil {
 		now = time.Now
 	}
-	events, err := store.ReadEvents(session.SessionID)
+	records, err := store.ReadEventRecords(session.SessionID, 0)
 	if err != nil {
 		return Index{}, err
 	}
@@ -170,26 +178,105 @@ func RebuildIndex(store *sessions.Store, session sessions.Metadata, now func() t
 		SessionUpdatedAt:  session.UpdatedAt,
 		SessionEventCount: session.EventCount,
 		GeneratedAt:       now().UTC().Format(time.RFC3339),
-		Entries:           make([]IndexEntry, 0, len(events)),
+		Entries:           make([]IndexEntry, 0, len(records)),
 	}
-	for _, event := range events {
-		index.Entries = append(index.Entries, IndexEntry{
-			SessionID: session.SessionID,
-			EventID:   event.ID,
-			Sequence:  event.Sequence,
-			Type:      event.Type,
-			CreatedAt: event.CreatedAt,
-			Text:      ExtractText(redactedPayload(event.Payload)),
-		})
+	for _, record := range records {
+		index.Entries = append(index.Entries, indexEntry(session.SessionID, record))
 	}
-	data, err := json.MarshalIndent(index, "", "  ")
-	if err != nil {
-		return Index{}, fmt.Errorf("encode QG search index: %w", err)
-	}
-	if err := os.WriteFile(indexPath(store, session.SessionID), append(data, '\n'), 0o600); err != nil {
-		return Index{}, fmt.Errorf("write QG search index: %w", err)
+	if err := writeIndex(store, index); err != nil {
+		return Index{}, err
 	}
 	return index, nil
+}
+
+func extendIndex(store *sessions.Store, session sessions.Metadata, index Index, now func() time.Time) (Index, error) {
+	if now == nil {
+		now = time.Now
+	}
+	if index.SchemaVersion != indexSchema || index.SessionID != session.SessionID {
+		return Index{}, fmt.Errorf("qg search index cannot be extended")
+	}
+	lastSequence := 0
+	startOffset := int64(0)
+	anchorID := ""
+	anchorEndOffset := int64(0)
+	if len(index.Entries) > 0 {
+		last := index.Entries[len(index.Entries)-1]
+		lastSequence = last.Sequence
+		anchorID = last.EventID
+		anchorEndOffset = last.EndOffset
+		if len(index.Entries) > 1 {
+			startOffset = index.Entries[len(index.Entries)-2].EndOffset
+		}
+		if startOffset < 0 || anchorEndOffset <= startOffset {
+			return Index{}, fmt.Errorf("qg search index cannot be extended")
+		}
+	}
+	if index.SessionEventCount != lastSequence || session.EventCount <= lastSequence {
+		return Index{}, fmt.Errorf("qg search index cannot be extended")
+	}
+	records, err := store.ReadEventRecords(session.SessionID, startOffset)
+	if err != nil {
+		return Index{}, err
+	}
+	if len(records) == 0 {
+		return Index{}, fmt.Errorf("qg search index cannot be extended")
+	}
+	newRecords := records
+	if len(index.Entries) > 0 {
+		anchor := records[0]
+		last := index.Entries[len(index.Entries)-1]
+		if anchor.Event.ID != anchorID || anchor.Event.Sequence != lastSequence || anchor.EndOffset != anchorEndOffset ||
+			anchor.Event.Type != last.Type || anchor.Event.CreatedAt != last.CreatedAt ||
+			ExtractText(redactedPayload(anchor.Event.Payload)) != last.Text {
+			return Index{}, fmt.Errorf("qg search index cannot be extended")
+		}
+		newRecords = records[1:]
+	}
+	if len(newRecords) == 0 || newRecords[len(newRecords)-1].Event.Sequence != session.EventCount {
+		return Index{}, fmt.Errorf("qg search index cannot be extended")
+	}
+	for index, record := range newRecords {
+		if record.Event.Sequence != lastSequence+1+index {
+			return Index{}, fmt.Errorf("qg search index cannot be extended")
+		}
+	}
+	extended := index
+	extended.SessionUpdatedAt = session.UpdatedAt
+	extended.SessionEventCount = session.EventCount
+	extended.GeneratedAt = now().UTC().Format(time.RFC3339)
+	extended.Entries = append([]IndexEntry{}, index.Entries...)
+	for _, record := range newRecords {
+		extended.Entries = append(extended.Entries, indexEntry(session.SessionID, record))
+	}
+	if err := writeIndex(store, extended); err != nil {
+		return Index{}, err
+	}
+	return extended, nil
+}
+
+func indexEntry(sessionID string, record sessions.EventRecord) IndexEntry {
+	event := record.Event
+	return IndexEntry{
+		SessionID: sessionID,
+		EventID:   event.ID,
+		Sequence:  event.Sequence,
+		Type:      event.Type,
+		CreatedAt: event.CreatedAt,
+		Text:      ExtractText(redactedPayload(event.Payload)),
+		EndOffset: record.EndOffset,
+	}
+}
+
+func writeIndex(store *sessions.Store, index Index) error {
+	data, err := json.MarshalIndent(index, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode QG search index: %w", err)
+	}
+	if err := fsutil.WriteFileAtomically(indexPath(store, index.SessionID), append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("write QG search index: %w", err)
+	}
+	return nil
 }
 
 func FormatResult(result Result) string {
@@ -381,11 +468,11 @@ func lowerWithOffsets(text string) (string, []int) {
 	lowered.Grow(len(text))
 	offsets := make([]int, 0, len(text)+1)
 	for index, glyph := range text {
-		lower := strings.ToLower(string(glyph))
-		for range len(lower) {
+		lower := unicode.ToLower(glyph)
+		for range utf8.RuneLen(lower) {
 			offsets = append(offsets, index)
 		}
-		lowered.WriteString(lower)
+		lowered.WriteRune(lower)
 	}
 	offsets = append(offsets, len(text))
 	return lowered.String(), offsets

@@ -3381,6 +3381,149 @@ func (m model) liveReasoningBodyCap() int {
 	return maxInt(6, m.height/2)
 }
 
+type streamingInterimUnitKind int
+
+const (
+	streamingInterimUnitStatic streamingInterimUnitKind = iota
+	streamingInterimUnitAssistant
+)
+
+type streamingInterimUnit struct {
+	kind   streamingInterimUnitKind
+	start  int
+	height int
+	lines  []string
+}
+
+type streamingInterimLayout struct {
+	units         []streamingInterimUnit
+	height        int
+	markdownStart int
+	markdownCount int
+	cursorExtra   bool
+}
+
+func (layout streamingInterimLayout) unitAt(y int) (streamingInterimUnit, int, bool) {
+	for _, unit := range layout.units {
+		if y >= unit.start && y < unit.start+unit.height {
+			return unit, y - unit.start, true
+		}
+	}
+	return streamingInterimUnit{}, 0, false
+}
+
+func (m model) streamingInterimLayout(width int) streamingInterimLayout {
+	text := strings.TrimRight(m.streamingTextString(), "\n")
+	reasoning := strings.TrimRight(m.streamingReasoningString(), "\n")
+	layout := streamingInterimLayout{}
+	addStatic := func(lines []string) {
+		if len(lines) == 0 {
+			return
+		}
+		layout.units = append(layout.units, streamingInterimUnit{
+			kind:   streamingInterimUnitStatic,
+			start:  layout.height,
+			height: len(lines),
+			lines:  lines,
+		})
+		layout.height += len(lines)
+	}
+	if strings.TrimSpace(reasoning) != "" {
+		addStatic(viewLines(renderReasoningBlock(reasoning, m.streamingReasoningExpanded, width, true, 0, m.liveReasoningBodyCap())))
+	}
+	if strings.TrimSpace(text) == "" {
+		if writing := m.streamingToolCallView(width); writing != "" {
+			addStatic(viewLines(writing))
+		}
+		addStatic(viewLines(m.workingStatusLine()))
+		if reasoning != "" && !m.streamingReasoningExpanded {
+			for _, line := range reasoningPreviewLines(reasoning, width) {
+				addStatic([]string{line})
+			}
+		}
+		return layout
+	}
+
+	measure := assistantMeasure(width)
+	layout.markdownCount = streamingAssistantMarkdownLineCount(text, measure, width)
+	last := renderStreamingAssistantMarkdownRange(text, measure, width, layout.markdownCount-1, layout.markdownCount)
+	layout.cursorExtra = layout.markdownCount == 0
+	if width > 0 && len(last) > 0 {
+		styledLast := m.styleStreamingLine(last[0], layout.markdownCount-1, layout.markdownCount)
+		layout.cursorExtra = lipgloss.Width(styledLast)+1 > width
+	}
+	assistantHeight := layout.markdownCount
+	if layout.cursorExtra {
+		assistantHeight++
+	}
+	layout.markdownStart = layout.height
+	layout.units = append(layout.units, streamingInterimUnit{
+		kind:   streamingInterimUnitAssistant,
+		start:  layout.height,
+		height: assistantHeight,
+	})
+	layout.height += assistantHeight
+	if writing := m.streamingToolCallView(width); writing != "" {
+		addStatic(viewLines(writing))
+	}
+	addStatic(viewLines(m.workingStatusLine()))
+	return layout
+}
+
+func (m model) renderStreamingInterimRange(width int, gutter int, startBodyY int, start int, end int) transcriptBodyRenderedItem {
+	layout := m.streamingInterimLayout(width)
+	start = clampInt(start, 0, layout.height)
+	end = clampInt(end, start, layout.height)
+	if start == end {
+		return transcriptBodyRenderedItem{}
+	}
+	text := strings.TrimRight(m.streamingTextString(), "\n")
+	measure := assistantMeasure(width)
+	markdownStart := clampInt(start-layout.markdownStart, 0, layout.markdownCount)
+	markdownEnd := clampInt(end-layout.markdownStart, markdownStart, layout.markdownCount)
+	markdownLines := []string{}
+	if markdownStart < markdownEnd {
+		markdownLines = renderStreamingAssistantMarkdownRange(text, measure, width, markdownStart, markdownEnd)
+	}
+	lines := make([]string, 0, end-start)
+	for y := start; y < end; y++ {
+		unit, offset, ok := layout.unitAt(y)
+		if !ok {
+			lines = append(lines, "")
+			continue
+		}
+		if unit.kind == streamingInterimUnitStatic {
+			if offset < len(unit.lines) {
+				lines = append(lines, unit.lines[offset])
+			} else {
+				lines = append(lines, "")
+			}
+			continue
+		}
+		if offset >= layout.markdownCount {
+			lines = append(lines, m.streamingCursor())
+			continue
+		}
+		lineIndex := offset - markdownStart
+		line := ""
+		if lineIndex >= 0 && lineIndex < len(markdownLines) {
+			line = markdownLines[lineIndex]
+		}
+		line = m.styleStreamingLine(line, offset, layout.markdownCount)
+		if offset == layout.markdownCount-1 && !layout.cursorExtra {
+			line += m.streamingCursor()
+		}
+		lines = append(lines, line)
+	}
+	selectable := []transcriptSelectableLine{}
+	for _, line := range m.renderSelectableStreamingReasoning(width, startBodyY) {
+		if line.bodyY >= startBodyY+start && line.bodyY < startBodyY+end {
+			selectable = append(selectable, line)
+		}
+	}
+	return m.finalizeTranscriptBodyLines(lines, selectable, gutter, startBodyY+start)
+}
+
 func (m model) interimBlock(width int) string {
 	text := strings.TrimRight(m.streamingTextString(), "\n")
 	reasoning := strings.TrimRight(m.streamingReasoningString(), "\n")
@@ -3560,11 +3703,16 @@ func previewTail(s string, width int) string {
 	return "…" + string(runes[len(runes)-(width-1):])
 }
 
-func (m model) appendStreamingCursor(lines []string, width int) []string {
+func (m model) streamingCursor() string {
 	cursor := qgTheme.accent.Render("▌")
 	if !m.reducedMotion && (m.spinnerPhase/6)%2 == 1 {
 		cursor = qgTheme.faint.Render("▌")
 	}
+	return cursor
+}
+
+func (m model) appendStreamingCursor(lines []string, width int) []string {
+	cursor := m.streamingCursor()
 	if len(lines) == 0 {
 		return []string{cursor}
 	}
