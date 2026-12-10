@@ -21,7 +21,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/yieldnow"
 )
 
 const maxTurnsAnswer = "Agent reached maximum number of turns without a final answer."
@@ -142,8 +141,12 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		promptCacheKey: options.SessionID,
 		promptParts:    promptParts,
 	})
-	messages := seedRunMessages(promptParts, prompt, options)
-
+	toolDefCache := schemaRenderMemo{}
+	loaded := map[string]bool{}
+	runTurn := newTurnState(seedRunMessages(promptParts, prompt, options), loaded, toolDefCache)
+	if len(options.Continuation) > 0 {
+		runTurn.seedLoaded(options.LoadedDeferredTools)
+	}
 	guards := newGuardState()
 	task := newTaskState(prompt, options.Trace)
 	onPermission := options.OnPermission
@@ -154,68 +157,28 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 	}
 	compactor := newCompactionState(options, task)
-	suffixFused := false
-	appendSuffixNote := func(content string) {
-		if strings.TrimSpace(content) == "" {
-			return
-		}
-		if suffixFused && len(messages) > 0 && messages[len(messages)-1].Role == qgruntime.MessageRoleUser {
-			messages[len(messages)-1].Content += "\n\n" + content
-			return
-		}
-		messages = append(messages, qgruntime.Message{
-			Role:    qgruntime.MessageRoleUser,
-			Content: content,
-		})
-		suffixFused = true
-	}
 	defer func() {
 		task.observePlanParity(result.Messages)
 		task.emit()
 	}()
 	postEditDiagnostics := newAsyncDiagnostics(options.FileDiagnostics, options.Cwd)
 
-	loaded := map[string]bool{}
-	if len(options.Continuation) > 0 {
-		for _, name := range options.LoadedDeferredTools {
-			if trimmed := strings.TrimSpace(name); trimmed != "" {
-				loaded[trimmed] = true
-			}
-		}
-	}
 	defer func() {
-		if len(loaded) == 0 {
-			return
+		if names := runTurn.deferredTools(); len(names) > 0 {
+			result.LoadedDeferredTools = names
 		}
-		names := make([]string, 0, len(loaded))
-		for name := range loaded {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		result.LoadedDeferredTools = names
 	}()
-	emitStep := func() {
-		if options.OnStepMessages == nil {
-			return
-		}
-		names := make([]string, 0, len(loaded))
-		for name := range loaded {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		options.OnStepMessages(copyMessages(messages), names)
-	}
 
 	completionPolicy := newCompletionPolicy(options.SelfCorrect != nil)
 
-	toolDefCache := schemaRenderMemo{}
-
-	result = Result{Messages: copyMessages(messages)}
-	emitStep()
+	result = Result{Messages: runTurn.snapshot()}
+	runTurn.emitStep(options)
 	dispatchSessionStart(ctx, options, prompt)
 	defer func() {
 		dispatchSessionEnd(context.WithoutCancel(ctx), options, result, err)
 	}()
+	recovery := &streamRecovery{options: &options, turn: runTurn, compactor: compactor, planner: planner}
+	pipeline := &toolExecutionPipeline{registry: registry, permissionMode: permissionMode, options: &options, turn: runTurn, guards: guards, task: task, diagnostics: postEditDiagnostics}
 	for turn := 0; turn < maxTurns; turn++ {
 		result.Turns = turn + 1
 
@@ -224,201 +187,67 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 
 		if nudge := postEditDiagnostics.drain(ctx); nudge != "" {
-			appendSuffixNote(nudge)
+			runTurn.appendSuffixNote(nudge)
 		}
 
 		toolPartitionSpan := options.Trace.Span(trace.SpanToolPartition)
-		exposed, _ := partitionToolsCached(registry, permissionMode, options, loaded, toolDefCache)
+		exposed, _ := partitionToolsCached(registry, permissionMode, options, runTurn.loaded, runTurn.toolDefCache)
 		toolPartitionSpan.End()
 
 		compactionSpan := options.Trace.Span(trace.SpanCompaction)
-		messages = compactor.maybeCompact(ctx, provider, messages, exposed)
-		suffixFused = false
+		runTurn.messages = compactor.maybeCompact(ctx, provider, runTurn.messages, exposed)
+		runTurn.suffixFused = false
 		compactionSpan.End()
-		plan := planner.Plan(messages, exposed, options.ReasoningEffort)
+		plan := planner.Plan(runTurn.messages, exposed, options.ReasoningEffort)
 		request := plan.Request
 		recordContextPlan(options, plan)
 
 		callRetry := newModelCallRetrier(options)
-		stream, err := callRetry.openStream(ctx, provider, request)
+		stream, err := recovery.openStream(ctx, provider, callRetry, &request, exposed)
 		if err != nil {
-			if isImageRejectionError(err) {
-				result.Messages = copyMessages(messages)
-				return result, fmt.Errorf("model %s rejected the image: %s. The model may not support image input — try switching to a vision-capable model (claude, gpt-4o, gemini)", options.Model, err.Error())
-			}
-			if compacted, retried, retryErr := compactor.recover(ctx, provider, messages, request.Tools, err.Error()); retried {
-				messages = compacted
-				suffixFused = false
-				if retryErr != nil {
-					result.Messages = copyMessages(messages)
-					return result, retryErr
-				}
-				retryPlan := planner.Plan(messages, exposed, options.ReasoningEffort)
-				request = retryPlan.Request
-				recordContextPlan(options, retryPlan)
-				stream, err = callRetry.openStream(ctx, provider, request)
-			}
-			if err != nil {
-				result.Messages = copyMessages(messages)
-				return result, err
-			}
+			result.Messages = runTurn.snapshot()
+			return result, err
 		}
 
-		forwardingOpts := qgruntime.CollectOptions{OnUsage: options.OnUsage, OnUsageProgress: options.OnUsageProgress}
-		rec := options.Trace
-		onText := options.OnText
-		if onText != nil || rec != nil {
-			forwardingOpts.OnText = func(s string) {
-				if rec != nil {
-					rec.StampFirstVisibleEvent()
-					rec.StampFirstToken()
-				}
-				if onText != nil {
-					onText(s)
-				}
-			}
-		}
-		onReasoning := options.OnReasoning
-		if onReasoning != nil || rec != nil {
-			forwardingOpts.OnReasoning = func(s string) {
-				if rec != nil {
-					rec.StampFirstToken()
-				}
-				if onReasoning != nil {
-					onReasoning(s)
-				}
-			}
-		}
-		if options.OnToolCallStart != nil {
-			forwardingOpts.OnToolCallStart = func(id, name string) { options.OnToolCallStart(id, name) }
-		}
-		if options.OnToolCallDelta != nil {
-			forwardingOpts.OnToolCallDelta = func(id, fragment string) { options.OnToolCallDelta(id, fragment) }
-		}
-		recoverStreamError := func(collected qgruntime.CollectedStream) (qgruntime.CollectedStream, error) {
-			if isImageRejectionError(errors.New(collected.Error)) {
-				return collected, fmt.Errorf("model %s rejected the image: %s. The model may not support image input — try switching to a vision-capable model (claude, gpt-4o, gemini)", options.Model, collected.Error)
-			}
-			if compacted, retried, retryErr := compactor.recover(ctx, provider, messages, request.Tools, collected.Error); retried {
-				messages = compacted
-				suffixFused = false
-				if retryErr != nil {
-					return collected, retryErr
-				}
-				retryPlan := planner.Plan(messages, exposed, options.ReasoningEffort)
-				retryRequest := retryPlan.Request
-				recordContextPlan(options, retryPlan)
-				retryStream, retryStreamErr := callRetry.openStream(ctx, provider, retryRequest)
-				if retryStreamErr != nil {
-					return collected, retryStreamErr
-				}
-				genSpan := options.Trace.Span(trace.SpanGeneration)
-				collected = qgruntime.CollectStreamWithOptions(ctx, retryStream, qgruntime.CollectOptions{
-					OnUsage:         options.OnUsage,
-					OnUsageProgress: options.OnUsageProgress,
-				})
-				genSpan.End()
-			}
-			return collected, nil
+		forwardingOpts := recovery.forwardingOptions()
+
+		collected, err := recovery.collect(ctx, provider, stream, request, exposed, callRetry, forwardingOpts)
+		if err != nil {
+			result.Messages = runTurn.snapshot()
+			return result, err
 		}
 
-		generationSpan := options.Trace.Span(trace.SpanGeneration)
-		collected := qgruntime.CollectStreamWithOptions(ctx, stream, forwardingOpts)
-		generationSpan.End()
-		if collected.Error != "" {
-			updated, stop := recoverStreamError(collected)
-			collected = updated
-			if stop != nil {
-				result.Messages = copyMessages(messages)
-				return result, stop
-			}
-		}
-		if ctx.Err() != nil {
-			result.Messages = copyMessages(messages)
-			return result, ctx.Err()
-		}
-		for collected.Error != "" {
-			discarded := strings.TrimSpace(collected.Text) != ""
-			collectedErr := collected.Err
-			if collectedErr == nil {
-				collectedErr = errors.New(collected.Error)
-			}
-			proceed, retryErr := callRetry.waitAfterError(ctx, collectedErr, discarded)
-			if retryErr != nil {
-				result.Messages = copyMessages(messages)
-				return result, retryErr
-			}
-			if !proceed {
-				break
-			}
-			retryPlan := planner.Plan(messages, exposed, options.ReasoningEffort)
-			retryRequest := retryPlan.Request
-			recordContextPlan(options, retryPlan)
-			retryStream, retryErr := callRetry.openStream(ctx, provider, retryRequest)
-			if retryErr != nil {
-				result.Messages = copyMessages(messages)
-				return result, retryErr
-			}
-			retryGenSpan := options.Trace.Span(trace.SpanGeneration)
-			collected = qgruntime.CollectStreamWithOptions(ctx, retryStream, forwardingOpts)
-			retryGenSpan.End()
-			if collected.Error != "" {
-				updated, stop := recoverStreamError(collected)
-				collected = updated
-				if stop != nil {
-					result.Messages = copyMessages(messages)
-					return result, stop
-				}
-			}
-			if ctx.Err() != nil {
-				result.Messages = copyMessages(messages)
-				return result, ctx.Err()
-			}
-		}
-		if collected.Error != "" {
-			updated, stop := recoverStreamError(collected)
-			collected = updated
-			if stop != nil {
-				result.Messages = copyMessages(messages)
-				return result, stop
-			}
-			if collected.Error != "" {
-				result.Messages = copyMessages(messages)
-				return result, errors.New(collected.Error)
-			}
-		}
-
-		compactor.calibrate(estimateTokens(messages)+estimateToolDefTokens(exposed), collected.Usage.InputTokens)
+		compactor.calibrate(estimateTokens(runTurn.messages)+estimateToolDefTokens(exposed), collected.Usage.InputTokens)
 
 		result.FinishReason = collected.FinishReason
 
-		messages = append(messages, qgruntime.Message{
+		runTurn.messages = append(runTurn.messages, qgruntime.Message{
 			Role:      qgruntime.MessageRoleAssistant,
 			Content:   collected.Text,
 			ToolCalls: historySafeToolCalls(collected.ToolCalls),
 			Reasoning: collected.ReasoningBlocks,
 		})
-		suffixFused = false
-		emitStep()
+		runTurn.suffixFused = false
+		runTurn.emitStep(options)
 
 		if len(collected.ToolCalls) == 0 {
 			if collected.DroppedToolCalls > 0 {
-				appendSuffixNote(droppedToolCallNotice)
+				runTurn.appendSuffixNote(droppedToolCallNotice)
 				continue
 			}
 			if guards.observeTurn(collected) {
 				result.FinalAnswer = noOutputStopAnswer(result.Turns)
-				result.Messages = copyMessages(messages)
-				emitStep()
+				result.Messages = runTurn.snapshot()
+				runTurn.emitStep(options)
 				return result, nil
 			}
 			if strings.TrimSpace(collected.Text) == "" {
-				appendSuffixNote("Your previous response had no visible output and no tool calls. " +
+				runTurn.appendSuffixNote("Your previous response had no visible output and no tool calls. " +
 					"Continue the task by using a tool or reply with your final answer.")
 				continue
 			}
 			if options.RequireCompletionSignal {
-				completionContext := task.completionContext(messages, guards.pendingPlanItems())
+				completionContext := task.completionContext(runTurn.messages, guards.pendingPlanItems())
 				evaluation := completionPolicy.evaluate(collected.Text, completionContext)
 				task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
 				switch evaluation.Decision {
@@ -426,17 +255,17 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 					result.Incomplete = true
 					result.IncompleteReason = evaluation.Reason
 					result.FinalAnswer = collected.Text
-					result.Messages = copyMessages(messages)
-					emitStep()
+					result.Messages = runTurn.snapshot()
+					runTurn.emitStep(options)
 					return result, nil
 				case CompletionUncertain:
 					switch evaluation.Action {
 					case completionActionContinue:
 						options.Trace.Counter(trace.CounterCompletionNudges, 1)
-						appendSuffixNote(continueNudge(evaluation.Reason))
+						runTurn.appendSuffixNote(continueNudge(evaluation.Reason))
 					case completionActionSemanticCheck:
 						options.Trace.Counter(trace.CounterAcceptanceChecks, 1)
-						appendSuffixNote(acceptanceVerificationNudge(completionContext.Objective))
+						runTurn.appendSuffixNote(acceptanceVerificationNudge(completionContext.Objective))
 					}
 					continue
 				case CompletionComplete:
@@ -445,12 +274,12 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 				task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: completionEvaluation{Decision: CompletionComplete}})
 			}
 			if nudge := postEditDiagnostics.drainFinal(ctx); nudge != "" {
-				appendSuffixNote(nudge)
+				runTurn.appendSuffixNote(nudge)
 				continue
 			}
 			result.FinalAnswer = collected.Text
-			result.Messages = copyMessages(messages)
-			emitStep()
+			result.Messages = runTurn.snapshot()
+			runTurn.emitStep(options)
 			return result, nil
 		}
 
@@ -461,105 +290,10 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			}
 		}
 
-		failureHint := ""
-		turnRequestedModel := ""
-		var changedFilesThisBatch []string
-		var toolImageMessages []qgruntime.Message
-		var precomputed []precomputedToolResult
-		precomputedStart, precomputedEnd := 0, 0
-		for index, call := range collected.ToolCalls {
-			if index >= precomputedEnd {
-				runEndExclusive := scanParallelReadEndExclusive(registry, collected.ToolCalls, index, options)
-				if runEndExclusive-index >= 2 {
-					batchSpan := options.Trace.Span(trace.SpanToolExecution)
-					precomputed = executeParallelReadBatch(ctx, registry, collected.ToolCalls, index, runEndExclusive, permissionMode, options)
-					batchSpan.End()
-					precomputedStart, precomputedEnd = index, runEndExclusive
-				}
-			}
-			if options.OnToolCall != nil {
-				options.OnToolCall(call)
-			}
-			options.Trace.StampFirstUsefulAction()
-			var toolResult ToolResult
-			var abortErr error
-			if index >= precomputedStart && index < precomputedEnd {
-				toolResult, abortErr = precomputed[index-precomputedStart].result, precomputed[index-precomputedStart].abortErr
-			} else {
-				toolSpan := options.Trace.Span(trace.SpanToolExecution)
-				toolResult, abortErr = executeToolCall(ctx, registry, call, permissionMode, options)
-				toolSpan.End()
-			}
-			options.Trace.Counter(trace.CounterToolCalls, 1)
-			recordOutputBudgetTrace(options.Trace, toolResult)
-			task.observe(taskStateEvent{kind: taskStateEventToolResult, arguments: call.Arguments, toolResult: toolResult})
-			if options.OnToolResult != nil {
-				options.OnToolResult(toolResult)
-			}
-			if strings.TrimSpace(toolResult.HumanAnswer) != "" {
-				options.HumanPrompt = appendHumanPrompt(options.HumanPrompt, toolResult.HumanAnswer)
-			}
-			for _, name := range toolResult.LoadedTools {
-				loaded[name] = true
-			}
-			if turnRequestedModel == "" && toolResult.RequestedModel != "" {
-				turnRequestedModel = toolResult.RequestedModel
-			}
-			messages = append(messages, qgruntime.Message{
-				Role:               qgruntime.MessageRoleTool,
-				Content:            toolResult.ModelOutput(),
-				ToolCallID:         toolResult.ToolCallID,
-				ToolCallProviderID: call.ProviderCallID,
-				IsError:            toolResult.Status == tools.StatusError,
-				ChangedFiles:       append([]string(nil), toolResult.ChangedFiles...),
-			})
-			suffixFused = false
-			if imageMessage, ok := toolResultImageMessage(toolResult); ok {
-				toolImageMessages = append(toolImageMessages, imageMessage)
-			}
-
-			if abortErr == nil && ctx.Err() != nil {
-				abortErr = ctx.Err()
-			}
-			if abortErr != nil {
-				messages = appendAbortedToolResults(messages, collected.ToolCalls[index+1:])
-				messages = append(messages, toolImageMessages...)
-				result.Messages = copyMessages(messages)
-				emitStep()
-				return result, abortErr
-			}
-			if stopReason := stopReasonFromToolResult(toolResult); stopReason != "" {
-				messages = appendAbortedToolResults(messages, collected.ToolCalls[index+1:])
-				messages = append(messages, toolImageMessages...)
-				result.FinalAnswer = toolResult.ModelOutput()
-				result.StopReason = stopReason
-				result.Messages = copyMessages(messages)
-				emitStep()
-				return result, nil
-			}
-
-			retriableFailure := isRetriableToolError(toolResult)
-			outcome := guards.observeToolResult(call.Name, retriableFailure, toolResult.ModelOutput())
-			if outcome.Stop {
-				messages = appendAbortedToolResults(messages, collected.ToolCalls[index+1:])
-				messages = append(messages, toolImageMessages...)
-				result.FinalAnswer = toolFailureStopAnswer(call.Name, outcome.Count)
-				result.Messages = copyMessages(messages)
-				emitStep()
-				return result, nil
-			}
-			if outcome.InjectHint && failureHint == "" {
-				failureHint = toolFailureHint(call.Name, toolSchemaJSON(registry, call.Name), toolResult.ModelOutput())
-			}
-
-			if toolResult.Status == tools.StatusOK && len(toolResult.ChangedFiles) > 0 {
-				changedFilesThisBatch = append(changedFilesThisBatch, toolResult.ChangedFiles...)
-				postEditDiagnostics.enqueue(ctx, toolResult.ChangedFiles)
-			}
+		failureHint, turnRequestedModel, changedFilesThisBatch, done, doneErr := pipeline.runBatch(ctx, collected, &result)
+		if done {
+			return result, doneErr
 		}
-		messages = append(messages, toolImageMessages...)
-		toolImageMessages = nil
-		suffixFused = false
 		if options.InterleaveMessages != nil {
 			for _, message := range options.InterleaveMessages() {
 				if message.Role != qgruntime.MessageRoleUser {
@@ -568,10 +302,10 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 				if strings.TrimSpace(message.Content) == "" {
 					continue
 				}
-				messages = append(messages, message)
+				runTurn.messages = append(runTurn.messages, message)
 				options.HumanPrompt = appendHumanPrompt(options.HumanPrompt, message.Content)
 			}
-			suffixFused = false
+			runTurn.suffixFused = false
 		}
 		if options.SystemInterleave != nil {
 			for _, message := range options.SystemInterleave() {
@@ -581,16 +315,16 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 				if strings.TrimSpace(message.Content) == "" {
 					continue
 				}
-				messages = append(messages, message)
+				runTurn.messages = append(runTurn.messages, message)
 			}
-			suffixFused = false
+			runTurn.suffixFused = false
 		}
 
 		if options.SelfCorrect != nil && len(changedFilesThisBatch) > 0 {
 			feedback, selfCorrectOutcome := options.SelfCorrect.AfterEdit(ctx, dedupeStrings(changedFilesThisBatch))
 			task.observe(taskStateEvent{kind: taskStateEventVerification, verification: selfCorrectOutcome})
 			if feedback != "" {
-				appendSuffixNote(feedback)
+				runTurn.appendSuffixNote(feedback)
 			}
 		}
 
@@ -607,11 +341,11 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 				}
 			}
 			if switchErr != nil {
-				appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + switchErr.Error() + ". Continuing on " + options.Model + ".")
+				runTurn.appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + switchErr.Error() + ". Continuing on " + options.Model + ".")
 			} else if newSessions != nil {
 				newSession, openErr := newSessions.OpenTurnSession(ctx)
 				if openErr != nil {
-					appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + openErr.Error() + ". Continuing on " + options.Model + ".")
+					runTurn.appendSuffixNote(escalationFailedNoticePrefix + " (" + turnRequestedModel + "): " + openErr.Error() + ". Continuing on " + options.Model + ".")
 				} else {
 					_ = session.Close()
 					session = newSession
@@ -633,34 +367,34 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 
 		if collected.DroppedToolCalls > 0 {
-			appendSuffixNote(droppedToolCallNotice)
+			runTurn.appendSuffixNote(droppedToolCallNotice)
 		}
 
 		if failureHint != "" {
-			appendSuffixNote(failureHint)
+			runTurn.appendSuffixNote(failureHint)
 		} else if reminder := guards.progressReminder(); reminder != "" {
-			appendSuffixNote(reminder)
+			runTurn.appendSuffixNote(reminder)
 		} else if reminder := guards.planReminder(result.Turns); reminder != "" {
-			appendSuffixNote(reminder)
+			runTurn.appendSuffixNote(reminder)
 		}
 
-		emitStep()
+		runTurn.emitStep(options)
 	}
 
 	if ctx.Err() != nil {
-		result.Messages = copyMessages(messages)
+		result.Messages = runTurn.snapshot()
 		return result, ctx.Err()
 	}
 	if nudge := postEditDiagnostics.drainFinal(ctx); nudge != "" {
-		appendSuffixNote(nudge)
+		runTurn.appendSuffixNote(nudge)
 	}
-	finalExposed, _ := partitionToolsCached(registry, permissionMode, options, loaded, toolDefCache)
-	if answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, provider, planner, messages, finalExposed, options); strings.TrimSpace(answer) != "" {
+	finalExposed, _ := partitionToolsCached(registry, permissionMode, options, runTurn.loaded, runTurn.toolDefCache)
+	if answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, provider, planner, runTurn.messages, finalExposed, options); strings.TrimSpace(answer) != "" {
 		result.FinalAnswer = answer
 		result.FinishReason = finishReason
 		result.Messages = copyMessages(finalMessages)
-		messages = finalMessages
-		emitStep()
+		runTurn.messages = finalMessages
+		runTurn.emitStep(options)
 		if options.RequireCompletionSignal {
 			result.Incomplete = true
 			result.IncompleteReason = "reached the max-turns limit without completing"
@@ -669,8 +403,8 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	}
 
 	result.FinalAnswer = maxTurnsAnswer
-	result.Messages = copyMessages(messages)
-	emitStep()
+	result.Messages = runTurn.snapshot()
+	runTurn.emitStep(options)
 	if options.RequireCompletionSignal {
 		result.Incomplete = true
 		result.IncompleteReason = "reached the max-turns limit without a final answer"
@@ -844,453 +578,8 @@ func argumentParseFailure(name string, err error, arguments string) (string, boo
 }
 
 func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCall, permissionMode PermissionMode, options Options) (ToolResult, error) {
-	ctx = yieldnow.WithSignal(ctx, options.YieldNow)
-	tool, toolFound := registry.Get(call.Name)
-	args := map[string]any{}
-	if call.Freeform {
-		if !toolFound || !tools.IsBuiltInApplyPatch(tool) {
-			return ToolResult{
-				ToolCallID: call.ID,
-				Name:       call.Name,
-				Status:     tools.StatusError,
-				Output:     "Error: Unsupported freeform tool call for " + call.Name + ".",
-			}, nil
-		}
-		prepared, err := tools.PrepareFreeformApplyPatchArguments(tool, call.Arguments)
-		if err != nil {
-			return ToolResult{
-				ToolCallID: call.ID,
-				Name:       call.Name,
-				Status:     tools.StatusError,
-				Output:     "Error: Invalid freeform apply_patch input: " + err.Error(),
-			}, nil
-		}
-		args = prepared
-	} else if call.Arguments != "" {
-		if err := decodeToolArguments(call.Arguments, &args); err != nil {
-			output, redacted := argumentParseFailure(call.Name, err, call.Arguments)
-			return ToolResult{
-				ToolCallID: call.ID,
-				Name:       call.Name,
-				Status:     tools.StatusError,
-				Output:     output,
-				Redacted:   redacted,
-			}, nil
-		}
-	}
-	if isShellCommandTool(call.Name) {
-		normalizeNoopAdditionalPermissions(args, options.Cwd, options.Sandbox)
-	}
-	toolSearchAllowed := call.Name == tools.ToolSearchToolName && !containsToolName(options.DisabledTools, tools.ToolSearchToolName)
-	if !toolSearchAllowed && !ToolAllowedByFilters(call.Name, options.EnabledTools, options.DisabledTools) {
-		return ToolResult{
-			ToolCallID:   call.ID,
-			Name:         call.Name,
-			Status:       tools.StatusError,
-			Output:       `Error: Tool "` + call.Name + `" is not enabled for this run.`,
-			DenialReason: DenialFiltered,
-		}, nil
-	}
-	if (permissionMode == PermissionModeSpecDraft || permissionMode == PermissionModePlan) && toolFound && !ToolAdvertised(tool, permissionMode) {
-		modeName := string(permissionMode)
-		return ToolResult{
-			ToolCallID:   call.ID,
-			Name:         call.Name,
-			Status:       tools.StatusError,
-			Output:       `Error: Tool "` + call.Name + `" is not available in ` + modeName + ` mode.`,
-			DenialReason: DenialFiltered,
-		}, nil
-	}
-	if toolFound {
-		if rejecter, ok := tool.(tools.PrePermissionRejecter); ok {
-			if result, rejected := rejecter.RejectBeforePermission(args); rejected {
-				return toolResultFromPrePermissionReject(call, result), nil
-			}
-		}
-		if _, ok := tool.(tools.BalanceSpendingTool); !ok {
-			if _, partial := tool.(spendingReasoner); partial {
-				return ToolResult{
-					ToolCallID: call.ID,
-					Name:       call.Name,
-					Status:     tools.StatusError,
-					Output:     "Error: tool \"" + call.Name + "\" prices balance spending but does not declare an explicit model argument (ExplicitModelArg); refusing to run ungated.",
-				}, nil
-			}
-		}
-		if modelArg := mediaModelArgOf(tool); modelArg != "" {
-			kind := mediaModelKindOf(tool)
-			modelID, ok := checkExplicitModelGate(args, modelArg, kind, options.MediaModels, options.HumanPrompt)
-			if !ok {
-				return ToolResult{
-					ToolCallID: call.ID,
-					Name:       call.Name,
-					Status:     tools.StatusError,
-					Output:     "Error: " + explicitModelRefusal(call.Name, kind, options.MediaModels),
-				}, nil
-			}
-			args[modelArg] = modelID
-		}
-	}
-
-	if toolFound && isShellCommandTool(call.Name) {
-		if _, _, err := inlineAdditionalPermissionsProfile(args, options.Cwd); err != nil {
-			return ToolResult{
-				ToolCallID: call.ID,
-				Name:       call.Name,
-				Status:     tools.StatusError,
-				Output:     "Error: " + err.Error(),
-			}, nil
-		}
-	}
-
-	if call.Name == "ask_user" {
-		return executeAskUser(ctx, registry, call, args, permissionMode, options)
-	}
-	if call.Name == tools.RequestPermissionsToolName {
-		return executeRequestPermissions(ctx, call, args, permissionMode, options)
-	}
-
-	permissionGranted := permissionMode == PermissionModeUnsafe
-	if toolFound && effectivePermission(tool, args) == tools.PermissionAllow {
-		permissionGranted = true
-	}
-	if toolFound && tools.IsBalanceSpendingTool(tool) {
-		permissionGranted = false
-	}
-
-	decisionReason := ""
-	var decisionAction PermissionDecisionAction
-	var decisionCommandPrefix []string
-	var decisionJudgeModel string
-	var decisionJudgeProbability float64
-	var decisionJudgeNote string
-	var permissionCleanups []func()
-	defer func() {
-		for i := len(permissionCleanups) - 1; i >= 0; i-- {
-			if permissionCleanups[i] != nil {
-				permissionCleanups[i]()
-			}
-		}
-	}()
-	if toolFound && !permissionGranted {
-		if grant, ok, session := matchCommandPrefix(call.Name, args, options); ok {
-			permissionGranted = true
-			if session {
-				decisionAction = PermissionDecisionAllowPrefix
-				decisionReason = "session command prefix approval matched"
-			} else {
-				decisionAction = PermissionDecisionAlwaysAllowPrefix
-				decisionReason = "persistent command prefix approval matched"
-			}
-			decisionCommandPrefix = grant.Prefix
-		}
-	}
-	if toolFound && !permissionGranted && isShellCommandTool(call.Name) && options.Sandbox != nil {
-		if profile, requested, profileErr := inlineAdditionalPermissionsProfile(args, options.Cwd); profileErr == nil && requested && options.Sandbox.CoversRequestPermissions(profile) {
-			permissionGranted = true
-			decisionAction = PermissionDecisionAllowForSession
-			decisionReason = "requested sandbox capabilities already granted for this session"
-		}
-	}
-
-	var preflightDecision *sandbox.Decision
-	if toolFound && options.Sandbox != nil {
-		decision := options.Sandbox.Evaluate(ctx, sandboxRequest(call.Name, tool, args, permissionGranted, permissionMode, options))
-		preflightDecision = &decision
-	}
-
-	if toolFound && tools.IsBalanceSpendingTool(tool) && !permissionGranted && options.OnPermissionRequest == nil &&
-		shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
-		model, _ := args[mediaModelArgOf(tool)].(string)
-		return ToolResult{
-			ToolCallID: call.ID,
-			Name:       call.Name,
-			Status:     tools.StatusError,
-			Output:     "Error: " + balanceApprovalRefusal(call.Name, model),
-		}, nil
-	}
-	if toolFound && (options.OnPermissionRequest != nil || options.PermissionJudge != nil) && shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
-		requestEvent, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, preflightDecision)
-		if !ok {
-			requestEvent = fallbackPermissionEvent(call, tool, args, permissionMode, options)
-		}
-		if spender, ok := tool.(tools.BalanceSpendingTool); ok {
-			reason, err := spender.SpendingApprovalReason(ctx, args)
-			if err != nil || strings.TrimSpace(reason) == "" {
-				if err == nil {
-					err = spendingApprovalReasonMissingError(call.Name)
-				}
-				return ToolResult{
-					ToolCallID: call.ID,
-					Name:       call.Name,
-					Status:     tools.StatusError,
-					Output:     "Error: " + err.Error(),
-				}, nil
-			}
-			requestEvent.Reason = reason
-			requestEvent.Action = PermissionActionPrompt
-		}
-		request := permissionRequestFromEvent(requestEvent, args, options)
-		decision, err := requestPermission(ctx, request, options)
-		if err != nil {
-			decision = PermissionDecision{Action: PermissionDecisionDeny, Reason: err.Error()}
-		}
-		noInteractiveFallback := decision.NoInteractiveFallback
-		if noInteractiveFallback {
-			decision.Action = ""
-		} else {
-			decision.Action = normalizePermissionDecisionAction(decision.Action)
-		}
-		if toolFound && tools.IsBalanceSpendingTool(tool) {
-			switch decision.Action {
-			case PermissionDecisionAllow, PermissionDecisionAllowStrict, PermissionDecisionDeny, PermissionDecisionCancel:
-			default:
-				reason := "gasto de mídia exige aprovação a cada geração; permissão de sessão ou permanente não vale"
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-		}
-		decisionJudgeNote = strings.TrimSpace(decision.JudgeNote)
-		requestEvent.JudgeNote = decisionJudgeNote
-		if !noInteractiveFallback {
-			decisionReason = strings.TrimSpace(decision.Reason)
-			decisionAction = decision.Action
-			decisionJudgeModel = strings.TrimSpace(decision.JudgeModel)
-			decisionJudgeProbability = decision.JudgeProbability
-		}
-		switch decision.Action {
-		case "":
-		case PermissionDecisionAllow, PermissionDecisionAllowStrict:
-			permissionGranted = true
-			requestEvent.DecisionAction = decision.Action
-			cleanup, err := grantNetworkForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeTurn, options)
-			if err != nil {
-				reason := "failed to grant network permission: " + err.Error()
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-			permissionCleanups = append(permissionCleanups, cleanup)
-			cleanup, err = grantInlineAdditionalPermissions(args, sandbox.PermissionGrantScopeTurn, options)
-			if err != nil {
-				reason := "failed to grant additional permissions: " + err.Error()
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-			permissionCleanups = append(permissionCleanups, cleanup)
-			cleanup, err = grantFilesystemForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeTurn, options)
-			if err != nil {
-				reason := "failed to grant filesystem permission: " + err.Error()
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-			permissionCleanups = append(permissionCleanups, cleanup)
-		case PermissionDecisionAllowForSession:
-			permissionGranted = true
-			requestEvent.DecisionAction = decision.Action
-			if shellCommandAdditionalPermissionsRequested(args) {
-				cleanup, err := grantInlineAdditionalPermissions(args, sandbox.PermissionGrantScopeSession, options)
-				if err != nil {
-					reason := "failed to grant session additional permissions: " + err.Error()
-					emitDeniedPermission(options, call, requestEvent, reason)
-					return deniedPermissionResult(call, reason, requestEvent), nil
-				}
-				permissionCleanups = append(permissionCleanups, cleanup)
-			} else if networkSandboxPrompt(requestEvent) {
-				cleanup, err := grantNetworkForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeSession, options)
-				if err != nil {
-					reason := "failed to grant session network permission: " + err.Error()
-					emitDeniedPermission(options, call, requestEvent, reason)
-					return deniedPermissionResult(call, reason, requestEvent), nil
-				}
-				permissionCleanups = append(permissionCleanups, cleanup)
-			} else if filesystemSandboxPrompt(requestEvent) {
-				cleanup, err := grantFilesystemForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeSession, options)
-				if err != nil {
-					reason := "failed to grant session filesystem permission: " + err.Error()
-					emitDeniedPermission(options, call, requestEvent, reason)
-					return deniedPermissionResult(call, reason, requestEvent), nil
-				}
-				permissionCleanups = append(permissionCleanups, cleanup)
-			} else if options.Sandbox != nil {
-				if grant, err := persistSessionPermissionGrant(call.Name, args, decisionReason, options); err == nil {
-					requestEvent.GrantMatched = true
-					requestEvent.Grant = &grant
-				}
-			}
-		case PermissionDecisionAllowPrefix:
-			if len(request.CommandPrefix) == 0 {
-				emitDeniedPermission(options, call, requestEvent, decisionReason)
-				return deniedPermissionResult(call, decisionReason, requestEvent), nil
-			}
-			permissionGranted = true
-			requestEvent.DecisionAction = decision.Action
-			decisionCommandPrefix = append([]string(nil), request.CommandPrefix...)
-			if options.Sandbox != nil && len(decisionCommandPrefix) > 0 {
-				options.Sandbox.GrantCommandPrefixForSession(call.Name, decisionCommandPrefix)
-			}
-			cleanup, err := grantNetworkForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeTurn, options)
-			if err != nil {
-				reason := "failed to grant network permission: " + err.Error()
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-			permissionCleanups = append(permissionCleanups, cleanup)
-		case PermissionDecisionAlwaysAllowPrefix:
-			if len(request.CommandPrefix) == 0 {
-				emitDeniedPermission(options, call, requestEvent, decisionReason)
-				return deniedPermissionResult(call, decisionReason, requestEvent), nil
-			}
-			permissionGranted = true
-			requestEvent.DecisionAction = decision.Action
-			decisionCommandPrefix = append([]string(nil), request.CommandPrefix...)
-			if options.Sandbox != nil && len(decisionCommandPrefix) > 0 {
-				if grant, err := persistCommandPrefixGrant(call.Name, decisionCommandPrefix, decisionReason, options); err == nil {
-					decisionCommandPrefix = append([]string(nil), grant.Prefix...)
-				}
-			}
-			cleanup, err := grantNetworkForSandboxPrompt(requestEvent, sandbox.PermissionGrantScopeTurn, options)
-			if err != nil {
-				reason := "failed to grant network permission: " + err.Error()
-				emitDeniedPermission(options, call, requestEvent, reason)
-				return deniedPermissionResult(call, reason, requestEvent), nil
-			}
-			permissionCleanups = append(permissionCleanups, cleanup)
-		case PermissionDecisionAlwaysAllow:
-			permissionGranted = true
-			requestEvent.DecisionAction = decision.Action
-			if options.Sandbox != nil {
-				if grant, err := persistPermissionGrant(call.Name, args, decisionReason, options); err == nil {
-					requestEvent.GrantMatched = true
-					requestEvent.Grant = &grant
-				}
-			}
-		case PermissionDecisionCancel:
-			emitCanceledPermission(options, call, requestEvent, decisionReason)
-			return canceledPermissionResult(call, decisionReason, requestEvent), fmt.Errorf("%w for %s", ErrPermissionApprovalCanceled, call.Name)
-		default:
-			emitDeniedPermission(options, call, requestEvent, decisionReason)
-			return deniedPermissionResult(call, decisionReason, requestEvent), nil
-		}
-	}
-
-	if toolFound {
-		if outcome, blocked := dispatchBeforeTool(ctx, options, call, args); blocked {
-			return blockedByHookResult(call, outcome), nil
-		}
-	}
-	args = shellExecutionArgsForApproval(call.Name, args, decisionAction, options)
-
-	var progressCallback func(streamjson.Event)
-	if call.Name == "Task" && options.OnToolProgress != nil {
-		toolCallID := call.ID
-		onProgress := options.OnToolProgress
-		progressCallback = func(event streamjson.Event) {
-			onProgress(toolCallID, event)
-		}
-	}
-
-	if permissionMode == PermissionModeUnsafe && toolFound && isShellCommandTool(call.Name) && options.Sandbox != nil {
-		enabled := true
-		if cleanup, err := options.Sandbox.GrantRequestPermissions(sandbox.RequestPermissionProfile{
-			Network: &sandbox.NetworkPermissions{Enabled: &enabled},
-		}, sandbox.PermissionGrantScopeTurn); err == nil {
-			permissionCleanups = append(permissionCleanups, cleanup)
-		}
-	}
-
-	result := registry.RunWithOptions(ctx, call.Name, args, tools.RunOptions{
-		PermissionGranted:          permissionGranted,
-		PermissionMode:             string(permissionMode),
-		Autonomy:                   options.Autonomy,
-		Sandbox:                    options.Sandbox,
-		ToolCallID:                 call.ID,
-		SessionID:                  options.SessionID,
-		Model:                      options.Model,
-		ReasoningEffort:            options.ReasoningEffort,
-		Depth:                      options.Depth,
-		Cwd:                        options.Cwd,
-		FileTracker:                options.FileTracker,
-		DeferFileObservationCommit: true,
-		EnabledTools:               options.EnabledTools,
-		DisabledTools:              options.DisabledTools,
-		Progress:                   progressCallback,
-	})
-	if retryResult, directResult, retried, action, reason, prefix, abortErr := maybeRetryUnsandboxedAfterSandboxRestriction(ctx, registry, call, tool, args, result, permissionMode, options, progressCallback); retried || directResult != nil || abortErr != nil {
-		if directResult != nil {
-			return *directResult, abortErr
-		}
-		result = retryResult
-		permissionGranted = true
-		decisionAction = action
-		decisionReason = reason
-		decisionJudgeModel = ""
-		decisionJudgeProbability = 0
-		decisionJudgeNote = ""
-		if len(prefix) > 0 {
-			decisionCommandPrefix = append([]string(nil), prefix...)
-		}
-	}
-	sandboxDecision := result.SandboxDecision
-	if toolFound && options.OnPermission != nil {
-		if event, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, sandboxDecision); ok {
-			event.DecisionReason = decisionReason
-			if decisionAction != "" {
-				event.DecisionAction = decisionAction
-			}
-			if len(decisionCommandPrefix) > 0 {
-				event.CommandPrefix = append([]string(nil), decisionCommandPrefix...)
-			}
-			event.JudgeModel = decisionJudgeModel
-			event.JudgeProbability = decisionJudgeProbability
-			event.JudgeNote = decisionJudgeNote
-			options.OnPermission(event)
-		}
-	}
-	if toolFound {
-		if feedback := dispatchAfterTool(ctx, options, call, args, result); feedback != "" {
-			var didRedact bool
-			result.Output, didRedact = appendHookFeedback(result.Output, feedback)
-			if didRedact {
-				result.Redacted = true
-			}
-			result = registry.RebudgetAfterHook(call.Name, args, result)
-		}
-	}
-	result = registry.CommitFileObservation(result, options.FileTracker)
-	executedRisk := sandbox.Risk{}
-	if preflightDecision != nil {
-		executedRisk = preflightDecision.Risk
-	} else if toolFound {
-		executedRisk = sandbox.Classify(sandboxRequest(call.Name, tool, args, permissionGranted, permissionMode, options))
-	}
-
-	resultMeta := result.Meta
-	if prMutatingShellCommand(call.Name, args) {
-		stamped := make(map[string]string, len(resultMeta)+1)
-		for key, value := range resultMeta {
-			stamped[key] = value
-		}
-		stamped[PrIdentityStaleMeta] = "1"
-		resultMeta = stamped
-	}
-	return ToolResult{
-		Risk:            executedRisk,
-		ToolCallID:      call.ID,
-		Name:            call.Name,
-		Status:          result.Status,
-		Output:          result.ModelOutput(),
-		Truncated:       result.Truncated,
-		Meta:            resultMeta,
-		Images:          result.Images,
-		Redacted:        result.Redacted,
-		ChangedFiles:    result.ChangedFiles,
-		FileDiffs:       result.FileDiffs,
-		ChangeSummaries: result.ChangeSummaries,
-		Display:         result.HumanDisplay(),
-		Outcome:         result.Outcome,
-		LoadedTools:     loadedToolsFromResult(result.Meta),
-		RequestedModel:  result.Meta["escalate_to_model"],
-	}, nil
+	pipeline := &toolExecutionPipeline{registry: registry, permissionMode: permissionMode, options: &options}
+	return pipeline.execute(ctx, call)
 }
 
 const sandboxNamespaceLimitedReason = "sandbox output is limited to the sandbox PID namespace; host/global state requires approval"
