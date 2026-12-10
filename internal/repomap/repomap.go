@@ -51,6 +51,10 @@ func Scan(root string, options Options) (Snapshot, error) {
 		MaxDepth:            options.MaxDepth,
 		MaxBytesPerFileName: options.MaxBytesPerFileName,
 	})
+	return BuildFromWorkspaceSummary(summary), err
+}
+
+func BuildFromWorkspaceSummary(summary workspaceindex.Summary) Snapshot {
 	files := make([]File, 0, len(summary.Files))
 	for _, file := range summary.Files {
 		files = append(files, File{
@@ -73,7 +77,7 @@ func Scan(root string, options Options) (Snapshot, error) {
 	snapshot.ExtensionCounts = sortedCounts(summary.ExtensionCounts)
 	snapshot.ImportantFiles = importantFilePaths(files)
 	snapshot.Tree = buildTree(files)
-	return snapshot, err
+	return snapshot
 }
 
 func fileDepth(rel string) int {

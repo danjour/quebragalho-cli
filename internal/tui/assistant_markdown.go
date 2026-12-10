@@ -216,7 +216,37 @@ func renderStreamingAssistantMarkdownText(text string, proseMeasure int, tableMe
 	}
 	streamMarkdownCache.mu.Lock()
 	defer streamMarkdownCache.mu.Unlock()
-	return streamMarkdownCache.render(text, proseMeasure, tableMeasure)
+	return append([]string(nil), streamMarkdownCache.ensure(text, proseMeasure, tableMeasure)...)
+}
+
+func streamingAssistantMarkdownLineCount(text string, proseMeasure int, tableMeasure int) int {
+	if proseMeasure < 16 {
+		proseMeasure = 16
+	}
+	if defaultRenderCache == nil {
+		return len(renderAssistantMarkdownText(streamingMarkdownStablePrefix(text), proseMeasure, tableMeasure, true))
+	}
+	streamMarkdownCache.mu.Lock()
+	defer streamMarkdownCache.mu.Unlock()
+	return len(streamMarkdownCache.ensure(text, proseMeasure, tableMeasure))
+}
+
+func renderStreamingAssistantMarkdownRange(text string, proseMeasure int, tableMeasure int, start int, end int) []string {
+	if proseMeasure < 16 {
+		proseMeasure = 16
+	}
+	if defaultRenderCache == nil {
+		lines := renderAssistantMarkdownText(streamingMarkdownStablePrefix(text), proseMeasure, tableMeasure, true)
+		start = clampInt(start, 0, len(lines))
+		end = clampInt(end, start, len(lines))
+		return append([]string(nil), lines[start:end]...)
+	}
+	streamMarkdownCache.mu.Lock()
+	defer streamMarkdownCache.mu.Unlock()
+	lines := streamMarkdownCache.ensure(text, proseMeasure, tableMeasure)
+	start = clampInt(start, 0, len(lines))
+	end = clampInt(end, start, len(lines))
+	return append([]string(nil), lines[start:end]...)
 }
 
 type streamingMarkdownCache struct {
@@ -282,13 +312,14 @@ func streamMemoLine(marker bool, line string, render func() string) string {
 	return styled
 }
 
-func (c *streamingMarkdownCache) render(text string, proseMeasure int, tableMeasure int) []string {
+func (c *streamingMarkdownCache) ensure(text string, proseMeasure int, tableMeasure int) []string {
 	if c.lines != nil && text == c.rawText && proseMeasure == c.proseMeasure && tableMeasure == c.tableMeasure {
-		return append([]string(nil), c.lines...)
+		return c.lines
 	}
 	stable := streamingMarkdownStablePrefix(text)
 	if c.lines != nil && stable == c.fullText && proseMeasure == c.proseMeasure && tableMeasure == c.tableMeasure {
-		return append([]string(nil), c.lines...)
+		c.rawText = text
+		return c.lines
 	}
 	if proseMeasure == c.proseMeasure && tableMeasure == c.tableMeasure &&
 		strings.HasPrefix(stable, c.fullText) {
@@ -296,7 +327,7 @@ func (c *streamingMarkdownCache) render(text string, proseMeasure int, tableMeas
 			c.rawText = text
 			c.fullText = stable
 			c.lines = lines
-			return append([]string(nil), lines...)
+			return c.lines
 		}
 	}
 	lines := c.refresh(stable, proseMeasure, tableMeasure)
@@ -304,7 +335,7 @@ func (c *streamingMarkdownCache) render(text string, proseMeasure int, tableMeas
 	c.fullText = stable
 	c.lines = lines
 	c.proseMeasure, c.tableMeasure = proseMeasure, tableMeasure
-	return append([]string(nil), lines...)
+	return c.lines
 }
 
 func (c *streamingMarkdownCache) refresh(stable string, proseMeasure int, tableMeasure int) []string {

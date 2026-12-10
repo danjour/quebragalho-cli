@@ -12,6 +12,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/repomap"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/workspaceindex"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspaceseed"
 )
 
@@ -76,13 +77,14 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if prefixes := approvedCommandPrefixContext(options); prefixes != "" {
 		sections = append(sections, prefixes)
 	}
-	if seed := workspaceSeedContext(options.Cwd); seed != "" {
+	seedScan, repoMapScan := scanWorkspaceForPrompt(options.Cwd)
+	if seed := workspaceSeedContext(options.Cwd, seedScan); seed != "" {
 		sections = append(sections, seed)
 	}
 	if user := userGuidelines(); user != "" {
 		sections = append(sections, user)
 	}
-	projectEnv, projectGuides, projectRepoMap := workspaceContextParts(options.Cwd)
+	projectEnv, projectGuides, projectRepoMap := workspaceContextParts(options.Cwd, repoMapScan)
 	project := joinWorkspaceParts(projectEnv, projectGuides, projectRepoMap)
 	if projectEnv != "" {
 		sections = append(sections, projectEnv)
@@ -369,7 +371,7 @@ func sessionRuntimeContext(options Options) string {
 	return b.String()
 }
 
-func workspaceContextParts(cwd string) (env string, guides []string, repoMap string) {
+func workspaceContextParts(cwd string, scan workspaceindex.ScanPairResult) (env string, guides []string, repoMap string) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
 		return "", nil, ""
@@ -385,7 +387,7 @@ func workspaceContextParts(cwd string) (env string, guides []string, repoMap str
 	b.WriteString("</environment>")
 	env = b.String()
 	guides = projectGuidelineBlocks(cwd, FindProjectGitRoot(cwd))
-	if snapshot := repoMapContext(cwd); snapshot != "" {
+	if snapshot := repoMapContext(scan); snapshot != "" {
 		repoMap = "## Repo map\n\n" + snapshot
 	}
 	return env, guides, repoMap
@@ -640,17 +642,28 @@ func HasGitMetadata(dir string) bool {
 	return strings.HasPrefix(strings.TrimSpace(string(data)), "gitdir: ")
 }
 
-func workspaceSeedContext(cwd string) string {
+func scanWorkspaceForPrompt(cwd string) (workspaceindex.ScanPairResult, workspaceindex.ScanPairResult) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
+		return workspaceindex.ScanPairResult{}, workspaceindex.ScanPairResult{}
+	}
+	return workspaceindex.ScanPair(cwd, workspaceindex.Options{
+		MaxFiles: workspaceindex.DefaultMaxFiles,
+		MaxDepth: workspaceindex.DefaultMaxDepth,
+	}, workspaceindex.Options{
+		MaxFiles: 300,
+		MaxDepth: 5,
+	})
+}
+
+func workspaceSeedContext(cwd string, scan workspaceindex.ScanPairResult) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" || scan.Err != nil {
 		return ""
 	}
-	seed, err := workspaceseed.BuildFromWorkspace(cwd, workspaceseed.GitInfo{
+	seed := workspaceseed.BuildFromWorkspaceSummary(scan.Summary, workspaceseed.GitInfo{
 		Branch: gitBranchForPrompt(cwd),
 	})
-	if err != nil {
-		return ""
-	}
 	rendered := strings.TrimSpace(workspaceseed.Render(seed, workspaceseed.RenderOptions{
 		MaxLines: workspaceSeedMaxLines,
 		Width:    workspaceSeedWidth,
@@ -661,15 +674,11 @@ func workspaceSeedContext(cwd string) string {
 	return "<workspace_seed>\n" + rendered + "\n</workspace_seed>"
 }
 
-func repoMapContext(cwd string) string {
-	snapshot, err := repomap.Scan(cwd, repomap.Options{
-		MaxFiles: 300,
-		MaxDepth: 5,
-	})
-	if err != nil {
+func repoMapContext(scan workspaceindex.ScanPairResult) string {
+	if scan.Err != nil {
 		return ""
 	}
-	return repomap.RenderPrompt(snapshot, MaxRepoMapContextBytes)
+	return repomap.RenderPrompt(repomap.BuildFromWorkspaceSummary(scan.Summary), MaxRepoMapContextBytes)
 }
 
 func gitBranchForPrompt(cwd string) string {

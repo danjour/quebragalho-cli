@@ -81,6 +81,10 @@ func BuildFromWorkspace(root string, git GitInfo) (Seed, error) {
 	if err != nil {
 		return Seed{}, err
 	}
+	return BuildFromWorkspaceSummary(summary, git), nil
+}
+
+func BuildFromWorkspaceSummary(summary workspaceindex.Summary, git GitInfo) Seed {
 	paths := make([]string, 0, len(summary.Files))
 	for _, file := range summary.Files {
 		paths = append(paths, file.Path)
@@ -91,7 +95,7 @@ func BuildFromWorkspace(root string, git GitInfo) (Seed, error) {
 		GitDirty:   git.Dirty,
 		GitSummary: git.Summary,
 		Paths:      paths,
-	}), nil
+	})
 }
 
 func Render(seed Seed, options RenderOptions) string {

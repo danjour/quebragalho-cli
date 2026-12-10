@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,182 @@ func TestSearchSessionsMatchesMapKeys(t *testing.T) {
 	}
 	if result.TotalHits != 1 || result.Hits[0].Event.Type != sessions.EventError {
 		t.Fatalf("expected map key search hit, got %#v", result)
+	}
+}
+
+func TestLoadIndexMatchesEventsAfterAppendAndRewind(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedSearchClock("2026-06-04T15:00:00Z")})
+	session, err := store.Create(sessions.CreateInput{SessionID: "incremental"})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	for _, text := range []string{"first needle", "second obsolete"} {
+		if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": text}}); err != nil {
+			t.Fatalf("AppendEvent returned error: %v", err)
+		}
+	}
+	loaded, err := store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if _, err := RebuildIndex(store, *loaded, fixedSearchClock("2026-06-04T15:01:00Z")); err != nil {
+		t.Fatalf("RebuildIndex returned error: %v", err)
+	}
+	for _, text := range []string{"third needle", "fourth tail"} {
+		if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": text}}); err != nil {
+			t.Fatalf("AppendEvent returned error: %v", err)
+		}
+	}
+	loaded, err = store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	index, err := LoadIndex(store, *loaded, LoadOptions{Now: fixedSearchClock("2026-06-04T15:02:00Z")})
+	if err != nil {
+		t.Fatalf("LoadIndex returned error: %v", err)
+	}
+	if len(index.Entries) != 4 || index.Entries[2].Text != "content third needle" || index.Entries[3].Text != "content fourth tail" {
+		t.Fatalf("unexpected appended index entries: %#v", index.Entries)
+	}
+
+	first, err := store.ReadEvents(session.SessionID)
+	if err != nil {
+		t.Fatalf("ReadEvents returned error: %v", err)
+	}
+	if err := store.TruncateEvents(session.SessionID, first[0].Sequence); err != nil {
+		t.Fatalf("TruncateEvents returned error: %v", err)
+	}
+	if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": "replacement needle"}}); err != nil {
+		t.Fatalf("AppendEvent after truncate returned error: %v", err)
+	}
+	loaded, err = store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get after truncate returned error: %v", err)
+	}
+	index, err = LoadIndex(store, *loaded, LoadOptions{Now: fixedSearchClock("2026-06-04T15:03:00Z")})
+	if err != nil {
+		t.Fatalf("LoadIndex after truncate returned error: %v", err)
+	}
+	for _, entry := range index.Entries {
+		if strings.Contains(entry.Text, "obsolete") {
+			t.Fatalf("truncated event remained in search index: %#v", index.Entries)
+		}
+	}
+}
+
+func TestLoadIndexAfterAppendDoesNotReadIndexedEvents(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedSearchClock("2026-06-04T15:10:00Z")})
+	session, err := store.Create(sessions.CreateInput{SessionID: "incremental_tail"})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	for _, text := range []string{"first needle", "second needle"} {
+		if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": text}}); err != nil {
+			t.Fatalf("AppendEvent returned error: %v", err)
+		}
+	}
+	loaded, err := store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if _, err := RebuildIndex(store, *loaded, fixedSearchClock("2026-06-04T15:11:00Z")); err != nil {
+		t.Fatalf("RebuildIndex returned error: %v", err)
+	}
+	eventsPath := filepath.Join(store.RootDir, session.SessionID, sessions.EventsFile)
+	data, err := os.ReadFile(eventsPath)
+	if err != nil {
+		t.Fatalf("ReadFile returned error: %v", err)
+	}
+	data[0] = '!'
+	if err := os.WriteFile(eventsPath, data, 0o600); err != nil {
+		t.Fatalf("WriteFile returned error: %v", err)
+	}
+	if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": "third needle"}}); err != nil {
+		t.Fatalf("AppendEvent after fixture corruption returned error: %v", err)
+	}
+	loaded, err = store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get after append returned error: %v", err)
+	}
+	index, err := LoadIndex(store, *loaded, LoadOptions{Now: fixedSearchClock("2026-06-04T15:12:00Z")})
+	if err != nil {
+		t.Fatalf("LoadIndex returned error: %v", err)
+	}
+	if len(index.Entries) != 3 || index.Entries[2].Text != "content third needle" {
+		t.Fatalf("unexpected incrementally extended index: %#v", index.Entries)
+	}
+}
+
+func TestLoadIndexDetectsRewindWhenReplacementLinesHaveSameSize(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedSearchClock("2026-06-04T15:20:00Z")})
+	session, err := store.Create(sessions.CreateInput{SessionID: "rewind_same_size"})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	for index := 0; index < 4; index++ {
+		text := fmt.Sprintf("%-16s", fmt.Sprintf("obsolete%d", index))
+		if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": text}}); err != nil {
+			t.Fatalf("AppendEvent returned error: %v", err)
+		}
+	}
+	loaded, err := store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if _, err := RebuildIndex(store, *loaded, fixedSearchClock("2026-06-04T15:21:00Z")); err != nil {
+		t.Fatalf("RebuildIndex returned error: %v", err)
+	}
+	first, err := store.ReadEvents(session.SessionID)
+	if err != nil {
+		t.Fatalf("ReadEvents returned error: %v", err)
+	}
+	if err := store.TruncateEvents(session.SessionID, first[0].Sequence); err != nil {
+		t.Fatalf("TruncateEvents returned error: %v", err)
+	}
+	for index := 0; index < 5; index++ {
+		text := fmt.Sprintf("%-16s", fmt.Sprintf("rewritten%d", index))
+		if _, err := store.AppendEvent(session.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"content": text}}); err != nil {
+			t.Fatalf("AppendEvent after truncate returned error: %v", err)
+		}
+	}
+	loaded, err = store.Get(session.SessionID)
+	if err != nil {
+		t.Fatalf("Get after rewrite returned error: %v", err)
+	}
+	index, err := LoadIndex(store, *loaded, LoadOptions{Now: fixedSearchClock("2026-06-04T15:22:00Z")})
+	if err != nil {
+		t.Fatalf("LoadIndex returned error: %v", err)
+	}
+	for _, entry := range index.Entries {
+		if strings.Contains(entry.Text, "obsolete1") || strings.Contains(entry.Text, "obsolete2") || strings.Contains(entry.Text, "obsolete3") {
+			t.Fatalf("rewound event remained in search index: %#v", index.Entries)
+		}
+	}
+}
+
+func TestLowerWithOffsetsUnicodeCharacterization(t *testing.T) {
+	lowered, offsets := lowerWithOffsets("AÉİ")
+	if lowered != "aéi" {
+		t.Fatalf("lowered = %q, want %q", lowered, "aéi")
+	}
+	want := []int{0, 1, 1, 3, 5}
+	if len(offsets) != len(want) {
+		t.Fatalf("offsets = %#v, want %#v", offsets, want)
+	}
+	for index := range want {
+		if offsets[index] != want[index] {
+			t.Fatalf("offsets = %#v, want %#v", offsets, want)
+		}
+	}
+}
+
+func TestLowerWithOffsetsDoesNotAllocatePerRune(t *testing.T) {
+	text := strings.Repeat("Alpha beta gamma delta epsilon. ", 128)
+	allocs := testing.AllocsPerRun(20, func() {
+		lowerWithOffsets(text)
+	})
+	if allocs >= 20 {
+		t.Fatalf("lowerWithOffsets uses %.1f allocations per run, want fewer than 20", allocs)
 	}
 }
 

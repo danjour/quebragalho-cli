@@ -87,7 +87,9 @@ type transcriptBodyItem struct {
 	rowIndex          int
 	heightCacheKey    transcriptHeightKey
 	heightCacheStable bool
+	measure           func(cache *transcriptBodyHeightCache) int
 	render            func(startBodyY int) transcriptBodyRenderedItem
+	renderRange       func(startBodyY int, start int, end int) transcriptBodyRenderedItem
 	settled           *transcriptSettledLayout
 }
 
@@ -155,15 +157,19 @@ func shiftSelectableX(lines []transcriptSelectableLine, gutter int) []transcript
 }
 
 func (m model) finalizeTranscriptBodyRow(rendered string, selectable []transcriptSelectableLine, gutter int, startBodyY int) transcriptBodyRenderedItem {
+	return m.finalizeTranscriptBodyLines(viewLines(rendered), selectable, gutter, startBodyY)
+}
+
+func (m model) finalizeTranscriptBodyLines(lines []string, selectable []transcriptSelectableLine, gutter int, firstBodyY int) transcriptBodyRenderedItem {
 	if m.transcriptInteraction != nil {
 		m.transcriptSelection, m.hover = m.transcriptInteraction.get()
 	}
-	lines := padTranscriptBodyLines(viewLines(rendered), gutter)
+	lines = padTranscriptBodyLines(lines, gutter)
 	shifted := shiftSelectableX(selectable, gutter)
 	if m.transcriptSelection.active {
-		lines = viewLines(m.renderRenderedSelection(strings.Join(lines, "\n"), shifted, startBodyY))
+		lines = viewLines(m.renderRenderedSelection(strings.Join(lines, "\n"), shifted, firstBodyY))
 	} else if m.hover.kind == hoverTranscript {
-		lines = viewLines(m.renderHoverHighlight(strings.Join(lines, "\n"), shifted, startBodyY))
+		lines = viewLines(m.renderHoverHighlight(strings.Join(lines, "\n"), shifted, firstBodyY))
 	}
 	return transcriptBodyRenderedItem{lines: lines, selectable: shifted}
 }
@@ -422,8 +428,14 @@ func (m model) buildTranscriptBodyItems(width int, emptyOverlay string, detailed
 			items = append(items, transcriptBodyItem{
 				kind:     transcriptBodyItemPendingInterim,
 				rowIndex: -1,
+				measure: func(*transcriptBodyHeightCache) int {
+					return m.streamingInterimLayout(contentWidth).height
+				},
 				render: func(startBodyY int) transcriptBodyRenderedItem {
 					return m.finalizeTranscriptBodyRow(m.interimBlock(contentWidth), m.renderSelectableStreamingReasoning(contentWidth, startBodyY), gutter, startBodyY)
+				},
+				renderRange: func(startBodyY int, start int, end int) transcriptBodyRenderedItem {
+					return m.renderStreamingInterimRange(contentWidth, gutter, startBodyY, start, end)
 				},
 			})
 		}
@@ -621,10 +633,18 @@ func layoutVisibleTranscriptBodyItems(items []transcriptBodyItem, metrics transc
 		if span.startY >= window.end {
 			break
 		}
-		rendered := renderTranscriptBodyItem(items[index], span.startY)
-		localStart := clampInt(window.start-span.startY, 0, len(rendered.lines))
-		localEnd := clampInt(window.end-span.startY, localStart, len(rendered.lines))
-		layout.lines = append(layout.lines, rendered.lines[localStart:localEnd]...)
+		localStart := clampInt(window.start-span.startY, 0, span.height)
+		localEnd := clampInt(window.end-span.startY, localStart, span.height)
+		var rendered transcriptBodyRenderedItem
+		if items[index].renderRange != nil {
+			rendered = items[index].renderRange(span.startY, localStart, localEnd)
+			layout.lines = append(layout.lines, rendered.lines...)
+		} else {
+			rendered = renderTranscriptBodyItem(items[index], span.startY)
+			localStart = clampInt(localStart, 0, len(rendered.lines))
+			localEnd = clampInt(localEnd, localStart, len(rendered.lines))
+			layout.lines = append(layout.lines, rendered.lines[localStart:localEnd]...)
+		}
 		for _, line := range rendered.selectable {
 			if line.bodyY >= window.start && line.bodyY < window.end {
 				layout.selectable = append(layout.selectable, line)
@@ -635,6 +655,9 @@ func layoutVisibleTranscriptBodyItems(items []transcriptBodyItem, metrics transc
 }
 
 func transcriptBodyItemHeight(item transcriptBodyItem, cache *transcriptBodyHeightCache) int {
+	if item.measure != nil {
+		return item.measure(cache)
+	}
 	if item.heightCacheStable {
 		if height, ok := cache.get(item.heightCacheKey); ok {
 			return height
