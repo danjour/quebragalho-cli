@@ -31,7 +31,6 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
@@ -4188,361 +4187,109 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	case commandEmpty:
 		return m, nil
 	case commandUsage:
-		m.picker = &commandPicker{kind: pickerUsage, title: "Uso"}
-		return m, nil
+		return m.dispatchUsageCommand(command)
 	case commandHelp:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: helpText()})
-		return m, nil
+		return m.dispatchHelpCommand(command)
 	case commandClear, commandNew:
-		if m.pending || m.compactInFlight {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "A run is in progress. Press Esc to cancel it first, then " + command.name + "."})
-			return m, nil
-		}
-		return m.startNewSession(), nil
+		return m.dispatchClearCommand(command)
 	case commandBTW:
-		return m.handleBTWCommand(command.text)
+		return m.dispatchBTWCommand(command)
 	case commandAgora:
-		return m.handleAgoraCommand(command.text)
+		return m.dispatchAgoraCommand(command)
 	case commandLoop:
-		return m.handleLoopCommand(command.text)
+		return m.dispatchLoopCommand(command)
 	case commandGoal:
-		return m.handleGoalCommand(command.text)
+		return m.dispatchGoalCommand(command)
 	case commandExit:
-		if m.loopActive() && m.loopLeavePrompt != commandExit {
-			m.loopLeavePrompt = commandExit
-			m = m.appendLoopSystem(m.loopFooterSummary() + " active — closing the session stops them. Run /exit again to confirm, or /loop stop all first.")
-			return m, nil
-		}
-		m.loopLeavePrompt = commandEmpty
-		if m.videoJobsActive() && !m.videoExitArmed {
-			m.videoExitArmed = true
-			count := len(m.videoJobs.Active())
-			warning := fmt.Sprintf("%d vídeo(s) em andamento — sair cancela a geração e devolve a reserva. Rode /exit de novo para confirmar.", count)
-			if m.videoJobs.Downloading() {
-				warning = "Download de vídeo em curso — sair agora perde um vídeo já cobrado. Rode /exit de novo para confirmar."
-			}
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{
-				kind: actionAppendSystem,
-				text: warning,
-			})
-			return m, nil
-		}
-		m.videoExitArmed = false
-		m.cancelRun()
-		m.exiting = true
-		if len(m.flushRunIDs) > 0 {
-			return m, nil
-		}
-		return m.quit()
+		return m.dispatchExitCommand(command)
 	case commandTools:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.toolsText()})
-		return m, nil
+		return m.dispatchToolsCommand(command)
 	case commandSkills:
-		if picker := m.newSkillPicker(); picker != nil {
-			m.picker = picker
-			return m, nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.skillsText()})
-		return m, nil
+		return m.dispatchSkillsCommand(command)
 	case commandMCP:
-		if strings.TrimSpace(command.text) == "" {
-			return m.openMCPManager(), nil
-		}
-		return m.startMCPTranscriptCommand(command.text)
+		return m.dispatchMCPCommand(command)
 	case commandPermissions:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.permissionsText()})
-		return m, nil
+		return m.dispatchPermissionsCommand(command)
 	case commandPS:
-		if len(m.backgroundTerminalSessions()) == 0 {
-			return m.showTransientNoticeInline("No background terminals running.", transientNoticeInfo), nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.backgroundTerminalsText()})
-		return m, nil
+		return m.dispatchPSCommand(command)
 	case commandStop:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.stopBackgroundTerminalsText(command.text)})
-		return m, nil
+		return m.dispatchStopCommand(command)
 	case commandAttach:
-		return m.attachTerminalCommand(command.text)
+		return m.dispatchAttachCommand(command)
 	case commandSandboxSetup:
-		return m.startSandboxSetupCommand(command.text)
+		return m.dispatchSandboxSetupCommand(command)
 	case commandProvider:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: qgLoginGuidance()})
-		return m, nil
+		return m.dispatchProviderCommand(command)
 	case commandModel:
-		if strings.TrimSpace(command.text) == "" {
-			if m.pending {
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: pickerBusyText(command.name)})
-				return m, nil
-			}
-			next, cmd := m.openModelPicker()
-			if next.picker != nil {
-				return next, cmd
-			}
-		}
-		previousProvider, previousModel := m.providerName, m.modelName
-		text := ""
-		var persistErr error
-		m, text, persistErr = m.handleModelCommand(command.text)
-		if m.providerName != previousProvider || m.modelName != previousModel {
-			notice, tone := m.modelAppliedNoticeFor(persistErr)
-			return m.showTransientNoticeInline(notice, tone), nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchModelCommand(command)
 	case commandSTTModel:
-		if m.pending {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: pickerBusyText(command.name)})
-			return m, nil
-		}
-		return m.openSTTModelPicker()
+		return m.dispatchSTTModelCommand(command)
 	case commandVoice:
-		return m.toggleVoiceMode()
+		return m.dispatchVoiceCommand(command)
 	case commandContext:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.contextText()})
-		return m, nil
+		return m.dispatchContextCommand(command)
 	case commandConfig:
-		if arg := strings.ToLower(strings.TrimSpace(command.text)); arg != "" {
-			var text string
-			m, text = m.handleConfigCommand(arg)
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-			return m, nil
-		}
-		m.picker = m.newConfigPicker()
-		m.clearSuggestions()
-		return m, nil
+		return m.dispatchConfigCommand(command)
 	case commandDebug:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.debugText()})
-		return m, nil
+		return m.dispatchDebugCommand(command)
 	case commandPlan:
-		text := ""
-		m, text = m.handlePlanCommand(command.text)
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchPlanCommand(command)
 	case commandDoctor:
-		return m.startDoctorCommand(command.text)
+		return m.dispatchDoctorCommand(command)
 	case commandLogout:
-		if m.pending || m.loopActive() {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "/logout: stop the current run first."})
-			return m, nil
-		}
-		if m.logout == nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "/logout is not available in this session."})
-			return m, nil
-		}
-		summary, err := m.logout()
-		if err != nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: redaction.ErrorMessage(err, redaction.Options{})})
-			return m, nil
-		}
-		m.farewell = summary.Message
-		return m.dispatchCommand(parsedCommand{kind: commandExit})
+		return m.dispatchLogoutCommand(command)
 	case commandSearch:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.searchText(command.text)})
-		return m, nil
+		return m.dispatchSearchCommand(command)
 	case commandResume:
-		if m.pending {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{
-				kind: actionAppendError,
-				text: "Não é possível retomar sessões com uma execução em andamento.",
-			})
-			return m, nil
-		}
-		if strings.TrimSpace(command.text) == "" {
-			if next, ok := m.openSessionPicker(); ok {
-				return next, nil
-			}
-		}
-		text := ""
-		m, text = m.handleResumeCommand(command.text)
-		if strings.HasPrefix(text, sessionsCardsPrefix) {
-			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
-				kind: rowSystem,
-				tool: "sessions",
-				text: strings.TrimPrefix(text, sessionsCardsPrefix),
-			})
-		} else if text != "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		}
-		return m, nil
+		return m.dispatchResumeCommand(command)
 	case commandRename:
-		if title := strings.TrimSpace(command.text); title != "" {
-			return m.renameActiveSession(title), nil
-		}
-		return m.openSessionRenamePrompt(), nil
+		return m.dispatchRenameCommand(command)
 	case commandSpec:
-		return m.handleSpecCommand(command.text)
+		return m.dispatchSpecCommand(command)
 	case commandInit:
-		return m.handleInitCommand()
+		return m.dispatchInitCommand(command)
 	case commandCompact:
-		text := ""
-		var compactCmd tea.Cmd
-		m, text, compactCmd = m.handleCompactCommand(command.text)
-		m = m.setCompactStatusRow(text)
-		return m, compactCmd
+		return m.dispatchCompactCommand(command)
 	case commandTranscript:
-		return m.toggleDetailedTranscript(), nil
+		return m.dispatchTranscriptCommand(command)
 	case commandRewind:
-		text := ""
-		m, text = m.handleRewindCommand(command.text)
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchRewindCommand(command)
 	case commandEffort:
-		if strings.TrimSpace(command.text) == "" {
-			if m.pending {
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: pickerBusyText(command.name)})
-				return m, nil
-			}
-			if picker := m.newEffortPicker(); picker != nil {
-				m.picker = picker
-				return m, nil
-			}
-		}
-		previous := m.reasoningEffort
-		text := ""
-		m, text = m.handleEffortCommand(command.text)
-		if m.reasoningEffort != previous {
-			return m.showTransientNoticeInline(m.effortAppliedNotice(), transientNoticeSuccess), nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchEffortCommand(command)
 	case commandStyle:
-		if strings.TrimSpace(command.text) == "" {
-			m.picker = m.newStylePicker()
-			return m, nil
-		}
-		previous := m.responseStyle
-		text := ""
-		var saveErr error
-		m, text, saveErr = m.handleStyleCommand(command.text)
-		if m.responseStyle != previous {
-			notice, tone := m.styleResultNotice(saveErr)
-			return m.showTransientNoticeInline(notice, tone), nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchStyleCommand(command)
 	case commandSelfCorrect:
-		previous := m.selfCorrectTests
-		text := ""
-		m, text = m.handleSelfCorrectCommand(command.text)
-		if m.selfCorrectTests != previous {
-			return m.showTransientNoticeInline(m.selfCorrectAppliedNotice(), transientNoticeSuccess), nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchSelfCorrectCommand(command)
 	case commandMegaBrain:
-		var text string
-		m, text = m.handleMegaBrainCommand(command.text)
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchMegaBrainCommand(command)
 	case commandAutoCompact:
-		return m.handleAutoCompactCommand(command.text)
+		return m.dispatchAutoCompactCommand(command)
 	case commandTheme:
-		if strings.TrimSpace(command.text) == "" {
-			m.picker = m.newThemePicker()
-			return m, nil
-		}
-		text := ""
-		m, text = m.handleThemeCommand(command.text)
-		if validThemeMode(command.text) && !strings.Contains(text, "could not save theme preference") {
-			return m.showTransientNotice(m.themeAppliedNotice(), transientNoticeSuccess)
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return m, nil
+		return m.dispatchThemeCommand(command)
 	case commandStatusline:
-		return m.handleStatuslineCommand(command.text)
+		return m.dispatchStatuslineCommand(command)
 	case commandImage:
-		next, cmd := m.handleImageCommand(command.text)
-		return next, cmd
+		return m.dispatchImageCommand(command)
 	case commandImagem:
-		return m.handleImagemCommand(command.text)
+		return m.dispatchImagemCommand(command)
 	case commandVideo:
-		return m.handleVideoCommand(command.text)
+		return m.dispatchVideoCommand(command)
 	case commandAddDir:
-		m = m.handleAddDirCommand(command.text)
-		return m, nil
+		return m.dispatchAddDirCommand(command)
 	case commandUnknown:
-		if next, cmd, handled := m.handleUserCommand(command.text, command.text); handled {
-			return next, cmd
-		}
-		if next, cmd, handled := m.handleSkillCommand(command.text); handled {
-			return next, cmd
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendError,
-			text: "unknown command: " + command.text,
-		})
-		return m, nil
+		return m.dispatchUnknownCommand(command)
 	case commandBash:
-		cmdText := strings.TrimSpace(command.text)
-		if cmdText == "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Usage: !<shell command>"})
-			return m, nil
-		}
-		if m.permissionMode != agent.PermissionModeUnsafe {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{
-				kind: actionAppendSystem,
-				text: "Shell escape (!) is disabled in " + string(m.permissionMode) + " mode — it bypasses the sandbox. Relaunch with --dangerously-skip-permissions to run shell commands directly.",
-			})
-			return m, nil
-		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "$ " + cmdText})
-		return m, runBashEscape(m.cwd, cmdText)
+		return m.dispatchBashCommand(command)
 	case commandRetry:
-		if m.exiting {
-			return m, nil
-		}
-		if m.pending {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Retry\ncannot retry while a run is in progress."})
-			return m, nil
-		}
-		if m.compactInFlight {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{
-				kind: actionAppendSystem,
-				text: "Retry\nstatus: warning\nCompaction is running. Retry once it finishes.",
-			})
-			return m, nil
-		}
-		if strings.TrimSpace(m.lastPrompt) == "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Retry\nno previous prompt to resend."})
-			return m, nil
-		}
-		m.pendingImages = m.lastImages
-		m.pendingImageLabels = m.lastImageLabels
-		m.pendingImageOrigins = m.lastImageOrigins
-		m.pendingImageTemps = make([]string, len(m.pendingImages))
-		m.pendingDocuments = m.lastDocuments
-		m.pendingVideoInfos = m.lastVideos
-		thumbCmd := m.refreshPendingImageThumbnail()
-		return m.retryLastPrompt(thumbCmd)
+		return m.dispatchRetryCommand(command)
 	case commandEdit:
-		if strings.TrimSpace(m.lastPrompt) == "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Edit\nno previous prompt to recall."})
-			return m, nil
-		}
-		m.pendingImages = m.lastImages
-		m.pendingImageLabels = m.lastImageLabels
-		m.pendingImageOrigins = m.lastImageOrigins
-		m.pendingImageTemps = make([]string, len(m.pendingImages))
-		m.pendingDocuments = m.lastDocuments
-		m.pendingVideoInfos = m.lastVideos
-		thumbCmd := m.refreshPendingImageThumbnail()
-		m.input.SetValue(m.lastPrompt)
-		return m, thumbCmd
+		return m.dispatchEditCommand(command)
 	case commandCopy:
-		text := m.lastAssistantAnswer()
-		if strings.TrimSpace(text) == "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Copy\nno answer to copy yet."})
-			return m, nil
-		}
-		return m, copyTranscriptSelectionCmd(text)
+		return m.dispatchCopyCommand(command)
 	case commandExport:
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.handleExportCommand(command.text)})
-		return m, nil
+		return m.dispatchExportCommand(command)
 	case commandPrompt:
-		if intent, ok := detectMCPSetupIntent(command.text); ok {
-			return m.openMCPAddWizardFromIntent(intent), nil
-		}
-		return m.launchPrompt(command.text)
+		return m.dispatchPromptCommand(command)
 	default:
 		return m, nil
 	}
