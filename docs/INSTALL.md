@@ -8,9 +8,9 @@ Escolha o método que já faz parte da sua rotina. Nenhum deles é o "oficial".
 | Script de instalação (Windows) | `irm https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/main/scripts/install.ps1 \| iex` | `qg upgrade` |
 | npm | `npm install -g @quebragalho/cli` | `qg upgrade` (roda npm) |
 | Arquivo de release | baixe em [Releases](https://github.com/quebragalho-dev/quebragalho-cli/releases) | `qg upgrade` |
-| mise (requer acesso) | `mise use -g ubi:quebragalho-dev/quebragalho-cli` | `mise upgrade` |
-| `go install` (requer acesso) | `go install github.com/quebragalho-dev/quebragalho-cli/cmd/qg@latest` | rode de novo |
-| Fonte (requer acesso) | `make build` | recompile |
+| mise | `mise use -g ubi:quebragalho-dev/quebragalho-cli` | `mise upgrade` |
+| `go install` | `go install github.com/quebragalho-dev/quebragalho-cli/cmd/qg@latest` | rode de novo |
+| Fonte | `make build` | recompile |
 
 `qg upgrade` segue quem é dono do binário: delega ao npm quando a instalação
 é npm e substitui o binário no lugar para todo o resto — inclusive
