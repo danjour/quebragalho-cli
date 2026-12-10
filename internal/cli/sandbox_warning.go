@@ -29,7 +29,7 @@ func emitSandboxUnavailableWarning(stderr io.Writer, sandboxEnabled bool, backen
 	}
 }
 
-const sandboxSetupPendingWarningText = "Sandbox do Windows sem setup: os comandos rodam com isolamento parcial. Rode `qg sandbox setup` em um terminal elevado para isolamento total."
+const sandboxSetupPendingWarningText = "Sandbox do Windows sem setup: o isolamento completo está desligado. Fora do modo unsafe, comandos de shell só rodam depois de aprovação; sem aprovação, ficam bloqueados. No modo unsafe, eles rodam sem essa aprovação e sem isolamento de rede. Rode `qg sandbox setup` em um terminal de administrador (elevado) para ativar o isolamento total."
 
 func sandboxSetupPendingWarning(sandboxEnabled bool, backend sandbox.Backend, goos string) string {
 	if !sandboxEnabled {

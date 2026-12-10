@@ -174,8 +174,7 @@ func TestCancelledRunLateWriteKeepsNewerTurn(t *testing.T) {
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
 	sessionID := m.activeSession.SessionID
-	snapPath := filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, sessionID, "call-slow")
 	waitForLogToolCall(t, store, sessionID, "call-slow")
 	runA := m.activeRunID
 
@@ -232,10 +231,9 @@ func TestKillBeforeFirstStepResumesExact(t *testing.T) {
 		t.Fatal("expected an agent command")
 	}
 	sessionID := m.activeSession.SessionID
-	snapPath := filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile)
 	done := make(chan tea.Msg, 1)
 	go func() { done <- execCmd(cmd) }()
-	waitForSnapshotContent(t, snapPath, "early prompt")
+	waitForSnapshotContent(t, store, sessionID, "early prompt")
 
 	freshProvider := &scriptedProvider{scripts: textScripts("after")}
 	fresh := continuationHarness(t, store, freshProvider, nil)
@@ -442,34 +440,25 @@ func assertMultiToolImageWire(t *testing.T, req qgruntime.CompletionRequest, pri
 	}
 }
 
-func snapshotStorageContains(path, substr string) bool {
-	if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), substr) {
-		return true
+func committedSnapshotContains(store *sessions.Store, sessionID, substr string) bool {
+	snap, err := store.ReadContinuation(sessionID)
+	if err != nil || snap == nil {
+		return false
 	}
-	root := filepath.Join(filepath.Dir(path), "continuation")
-	found := false
-	_ = filepath.WalkDir(root, func(filePath string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || found {
-			return nil
-		}
-		if data, readErr := os.ReadFile(filePath); readErr == nil && strings.Contains(string(data), substr) {
-			found = true
-		}
-		return nil
-	})
-	return found
+	data, err := json.Marshal(snap.Messages)
+	return err == nil && strings.Contains(string(data), substr)
 }
 
-func waitForSnapshotContent(t *testing.T, path, substr string) {
+func waitForSnapshotContent(t *testing.T, store *sessions.Store, sessionID, substr string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if snapshotStorageContains(path, substr) {
+		if committedSnapshotContains(store, sessionID, substr) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("snapshot %s never contained %q", path, substr)
+	t.Fatalf("snapshot %s never contained %q", sessionID, substr)
 }
 
 type blockEchoTool struct {
@@ -519,8 +508,7 @@ func TestKillMidTurnResumesExactWithBackfill(t *testing.T) {
 		defer close(done)
 		execCmd(cmd)
 	}()
-	snapPath := filepath.Join(store.RootDir, sessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-block-1")
+	waitForSnapshotCall(t, store, sessionID, "call-block-1")
 
 	freshProvider := &scriptedProvider{scripts: textScripts("after the kill")}
 	fresh := continuationHarness(t, store, freshProvider, nil)
@@ -590,16 +578,16 @@ func waitForLogToolCall(t *testing.T, store *sessions.Store, sessionID, callID s
 	t.Fatalf("tool_call %q never landed in the session log", callID)
 }
 
-func waitForSnapshotCall(t *testing.T, path, callID string) {
+func waitForSnapshotCall(t *testing.T, store *sessions.Store, sessionID, callID string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if snapshotStorageContains(path, callID) {
+		if committedSnapshotContains(store, sessionID, callID) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("snapshot %s never recorded call %s", path, callID)
+	t.Fatalf("snapshot %s never recorded call %s", sessionID, callID)
 }
 
 func TestNewModelWarnsAndLogsOnRepeatedSnapshotFailure(t *testing.T) {
@@ -965,8 +953,7 @@ func TestCancelledRunLateDrainKeepsResumeExact(t *testing.T) {
 	}
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	snapPath := filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-	waitForSnapshotCall(t, snapPath, "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 
 	m.cancelRun()
 

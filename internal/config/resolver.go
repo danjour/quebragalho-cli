@@ -74,6 +74,8 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		mergeConfig(&cfg, commandConfig)
 	}
 
+	providerSynthesizedFromModelOverride := modelOnlyProviderOverride(options.Overrides.Provider) && len(cfg.Providers) == 0 && len(options.Overrides.Providers) == 0
+
 	applyOverrides(&cfg, options.Overrides)
 
 	if !cfg.Tools.deferThresholdSet && cfg.Tools.DeferThreshold == 0 {
@@ -133,24 +135,25 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 	}
 
 	return ResolvedConfig{
-		ActiveProvider:                  active.Name,
-		Providers:                       providers,
-		Provider:                        active,
-		MaxTurns:                        cfg.MaxTurns,
-		MaxTurnsSet:                     cfg.maxTurnsSet,
-		MCP:                             cfg.MCP,
-		Sandbox:                         cfg.Sandbox,
-		Notify:                          cfg.Notify,
-		Tools:                           cfg.Tools,
-		Swarm:                           cfg.Swarm,
-		Preferences:                     cfg.Preferences,
-		KeyBindings:                     cfg.KeyBindings,
-		LocalControl:                    cfg.LocalControl,
-		STT:                             cfg.STT,
-		CrossSessionInbound:             cfg.CrossSessionInbound,
-		StatusLine:                      statusLine,
-		StatusLineWarnings:              statusLineWarnings,
-		ProjectStatusLineCommandIgnored: projectStatusLineCommandIgnored,
+		ActiveProvider:                       active.Name,
+		Providers:                            providers,
+		Provider:                             active,
+		ProviderSynthesizedFromModelOverride: providerSynthesizedFromModelOverride,
+		MaxTurns:                             cfg.MaxTurns,
+		MaxTurnsSet:                          cfg.maxTurnsSet,
+		MCP:                                  cfg.MCP,
+		Sandbox:                              cfg.Sandbox,
+		Notify:                               cfg.Notify,
+		Tools:                                cfg.Tools,
+		Swarm:                                cfg.Swarm,
+		Preferences:                          cfg.Preferences,
+		KeyBindings:                          cfg.KeyBindings,
+		LocalControl:                         cfg.LocalControl,
+		STT:                                  cfg.STT,
+		CrossSessionInbound:                  cfg.CrossSessionInbound,
+		StatusLine:                           statusLine,
+		StatusLineWarnings:                   statusLineWarnings,
+		ProjectStatusLineCommandIgnored:      projectStatusLineCommandIgnored,
 	}, nil
 }
 
@@ -824,6 +827,15 @@ func validateSTTConfig(cfg STTConfig) error {
 
 func hasProviderFields(profile ProviderProfile) bool {
 	return HasProviderProfile(profile)
+}
+
+func modelOnlyProviderOverride(profile ProviderProfile) bool {
+	if strings.TrimSpace(profile.Model) == "" || profile.APIKeyStored {
+		return false
+	}
+	withoutModel := profile
+	withoutModel.Model = ""
+	return !HasProviderProfile(withoutModel)
 }
 
 func unionStrings(base []string, extra []string) []string {

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,13 +9,8 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
-
-func sessionSnapshotPath(store *sessions.Store, m model) string {
-	return filepath.Join(store.RootDir, m.activeSession.SessionID, sessions.ContinuationFile)
-}
 
 func TestAgoraDuringTurnIntercalatesTextNow(t *testing.T) {
 	store := testSessionStore(t)
@@ -46,7 +40,7 @@ func TestAgoraDuringTurnIntercalatesTextNow(t *testing.T) {
 	}
 	doneA := make(chan tea.Msg, 1)
 	go func() { doneA <- execCmd(cmdA) }()
-	waitForSnapshotCall(t, sessionSnapshotPath(store, m), "call-slow")
+	waitForSnapshotCall(t, store, m.activeSession.SessionID, "call-slow")
 	m.yieldNow = &fakeSendNowSignal{result: true}
 
 	m.input.SetValue("/agora MARKAGORA interleaved by the command")

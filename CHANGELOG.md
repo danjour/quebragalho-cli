@@ -16,6 +16,8 @@ o CLI. A versão mais nova está no topo.
 
 - `qg setup qg --api-key-env NOME --verify` passa a usar a chave da variável indicada na verificação; uma chave inválida continua sendo recusada com o mesmo erro.
 - Com `--auto medium`, o `qg exec` passa a oferecer ao modelo as ferramentas de escrita e de shell dentro do projeto; a execução continua passando pelo isolamento e pelas permissões. O `tool_search` não anuncia mais como disponível uma ferramenta que a próxima rodada não poderia chamar.
+- No Windows sem o setup do isolamento, o aviso inicial explica agora quando comandos de shell ficam bloqueados ou pedem aprovação, e o motivo mostrado ao modelo aponta o `qg sandbox setup` que falta.
+- Com configuração vazia, `QG_API_KEY` no ambiente e `--model`, o `qg exec` não mostra mais o erro confuso de modelo que "pertence ao qg, não à openai"; agora orienta a configurar o provedor com `qg setup qg`.
 - Comandos sugeridos pelo qg não incluem mais valores vindos do provedor que o terminal poderia executar.
 - O plano mostrado por `qg providers setup` não sugere mais um comando inválido quando o modelo começa com `-`: ele passa a usar `--model=valor`, aceito pelo próprio `qg providers add`.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
@@ -27,6 +29,7 @@ o CLI. A versão mais nova está no topo.
 - O campo `fila` do `qg daemon status` mostra agora quantas sessões estão esperando por vaga, em vez de repetir o número de trabalhadores ocupados. A saída JSON mantém o campo `queueDepth` e ganha o campo `busy`.
 - `/statusline` aprendeu a voltar ao padrão: pedidos como “volte ao padrão” mostram a prévia do layout original, `padrão`, `padrao` e `default` viraram atalhos além de `reset`, mudanças novas partem do layout atual e a confirmação explica como desfazer.
 - Mensagens enviadas com `/agora` ou com o atalho de envio imediato entram na rodada de forma confiável: antes, se a ferramenta acordasse rápido demais, a rodada podia continuar sem ler a mensagem.
+- O envio imediato durante o início de um comando com espera também entra na mesma rodada: antes, uma corrida podia cancelar a rodada e mandar a mensagem na seguinte.
 - A leitura, criação e edição de arquivos pelo agente passaram a abrir os caminhos a partir da raiz permitida, impedindo que uma troca rápida de atalho redirecione a operação para fora do espaço permitido.
 - A tabela de instalação (`docs/INSTALL.md`) não diz mais que os métodos públicos (mise, `go install`, fonte) exigem acesso: o repositório e o módulo são públicos. A referência de variáveis de ambiente (`docs/ENVIRONMENT.md`) passa a documentar `QG_PROVIDER`, `QG_API_KEY` (e `QUEBRAGALHO_API_KEY`), `QG_SKILLS_DIR`, `QG_MCP_OAUTH_TOKENS_PATH`, `QG_GITHUB_API` e `MAX_MCP_OUTPUT_TOKENS`.
 - O modo stream-json aceita imagens com exatamente o tamanho máximo permitido, em vez de recusá-las por causa do arredondamento do base64.
