@@ -20,7 +20,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
 )
 
-type execRuntimeBundle struct {
+type runtimeBundle struct {
 	deps           appDeps
 	stderr         io.Writer
 	workspaceRoot  string
@@ -43,14 +43,18 @@ type execRuntimeBundle struct {
 	provider       qgruntime.Provider
 }
 
-func newExecRuntimeBundle(deps appDeps, stderr io.Writer) *execRuntimeBundle {
-	return &execRuntimeBundle{
+func newRuntimeBundle(deps appDeps, stderr io.Writer) *runtimeBundle {
+	return &runtimeBundle{
 		deps:   deps,
 		stderr: stderr,
 	}
 }
 
-func (b *execRuntimeBundle) prepareWorkspace(options *execOptions) error {
+func newRuntimeScope(workspaceRoot string, additionalRoots []string, addDirs []string) (*sandbox.Scope, error) {
+	return sandbox.NewScope(workspaceRoot, append(append([]string{}, additionalRoots...), addDirs...))
+}
+
+func (b *runtimeBundle) prepareWorkspace(options *execOptions) error {
 	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, b.deps)
 	if err != nil {
 		return err
@@ -78,7 +82,7 @@ func (b *execRuntimeBundle) prepareWorkspace(options *execOptions) error {
 	return nil
 }
 
-func (b *execRuntimeBundle) buildRegistry(options *execOptions) error {
+func (b *runtimeBundle) buildRegistry(options *execOptions) error {
 	b.registry = newCoreRegistry(b.workspaceRoot)
 	b.runner = execution.NewRunner(nil)
 	if options.allowEscalation {
@@ -99,7 +103,7 @@ func (b *execRuntimeBundle) buildRegistry(options *execOptions) error {
 	return nil
 }
 
-func (b *execRuntimeBundle) resolvePermissionMode(options *execOptions) error {
+func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 	mode, err := resolveExecPermissionMode(*options)
 	if err != nil {
 		return err
@@ -119,7 +123,7 @@ func (b *execRuntimeBundle) resolvePermissionMode(options *execOptions) error {
 	return nil
 }
 
-func (b *execRuntimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
+func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
 	b.sessionStore = execSessionStore(b.deps)
 	resolved, err := b.deps.resolveConfig(b.workspaceRoot, overrides)
 	if err != nil {
@@ -133,8 +137,8 @@ func (b *execRuntimeBundle) loadConfig(options *execOptions, overrides config.Ov
 	return nil
 }
 
-func (b *execRuntimeBundle) buildSandbox(options *execOptions) error {
-	scope, err := sandbox.NewScope(b.workspaceRoot, append(append([]string{}, b.resolved.Sandbox.AdditionalWriteRoots...), options.addDirs...))
+func (b *runtimeBundle) buildSandbox(options *execOptions) error {
+	scope, err := newRuntimeScope(b.workspaceRoot, b.resolved.Sandbox.AdditionalWriteRoots, options.addDirs)
 	if err != nil {
 		return err
 	}
@@ -160,17 +164,17 @@ func (b *execRuntimeBundle) buildSandbox(options *execOptions) error {
 	return nil
 }
 
-func (b *execRuntimeBundle) applyPlanMode(options *execOptions) {
+func (b *runtimeBundle) applyPlanMode(options *execOptions) {
 	if b.permissionMode == agent.PermissionModePlan {
 		options.mcpServers = nil
 	}
 }
 
-func (b *execRuntimeBundle) checkRunServerNames(options *execOptions) error {
+func (b *runtimeBundle) checkRunServerNames(options *execOptions) error {
 	return checkExecMCPServerNamesForWorkspace(b.workspaceRoot, b.trustRoot, b.deps, options.mcpServers)
 }
 
-func (b *execRuntimeBundle) registerConfiguredMCP(options *execOptions) error {
+func (b *runtimeBundle) registerConfiguredMCP(options *execOptions) error {
 	if b.permissionMode == agent.PermissionModePlan {
 		return nil
 	}
@@ -183,19 +187,19 @@ func (b *execRuntimeBundle) registerConfiguredMCP(options *execOptions) error {
 	return nil
 }
 
-func (b *execRuntimeBundle) activateExtensions(options *execOptions) {
+func (b *runtimeBundle) activateExtensions(options *execOptions) {
 	b.plugins = activatePlugins(b.workspaceRoot, b.registry, b.deps, b.stderr, options.outputFormat, b.trustRoot, b.runner)
 	registerLocalControlTools(b.registry, b.workspaceRoot, b.resolved.LocalControl)
 }
 
-func (b *execRuntimeBundle) validateFilters(options *execOptions) error {
+func (b *runtimeBundle) validateFilters(options *execOptions) error {
 	if err := validateExecToolFilterConflicts(*options); err != nil {
 		return err
 	}
 	return validateExecToolFilters(withoutExecMCPToolNames(*options, options.mcpServers), b.registry)
 }
 
-func (b *execRuntimeBundle) connectRunServers(options *execOptions, stdout io.Writer, stderr io.Writer) int {
+func (b *runtimeBundle) connectRunServers(options *execOptions, stdout io.Writer, stderr io.Writer) int {
 	if len(options.mcpServers) == 0 {
 		return exitSuccess
 	}
@@ -211,14 +215,14 @@ func (b *execRuntimeBundle) connectRunServers(options *execOptions, stdout io.Wr
 	return exitSuccess
 }
 
-func (b *execRuntimeBundle) combinedMCP() mcpToolRuntime {
+func (b *runtimeBundle) combinedMCP() mcpToolRuntime {
 	if b.runMCP != nil {
 		return execMCPRuntimes{b.configuredMCP, b.runMCP}
 	}
 	return b.configuredMCP
 }
 
-func (b *execRuntimeBundle) buildProvider() error {
+func (b *runtimeBundle) buildProvider() error {
 	provider, err := buildProvider(b.resolved, b.deps)
 	if err != nil {
 		return err
@@ -227,7 +231,7 @@ func (b *execRuntimeBundle) buildProvider() error {
 	return nil
 }
 
-func (b *execRuntimeBundle) shutdown() {
+func (b *runtimeBundle) shutdown() {
 	if b == nil {
 		return
 	}

@@ -20,23 +20,17 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/browser"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/observability"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/selfverify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -733,400 +727,39 @@ func validateResumableID(store *sessions.Store, id string) (string, bool, error)
 }
 
 func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
-	workspaceRoot, err := deps.getwd()
-	if err != nil {
+	bundle := newTUIRuntimeBundle(deps, stderr, addDirs, theme, model, allowEscalation, permissionMode, resumeSessionID, resumePicker)
+	defer bundle.shutdown()
+	if err := bundle.resolveWorkspace(); err != nil {
 		return writeAppError(stderr, "failed to resolve workspace: "+err.Error(), 1)
 	}
-
-	overrides := config.Overrides{}
-	if model != "" {
-		modelRegistry, _ := modelregistry.DefaultRegistry()
-		if entry, _, ok := modelRegistry.ResolveWithFallback(model); ok && !entry.ConversationUsable() {
-			return writeAppError(stderr, entry.ID+" não é um modelo de conversa (tipo "+entry.Type.DisplayName()+"); escolha um modelo da lista do /model", 1)
-		}
-		resolvedModel, notice := resolveSelectedModel(modelRegistry, model)
-		overrides.ActiveProviderModel = resolvedModel
-		if notice != "" {
-			_, _ = fmt.Fprintln(stderr, notice)
-		}
+	if err := bundle.loadConfig(); err != nil {
+		return writeAppError(stderr, err.Error(), 1)
 	}
-	resolved, err := deps.resolveConfig(workspaceRoot, overrides)
-	if model != "" && (errors.Is(err, config.ErrNoActiveProvider) || (err == nil && !config.HasProviderProfile(resolved.Provider))) {
-		_, _ = fmt.Fprintln(stderr, "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m")
-		model = ""
-	}
-	if err != nil {
-		if errors.Is(err, config.ErrProviderRequiresModel) || !errors.Is(err, config.ErrNoActiveProvider) {
-			return writeAppError(stderr, err.Error(), 1)
-		}
-	}
-
-	tui.ApplyUpdatePromptTheme(theme, resolved.Preferences.Theme, os.Getenv("QG_THEME"))
-	if code, proceed := runUpdateStartup(context.Background(), stderr, updateStartupDeps{
-		currentVersion: version,
-		stdinIsTTY:     term.IsTerminal(os.Stdin.Fd()),
-		env:            deps.getenv,
-		args:           os.Args,
-		runPrompt:      tui.RunUpdatePrompt,
-		openURL: func(url string) error {
-			if deps.openBrowser != nil {
-				return deps.openBrowser(context.Background(), url)
-			}
-			return browser.Open(context.Background(), url)
-		},
-		applyUpdate: func(ctx context.Context) (string, error) {
-			result, err := update.Apply(ctx, update.Options{CurrentVersion: version})
-			if err != nil {
-				return "", err
-			}
-			if !result.Applied {
-				return "", nil
-			}
-			return result.BinaryPath, nil
-		},
-		relaunch: relaunchBinary,
-	}); !proceed {
+	if code, proceed := bundle.prepareUpdateAndPaths(); !proceed {
 		return code
 	}
-	userConfigPath, err := deps.userConfigPath()
-	if err != nil {
-		return writeAppError(stderr, "failed to resolve user config path: "+err.Error(), 1)
-	}
-	if store, storeErr := config.ProviderKeyStoreAt(filepath.Dir(userConfigPath)); storeErr == nil {
-		_, _ = config.MigratePlaintextProviderKeys(userConfigPath, store)
-	}
-	doctorUserConfigPath := ""
-	projectConfigPath := ""
-	if resolveOptions, optErr := config.DefaultResolveOptions(workspaceRoot); optErr == nil {
-		doctorUserConfigPath = resolveOptions.UserConfigPath
-		projectConfigPath = resolveOptions.ProjectConfigPath
-	}
-
-	var onboarding bool
-	flagProvider := resolved.Provider.Name
-	resolved, onboarding = resolveInteractiveSetup(resolved)
-	switch {
-	case model == "":
-	case onboarding:
-		_, _ = fmt.Fprintln(stderr, "[qg] --model ignorado: o qg abre a configuração inicial primeiro. Conclua e rode de novo com -m")
-		model = ""
-	case resolved.Provider.Name != flagProvider:
-		_, _ = fmt.Fprintf(stderr, "[qg] --model ignorado: o provedor %s está sem credencial e o qg abriu em %s\n", flagProvider, resolved.Provider.Name)
-		model = ""
-	}
-
-	scope, err := sandbox.NewScope(workspaceRoot, append(append([]string{}, resolved.Sandbox.AdditionalWriteRoots...), addDirs...))
-	if err != nil {
+	bundle.resolveSetup()
+	if err := bundle.buildScope(); err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
-
-	provider, err := buildProvider(resolved, deps)
-	if err != nil {
+	if err := bundle.buildProvider(); err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
-
-	registry := newCoreRegistryScoped(workspaceRoot, scope)
-	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
-	if allowEscalation {
-		registry.Register(tools.NewEscalateModelTool())
-	}
-	mediaCatalog := agent.NewMediaCatalog()
-	startMediaSetup(context.Background(), resolved.Provider, workspaceRoot, registry, mediaCatalog)
-	var videoJobs *mediajobs.Tracker
-	if videoAccount := mediaAccountFor(resolved.Provider); videoAccount != nil {
-		videoJobs = mediajobs.New(newMediagenVideoGateway(videoAccount), workspaceRoot)
-	}
-	if videoTool := setupVideoTool(resolved.Provider, workspaceRoot, videoJobs); videoTool != nil {
-		registry.Register(videoTool)
-	}
-	executionRunner := execution.NewRunner(nil)
-	sandboxStore, err := deps.newSandboxStore()
-	if err != nil {
-		return writeAppError(stderr, "failed to initialize sandbox grants: "+err.Error(), 1)
-	}
-	if notice, err := sandboxStore.ConsumeMigrationNotice(); err != nil {
-		return writeAppError(stderr, "failed to migrate sandbox grants: "+err.Error(), 1)
-	} else if notice != "" {
-		_, _ = fmt.Fprintln(stderr, "[qg] "+notice)
-	}
-	sandboxBackend := deps.selectSandboxBackend(sandbox.BackendOptions{})
-	sandboxEngine := sandbox.NewEngine(sandbox.EngineOptions{
-		WorkspaceRoot:    workspaceRoot,
-		Policy:           applyConfiguredSandboxPolicy(sandbox.DefaultPolicy(), resolved.Sandbox),
-		Store:            sandboxStore,
-		Backend:          sandboxBackend,
-		Scope:            scope,
-		SensitiveEnvKeys: providerSensitiveEnvKeys(resolved),
-	})
-	executionRunner.SetPreparer(sandboxEngine)
-	specialistRuntime, err := registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize)
-	if err != nil {
-		return writeAppError(stderr, "failed to initialize specialist tools: "+err.Error(), 1)
-	}
-	defer closeSpecialistRuntime(stderr, specialistRuntime)
-	mcpExcludeProject, mcpTrustErrored := resolveTrust(workspaceRoot)
-	mcpSkip := trustSkip{
-		excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(workspaceRoot),
-		trustCheckErrored:     mcpTrustErrored,
-	}
-	mcpConfig, err := deps.resolveMCPConfig(workspaceRoot, mcpExcludeProject)
-	if err != nil {
+	bundle.buildRegistry()
+	bundle.setupMedia(context.Background())
+	if err := bundle.buildRunnerAndSandbox(); err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
-	mcpPermissionStore, err := deps.newMCPStore()
-	if err != nil {
-		return writeAppError(stderr, "failed to initialize MCP permissions: "+err.Error(), 1)
+	if err := bundle.registerSpecialists(); err != nil {
+		return writeAppError(stderr, err.Error(), 1)
 	}
-	mcpTokenStore, err := deps.newMCPTokenStore()
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "[qg] warning: failed to initialize MCP OAuth tokens: %s\n", err)
-		mcpTokenStore = nil
-		err = nil
+	if err := bundle.registerConfiguredMCP(); err != nil {
+		return writeAppError(stderr, err.Error(), 1)
 	}
-	criticalMCPConfig, optionalMCPConfig := splitMCPStartupConfig(mcpConfig)
-	mcpRuntime := mcpToolRuntime(noopMCPRuntime{})
-	if len(criticalMCPConfig.Servers) > 0 {
-		runtime, registerErr := deps.registerMCPTools(context.Background(), registry, criticalMCPConfig, mcp.RegisterOptions{
-			PermissionStore: mcpPermissionStore,
-			Autonomy:        mcp.AutonomyLow,
-			Execution:       executionRunner,
-			WorkspaceRoot:   workspaceRoot,
-			ProjectRoot:     workspaceRoot,
-		})
-		if registerErr != nil {
-			closeMCPRuntime(stderr, runtime)
-			return writeAppError(stderr, redaction.ErrorMessage(registerErr, redaction.Options{}), 1)
-		}
-		mcpRuntime = runtime
-	}
-	defer closeMCPRuntime(stderr, mcpRuntime)
-	for _, skipped := range mcpRuntime.Skipped() {
-		if skipped.UnconfiguredDefault {
-			continue
-		}
-		fmt.Fprintf(stderr, "warning: MCP server %s unavailable, skipped: %s\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
-	}
-	trustRoot := workspaceRoot
-	pluginActivation := activatePlugins(workspaceRoot, registry, deps, stderr, execOutputText, trustRoot, executionRunner)
-	if permissionMode == "" {
-		permissionMode = agent.PermissionModeAsk
-	}
-	sessionStore := deps.newSessionStore()
-	peerClass := peermsg.PermissionPrompting
-	if permissionMode == agent.PermissionModeUnsafe {
-		peerClass = peermsg.PermissionBypass
-	}
-	peerService, peerErr := peermsg.New(peermsg.Options{
-		Identity: peermsg.Identity{
-			Cwd:             workspaceRoot,
-			PermissionClass: peerClass,
-		},
-		InboundPolicy: peermsg.InboundPolicy(resolved.CrossSessionInbound),
-	})
-	if peerErr != nil {
-		fmt.Fprintf(stderr, "warning: cross-session messaging unavailable: %s\n", peerErr)
-		peerService = nil
-	} else {
-		for _, tool := range tools.NewPeerSessionTools(peerService) {
-			registry.Register(tool)
-		}
-	}
-	registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, permissionMode, nil, nil)
-	var optionalMCPRuntime *optionalMCPStartup
-	var awaitToolReadiness func(context.Context)
-	if len(optionalMCPConfig.Servers) > 0 {
-		optionalMCPRuntime = startOptionalMCP(
-			context.Background(),
-			registry,
-			optionalMCPConfig,
-			mcp.RegisterOptions{
-				PermissionStore: mcpPermissionStore,
-				Autonomy:        mcp.AutonomyLow,
-				Execution:       executionRunner,
-				WorkspaceRoot:   workspaceRoot,
-			},
-			deps.registerMCPTools,
-			func() {
-				registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, permissionMode, nil, nil)
-			},
-		)
-		defer closeMCPRuntime(stderr, optionalMCPRuntime)
-		awaitToolReadiness = func(ctx context.Context) {
-			optionalMCPRuntime.Await(ctx, optionalMCPPromptGrace)
-		}
-	}
-	lastKnownMCPConfig := mcpConfig
-	fileTracker := tools.NewFileTracker()
-	var scratchBaseline scratchFileBaseline
-	sttDownloadRoot := ""
-	if userConfigPath != "" {
-		sttDownloadRoot = filepath.Join(filepath.Dir(userConfigPath), "stt")
-	}
-	hookDispatcher, hookSkip := newHookDispatcherWithExtra(workspaceRoot, pluginActivation.hooks, trustRoot, executionRunner)
-	emitTrustNotice(stderr, hookSkip, pluginActivation.trustSkip, mcpSkip)
-	updateNotice, updateNoticeState := buildUpdateNoticeOptions(deps.getenv)
-	return deps.runTUI(context.Background(), tui.Options{
-		Cwd:                   workspaceRoot,
-		Version:               version,
-		Theme:                 theme,
-		SavedTheme:            resolved.Preferences.Theme,
-		SavedResponseStyle:    resolved.Preferences.ResponseStyle,
-		UpdateNotice:          updateNotice,
-		UpdateNoticeStateFile: updateNoticeState,
-		UserConfigPath:        userConfigPath,
-		DoctorUserConfigPath:  doctorUserConfigPath,
-		ProjectConfigPath:     projectConfigPath,
-		ProviderName:          resolved.Provider.Name,
-		ModelName:             resolved.Provider.Model,
-		ProviderProfile:       resolved.Provider,
-		SavedProviders:        usableSavedProviders(resolved.Providers),
-		FavoriteModels:        resolved.Preferences.FavoriteModels,
-		RecentModels:          resolved.Preferences.RecentModels,
-		RecapsEnabled:         resolved.Preferences.RecapsEnabled(),
-		LocalControl:          resolved.LocalControl,
-		CompactionModel:       resolved.Preferences.CompactionModel,
-		AutoCompactLimit:      resolved.Preferences.AutoCompactLimit,
-		StatusLine:            resolved.StatusLine,
-		StatusLineWarning: func() string {
-			var notes []string
-			if resolved.ProjectStatusLineCommandIgnored {
-				notes = append(notes, "Statusline: o comando de statusline do projeto (.qg/config.json) foi ignorado — comandos externos só valem na config do usuário.")
-			}
-			notes = append(notes, resolved.StatusLineWarnings...)
-			return strings.Join(notes, "\n")
-		}(),
-		SandboxWarning: firstSandboxSessionWarning(
-			resolved.Sandbox.Enabled == nil || *resolved.Sandbox.Enabled,
-			sandboxBackend,
-		),
-		Provider:    provider,
-		NewProvider: deps.newProvider,
-		NewTurnSessionProvider: func(profile config.ProviderProfile, provider qgruntime.Provider) qgruntime.TurnSessionProvider {
-			if provider == nil {
-				return nil
-			}
-			if optimized, ok := providers.OptimizedTurnSessions(profile, provider, providers.Options{}); ok {
-				return optimized
-			}
-			return providers.DefaultTurnSessions(profile, provider, providers.Options{})
-		},
-		ProbeProviderHealth: deps.probeProviderHealth,
-		UserAgent:           userAgent(),
-		PrepareRunCompletionWarning: func() {
-			scratchBaseline = scratchFileSnapshot(workspaceRoot)
-		},
-		RunCompletionWarning: func() string {
-			return scratchFileWarning(workspaceRoot, scratchBaseline)
-		},
-		Registry:           registry,
-		MediaCatalog:       mediaCatalog,
-		VideoJobs:          videoJobs,
-		AwaitToolReadiness: awaitToolReadiness,
-		SessionStore:       sessionStore,
-		PeerService:        peerService,
-		SandboxStore:       sandboxStore,
-		MCPConfig:          mcpConfig,
-		MCPSkipped:         mcpSkippedIncludingOptional(mcpRuntime, optionalMCPRuntime),
-		MCPStatus:          mcpStatusFunc(mcpRuntime, optionalMCPRuntime),
-		MCPReconnect:       mcpReconnectFunc(mcpRuntime, optionalMCPRuntime),
-		MCPPermissionStore: mcpPermissionStore,
-		MCPTokenStore:      mcpTokenStore,
-		MCPCommand: func(ctx context.Context, args []string) tui.MCPCommandResult {
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			var stdout, stderr bytes.Buffer
-			exitCode := runMCPWithContext(ctx, args, &stdout, &stderr, deps)
-			nextConfig := lastKnownMCPConfig
-			if refreshed, err := deps.resolveMCPConfig(workspaceRoot, mcpExcludeProject); err == nil {
-				lastKnownMCPConfig = refreshed
-				nextConfig = refreshed
-			}
-			return tui.MCPCommandResult{
-				Config:   nextConfig,
-				Output:   strings.TrimSpace(stdout.String()),
-				Error:    strings.TrimSpace(stderr.String()),
-				ExitCode: exitCode,
-			}
-		},
-		SandboxSetupCommand:  tuiSandboxSetupCommand(sandboxBackend, deps),
-		PermissionJudgeModel: strings.TrimSpace(resolved.Sandbox.DecisionModel),
-		NewPermissionJudge: func(model string) agent.PermissionJudge {
-			return newPermissionJudgeForModel(resolved, model)
-		},
-		AgentOptions: agent.Options{
-			MaxTurns:        resolved.MaxTurns,
-			Registry:        registry,
-			PermissionMode:  permissionMode,
-			Autonomy:        "low",
-			BetweenTurns:    mcpBetweenTurns(mcpRuntime),
-			Sandbox:         sandboxEngine,
-			PermissionJudge: newPermissionJudge(resolved),
-			FileTracker:     fileTracker,
-			Hooks:           hookDispatcher,
-			DeferThreshold:  resolved.Tools.DeferThreshold,
-			Specialists:     specialistRuntime.specialists,
-			Skills:          pluginActivation.skillInfos(deps.skillsDir()),
-		},
-		AllowEscalation: allowEscalation,
-		LoadSkills: cachedSkillsLoader(func() []skills.Skill {
-			merged, _ := plugins.MergedSkillsLoaded(deps.skillsDir(), pluginActivation.skillRoots)
-			return skills.MergeBuiltins(merged)
-		}),
-		PermissionMode:            permissionMode,
-		Notify:                    resolved.Notify,
-		KeyBindings:               resolved.KeyBindings,
-		STT:                       resolved.STT,
-		ResumeSessionID:           resumeSessionID,
-		ShowResumePicker:          resumePicker,
-		ResumeKeepsFlagModel:      model != "" && (resumeSessionID != "" || resumePicker),
-		BuildDictationTranscriber: newDictationTranscriberFactory(resolved, userConfigPath),
-		STTDownloadRoot:           sttDownloadRoot,
-		STTKeyStatus:              newSTTKeyStatus(resolved, userConfigPath),
-		SaveSTTKey:                newSaveSTTKey(userConfigPath),
-		Logout: func() (tui.LogoutSummary, error) {
-			result, err := logoutQG(deps, io.Discard)
-			if err != nil {
-				return tui.LogoutSummary{}, err
-			}
-			return tui.LogoutSummary{Message: logoutMessage(result)}, nil
-		},
-		Setup: tui.SetupOptions{
-			Visible:        onboarding,
-			Required:       onboarding,
-			ConfigPath:     userConfigPath,
-			Providers:      setupProviderOptions(),
-			ValidateAPIKey: deps.validateLoginKey,
-			Save: func(selection tui.SetupSelection) (tui.SetupResult, error) {
-				return saveSetupProvider(deps, selection, setupSaveOptions{})
-			},
-			DeviceStart: func(ctx context.Context) (tui.DeviceAuth, any, error) {
-				client, err := qgDeviceClient(deps)
-				if err != nil {
-					return tui.DeviceAuth{}, nil, err
-				}
-				auth, err := client.RequestDeviceCode(ctx)
-				return tui.DeviceAuth{
-					UserCode:                auth.UserCode,
-					VerificationURI:         auth.VerificationURI,
-					VerificationURIComplete: auth.VerificationURIComplete,
-					ExpiresAt:               auth.ExpiresAt,
-				}, auth, err
-			},
-			DeviceWait: func(ctx context.Context, opaque any) (string, error) {
-				client, err := qgDeviceClient(deps)
-				if err != nil {
-					return "", err
-				}
-				auth, ok := opaque.(qgaccount.DeviceAuth)
-				if !ok {
-					return "", fmt.Errorf("device login: unexpected auth state %T", opaque)
-				}
-				return client.PollDeviceToken(ctx, auth, qgaccount.DevicePollOptions{})
-			},
-			OpenBrowser: deps.openBrowser,
-		},
-	})
+	bundle.activateExtensions()
+	bundle.startOptionalMCP()
+	bundle.buildHooks()
+	return bundle.run()
 }
 
 func tuiSandboxSetupCommand(backend sandbox.Backend, deps appDeps) func(context.Context) tui.SandboxSetupCommandResult {
