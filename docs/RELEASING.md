@@ -3,7 +3,10 @@
 Roteiro para quem prepara a release (humano ou agente). Sem ele, o workflow
 de release falha de propósito.
 
-1. Atualize a versão no `package.json` (ex.: `0.0.11`).
+1. Atualize a versão no `package.json` (ex.: `0.0.11`) e regenere o
+   `package-lock.json` (`npm install --package-lock-only`), para os dois
+   arquivos concordarem. O CI (`node scripts/check-package-versions.mjs`)
+   falha quando as versões divergem.
 2. No MESMO commit, escreva a seção da versão no topo do `CHANGELOG.md`.
    O script só checa forma — o resto é julgamento humano na revisão do PR:
    - Checado por `scripts/check-changelog.sh`: título exatamente

@@ -8,3 +8,35 @@ updates:
       actions:
         patterns:
           - "*"
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns:
+          - "*"
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-root:
+        patterns:
+          - "*"
+    ignore:
+      # agent-browser stays pinned below the upstream versions that declare
+      # engines node >=24 (first seen in 0.28.0); anything higher reintroduces
+      # EBADENGINE warnings for users on the supported Node >=18 range.
+      # See "Runbook: bumping the vendored helpers" in docs/NPM_PACKAGING.md.
+      - dependency-name: agent-browser
+        versions:
+          - ">= 0.28"
+  - package-ecosystem: npm
+    directory: /sdk/typescript
+    schedule:
+      interval: weekly
+    groups:
+      npm-sdk:
+        patterns:
+          - "*"
