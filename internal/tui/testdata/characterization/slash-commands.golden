@@ -1,0 +1,6 @@
+slash /model picker=model:1 mcp_manager=false btw_active=false session_kind= exiting=false compact_in_flight=false compact_requests=0 pending=false cmd=true rows=[user:"characterize"]
+slash /mcp picker=<nil> mcp_manager=true btw_active=false session_kind= exiting=false compact_in_flight=false compact_requests=0 pending=false cmd=false rows=[user:"characterize"]
+slash /compact picker=<nil> mcp_manager=false btw_active=false session_kind= exiting=false compact_in_flight=true compact_requests=1 pending=false cmd=true rows=[user:"characterize";system:"Compressing session\nKeep editing your draft; press Enter after compression finishes to send.\n⠂ Compressing history..."]
+slash /btw picker=<nil> mcp_manager=false btw_active=true session_kind=side exiting=false compact_in_flight=false compact_requests=0 pending=false cmd=false rows=[user:"characterize";system:"sessão derivada de: qg_20260605100100_1780653660000000000_1"]
+slash /exit picker=<nil> mcp_manager=false btw_active=false session_kind= exiting=true compact_in_flight=false compact_requests=0 pending=false cmd=true rows=[user:"characterize"]
+slash /exit command-message type=tea.QuitMsg
