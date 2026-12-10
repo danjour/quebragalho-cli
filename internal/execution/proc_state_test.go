@@ -73,7 +73,7 @@ func TestProcTransitionWritesTwinsTogether(t *testing.T) {
 	if snap.Status != "exited" || snap.ExitCode == nil || *snap.ExitCode != 3 {
 		t.Fatalf("snapshot done = %#v, want exited exit 3", snap)
 	}
-	res := process.collectResult(context.TODO(), 0, false)
+	res := process.collectResult(context.TODO(), 0, false, nil)
 	if !res.Exited || res.ExitCode != 3 {
 		t.Fatalf("collectResult done = %#v, want exited 3", res)
 	}
@@ -91,7 +91,7 @@ func TestProcTransitionIllegalWritesNothing(t *testing.T) {
 	if process.doneClosed() || process.reapedClosed() {
 		t.Fatalf("transicao ilegal fechou canal")
 	}
-	if got := process.collectResult(context.TODO(), 0, false); got.Exited {
+	if got := process.collectResult(context.TODO(), 0, false, nil); got.Exited {
 		t.Fatalf("transicao ilegal publicou exit")
 	}
 	if process.transition(procEvWaitReturned, nil) != true {
