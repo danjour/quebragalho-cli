@@ -21,26 +21,26 @@ import (
 )
 
 type execRuntimeBundle struct {
-	deps          appDeps
-	stderr        io.Writer
-	workspaceRoot string
-	trustRoot     string
-	worktreePath  string
-	worktreeLock  bool
-	registry      *tools.Registry
-	runner        *execution.Runner
-	specialist    *agentToolRuntime
+	deps           appDeps
+	stderr         io.Writer
+	workspaceRoot  string
+	trustRoot      string
+	worktreePath   string
+	worktreeLock   bool
+	registry       *tools.Registry
+	runner         *execution.Runner
+	specialist     *agentToolRuntime
 	permissionMode agent.PermissionMode
-	modelRegistry modelregistry.Registry
-	sessionStore  *sessions.Store
-	resolved      config.ResolvedConfig
-	scope         *sandbox.Scope
-	engine        *sandbox.Engine
-	configuredMCP mcpToolRuntime
+	modelRegistry  modelregistry.Registry
+	sessionStore   *sessions.Store
+	resolved       config.ResolvedConfig
+	scope          *sandbox.Scope
+	engine         *sandbox.Engine
+	configuredMCP  mcpToolRuntime
 	configuredSkip trustSkip
-	plugins       pluginActivation
-	runMCP        mcpToolRuntime
-	provider      qgruntime.Provider
+	plugins        pluginActivation
+	runMCP         mcpToolRuntime
+	provider       qgruntime.Provider
 }
 
 func newExecRuntimeBundle(deps appDeps, stderr io.Writer) *execRuntimeBundle {
