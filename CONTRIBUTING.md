@@ -48,7 +48,7 @@ go run ./cmd/qg-release build
 go run ./cmd/qg-release smoke
 ```
 
-`make lint` confere formatação e roda `go vet`. `make test` roda a suíte completa com `-race`.
+`make lint` confere formatação e roda `go vet`. `make test` roda a suíte completa com `-race`. `make lint-static` roda o golangci-lint com os linters fixados em `.golangci.yml`.
 
 Para conferir a higiene do diff de um PR contra a base, use:
 

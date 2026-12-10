@@ -73,8 +73,11 @@ endif
 lint-static deadcode vulncheck vulncheck-windows: export GOTOOLCHAIN = $(GO_TOOLCHAIN)
 lint-static deadcode vulncheck vulncheck-windows: export GOWORK = off
 
+# The enabled linters live in .golangci.yml (unused, ineffassign,
+# staticcheck); keep this target argument-free so the config stays the
+# single source of truth.
 lint-static:
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run --enable-only unused,ineffassign,staticcheck ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 deadcode:
 	go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) -test=false ./...
