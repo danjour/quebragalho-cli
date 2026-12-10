@@ -33,7 +33,7 @@ func prepareSkillWireModel(t *testing.T, m model) (model, *fakeProvider) {
 	}
 	store := testSessionStore(t)
 	m.sessionStore = store
-	m.snapshotWriter = newContinuationWriter(store)
+	m.snapshotWriter = newContinuationWriter(store.Continuations())
 	return m, provider
 }
 

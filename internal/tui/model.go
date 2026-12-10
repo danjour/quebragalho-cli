@@ -864,7 +864,11 @@ func newModel(ctx context.Context, options Options) model {
 
 	resolvedKeyBindings, keyBindingWarnings := sanitizeKeyBindings(resolveKeyBindings(options.KeyBindings))
 
-	snapshotWriter := newContinuationWriter(sessionStore)
+	var continuationBackend sessions.ContinuationBackend
+	if sessionStore != nil {
+		continuationBackend = sessionStore.Continuations()
+	}
+	snapshotWriter := newContinuationWriter(continuationBackend)
 	if sink := options.RuntimeMessageSink; sink != nil {
 		snapshotWriter.onRepeatedFailure = func(sessionID string) {
 			log.Printf("qg: could not save the session snapshot for %s; exact resume is degraded", sessionID)
