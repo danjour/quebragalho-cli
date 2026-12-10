@@ -294,9 +294,14 @@ func (store *ConfigStore) List() (Config, error) {
 }
 
 func (store *ConfigStore) Upsert(hook Definition) (Definition, error) {
-	lock := lockForPath(store.configPath)
-	lock.Lock()
-	defer lock.Unlock()
+	procLock := lockForPath(store.configPath)
+	procLock.Lock()
+	defer procLock.Unlock()
+	releaseFileLock, err := lockHookConfigFile(store.configPath)
+	if err != nil {
+		return Definition{}, err
+	}
+	defer releaseFileLock()
 
 	config, err := store.List()
 	if err != nil {
@@ -326,9 +331,14 @@ func (store *ConfigStore) Upsert(hook Definition) (Definition, error) {
 }
 
 func (store *ConfigStore) Remove(hookID string) (bool, error) {
-	lock := lockForPath(store.configPath)
-	lock.Lock()
-	defer lock.Unlock()
+	procLock := lockForPath(store.configPath)
+	procLock.Lock()
+	defer procLock.Unlock()
+	releaseFileLock, err := lockHookConfigFile(store.configPath)
+	if err != nil {
+		return false, err
+	}
+	defer releaseFileLock()
 
 	config, err := store.List()
 	if err != nil {
@@ -351,9 +361,14 @@ func (store *ConfigStore) Remove(hookID string) (bool, error) {
 }
 
 func (store *ConfigStore) SetEnabled(hookID string, enabled bool) (bool, error) {
-	lock := lockForPath(store.configPath)
-	lock.Lock()
-	defer lock.Unlock()
+	procLock := lockForPath(store.configPath)
+	procLock.Lock()
+	defer procLock.Unlock()
+	releaseFileLock, err := lockHookConfigFile(store.configPath)
+	if err != nil {
+		return false, err
+	}
+	defer releaseFileLock()
 
 	config, err := store.List()
 	if err != nil {
@@ -967,6 +982,10 @@ func lockForPath(path string) *sync.Mutex {
 		storeLocks[path] = lock
 	}
 	return lock
+}
+
+func lockHookConfigFile(configPath string) (func(), error) {
+	return acquireHooksLock(configPath+".lock", "config")
 }
 
 func resolveEnvDir(env map[string]string, key string, fallback string, cwd string) string {

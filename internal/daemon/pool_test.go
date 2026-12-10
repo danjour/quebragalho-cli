@@ -186,7 +186,7 @@ func TestPoolQueuesWhenFull(t *testing.T) {
 		_, _ = pool.Run(context.Background(), WorkerSpec{Session: "a"}, &collectSink{})
 	}()
 	<-started
-	testutil.WaitFor(t, "queue depth 1", func() bool { return pool.QueueDepth() == 1 })
+	testutil.WaitFor(t, "busy 1", func() bool { return pool.Busy() == 1 })
 
 	secondDone := make(chan struct{})
 	go func() {
@@ -217,7 +217,7 @@ func TestPoolDrainKillsStraggler(t *testing.T) {
 		_, _ = pool.Run(context.Background(), WorkerSpec{Session: "a"}, &collectSink{})
 		close(runDone)
 	}()
-	testutil.WaitFor(t, "queue depth 1", func() bool { return pool.QueueDepth() == 1 })
+	testutil.WaitFor(t, "busy 1", func() bool { return pool.Busy() == 1 })
 
 	pool.Drain()
 	if atomic.LoadInt32(&straggler.killed) != 1 {

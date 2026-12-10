@@ -1,9 +1,11 @@
 package fsutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 )
 
 var (
@@ -47,7 +49,12 @@ func WriteFileAtomicallyInDir(tempDir, path string, data []byte, perm os.FileMod
 	if err := atomicRename(tmpPath, path, nil); err != nil {
 		return err
 	}
-	_ = atomicSyncDir(filepath.Dir(path))
+	if err := atomicSyncDir(filepath.Dir(path)); err != nil {
+		if isDirSyncNotSupported(err) {
+			return nil
+		}
+		return err
+	}
 	return nil
 }
 
@@ -57,12 +64,22 @@ func syncParentDir(dir string) error {
 	}
 	d, err := os.Open(dir)
 	if err != nil {
-		return nil
+		if isDirSyncNotSupported(err) {
+			return nil
+		}
+		return err
 	}
 	syncErr := d.Sync()
 	closeErr := d.Close()
 	if syncErr != nil {
+		if isDirSyncNotSupported(syncErr) {
+			return nil
+		}
 		return syncErr
 	}
 	return closeErr
+}
+
+func isDirSyncNotSupported(err error) bool {
+	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP)
 }
