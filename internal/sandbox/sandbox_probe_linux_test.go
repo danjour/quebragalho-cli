@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"unsafe"
 
@@ -51,6 +53,8 @@ func TestSandboxPrivilegeProbe(t *testing.T) {
 		}
 	case "unixsock-apply":
 		applySeccompAndReexec(t, "unixsock-probe", ApplyUnixSocketBlock)
+	case "unixsock-thread-apply":
+		applySeccompMigrateAndReexec(t, "unixsock-probe", ApplyUnixSocketBlock)
 	case "unixsock-probe":
 		if control {
 			probeExpectUnixSocketOK(t)
@@ -59,6 +63,8 @@ func TestSandboxPrivilegeProbe(t *testing.T) {
 		}
 	case "isoguard-apply":
 		applySeccompAndReexec(t, "isoguard-probe", ApplyLinuxIsolatedNetworkGuard)
+	case "isoguard-thread-apply":
+		applySeccompMigrateAndReexec(t, "isoguard-probe", ApplyLinuxIsolatedNetworkGuard)
 	case "isoguard-probe":
 		if control {
 			probeExpectReadvOK(t)
@@ -89,6 +95,36 @@ func applySeccompAndReexec(t *testing.T, probeRole string, apply func() error) {
 		t.Fatalf("apply: %v", err)
 	}
 	reexecProbe(t, probeRole)
+}
+
+func applySeccompMigrateAndReexec(t *testing.T, probeRole string, apply func() error) {
+	t.Helper()
+	if err := apply(); err != nil {
+		var errno syscall.Errno
+		if errors.As(err, &errno) && (errno == unix.ENOSYS || errno == unix.EOPNOTSUPP || errno == unix.ENOTSUP) {
+			fmt.Println("seccomp-unavailable:", err)
+			os.Exit(3)
+		}
+		t.Fatalf("apply: %v", err)
+	}
+	induceThreadMigration()
+	reexecProbe(t, probeRole)
+}
+
+func induceThreadMigration() {
+	runtime.GOMAXPROCS(8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			counter := 0
+			for {
+				counter++
+			}
+		}()
+	}
+	for i := 0; i < 200; i++ {
+		runtime.Gosched()
+	}
+	time.Sleep(10 * time.Millisecond)
 }
 
 func reexecProbe(t *testing.T, probeRole string) {

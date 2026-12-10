@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 )
 
@@ -68,6 +69,7 @@ func findBubblewrapExecutable() (string, error) {
 }
 
 func runLinuxSandboxInnerStage(config LinuxSandboxHelperConfig, stderr io.Writer) int {
+	runtime.LockOSThread()
 	if config.UseLandlock {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": inner seccomp stage is incompatible with Landlock mode")
 		return 2
@@ -97,6 +99,7 @@ func runLinuxSandboxInnerStage(config LinuxSandboxHelperConfig, stderr io.Writer
 }
 
 func runLinuxSandboxLandlockStage(config LinuxSandboxHelperConfig, stderr io.Writer) int {
+	runtime.LockOSThread()
 	if err := ApplyLandlockFilesystemProfile(config.PermissionProfile, config.CommandCWD); err != nil {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": apply Landlock: "+err.Error())
 		return 125
