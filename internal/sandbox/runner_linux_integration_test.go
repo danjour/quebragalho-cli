@@ -118,10 +118,10 @@ func assertLinuxNetworkProbeDenied(t *testing.T, output []byte, runErr error, pr
 	if runErr == nil {
 		t.Fatalf("sandbox allowed outbound network to the local egress probe; output=%s", output)
 	}
-	if !strings.Contains(string(output), "NETWORK_PROBE_ATTEMPT") {
+	if !testutil.HasExactLine(string(output), "NETWORK_PROBE_ATTEMPT") {
 		t.Fatalf("probe attempt marker missing, so the command did not prove it reached the network attempt: err=%v output=%s", runErr, output)
 	}
-	if strings.Contains(string(output), "NETWORK_PROBE_CONNECTED") {
+	if testutil.HasExactLine(string(output), "NETWORK_PROBE_CONNECTED") {
 		t.Fatalf("probe connected marker present in supposedly denied output: %s", output)
 	}
 	select {

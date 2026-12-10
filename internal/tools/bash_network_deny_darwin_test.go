@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/testutil"
 )
 
 type localNetworkProbeServer struct {
@@ -155,10 +155,10 @@ func assertNetworkProbeDenied(t *testing.T, result Result, probe *localNetworkPr
 	if outcome.Denial.Capability.Kind != execution.CapabilityExternalNetwork {
 		t.Fatalf("denial capability = %q, want external_network", outcome.Denial.Capability.Kind)
 	}
-	if !strings.Contains(result.Output, "NETWORK_PROBE_ATTEMPT") {
+	if !testutil.HasExactLine(result.Output, "NETWORK_PROBE_ATTEMPT") {
 		t.Fatalf("probe attempt marker missing, so the command did not prove it reached the network attempt: %q", result.Output)
 	}
-	if strings.Contains(result.Output, "NETWORK_PROBE_CONNECTED") {
+	if testutil.HasExactLine(result.Output, "NETWORK_PROBE_CONNECTED") {
 		t.Fatalf("probe connected marker present in supposedly denied output: %q", result.Output)
 	}
 	probe.assertNoConnections(t)
@@ -330,10 +330,10 @@ func TestBashNetworkDenialShellNc(t *testing.T) {
 	if outcome.Denial.Capability.Kind != execution.CapabilityExternalNetwork {
 		t.Fatalf("denial capability = %q, want external_network", outcome.Denial.Capability.Kind)
 	}
-	if !strings.Contains(result.Output, "NETWORK_PROBE_ATTEMPT") {
+	if !testutil.HasExactLine(result.Output, "NETWORK_PROBE_ATTEMPT") {
 		t.Fatalf("probe attempt marker missing, so the command did not prove it reached the network attempt: %q", result.Output)
 	}
-	if strings.Contains(result.Output, "NETWORK_PROBE_CONNECTED") {
+	if testutil.HasExactLine(result.Output, "NETWORK_PROBE_CONNECTED") {
 		t.Fatalf("probe connected marker present in supposedly denied output: %q", result.Output)
 	}
 	probe.assertNoConnections(t)
