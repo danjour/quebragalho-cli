@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type PermissionScope string
@@ -101,31 +102,21 @@ var (
 )
 
 func resolveMCPConfigPath(env map[string]string, overrideEnv string, fileName string) (string, error) {
-	override := strings.TrimSpace(envstr.Value(env, overrideEnv))
+	environment := userdirs.MapEnvironment(env)
+	override, err := userdirs.OverridePath(envstr.Value(env, overrideEnv))
+	if err != nil {
+		return "", err
+	}
 	if override != "" {
-		if filepath.IsAbs(override) {
-			return filepath.Clean(override), nil
-		}
-		return filepath.Abs(override)
+		return override, nil
 	}
 
-	configHome := strings.TrimSpace(envstr.Value(env, "XDG_CONFIG_HOME"))
-	if configHome == "" {
-		home := strings.TrimSpace(firstNonEmpty(envstr.Value(env, "HOME"), envstr.Value(env, "USERPROFILE")))
-		var err error
-		if home == "" {
-			home, err = os.UserHomeDir()
-			if err != nil {
-				return "", fmt.Errorf("resolve user home: %w", err)
-			}
+	configHome, err := userdirs.ConfigHome(environment, userdirs.ConfigModeManual)
+	if err != nil {
+		if userdirs.IsHomeError(err) {
+			return "", fmt.Errorf("resolve user home: %w", err)
 		}
-		configHome = filepath.Join(home, ".config")
-	} else if !filepath.IsAbs(configHome) {
-		resolved, err := filepath.Abs(configHome)
-		if err != nil {
-			return "", err
-		}
-		configHome = resolved
+		return "", err
 	}
 	return filepath.Join(configHome, "qg", fileName), nil
 }
@@ -578,13 +569,4 @@ func countGrants(state permissionFile) int {
 		count += len(serverTools)
 	}
 	return count
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }

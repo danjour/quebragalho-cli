@@ -22,6 +22,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/keyring"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/securefile"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 const (
@@ -111,41 +112,34 @@ type storeFile struct {
 }
 
 func ResolveStorePath(env map[string]string) (string, error) {
-	if override := strings.TrimSpace(envstr.Value(env, "QG_OAUTH_TOKENS_PATH")); override != "" {
-		if filepath.IsAbs(override) {
-			return filepath.Clean(override), nil
-		}
-		return filepath.Abs(override)
+	environment := userdirs.MapEnvironment(env)
+	override, err := userdirs.OverridePath(envstr.Value(env, "QG_OAUTH_TOKENS_PATH"))
+	if err != nil {
+		return "", err
 	}
-	configHome := strings.TrimSpace(envstr.Value(env, "XDG_CONFIG_HOME"))
-	if configHome == "" {
-		home := strings.TrimSpace(firstNonEmpty(envstr.Value(env, "HOME"), envstr.Value(env, "USERPROFILE")))
-		if home == "" {
-			var err error
-			home, err = os.UserHomeDir()
-			if err != nil {
-				return "", fmt.Errorf("oauth: resolve user home: %w", err)
-			}
+	if override != "" {
+		return override, nil
+	}
+	configHome, err := userdirs.ConfigHome(environment, userdirs.ConfigModeManual)
+	if err != nil {
+		if userdirs.IsHomeError(err) {
+			return "", fmt.Errorf("oauth: resolve user home: %w", err)
 		}
-		configHome = filepath.Join(home, ".config")
-	} else if !filepath.IsAbs(configHome) {
-		resolved, err := filepath.Abs(configHome)
-		if err != nil {
-			return "", err
-		}
-		configHome = resolved
+		return "", err
 	}
 	return filepath.Join(configHome, "qg", "oauth-tokens.json"), nil
 }
 
 func ResolveKeyringLockPath(env map[string]string) (string, error) {
-	if override := strings.TrimSpace(envstr.Value(env, "QG_OAUTH_KEYRING_LOCK_PATH")); override != "" {
-		if filepath.IsAbs(override) {
-			return filepath.Clean(override), nil
-		}
-		return filepath.Abs(override)
+	environment := userdirs.MapEnvironment(env)
+	override, err := userdirs.OverridePath(envstr.Value(env, "QG_OAUTH_KEYRING_LOCK_PATH"))
+	if err != nil {
+		return "", err
 	}
-	home, err := os.UserHomeDir()
+	if override != "" {
+		return override, nil
+	}
+	home, err := userdirs.Home(environment)
 	if err != nil {
 		return "", fmt.Errorf("oauth: resolve user home for keyring lock: %w", err)
 	}

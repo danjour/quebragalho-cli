@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type Event string
@@ -193,16 +193,21 @@ func ResolvePaths(options ResolvePathOptions) (Paths, error) {
 		return Paths{}, err
 	}
 
-	home := strings.TrimSpace(firstNonEmpty(envstr.Value(options.Env, "HOME"), envstr.Value(options.Env, "USERPROFILE")))
-	if home == "" {
-		home, err = os.UserHomeDir()
-		if err != nil {
-			return Paths{}, fmt.Errorf("resolve user home: %w", err)
-		}
+	environment := userdirs.MapEnvironment(options.Env)
+	environment.Getwd = func() (string, error) { return cwd, nil }
+	home, err := userdirs.HomePreferringEnv(environment)
+	if err != nil {
+		return Paths{}, fmt.Errorf("resolve user home: %w", err)
 	}
 
-	configHome := resolveEnvDir(options.Env, "XDG_CONFIG_HOME", filepath.Join(home, ".config"), cwd)
-	dataHome := resolveEnvDir(options.Env, "XDG_DATA_HOME", filepath.Join(home, ".local", "share"), cwd)
+	configHome, err := userdirs.EnvDir(environment, "XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if err != nil {
+		return Paths{}, err
+	}
+	dataHome, err := userdirs.EnvDir(environment, "XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	if err != nil {
+		return Paths{}, err
+	}
 	return Paths{
 		UserConfigPath:    filepath.Join(configHome, "qg", "hooks.json"),
 		ProjectConfigPath: filepath.Join(cwd, ".qg", "hooks.json"),
@@ -992,17 +997,6 @@ func lockForPath(path string) *sync.Mutex {
 
 func lockHookConfigFile(configPath string) (func(), error) {
 	return acquireHooksLock(configPath+".lock", "config")
-}
-
-func resolveEnvDir(env map[string]string, key string, fallback string, cwd string) string {
-	value := strings.TrimSpace(envstr.Value(env, key))
-	if value == "" {
-		return fallback
-	}
-	if filepath.IsAbs(value) {
-		return filepath.Clean(value)
-	}
-	return filepath.Join(cwd, value)
 }
 
 func resolveCwd(cwd string) (string, error) {

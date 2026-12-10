@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type Source string
@@ -168,18 +168,14 @@ func ResolveRoots(options ResolveRootOptions) ([]Root, error) {
 		return nil, err
 	}
 
-	configHome := strings.TrimSpace(envstr.Value(options.Env, "XDG_CONFIG_HOME"))
-	if configHome == "" {
-		home := strings.TrimSpace(firstNonEmpty(envstr.Value(options.Env, "HOME"), envstr.Value(options.Env, "USERPROFILE")))
-		if home == "" {
-			home, err = os.UserHomeDir()
-			if err != nil {
-				return nil, fmt.Errorf("resolve user home: %w", err)
-			}
+	environment := userdirs.MapEnvironment(options.Env)
+	environment.Getwd = func() (string, error) { return cwd, nil }
+	configHome, err := userdirs.ConfigHome(environment, userdirs.ConfigModeManualCwd)
+	if err != nil {
+		if userdirs.IsHomeError(err) {
+			return nil, fmt.Errorf("resolve user home: %w", err)
 		}
-		configHome = filepath.Join(home, ".config")
-	} else if !filepath.IsAbs(configHome) {
-		configHome = filepath.Join(cwd, configHome)
+		return nil, err
 	}
 
 	return []Root{
@@ -922,15 +918,6 @@ func resolveCwd(cwd string) (string, error) {
 		return "", err
 	}
 	return abs, nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func lastPathSegment(field string) string {

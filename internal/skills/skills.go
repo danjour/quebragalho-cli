@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 type Skill struct {
@@ -30,34 +31,17 @@ func DefaultDir(env map[string]string) string {
 	if override := strings.TrimSpace(envstr.Value(env, "QG_SKILLS_DIR")); override != "" {
 		return override
 	}
-	dataHome := strings.TrimSpace(envstr.Value(env, "XDG_DATA_HOME"))
-	home := strings.TrimSpace(envstr.Value(env, "HOME"))
-	if home == "" {
-		if userHome, err := os.UserHomeDir(); err == nil {
-			home = userHome
-		}
+	dataHome, _ := userdirs.DataHome(userdirs.MapEnvironment(env), userdirs.DataModeXDGUnvalidatedEmpty)
+	if dataHome == "" {
+		return ""
 	}
-	base := dataHome
-	if base == "" {
-		if home == "" {
-			return ""
-		}
-		base = filepath.Join(home, ".local", "share")
-	}
-	return filepath.Join(base, "qg", "skills")
+	return filepath.Join(dataHome, "qg", "skills")
 }
 
 func AgentsDir(env map[string]string) string {
-	home := strings.TrimSpace(firstNonEmpty(
-		envstr.Value(env, "HOME"),
-		envstr.Value(env, "USERPROFILE"),
-	))
-	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil || strings.TrimSpace(userHome) == "" {
-			return ""
-		}
-		home = userHome
+	home, err := userdirs.HomePreferringEnv(userdirs.MapEnvironment(env))
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
 	}
 	dir := filepath.Join(home, ".agents", "skills")
 	info, err := os.Stat(dir)
@@ -381,15 +365,6 @@ func frontmatterValue(frontmatter string, key string) string {
 		if strings.HasPrefix(strings.ToLower(trimmed), prefix) {
 			value := strings.TrimSpace(trimmed[len(prefix):])
 			return strings.Trim(value, `"'`)
-		}
-	}
-	return ""
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
 		}
 	}
 	return ""
