@@ -32,15 +32,16 @@ type pathMatrixResult struct {
 }
 
 type pathMatrixFixture struct {
-	root         string
-	cwd          string
-	home         string
-	profile      string
-	appData      string
-	localAppData string
-	xdgConfig    string
-	xdgData      string
-	xdgState     string
+	root          string
+	cwd           string
+	subprocessCwd string
+	home          string
+	profile       string
+	appData       string
+	localAppData  string
+	xdgConfig     string
+	xdgData       string
+	xdgState      string
 }
 
 func newPathMatrixFixture(t *testing.T) pathMatrixFixture {
@@ -135,7 +136,9 @@ func TestUserdirsHelperProcess(t *testing.T) {
 		fmt.Println("fatal: " + err.Error())
 		os.Exit(2)
 	}
-	results := map[string]pathMatrixResult{}
+	results := map[string]pathMatrixResult{
+		"cwd": {Value: cwd},
+	}
 	for _, resolver := range []string{
 		"sessions",
 		"cron",
@@ -226,7 +229,27 @@ func openApprovalsPathForMatrix(cwd string) (string, error) {
 	if err := store.Approve(approval); err != nil {
 		return "", err
 	}
-	return findMatrixApprovalsFile(root, approval.Identity)
+	written, err := findMatrixApprovalsFile(root, approval.Identity)
+	if err != nil {
+		return "", err
+	}
+	return matrixPathRelativeToCwd(cwd, written), nil
+}
+
+func matrixPathRelativeToCwd(cwd string, path string) string {
+	canonicalCwd, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		canonicalCwd = cwd
+	}
+	canonicalPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		canonicalPath = path
+	}
+	relative, err := filepath.Rel(canonicalCwd, canonicalPath)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return relative
 }
 
 func findMatrixApprovalsFile(root string, marker string) (string, error) {
@@ -381,9 +404,6 @@ func configHomeUndefinedError() string {
 	if runtime.GOOS == "windows" {
 		return "%AppData% is not defined"
 	}
-	if runtime.GOOS == "darwin" {
-		return "$HOME is not defined"
-	}
 	return "neither $XDG_CONFIG_HOME nor $HOME are defined"
 }
 
@@ -394,9 +414,23 @@ func canonicalHomeForMatrix(path string) string {
 	return path
 }
 
+func matrixSubprocessCwd(t *testing.T, results map[string]map[string]pathMatrixResult) string {
+	t.Helper()
+	result, ok := results["empty"]["cwd"]
+	if !ok {
+		t.Fatalf("missing subprocess cwd result")
+	}
+	cwd, ok := result.Value.(string)
+	if !ok || cwd == "" {
+		t.Fatalf("invalid subprocess cwd result: %#v", result.Value)
+	}
+	return cwd
+}
+
 func TestPathMatrix(t *testing.T) {
 	fixture := newPathMatrixFixture(t)
 	results := runPathMatrix(t, fixture)
+	fixture.subprocessCwd = matrixSubprocessCwd(t, results)
 	t.Run("dataStores", func(t *testing.T) { assertDataStorePathMatrix(t, fixture, results) })
 	t.Run("skills", func(t *testing.T) { assertSkillsPathMatrix(t, fixture, results) })
 	t.Run("skillsAgents", func(t *testing.T) { assertSkillsAgentsPathMatrix(t, fixture, results) })
@@ -485,7 +519,7 @@ func manualConfigMatrixExpectations(fixture pathMatrixFixture, fileParts []strin
 		"homeEmpty":         errorResult(resolveHomeError(errorPrefix)),
 		"xdgAbsolute":       pathResult(configPath(fixture.xdgConfig)),
 		"xdgAbsoluteNoHome": pathResult(configPath(fixture.xdgConfig)),
-		"xdgRelative":       pathResult(configPath(filepath.Join(fixture.cwd, "relative-config"))),
+		"xdgRelative":       pathResult(configPath(filepath.Join(fixture.subprocessCwd, "relative-config"))),
 		"windowsVars":       pathResult(profileConfig),
 		"overridesAbsolute": pathResult(configPath(fixture.xdgConfig)),
 		"overridesRelative": pathResult(homeConfig),
@@ -495,28 +529,28 @@ func manualConfigMatrixExpectations(fixture pathMatrixFixture, fileParts []strin
 func assertMCPPermissionsPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[string]map[string]pathMatrixResult) {
 	expectations := manualConfigMatrixExpectations(fixture, []string{"mcp-permissions.json"}, "resolve user home: ")
 	expectations["overridesAbsolute"] = pathResult(filepath.Join(fixture.root, "custom-mcp.json"))
-	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.cwd, "relative-mcp.json"))
+	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.subprocessCwd, "relative-mcp.json"))
 	assertPathMatrix(t, results, "mcpPermissions", expectations)
 }
 
 func assertMCPOAuthTokensPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[string]map[string]pathMatrixResult) {
 	expectations := manualConfigMatrixExpectations(fixture, []string{"mcp-oauth-tokens.json"}, "resolve user home: ")
 	expectations["overridesAbsolute"] = pathResult(filepath.Join(fixture.root, "custom-mcp-oauth.json"))
-	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.cwd, "relative-mcp-oauth.json"))
+	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.subprocessCwd, "relative-mcp-oauth.json"))
 	assertPathMatrix(t, results, "mcpOAuthTokens", expectations)
 }
 
 func assertOAuthStorePathMatrix(t *testing.T, fixture pathMatrixFixture, results map[string]map[string]pathMatrixResult) {
 	expectations := manualConfigMatrixExpectations(fixture, []string{"oauth-tokens.json"}, "oauth: resolve user home: ")
 	expectations["overridesAbsolute"] = pathResult(filepath.Join(fixture.root, "custom-oauth.json"))
-	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.cwd, "relative-oauth.json"))
+	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.subprocessCwd, "relative-oauth.json"))
 	assertPathMatrix(t, results, "oauthStore", expectations)
 }
 
 func assertSandboxGrantsPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[string]map[string]pathMatrixResult) {
 	expectations := manualConfigMatrixExpectations(fixture, []string{"sandbox-grants.json"}, "resolve user home: ")
 	expectations["overridesAbsolute"] = pathResult(filepath.Join(fixture.root, "custom-grants.json"))
-	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.cwd, "relative-grants.json"))
+	expectations["overridesRelative"] = pathResult(filepath.Join(fixture.subprocessCwd, "relative-grants.json"))
 	assertPathMatrix(t, results, "sandboxGrants", expectations)
 }
 
@@ -524,7 +558,7 @@ func assertPluginsPathMatrix(t *testing.T, fixture pathMatrixFixture, results ma
 	roots := func(configBase string) []plugins.Root {
 		return []plugins.Root{
 			{Source: plugins.SourceUser, Path: filepath.Join(configBase, "qg", "plugins")},
-			{Source: plugins.SourceProject, Path: filepath.Join(fixture.cwd, ".qg", "plugins")},
+			{Source: plugins.SourceProject, Path: filepath.Join(fixture.subprocessCwd, ".qg", "plugins")},
 		}
 	}
 	errorValue := nullErrorResult(resolveHomeError("resolve user home: "))
@@ -533,7 +567,7 @@ func assertPluginsPathMatrix(t *testing.T, fixture pathMatrixFixture, results ma
 		"homeEmpty":         errorValue,
 		"xdgAbsolute":       {Value: roots(fixture.xdgConfig)},
 		"xdgAbsoluteNoHome": {Value: roots(fixture.xdgConfig)},
-		"xdgRelative":       {Value: roots(filepath.Join(fixture.cwd, "relative-config"))},
+		"xdgRelative":       {Value: roots(filepath.Join(fixture.subprocessCwd, "relative-config"))},
 		"windowsVars":       {Value: roots(filepath.Join(fixture.profile, ".config"))},
 		"overridesAbsolute": {Value: roots(fixture.xdgConfig)},
 		"overridesRelative": {Value: roots(filepath.Join(fixture.home, ".config"))},
@@ -545,7 +579,7 @@ func assertHooksPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[
 	paths := func(configBase, dataBase string) hooks.Paths {
 		return hooks.Paths{
 			UserConfigPath:    filepath.Join(configBase, "qg", "hooks.json"),
-			ProjectConfigPath: filepath.Join(fixture.cwd, ".qg", "hooks.json"),
+			ProjectConfigPath: filepath.Join(fixture.subprocessCwd, ".qg", "hooks.json"),
 			AuditPath:         filepath.Join(dataBase, "qg", "hooks", "audit.jsonl"),
 		}
 	}
@@ -555,7 +589,7 @@ func assertHooksPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[
 		"homeEmpty":         errorValue,
 		"xdgAbsolute":       {Value: paths(fixture.xdgConfig, fixture.xdgData)},
 		"xdgAbsoluteNoHome": errorValue,
-		"xdgRelative":       {Value: paths(filepath.Join(fixture.cwd, "relative-config"), filepath.Join(fixture.cwd, "relative-data"))},
+		"xdgRelative":       {Value: paths(filepath.Join(fixture.subprocessCwd, "relative-config"), filepath.Join(fixture.subprocessCwd, "relative-data"))},
 		"windowsVars":       {Value: paths(filepath.Join(fixture.profile, ".config"), filepath.Join(fixture.profile, ".local", "share"))},
 		"overridesAbsolute": {Value: paths(fixture.xdgConfig, fixture.xdgData)},
 		"overridesRelative": {Value: paths(filepath.Join(fixture.home, ".config"), filepath.Join(fixture.home, ".local", "share"))},
@@ -587,19 +621,25 @@ func assertMCPApprovalsPathMatrix(t *testing.T, fixture pathMatrixFixture, resul
 	base := func(root string) string { return filepath.Join(root, "qg", "mcp_approvals.json") }
 	errorValue := errorResult("resolve user state directory: set XDG_STATE_HOME or HOME")
 	windowsVars := errorValue
+	xdgState := pathResult(base(fixture.xdgState))
+	xdgRelative := pathResult(base("relative-state"))
+	homeState := pathResult(base(filepath.Join(fixture.home, ".local", "state")))
 	if runtime.GOOS == "windows" {
 		errorValue = errorResult("resolve user state directory: set LOCALAPPDATA or USERPROFILE")
 		windowsVars = pathResult(base(fixture.localAppData))
+		xdgState = errorValue
+		xdgRelative = errorValue
+		homeState = errorValue
 	}
 	expectations := map[string]pathMatrixResult{
 		"empty":             errorValue,
 		"homeEmpty":         errorValue,
-		"xdgAbsolute":       pathResult(base(fixture.xdgState)),
-		"xdgAbsoluteNoHome": pathResult(base(fixture.xdgState)),
-		"xdgRelative":       pathResult(base(filepath.Join(fixture.cwd, "relative-state"))),
+		"xdgAbsolute":       xdgState,
+		"xdgAbsoluteNoHome": xdgState,
+		"xdgRelative":       xdgRelative,
 		"windowsVars":       windowsVars,
-		"overridesAbsolute": pathResult(base(fixture.xdgState)),
-		"overridesRelative": pathResult(base(filepath.Join(fixture.home, ".local", "state"))),
+		"overridesAbsolute": xdgState,
+		"overridesRelative": homeState,
 	}
 	assertPathMatrix(t, results, "mcpApprovals", expectations)
 }
@@ -621,14 +661,18 @@ func assertOAuthKeyringPathMatrix(t *testing.T, fixture pathMatrixFixture, resul
 		"xdgRelative":       xdgLock,
 		"windowsVars":       windowsVars,
 		"overridesAbsolute": pathResult(filepath.Join(fixture.root, "custom-keyring.lock")),
-		"overridesRelative": pathResult(filepath.Join(fixture.cwd, "relative-keyring.lock")),
+		"overridesRelative": pathResult(filepath.Join(fixture.subprocessCwd, "relative-keyring.lock")),
 	}
 	assertPathMatrix(t, results, "oauthKeyring", expectations)
 }
 
 func assertConfigPathMatrix(t *testing.T, fixture pathMatrixFixture, results map[string]map[string]pathMatrixResult) {
 	expectations := map[string]pathMatrixResult{}
-	errorValue := errorResult(configHomeUndefinedError())
+	undefinedError := configHomeUndefinedError()
+	if runtime.GOOS == "darwin" {
+		undefinedError = "resolve home directory: $HOME is not defined"
+	}
+	errorValue := errorResult(undefinedError)
 	xdgAbs := pathResult(fixture.xdgConfig)
 	xdgRel := errorResult("path in $XDG_CONFIG_HOME is relative")
 	windowsVars := errorValue
@@ -640,7 +684,6 @@ func assertConfigPathMatrix(t *testing.T, fixture pathMatrixFixture, results map
 		windowsVars = pathResult(fixture.appData)
 		homeBased = errorValue
 	case "darwin":
-		errorValue = errorResult("resolve home directory: $HOME is not defined")
 		xdgRel = pathResult("relative-config")
 		homeBased = pathResult(filepath.Join(fixture.home, ".config"))
 	default:
