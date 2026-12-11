@@ -211,13 +211,13 @@ quiser:
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 
-Requer Go 1.26.11+.
+Requer Go 1.26.12+.
 
 ## A partir do código-fonte
 
 O repositório é público; o clone não exige acesso especial.
 
-Requer Go 1.26.11+.
+Requer Go 1.26.12+.
 
 ```bash
 git clone https://github.com/quebragalho-dev/quebragalho-cli.git

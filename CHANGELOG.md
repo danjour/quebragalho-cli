@@ -46,6 +46,7 @@ o CLI. A versão mais nova está no topo.
 - A busca de conversas (`/search` e `qg search`) e a exibição da resposta enquanto ela é gerada ficaram mais rápidas; o qg também deixou de varrer o projeto duas vezes ao preparar cada pedido.
 - `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou `--api-key-stdin`.
 - No Linux, cada comando no isolamento passa a usar um `/tmp` separado e novo: arquivos e sockets criados ali não aparecem no `/tmp` do computador nem no `/tmp` dos próximos comandos.
+- O qg passa a ser compilado com Go 1.26.12, que corrige falhas de segurança nas conexões HTTP. Instalar pela fonte ou com `go install` agora exige Go 1.26.12 ou mais novo.
 
 ## 0.0.26 — 2026-12-08
 
