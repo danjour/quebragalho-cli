@@ -3,14 +3,11 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.27 — 2026-12-11
 
-### Mudanças
+### Novidades
 
-- Conversas longas gravam bem menos no disco a cada passo. Se você voltar para uma versão anterior do qg, ela reconstrói pelo histórico salvo as sessões gravadas por esta versão (imagens e raciocínio anteriores não voltam).
-- Retomar sessões depois de várias compactações fica mais rápido.
-- `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou a nova leitura pela entrada padrão com `--api-key-stdin`.
-- No Linux, cada comando no isolamento passa a usar um `/tmp` separado e novo: arquivos e sockets criados ali não aparecem no `/tmp` do computador nem no `/tmp` dos próximos comandos.
+- `qg login`, `qg setup` e `qg exec` aceitam `--api-key-stdin`, que lê a chave da primeira linha da entrada padrão sem mostrá-la na tela. Assim dá para trazer a chave de um cofre ou gerenciador de senhas sem colocá-la no comando.
 
 ### Correções
 
@@ -23,13 +20,14 @@ o CLI. A versão mais nova está no topo.
 - O onboarding de provedores não pede mais uma chave nova quando o perfil já marca que a chave está guardada no cofre de credenciais.
 - Arquivos de trava internos que sejam links, ou que estejam ligados a mais de um caminho, passam a ser recusados em vez de o qg seguir o link ao proteger credenciais, sessões, permissões e instalações.
 - O qg não remove mais o arquivo de trava do login OAuth ao liberar a trava, evitando que dois processos renovem a mesma credencial ao mesmo tempo e um invalide o outro.
+- Se o sistema não confirmar que uma gravação chegou ao disco, o qg agora mostra erro ao salvar configurações, permissões e logins, em vez de seguir como se estivessem salvos.
 - Planilhas `.xlsx` com abas demais são recusadas imediatamente com o motivo certo, mesmo quando o arquivo continua com muito conteúdo depois da lista de abas.
 - Editar hooks em dois `qg` ao mesmo tempo não perde mais uma das edições: as duas alterações são mantidas.
 - Renomear um provedor copia a chave para o nome novo antes de apagar a antiga: se apagar a antiga falhar, a renomeação vale mas o qg avisa que a chave ficou duplicada; se gravar falhar, a chave do nome que continua no disco é preservada.
 - O campo `fila` do `qg daemon status` mostra agora quantas sessões estão esperando por vaga, em vez de repetir o número de trabalhadores ocupados. A saída JSON mantém o campo `queueDepth` e ganha o campo `busy`.
+- Encerrar o daemon espera os processos das sessões terminarem de fato; se algum não terminar, o qg desiste depois do tempo limite e registra o caso.
 - `/statusline` aprendeu a voltar ao padrão: pedidos como “volte ao padrão” mostram a prévia do layout original, `padrão`, `padrao` e `default` viraram atalhos além de `reset`, mudanças novas partem do layout atual e a confirmação explica como desfazer.
-- Mensagens enviadas com `/agora` ou com o atalho de envio imediato entram na rodada de forma confiável: antes, se a ferramenta acordasse rápido demais, a rodada podia continuar sem ler a mensagem.
-- O envio imediato durante o início de um comando com espera também entra na mesma rodada: antes, uma corrida podia cancelar a rodada e mandar a mensagem na seguinte.
+- Mensagens enviadas com `/agora` ou com o atalho de envio imediato entram na rodada de forma confiável, inclusive no início de um comando com espera; antes, uma corrida podia fazer a mensagem ser ignorada ou adiada.
 - A leitura, criação e edição de arquivos pelo agente passaram a abrir os caminhos a partir da raiz permitida, impedindo que uma troca rápida de atalho redirecione a operação para fora do espaço permitido.
 - A tabela de instalação (`docs/INSTALL.md`) não diz mais que os métodos públicos (mise, `go install`, fonte) exigem acesso: o repositório e o módulo são públicos. A referência de variáveis de ambiente (`docs/ENVIRONMENT.md`) passa a documentar `QG_PROVIDER`, `QG_API_KEY` (e `QUEBRAGALHO_API_KEY`), `QG_SKILLS_DIR`, `QG_MCP_OAUTH_TOKENS_PATH`, `QG_GITHUB_API` e `MAX_MCP_OUTPUT_TOKENS`.
 - O modo stream-json aceita imagens com exatamente o tamanho máximo permitido, em vez de recusá-las por causa do arredondamento do base64.
@@ -40,6 +38,14 @@ o CLI. A versão mais nova está no topo.
 - Erros de configuração, eventos `stream-json` e a auditoria de hooks passaram a usar a mesma proteção contra segredos; saídas de hooks não gravam mais chaves e tokens em texto puro, e a leitura de código não apaga mais referências comuns a variáveis de ambiente.
 - No Linux, o `/tmp` separado do isolamento voltou a mostrar pastas liberadas para leitura dentro de `/tmp`, em vez de escondê-las.
 - No Linux, o bloqueio de sockets Unix e a proteção de rede isolada agora sempre valem para o comando executado (antes, podiam não ser aplicados em raros casos).
+
+### Mudanças
+
+- A gravação da continuação das sessões mudou de formato: conversas longas gravam bem menos no disco a cada passo. Se você voltar para uma versão anterior do qg, ela reconstrói pelo histórico salvo as sessões gravadas por esta versão (imagens e raciocínio anteriores não voltam).
+- Retomar sessões ficou mais rápido, inclusive depois de várias compactações e ao abrir a lista de sessões.
+- A busca de conversas (`/search` e `qg search`) e a exibição da resposta enquanto ela é gerada ficaram mais rápidas; o qg também deixou de varrer o projeto duas vezes ao preparar cada pedido.
+- `--api-key` continua funcionando, mas agora avisa que a chave fica no histórico do shell e na lista de processos; prefira `QG_API_KEY` ou `--api-key-stdin`.
+- No Linux, cada comando no isolamento passa a usar um `/tmp` separado e novo: arquivos e sockets criados ali não aparecem no `/tmp` do computador nem no `/tmp` dos próximos comandos.
 
 ## 0.0.26 — 2026-12-08
 

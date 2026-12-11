@@ -1,6 +1,6 @@
 {
   "name": "@quebragalho/cli",
-  "version": "0.0.26",
+  "version": "0.0.27",
   "description": "QG, o agente de programação no terminal do Quebra-Galho.",
   "keywords": [
     "quebragalho",
