@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +79,31 @@ func doOnce(ctx context.Context, client *http.Client, method string, url string,
 	return response, err
 }
 
+func stripCrossSiteCredentials(request *http.Request, via []*http.Request) {
+	if len(via) == 0 || sameOrigin(request.URL, via[0].URL) {
+		return
+	}
+	for header := range request.Header {
+		if safeRedirectHeader(header) {
+			continue
+		}
+		request.Header.Del(header)
+	}
+}
+
+func sameOrigin(left, right *url.URL) bool {
+	return strings.EqualFold(left.Scheme, right.Scheme) && strings.EqualFold(left.Host, right.Host)
+}
+
+func safeRedirectHeader(header string) bool {
+	switch http.CanonicalHeaderKey(header) {
+	case "Accept", "Accept-Encoding", "Accept-Language", "Cache-Control", "Content-Encoding", "Content-Language", "Content-Type", "User-Agent":
+		return true
+	default:
+		return false
+	}
+}
+
 func SendWithRetry(
 	ctx context.Context,
 	client *http.Client,
@@ -98,6 +124,7 @@ func SendWithRetry(
 	redirectAwareClient := *client
 	redirectAwareClient.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		redirected = true
+		stripCrossSiteCredentials(request, via)
 		if callerCheckRedirect != nil {
 			return callerCheckRedirect(request, via)
 		}

@@ -587,3 +587,47 @@ func TestPreSendBudgetResetsAfterSuccessfulHop(t *testing.T) {
 		t.Fatalf("transport called %d times, want 5 (dial, dial, 429, dial, 200)", got)
 	}
 }
+
+func TestRedirectStripsCredentialsAndCustomHeadersCrossSite(t *testing.T) {
+	type seenHeaders struct {
+		apiKey  string
+		googKey string
+		custom  string
+		agent   string
+	}
+	seen := make(chan seenHeaders, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- seenHeaders{
+			apiKey:  r.Header.Get("x-api-key"),
+			googKey: r.Header.Get("x-goog-api-key"),
+			custom:  r.Header.Get("x-tenant-secret"),
+			agent:   r.Header.Get("User-Agent"),
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer origin.Close()
+
+	resp, err := SendWithRetry(context.Background(), HTTPClient(nil), http.MethodPost, origin.URL, []byte(`{}`), func(request *http.Request) {
+		request.Header.Set("x-api-key", "anthropic-secret")
+		request.Header.Set("x-goog-api-key", "google-secret")
+		request.Header.Set("x-tenant-secret", "custom-secret")
+		request.Header.Set("Authorization", "Bearer secret")
+		request.Header.Set("User-Agent", "qg-test")
+	}, 1)
+	if err != nil {
+		t.Fatalf("SendWithRetry: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	got := <-seen
+	if got.apiKey != "" || got.googKey != "" || got.custom != "" {
+		t.Fatalf("cross-site redirect leaked credentials: %+v", got)
+	}
+	if got.agent != "qg-test" {
+		t.Fatalf("safe header user-agent = %q, want qg-test", got.agent)
+	}
+}

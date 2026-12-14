@@ -13,6 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
@@ -1026,7 +1027,7 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 			if options.defaultModels && profile.Model == "" {
 				profile.Model = modelregistry.DefaultModelID
 			}
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "openai provider %s requires official baseURL %s", profile.Name, OpenAIBaseURL)
 	case ProviderKindOpenAICompatible:
@@ -1036,11 +1037,11 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		if isOfficialOpenAIBaseURL(profile.BaseURL) {
 			return ProviderProfile{}, providerError(profile, "openai-compatible provider %s requires custom baseURL", profile.Name)
 		}
-		return profile, nil
+		return validatedProviderBaseURL(profile)
 	case ProviderKindAnthropic:
 		if profile.BaseURL == "" || isOfficialAnthropicBaseURL(profile.BaseURL) {
 			profile.BaseURL = AnthropicBaseURL
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "anthropic provider %s requires official baseURL %s", profile.Name, AnthropicBaseURL)
 	case ProviderKindAnthropicCompat:
@@ -1050,16 +1051,26 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		if isOfficialAnthropicBaseURL(profile.BaseURL) {
 			return ProviderProfile{}, providerError(profile, "anthropic-compatible provider %s requires custom baseURL", profile.Name)
 		}
-		return profile, nil
+		return validatedProviderBaseURL(profile)
 	case ProviderKindGoogle:
 		if profile.BaseURL == "" || isOfficialGoogleBaseURL(profile.BaseURL) {
 			profile.BaseURL = GoogleBaseURL
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "google provider %s requires official baseURL %s", profile.Name, GoogleBaseURL)
 	default:
 		return ProviderProfile{}, providerError(profile, "unknown provider kind %q for provider %s", profile.ProviderKind, profile.Name)
 	}
+}
+
+func validatedProviderBaseURL(profile ProviderProfile) (ProviderProfile, error) {
+	if strings.TrimSpace(profile.BaseURL) == "" {
+		return profile, nil
+	}
+	if err := providerurl.ValidateTransport(profile.BaseURL); err != nil {
+		return ProviderProfile{}, providerError(profile, "%s", err)
+	}
+	return profile, nil
 }
 
 func applyCatalogDescriptor(profile *ProviderProfile, descriptor providercatalog.Descriptor, explicitBaseURL bool) {
