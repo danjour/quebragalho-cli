@@ -301,6 +301,8 @@ type model struct {
 	historyIdx        int
 	historyDraft      string
 	konami            konamiState
+	historyPastes     map[string][]composerPastePreview
+	historyDraftPaste []composerPastePreview
 
 	streamingText              []byte
 	streamingReasoning         []byte
@@ -376,6 +378,7 @@ type model struct {
 	idleRecap                    string
 	compactionModel              string
 	autoCompactLimit             int
+	pasteCollapse                config.PasteCollapse
 	modelPickerLoading           bool
 	modelPickerLoadingProviderID string
 	modelPickerLoadError         string
@@ -901,6 +904,7 @@ func newModel(ctx context.Context, options Options) model {
 		recentModels:                normalizeRecentModelEntries(options.RecentModels),
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
+		pasteCollapse:               options.PasteCollapse,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
 		permissionJudgeModel:        strings.TrimSpace(options.PermissionJudgeModel),
@@ -4544,19 +4548,25 @@ func (m model) recallHistory(direction int) model {
 			return m
 		}
 		m.historyDraft = m.composerValue()
+		m.historyDraftPaste = m.pastePreviewsFor(m.historyDraft)
 	}
 	next := clamp(m.historyIdx+direction, 0, len(m.inputHistory))
 	if next == m.historyIdx {
 		return m
 	}
 	m.historyIdx = next
-	if next == len(m.inputHistory) {
-		m.input.SetValue(m.historyDraft)
-	} else {
-		m.input.SetValue(m.inputHistory[next])
+	entry, previews := m.historyDraft, m.historyDraftPaste
+	if next < len(m.inputHistory) {
+		entry = m.inputHistory[next]
+		previews = m.historyPastes[entry]
 	}
-	m.input.CursorEnd()
-	m.resetComposerFromInput()
+	if len(previews) > 0 {
+		m = m.restoreComposerText(entry, previews)
+	} else {
+		m.input.SetValue(entry)
+		m.input.CursorEnd()
+		m.resetComposerFromInput()
+	}
 	m.recomputeSuggestions()
 	return m
 }
@@ -4566,8 +4576,15 @@ func (m *model) rememberInput(value string) {
 	if trimmed != "" && (len(m.inputHistory) == 0 || m.inputHistory[len(m.inputHistory)-1] != trimmed) {
 		m.inputHistory = append(m.inputHistory, trimmed)
 	}
+	if previews := m.pastePreviewsFor(trimmed); len(previews) > 0 {
+		if m.historyPastes == nil {
+			m.historyPastes = make(map[string][]composerPastePreview)
+		}
+		m.historyPastes[trimmed] = previews
+	}
 	m.historyIdx = len(m.inputHistory)
 	m.historyDraft = ""
+	m.historyDraftPaste = nil
 }
 
 func (m *model) cancelRun(keepQueuedMessages ...bool) {
