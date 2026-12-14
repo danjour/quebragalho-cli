@@ -184,7 +184,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return writeExecUsageError(stderr, err.Error())
 	}
 	live := loadLiveQGModels(stderr, deps)
-	models = appendLiveOnlyModels(models, live, options.provider)
+	models = appendLiveOnlyModels(registry, models, live, options.provider)
 	if options.json {
 		entries := snapshotMaps(models)
 		if live != nil {
@@ -467,7 +467,7 @@ func loadLiveQGModels(stderr io.Writer, deps appDeps) []qgaccount.ModelInfo {
 	return models
 }
 
-func appendLiveOnlyModels(models []modelSummary, live []qgaccount.ModelInfo, providerFilter string) []modelSummary {
+func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary, live []qgaccount.ModelInfo, providerFilter string) []modelSummary {
 	if len(live) == 0 {
 		return models
 	}
@@ -475,9 +475,10 @@ func appendLiveOnlyModels(models []modelSummary, live []qgaccount.ModelInfo, pro
 	if filter != "" && filter != modelregistry.ProviderQG && filter != modelregistry.ProviderOpenAICompatible {
 		return models
 	}
-	known := make(map[string]struct{}, len(models))
-	for _, model := range models {
-		known[model.ID] = struct{}{}
+	entries := registry.List(modelregistry.ListOptions{IncludeDeprecated: true})
+	known := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		known[entry.ID] = struct{}{}
 	}
 	appended := make([]modelSummary, 0, len(live))
 	for _, info := range live {
@@ -532,10 +533,14 @@ func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 }
 
 func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
-	names := []string{string(modelregistry.ModelCapabilityChat)}
+	names := []string{
+		string(modelregistry.ModelCapabilityChat),
+		string(modelregistry.ModelCapabilityStreaming),
+	}
 	if caps.Tools {
 		names = append(names, string(modelregistry.ModelCapabilityToolCalling))
 	}
+	names = append(names, string(modelregistry.ModelCapabilitySystemPrompt))
 	if caps.Vision {
 		names = append(names, string(modelregistry.ModelCapabilityVision))
 	}

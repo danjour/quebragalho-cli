@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 )
 
 func strPtr(value string) *string { return &value }
@@ -226,6 +228,11 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 	if strings.Join(appendedKeys, ",") != strings.Join(knownKeys, ",") {
 		t.Fatalf("appended entry keys %v differ from registry entry keys %v", appendedKeys, knownKeys)
 	}
+	appendedCaps := stringListValues(appended["capabilities"])
+	knownCaps := stringListValues(known["capabilities"])
+	if strings.Join(appendedCaps, ",") != strings.Join(knownCaps, ",") {
+		t.Fatalf("appended capabilities %v differ from registry capabilities %v", appendedCaps, knownCaps)
+	}
 	if appended["provider"] != "qg" || appended["apiModel"] != liveOnly || appended["status"] != "active" {
 		t.Fatalf("identity fields = provider %v, apiModel %v, status %v", appended["provider"], appended["apiModel"], appended["status"])
 	}
@@ -245,7 +252,7 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 			names[name] = true
 		}
 	}
-	for _, want := range []string{"chat", "tool-calling", "vision", "reasoning"} {
+	for _, want := range []string{"chat", "streaming", "tool-calling", "system-prompt", "vision", "reasoning"} {
 		if !names[want] {
 			t.Fatalf("capabilities missing %q: %v", want, capabilities)
 		}
@@ -338,6 +345,46 @@ func TestRunModelsListSkipsKnownNonConversationLiveModels(t *testing.T) {
 	}
 }
 
+func TestAppendLiveOnlyModelsSkipsDeprecatedRegistryIDs(t *testing.T) {
+	deprecatedEntry := modelregistry.ModelEntry{
+		ID:            "qg-old-deprecated-model",
+		DisplayName:   "Old Deprecated Model",
+		APIModel:      "qg-old-deprecated-model",
+		Provider:      modelregistry.ProviderQG,
+		APIProviders:  []modelregistry.ProviderKind{modelregistry.ProviderQG, modelregistry.ProviderOpenAICompatible},
+		ContextLimits: modelregistry.ContextLimits{ContextWindow: 128_000},
+		Capabilities:  modelregistry.ModelCapabilities{modelregistry.ModelCapabilityChat},
+		Cost: modelregistry.ModelCost{
+			Currency:           "USD",
+			Unit:               "per_1m_tokens",
+			InputPerMillion:    0.1,
+			OutputPerMillion:   0.2,
+			Source:             "test",
+			SourceLastVerified: "2026-01-01",
+		},
+		Status:  modelregistry.ModelStatusDeprecated,
+		Aliases: []string{"qg:qg-old-deprecated-model"},
+	}
+	registry, err := modelregistry.NewRegistry([]modelregistry.ModelEntry{deprecatedEntry})
+	if err != nil {
+		t.Fatalf("registry build: %v", err)
+	}
+	models, err := qgcommands.ModelSnapshots(registry, qgcommands.ModelSnapshotOptions{})
+	if err != nil {
+		t.Fatalf("snapshots: %v", err)
+	}
+	if len(models) != 0 {
+		t.Fatalf("deprecated entry must not be listed without --include-deprecated, got %v", models)
+	}
+
+	out := appendLiveOnlyModels(registry, models, []qgaccount.ModelInfo{{ID: "qg-old-deprecated-model"}}, "")
+	for _, model := range out {
+		if model.ID == "qg-old-deprecated-model" {
+			t.Fatalf("gateway-listed id of a deprecated registry model must not be appended as active")
+		}
+	}
+}
+
 func sortedStringKeys(entry map[string]any) []string {
 	keys := make([]string, 0, len(entry))
 	for key := range entry {
@@ -345,4 +392,15 @@ func sortedStringKeys(entry map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func stringListValues(value any) []string {
+	list, _ := value.([]any)
+	names := make([]string, 0, len(list))
+	for _, item := range list {
+		if name, _ := item.(string); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
