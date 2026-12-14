@@ -3,7 +3,7 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.28 — 2026-12-14
 
 ### Novidades
 
@@ -12,6 +12,12 @@ o CLI. A versão mais nova está no topo.
 - Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
+
+### Correções
+
+- `qg models list` (texto e `--json`) passa a mostrar também os modelos que a sua conta do qg oferece e que ainda não estavam no catálogo embutido, os mesmos que já apareciam no `/model`. No `--json`, essas entradas têm os mesmos campos das outras.
+- `qg exec --input-format stream-json` começa a trabalhar assim que recebe uma mensagem completa, sem esperar a entrada padrão ser fechada. Integrações que mantêm a entrada aberta não ficam mais paradas.
+- Um provedor com endpoint próprio definido no `.qg/config.json` de um projeto não recebe mais as chaves das variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`). Nesse caso o qg para com um erro claro, sem mostrar a chave.
 
 ### Mudanças
 
