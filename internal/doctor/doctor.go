@@ -496,16 +496,20 @@ func configValidationCheck(userPath string, projectPath string) Check {
 		messages := make([]string, 0, len(issues))
 		for _, issue := range issues {
 			messages = append(messages, issue.Message)
+			if !issue.Warning {
+				status = StatusFail
+			} else if status == StatusPass {
+				status = StatusWarn
+			}
 		}
 		details[path] = map[string]any{"issues": messages}
-		status = StatusFail
 		issueCount += len(issues)
 	}
 
 	if status == StatusPass {
 		return check("config.validation", "Config validation", StatusPass, "QG config files parsed and validated successfully.", nil)
 	}
-	return check("config.validation", "Config validation", StatusFail, fmt.Sprintf("QG config validation found %d issue(s).", issueCount), details)
+	return check("config.validation", "Config validation", status, fmt.Sprintf("QG config validation found %d issue(s).", issueCount), details)
 }
 
 func jsonParsePosition(data []byte) (int, int, bool) {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 )
 
@@ -78,6 +79,35 @@ func doOnce(ctx context.Context, client *http.Client, method string, url string,
 	return response, err
 }
 
+func stripCrossSiteCredentials(request *http.Request, via []*http.Request) {
+	if len(via) == 0 || providerurl.SameOrigin(request.URL, via[0].URL) {
+		return
+	}
+	for header := range request.Header {
+		if safeRedirectHeader(header) {
+			continue
+		}
+		request.Header.Del(header)
+	}
+}
+
+func checkRedirect(request *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	stripCrossSiteCredentials(request, via)
+	return nil
+}
+
+func safeRedirectHeader(header string) bool {
+	switch http.CanonicalHeaderKey(header) {
+	case "Accept", "Accept-Encoding", "Accept-Language", "Cache-Control", "Content-Encoding", "Content-Language", "Content-Type", "User-Agent":
+		return true
+	default:
+		return false
+	}
+}
+
 func SendWithRetry(
 	ctx context.Context,
 	client *http.Client,
@@ -98,13 +128,13 @@ func SendWithRetry(
 	redirectAwareClient := *client
 	redirectAwareClient.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		redirected = true
-		if callerCheckRedirect != nil {
-			return callerCheckRedirect(request, via)
+		if callerCheckRedirect == nil {
+			return checkRedirect(request, via)
 		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
+		if client != sharedHTTPClient {
+			stripCrossSiteCredentials(request, via)
 		}
-		return nil
+		return callerCheckRedirect(request, via)
 	}
 	if CallerOwnsRetry(ctx) {
 		response, err := doOnce(ctx, &redirectAwareClient, method, url, body, setHeader)

@@ -134,6 +134,11 @@ func runProviders(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	if exitCode != exitSuccess {
 		return exitCode
 	}
+	if command != "current" {
+		for _, warning := range resolved.ProviderWarnings {
+			fmt.Fprintln(stderr, "aviso:", warning)
+		}
+	}
 	summary := summarizeConfig(resolved)
 	statuses, err := newProviderConnector(deps).ProfileStatuses(resolved.Providers, resolved.ActiveProvider)
 	if err != nil {

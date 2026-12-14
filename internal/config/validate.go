@@ -9,6 +9,7 @@ import (
 type Issue struct {
 	FieldPath string `json:"fieldPath,omitempty"`
 	Message   string `json:"message"`
+	Warning   bool   `json:"warning,omitempty"`
 }
 
 func ValidateBytes(data []byte) (FileConfig, []Issue) {
@@ -23,8 +24,13 @@ func ValidateBytes(data []byte) (FileConfig, []Issue) {
 
 func validateSemantics(cfg FileConfig) []Issue {
 	var issues []Issue
-	if _, _, err := normalizeProviders(cfg.Providers, cfg.ActiveProvider); err != nil {
+	var warnings []string
+	options := normalizeOptions{defaultModels: true, warnings: &warnings}
+	if _, _, err := normalizeProvidersWithOptions(cfg.Providers, cfg.ActiveProvider, options); err != nil {
 		issues = append(issues, Issue{FieldPath: "providers", Message: err.Error()})
+	}
+	for _, warning := range warnings {
+		issues = append(issues, Issue{FieldPath: "providers", Message: warning, Warning: true})
 	}
 	if err := ValidateSandboxDecisionModel(cfg.Sandbox.DecisionModel); err != nil {
 		issues = append(issues, Issue{FieldPath: "sandbox.decisionModel", Message: err.Error()})
