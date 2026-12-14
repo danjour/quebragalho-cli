@@ -183,6 +183,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return writeExecUsageError(stderr, err.Error())
 	}
 	live := loadLiveQGModels(stderr, deps)
+	models = appendLiveOnlyModels(models, live, options.provider)
 	if options.json {
 		entries := snapshotMaps(models)
 		if live != nil {
@@ -463,6 +464,81 @@ func loadLiveQGModels(stderr io.Writer, deps appDeps) []qgaccount.ModelInfo {
 		return nil
 	}
 	return models
+}
+
+func appendLiveOnlyModels(models []modelSummary, live []qgaccount.ModelInfo, providerFilter string) []modelSummary {
+	if len(live) == 0 {
+		return models
+	}
+	filter := modelregistry.ProviderKind(strings.TrimSpace(strings.ToLower(providerFilter)))
+	if filter != "" && filter != modelregistry.ProviderQG && filter != modelregistry.ProviderOpenAICompatible {
+		return models
+	}
+	known := make(map[string]struct{}, len(models))
+	for _, model := range models {
+		known[model.ID] = struct{}{}
+	}
+	appended := make([]modelSummary, 0, len(live))
+	for _, info := range live {
+		if !info.ConversationUsable() {
+			continue
+		}
+		if _, ok := known[info.ID]; ok {
+			continue
+		}
+		known[info.ID] = struct{}{}
+		appended = append(appended, liveModelSnapshot(info))
+	}
+	if len(appended) == 0 {
+		return models
+	}
+	models = append(models, appended...)
+	sort.SliceStable(models, func(i, j int) bool {
+		if models[i].Provider == models[j].Provider {
+			return models[i].ID < models[j].ID
+		}
+		return models[i].Provider < models[j].Provider
+	})
+	return models
+}
+
+func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
+	displayName := info.ID
+	if info.DisplayName != nil && strings.TrimSpace(*info.DisplayName) != "" {
+		displayName = strings.TrimSpace(*info.DisplayName)
+	}
+	snapshot := modelSummary{
+		ID:           info.ID,
+		DisplayName:  displayName,
+		Provider:     string(modelregistry.ProviderQG),
+		APIModel:     info.ID,
+		Status:       string(modelregistry.ModelStatusActive),
+		Capabilities: liveSnapshotCapabilities(info.Capabilities),
+	}
+	if info.ContextLength != nil && *info.ContextLength > 0 {
+		snapshot.ContextWindow = int(*info.ContextLength)
+	}
+	if info.MaxOutputTokens != nil && *info.MaxOutputTokens > 0 {
+		snapshot.MaxOutputTokens = int(*info.MaxOutputTokens)
+	}
+	if info.Description != nil {
+		snapshot.Description = strings.TrimSpace(*info.Description)
+	}
+	return snapshot
+}
+
+func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
+	names := []string{string(modelregistry.ModelCapabilityChat)}
+	if caps.Tools {
+		names = append(names, string(modelregistry.ModelCapabilityToolCalling))
+	}
+	if caps.Vision {
+		names = append(names, string(modelregistry.ModelCapabilityVision))
+	}
+	if caps.Reasoning {
+		names = append(names, string(modelregistry.ModelCapabilityReasoning))
+	}
+	return names
 }
 
 func qgLiveByIndex(models []qgaccount.ModelInfo) map[string]qgaccount.ModelInfo {
