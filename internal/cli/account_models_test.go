@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 )
 
 func strPtr(value string) *string { return &value }
@@ -148,4 +151,356 @@ func TestRunModelsDegradesQuietlyWithoutKey(t *testing.T) {
 	if !strings.Contains(stdout.String(), "Models") {
 		t.Fatalf("static catalog missing:\n%s", stdout.String())
 	}
+}
+
+func TestRunModelsListAppendsLiveOnlyModels(t *testing.T) {
+	liveOnly := "qg-live-only-test-model"
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{
+			ID:              liveOnly,
+			DisplayName:     strPtr("Live Only Test Model"),
+			ContextLength:   int64Ptr(262144),
+			MaxOutputTokens: int64Ptr(32768),
+			Capabilities:    qgaccount.ModelCapabilities{Tools: true, Vision: true, Reasoning: true},
+		},
+		{ID: "muse-spark-1.3-contributor"},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	liveRow := "  " + liveOnly + " [qg] ctx=262144 out=32768"
+	if !strings.Contains(out, liveRow) {
+		t.Fatalf("live-only model row missing %q:\n%s", liveRow, out)
+	}
+	if strings.Count(out, "  muse-spark-1.3-contributor [qg] ") != 1 {
+		t.Fatalf("registry model must appear once even when live catalog has it:\n%s", out)
+	}
+}
+
+func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
+	liveOnly := "qg-live-only-test-model"
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{
+			ID:              liveOnly,
+			OwnedBy:         "quebragalho",
+			DisplayName:     strPtr("Live Only Test Model"),
+			ContextLength:   int64Ptr(262144),
+			MaxOutputTokens: int64Ptr(32768),
+			Capabilities:    qgaccount.ModelCapabilities{Tools: true, Vision: true, Reasoning: true},
+			Description:     strPtr("Modelo só do catálogo ao vivo"),
+			AcceptsBonus:    true,
+			Pricing:         qgaccount.ModelPricing{Currency: "USD", Input: "0.25", Output: "1.00"},
+			PricingBRL:      qgaccount.ModelPricing{Currency: "BRL", Input: "1.25", Output: "5.00"},
+		},
+		{ID: "muse-spark-1.3-contributor", DisplayName: strPtr("Muse Spark"), Pricing: qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40"}},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	var payload struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("JSON decode: %v\n%s", err, stdout.String())
+	}
+	entries := map[string]map[string]any{}
+	for _, model := range payload.Models {
+		id, _ := model["id"].(string)
+		entries[id] = model
+	}
+	appended := entries[liveOnly]
+	if appended == nil {
+		t.Fatalf("live-only model missing from JSON:\n%s", stdout.String())
+	}
+	known := entries["muse-spark-1.3-contributor"]
+	if known == nil {
+		t.Fatalf("registry model missing from JSON:\n%s", stdout.String())
+	}
+	appendedKeys := sortedStringKeys(appended)
+	knownKeys := sortedStringKeys(known)
+	if strings.Join(appendedKeys, ",") != strings.Join(knownKeys, ",") {
+		t.Fatalf("appended entry keys %v differ from registry entry keys %v", appendedKeys, knownKeys)
+	}
+	appendedCaps := stringListValues(appended["capabilities"])
+	knownCaps := stringListValues(known["capabilities"])
+	if strings.Join(appendedCaps, ",") != strings.Join(knownCaps, ",") {
+		t.Fatalf("appended capabilities %v differ from registry capabilities %v", appendedCaps, knownCaps)
+	}
+	if appended["provider"] != "qg" || appended["apiModel"] != liveOnly || appended["status"] != "active" {
+		t.Fatalf("identity fields = provider %v, apiModel %v, status %v", appended["provider"], appended["apiModel"], appended["status"])
+	}
+	if appended["displayName"] != "Live Only Test Model" {
+		t.Fatalf("displayName = %v", appended["displayName"])
+	}
+	if appended["contextWindow"] != float64(262144) || appended["maxOutputTokens"] != float64(32768) {
+		t.Fatalf("context fields = contextWindow %v, maxOutputTokens %v", appended["contextWindow"], appended["maxOutputTokens"])
+	}
+	capabilities, ok := appended["capabilities"].([]any)
+	if !ok {
+		t.Fatalf("capabilities = %v, want a list", appended["capabilities"])
+	}
+	names := map[string]bool{}
+	for _, capability := range capabilities {
+		if name, _ := capability.(string); name != "" {
+			names[name] = true
+		}
+	}
+	for _, want := range []string{"chat", "streaming", "tool-calling", "system-prompt", "vision", "reasoning"} {
+		if !names[want] {
+			t.Fatalf("capabilities missing %q: %v", want, capabilities)
+		}
+	}
+	pricing, ok := appended["pricing"].(map[string]any)
+	if !ok || pricing["input"] != "0.25" {
+		t.Fatalf("pricing = %v", appended["pricing"])
+	}
+	if appended["owned_by"] != "quebragalho" {
+		t.Fatalf("owned_by = %v", appended["owned_by"])
+	}
+	if appended["accepts_bonus"] != true {
+		t.Fatalf("accepts_bonus = %v", appended["accepts_bonus"])
+	}
+}
+
+func TestRunModelsListProviderFilterCoversAppendedModels(t *testing.T) {
+	liveOnly := "qg-live-only-test-model"
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{{ID: liveOnly, DisplayName: strPtr("Live Only Test Model")}}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list", "--provider", "qg"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("--provider qg exit = %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), liveOnly) {
+		t.Fatalf("--provider qg must include live-only model:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithDeps([]string{"models", "list", "--provider", "openai"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("--provider openai exit = %d: %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), liveOnly) {
+		t.Fatalf("--provider openai must not include live-only qg model:\n%s", stdout.String())
+	}
+}
+
+func TestRunModelsListSkipsLiveModelsWithoutID(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{ID: ""},
+		{ID: "muse-spark-1.3-contributor"},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), " [qg] ctx=0 out=0 - \n") {
+		t.Fatalf("empty live id must not render a blank model row:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithDeps([]string{"models", "list", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("json exit = %d: %s", code, stderr.String())
+	}
+	var payload struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("JSON decode: %v\n%s", err, stdout.String())
+	}
+	for _, model := range payload.Models {
+		if id, _ := model["id"].(string); id == "" {
+			t.Fatalf("empty live id must not appear in JSON:\n%s", stdout.String())
+		}
+	}
+}
+
+func TestRunModelsListSkipsKnownNonConversationLiveModels(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{ID: "gpt-realtime-mini", DisplayName: strPtr("GPT Realtime Mini")},
+		{ID: "muse-spark-1.3-contributor"},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list", "--provider", "qg"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if strings.Contains(out, "gpt-realtime-mini") {
+		t.Fatalf("non-conversation live model must not appear:\n%s", out)
+	}
+	if !strings.Contains(out, "muse-spark-1.3-contributor") {
+		t.Fatalf("conversation models must stay listed:\n%s", out)
+	}
+}
+
+func TestRunModelsListNormalizesLiveModelIDs(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{ID: "   "},
+		{ID: " muse-spark-1.3-contributor "},
+		{ID: "qg-live-only-test-model"},
+		{ID: "  qg-live-only-test-model  ", DisplayName: strPtr("Live Only Test Model")},
+	}}
+	deps := accountDeps(t, fake)
+
+	modelRows := func(out string) map[string]int {
+		rows := map[string]int{}
+		for _, line := range strings.Split(out, "\n") {
+			marker := strings.Index(line, " [qg] ")
+			if marker < 0 {
+				continue
+			}
+			rows[strings.TrimSpace(line[:marker])]++
+		}
+		return rows
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	rows := modelRows(stdout.String())
+	want := map[string]int{"": 0, "muse-spark-1.3-contributor": 1, "qg-live-only-test-model": 1}
+	for id, count := range want {
+		if rows[id] != count {
+			t.Fatalf("model id %q must appear %d time(s), got %d: %v\n%s", id, count, rows[id], rows, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithDeps([]string{"models", "list", "--provider", "qg"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("--provider qg exit = %d: %s", code, stderr.String())
+	}
+	rows = modelRows(stdout.String())
+	if rows["muse-spark-1.3-contributor"] != 1 || rows["qg-live-only-test-model"] != 1 || rows[""] != 0 {
+		t.Fatalf("padded, blank and duplicate live ids must collapse under --provider qg: %v\n%s", rows, stdout.String())
+	}
+}
+
+func TestRunModelsListKeepsFirstOccurrenceOfDuplicateLiveID(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{
+			ID:            "qg-live-only-test-model",
+			DisplayName:   strPtr("First"),
+			ContextLength: int64Ptr(8192),
+			Pricing:       qgaccount.ModelPricing{Currency: "USD", Input: "0.25", Output: "1.00"},
+		},
+		{
+			ID:            "qg-live-only-test-model",
+			DisplayName:   strPtr("Second"),
+			ContextLength: int64Ptr(16384),
+			Pricing:       qgaccount.ModelPricing{Currency: "USD", Input: "0.99", Output: "2.00"},
+		},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if strings.Count(out, "qg-live-only-test-model [qg]") != 1 {
+		t.Fatalf("duplicate live id must list once:\n%s", out)
+	}
+	if !strings.Contains(out, "First") || !strings.Contains(out, "ctx=8192") {
+		t.Fatalf("first occurrence must win the snapshot row:\n%s", out)
+	}
+	if strings.Contains(out, "0.99") {
+		t.Fatalf("row must not mix second occurrence metadata:\n%s", out)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithDeps([]string{"models", "list", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("json exit = %d: %s", code, stderr.String())
+	}
+	var payload struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("JSON decode: %v\n%s", err, stdout.String())
+	}
+	for _, model := range payload.Models {
+		if id, _ := model["id"].(string); id != "qg-live-only-test-model" {
+			continue
+		}
+		if model["displayName"] != "First" || model["contextWindow"] != float64(8192) {
+			t.Fatalf("first occurrence must win the JSON entry: displayName %v, contextWindow %v", model["displayName"], model["contextWindow"])
+		}
+		if model["context_length"] != model["contextWindow"] {
+			t.Fatalf("contextWindow %v must match context_length %v", model["contextWindow"], model["context_length"])
+		}
+	}
+}
+
+func TestAppendLiveOnlyModelsSkipsDeprecatedRegistryIDs(t *testing.T) {
+	deprecatedEntry := modelregistry.ModelEntry{
+		ID:            "qg-old-deprecated-model",
+		DisplayName:   "Old Deprecated Model",
+		APIModel:      "qg-old-deprecated-model",
+		Provider:      modelregistry.ProviderQG,
+		APIProviders:  []modelregistry.ProviderKind{modelregistry.ProviderQG, modelregistry.ProviderOpenAICompatible},
+		ContextLimits: modelregistry.ContextLimits{ContextWindow: 128_000},
+		Capabilities:  modelregistry.ModelCapabilities{modelregistry.ModelCapabilityChat},
+		Cost: modelregistry.ModelCost{
+			Currency:           "USD",
+			Unit:               "per_1m_tokens",
+			InputPerMillion:    0.1,
+			OutputPerMillion:   0.2,
+			Source:             "test",
+			SourceLastVerified: "2026-01-01",
+		},
+		Status:  modelregistry.ModelStatusDeprecated,
+		Aliases: []string{"qg:qg-old-deprecated-model"},
+	}
+	registry, err := modelregistry.NewRegistry([]modelregistry.ModelEntry{deprecatedEntry})
+	if err != nil {
+		t.Fatalf("registry build: %v", err)
+	}
+	models, err := qgcommands.ModelSnapshots(registry, qgcommands.ModelSnapshotOptions{})
+	if err != nil {
+		t.Fatalf("snapshots: %v", err)
+	}
+	if len(models) != 0 {
+		t.Fatalf("deprecated entry must not be listed without --include-deprecated, got %v", models)
+	}
+
+	out := appendLiveOnlyModels(registry, models, []qgaccount.ModelInfo{{ID: "qg-old-deprecated-model"}}, "")
+	for _, model := range out {
+		if model.ID == "qg-old-deprecated-model" {
+			t.Fatalf("gateway-listed id of a deprecated registry model must not be appended as active")
+		}
+	}
+}
+
+func sortedStringKeys(entry map[string]any) []string {
+	keys := make([]string, 0, len(entry))
+	for key := range entry {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func stringListValues(value any) []string {
+	list, _ := value.([]any)
+	names := make([]string, 0, len(list))
+	for _, item := range list {
+		if name, _ := item.(string); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }

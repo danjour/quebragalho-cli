@@ -3,7 +3,7 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.28 — 2026-12-14
 
 ### Novidades
 
@@ -13,6 +13,12 @@ o CLI. A versão mais nova está no topo.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
 - Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
+
+### Correções
+
+- `qg models list` (texto e `--json`) passa a mostrar também os modelos que a sua conta do qg oferece e que ainda não estavam no catálogo embutido, os mesmos que já apareciam no `/model`. No `--json`, essas entradas têm os mesmos campos das outras.
+- `qg exec --input-format stream-json` começa a trabalhar assim que recebe uma mensagem completa, sem esperar a entrada padrão ser fechada. Integrações que mantêm a entrada aberta não ficam mais paradas.
+- Um provedor com endpoint próprio definido no `.qg/config.json` de um projeto não recebe mais as chaves das variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`). Nesse caso o qg para com um erro claro, sem mostrar a chave.
 
 ### Mudanças
 
