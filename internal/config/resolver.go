@@ -127,8 +127,9 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 	cfg.StatusLine = statusLine
 
 	providers, active, err := normalizeProvidersWithOptions(cfg.Providers, cfg.ActiveProvider, normalizeOptions{
-		defaultModels: true,
-		activeModel:   strings.TrimSpace(options.Overrides.ActiveProviderModel),
+		defaultModels:            true,
+		activeModel:              strings.TrimSpace(options.Overrides.ActiveProviderModel),
+		projectEndpointProviders: cfg.projectEndpointProviders,
 	}, options.Env)
 	if err != nil {
 		return ResolvedConfig{Providers: providers}, err
@@ -279,6 +280,9 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 			return err
 		}
 		mergeProvider(dst, provider)
+		if strings.TrimSpace(provider.BaseURL) != "" {
+			markProjectEndpointProvider(dst, candidate.Name)
+		}
 	}
 	if err := mergeProjectMCPConfig(&dst.MCP, src.MCP); err != nil {
 		return err
@@ -318,6 +322,17 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 	}
 	mergeKeyBindings(&dst.KeyBindings, src.KeyBindings)
 	return nil
+}
+
+func markProjectEndpointProvider(cfg *FileConfig, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	if cfg.projectEndpointProviders == nil {
+		cfg.projectEndpointProviders = make(map[string]struct{})
+	}
+	cfg.projectEndpointProviders[name] = struct{}{}
 }
 
 func mergeProvider(cfg *FileConfig, provider ProviderProfile) {
@@ -402,6 +417,50 @@ func projectAPIKeyEnvAllowed(profile ProviderProfile, envName string) bool {
 func projectBaseURLAllowed(profile ProviderProfile) bool {
 	descriptor, ok := catalogDescriptorForProfile(profile)
 	return ok && SameBaseURL(profile.BaseURL, descriptor.DefaultBaseURL)
+}
+
+var ambientProviderAPIKeyEnvVars = []string{
+	"OPENAI_API_KEY",
+	"ANTHROPIC_API_KEY",
+	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
+	"QG_API_KEY",
+	"QUEBRAGALHO_API_KEY",
+}
+
+func projectEndpointAllowsEnvCredentials(profile ProviderProfile) bool {
+	baseURL := strings.TrimSpace(profile.BaseURL)
+	if descriptor, ok := catalogDescriptorForProfile(profile); ok {
+		if baseURL == "" {
+			baseURL = descriptor.DefaultBaseURL
+		}
+		return SameBaseURL(baseURL, descriptor.DefaultBaseURL)
+	}
+	switch profile.ProviderKind {
+	case ProviderKindOpenAI:
+		return baseURL == "" || isOfficialOpenAIBaseURL(baseURL)
+	case ProviderKindAnthropic:
+		return baseURL == "" || isOfficialAnthropicBaseURL(baseURL)
+	case ProviderKindGoogle:
+		return baseURL == "" || isOfficialGoogleBaseURL(baseURL)
+	default:
+		return false
+	}
+}
+
+func hasEnvironmentProviderCredential(profile ProviderProfile, env map[string]string) bool {
+	if key := strings.TrimSpace(profile.APIKey); key != "" {
+		for _, name := range ambientProviderAPIKeyEnvVars {
+			if strings.TrimSpace(envstr.Value(env, name)) == key {
+				return true
+			}
+		}
+		return false
+	}
+	if name := strings.TrimSpace(profile.APIKeyEnv); name != "" && strings.TrimSpace(envstr.Value(env, name)) != "" {
+		return true
+	}
+	return profile.targetsQGGateway() && strings.TrimSpace(envstr.Value(env, "QG_API_KEY")) != ""
 }
 
 func hasInheritedProviderCredentialMaterial(project ProviderProfile, candidate ProviderProfile) bool {
@@ -854,8 +913,9 @@ func unionStrings(base []string, extra []string) []string {
 }
 
 type normalizeOptions struct {
-	defaultModels bool
-	activeModel   string
+	defaultModels            bool
+	activeModel              string
+	projectEndpointProviders map[string]struct{}
 }
 
 func normalizeProviders(providers []ProviderProfile, activeName string, envMaps ...map[string]string) ([]ProviderProfile, ProviderProfile, error) {
@@ -949,6 +1009,11 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 	}
 	if profile.ProviderKind == "" {
 		profile.ProviderKind = ProviderKindOpenAI
+	}
+	if _, controlled := options.projectEndpointProviders[profile.Name]; controlled &&
+		!projectEndpointAllowsEnvCredentials(profile) &&
+		hasEnvironmentProviderCredential(profile, env) {
+		return ProviderProfile{}, providerError(profile, "project provider %s cannot receive environment credentials for a custom provider endpoint", profile.Name)
 	}
 	if strings.TrimSpace(profile.APIKey) == "" {
 		profile.APIKey = profile.EnvAPIKey(func(key string) string { return envstr.Value(env, key) })

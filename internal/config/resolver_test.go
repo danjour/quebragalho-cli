@@ -1088,7 +1088,7 @@ func TestResolveRejectsAnthropicOfficialProviderCustomBaseURL(t *testing.T) {
 	}`)
 
 	_, err := Resolve(ResolveOptions{
-		ProjectConfigPath: path,
+		UserConfigPath: path,
 		Env: map[string]string{
 			"ANTHROPIC_API_KEY": "sk-ant-secret",
 		},
@@ -1184,7 +1184,7 @@ func TestResolveRejectsGoogleOfficialProviderCustomBaseURL(t *testing.T) {
 	}`)
 
 	_, err := Resolve(ResolveOptions{
-		ProjectConfigPath: path,
+		UserConfigPath: path,
 		Env: map[string]string{
 			"GOOGLE_API_KEY": "sk-google-secret",
 		},

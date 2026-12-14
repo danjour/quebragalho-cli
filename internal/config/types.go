@@ -248,22 +248,23 @@ func (cfg *ToolsConfig) UnmarshalJSON(data []byte) error {
 }
 
 type FileConfig struct {
-	ActiveProvider      string             `json:"activeProvider,omitempty"`
-	Providers           []ProviderProfile  `json:"providers,omitempty"`
-	MaxTurns            int                `json:"maxTurns,omitempty"`
-	MCP                 MCPConfig          `json:"mcp,omitempty"`
-	Sandbox             SandboxConfig      `json:"sandbox,omitempty"`
-	Notify              NotifyConfig       `json:"notify,omitempty"`
-	Tools               ToolsConfig        `json:"tools,omitempty"`
-	Swarm               SwarmConfig        `json:"swarm,omitempty"`
-	Preferences         PreferencesConfig  `json:"preferences,omitempty"`
-	KeyBindings         KeyBindingsConfig  `json:"keybindings,omitempty"`
-	LocalControl        LocalControlConfig `json:"localControl,omitempty"`
-	STT                 STTConfig          `json:"stt,omitempty"`
-	CrossSessionInbound string             `json:"crossSessionInbound,omitempty"`
-	StatusLine          StatusLineConfig   `json:"statusline,omitempty"`
-	maxTurnsSet         bool
-	Extra               map[string]json.RawMessage `json:"-"`
+	ActiveProvider           string             `json:"activeProvider,omitempty"`
+	Providers                []ProviderProfile  `json:"providers,omitempty"`
+	MaxTurns                 int                `json:"maxTurns,omitempty"`
+	MCP                      MCPConfig          `json:"mcp,omitempty"`
+	Sandbox                  SandboxConfig      `json:"sandbox,omitempty"`
+	Notify                   NotifyConfig       `json:"notify,omitempty"`
+	Tools                    ToolsConfig        `json:"tools,omitempty"`
+	Swarm                    SwarmConfig        `json:"swarm,omitempty"`
+	Preferences              PreferencesConfig  `json:"preferences,omitempty"`
+	KeyBindings              KeyBindingsConfig  `json:"keybindings,omitempty"`
+	LocalControl             LocalControlConfig `json:"localControl,omitempty"`
+	STT                      STTConfig          `json:"stt,omitempty"`
+	CrossSessionInbound      string             `json:"crossSessionInbound,omitempty"`
+	StatusLine               StatusLineConfig   `json:"statusline,omitempty"`
+	maxTurnsSet              bool
+	projectEndpointProviders map[string]struct{}
+	Extra                    map[string]json.RawMessage `json:"-"`
 }
 
 func (cfg FileConfig) MarshalJSON() ([]byte, error) {
