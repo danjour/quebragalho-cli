@@ -35,6 +35,11 @@ func (e *Error) Error() string {
 	}
 }
 
+// SameOrigin requires both scheme and authority to match before forwarding credentials.
+func SameOrigin(left, right *url.URL) bool {
+	return strings.EqualFold(left.Scheme, right.Scheme) && strings.EqualFold(left.Host, right.Host)
+}
+
 func Validate(raw string) error {
 	return validate(raw, true)
 }
