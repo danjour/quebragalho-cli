@@ -22,6 +22,23 @@ func pasteLines(n int) string {
 	return strings.Join(lines, "\n")
 }
 
+func assertComposerPastePreviews(t *testing.T, m model, wantContents, wantLabels []string) {
+	t.Helper()
+	previews := validComposerPastePreviews(m.currentComposerState(), m.composerPastePreviews)
+	if len(previews) != len(wantContents) {
+		t.Fatalf("paste preview count = %d, want %d: %#v", len(previews), len(wantContents), previews)
+	}
+	text := []rune(m.composerValue())
+	for i, preview := range previews {
+		if got := string(text[preview.start:preview.end]); got != wantContents[i] {
+			t.Errorf("paste preview %d content = %q, want %q", i+1, got, wantContents[i])
+		}
+		if preview.label != wantLabels[i] {
+			t.Errorf("paste preview %d label = %q, want %q", i+1, preview.label, wantLabels[i])
+		}
+	}
+}
+
 func TestLargePasteCollapsesAndSendsFullContent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	releaseSessionLocksUnder(t, sessions.DefaultRoot(nil))
@@ -123,32 +140,64 @@ func TestPasteCollapseLimitsComeFromOptions(t *testing.T) {
 }
 
 func TestHistoryRecallKeepsPasteCollapsed(t *testing.T) {
-	m := newModel(context.Background(), Options{})
-	m.input.SetValue("resuma: ")
-	m.input.CursorEnd()
-	paste := pasteLines(30)
-	updated, _ := m.Update(testPaste(paste))
-	m = updated.(model)
-	sent := m.composerValue()
-
-	m.rememberInput(sent)
-	m.clearComposer()
-	m = m.recallHistory(-1)
-
-	if got := m.composerValue(); got != strings.TrimSpace(sent) {
-		t.Fatalf("recalled value = %q, want %q", got, strings.TrimSpace(sent))
+	tests := []struct {
+		name   string
+		prefix string
+		paste  string
+	}{
+		{name: "plain", prefix: "resuma: ", paste: pasteLines(30)},
+		{name: "trailing LF", prefix: "resuma: ", paste: pasteLines(30) + "\n"},
+		{name: "trailing CRLF", prefix: "resuma: ", paste: pasteLines(30) + "\r\n"},
+		{name: "surrounding whitespace", paste: " \t" + pasteLines(30) + "\n "},
 	}
-	view := plainRender(t, m.composerBox(96))
-	if !strings.Contains(view, "resuma:") || !strings.Contains(view, "[texto colado: 30 linhas]") {
-		t.Fatalf("history recall should restore the compact item:\n%s", view)
-	}
-	if strings.Contains(view, "linha 2") {
-		t.Fatalf("history recall expanded the paste:\n%s", view)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			releaseSessionLocksUnder(t, sessions.DefaultRoot(nil))
+			provider := &fakeProvider{events: []qgruntime.StreamEvent{{Type: qgruntime.StreamEventDone}}}
+			m := newModel(context.Background(), Options{
+				Cwd:          t.TempDir(),
+				ProviderName: "qg",
+				ModelName:    "muse-spark-1.3-contributor",
+				Provider:     provider,
+				Registry:     tools.NewRegistry(),
+			})
+			m.input.SetValue(tt.prefix)
+			m.input.CursorEnd()
+			updated, _ := m.Update(testPaste(tt.paste))
+			m = updated.(model)
+			sent := m.composerValue()
 
-	m = m.recallHistory(1)
-	if got := m.composerValue(); got != "" {
-		t.Fatalf("returning past the newest entry = %q, want the empty draft", got)
+			updated, cmd := m.Update(testKey(tea.KeyEnter))
+			m = updated.(model)
+			if cmd == nil {
+				t.Fatal("submit should start a run")
+			}
+			updated, _ = m.Update(execCmd(cmd))
+			m = updated.(model)
+			m = m.recallHistory(-1)
+
+			want := strings.TrimSpace(sent)
+			if got := m.composerValue(); got != want {
+				t.Fatalf("recalled value = %q, want %q", got, want)
+			}
+			assertComposerPastePreviews(t, m,
+				[]string{strings.TrimPrefix(want, tt.prefix)},
+				[]string{"[texto colado: 30 linhas]"},
+			)
+			view := plainRender(t, m.composerBox(96))
+			if !strings.Contains(view, tt.prefix) || !strings.Contains(view, "[texto colado: 30 linhas]") {
+				t.Fatalf("history recall should restore the compact item:\n%s", view)
+			}
+			if strings.Contains(view, "linha 2") {
+				t.Fatalf("history recall expanded the paste:\n%s", view)
+			}
+
+			m = m.recallHistory(1)
+			if got := m.composerValue(); got != "" {
+				t.Fatalf("returning past the newest entry = %q, want the empty draft", got)
+			}
+		})
 	}
 }
 
@@ -173,6 +222,61 @@ func TestQueuedMessageEditKeepsPasteCollapsed(t *testing.T) {
 	if strings.Contains(view, "linha 2") {
 		t.Fatalf("queue edit expanded the paste:\n%s", view)
 	}
+}
+
+func TestReturnQueuedMessagesRestoresAllPastePreviews(t *testing.T) {
+	m := newModel(context.Background(), Options{})
+
+	updated, _ := m.Update(testPaste(pasteLines(20) + "\n"))
+	m = updated.(model)
+	first := strings.TrimSpace(m.composerValue())
+	m.rememberInput(m.composerValue())
+	m.pendingSendNow = []string{first}
+	m.clearComposer()
+
+	updated, _ = m.Update(testPaste(pasteLines(30) + "\r\n"))
+	m = updated.(model)
+	second := strings.TrimSpace(m.composerValue())
+	m = m.queueMessage(m.composerValue())
+
+	third := pasteLines(40)
+	updated, _ = m.Update(testPaste(third))
+	m = updated.(model)
+	m = m.returnQueuedMessagesToComposer()
+
+	if got, want := m.composerValue(), first+"\n"+second+"\n"+third; got != want {
+		t.Fatalf("returned queue value = %q, want %q", got, want)
+	}
+	assertComposerPastePreviews(t, m,
+		[]string{first, second, third},
+		[]string{"[texto colado: 20 linhas]", "[texto colado #2: 30 linhas]", "[texto colado #3: 40 linhas]"},
+	)
+	view := plainRender(t, m.composerBox(96))
+	if strings.Contains(view, "linha 2") {
+		t.Fatalf("returned queue expanded a paste:\n%s", view)
+	}
+}
+
+func TestPastePreviewNumbersFollowCurrentOrder(t *testing.T) {
+	m := newModel(context.Background(), Options{})
+	for _, lines := range []int{10, 11} {
+		updated, _ := m.Update(testPaste(pasteLines(lines)))
+		m = updated.(model)
+	}
+
+	first := validComposerPastePreviews(m.currentComposerState(), m.composerPastePreviews)[0]
+	state := m.currentComposerState()
+	state.cursor = first.end
+	m.setComposerState(state)
+	updated, _ := m.Update(testKey(tea.KeyBackspace))
+	m = updated.(model)
+	updated, _ = m.Update(testPaste(pasteLines(12)))
+	m = updated.(model)
+
+	assertComposerPastePreviews(t, m,
+		[]string{pasteLines(12), pasteLines(11)},
+		[]string{"[texto colado: 12 linhas]", "[texto colado #2: 11 linhas]"},
+	)
 }
 
 func TestFormatThousandsPTBR(t *testing.T) {

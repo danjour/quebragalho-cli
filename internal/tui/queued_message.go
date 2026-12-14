@@ -163,13 +163,23 @@ func (m model) queueMessage(text string) model {
 }
 
 func (m model) returnTextsToComposer(text string) model {
-	previews := m.historyPastes[text]
+	return m.restoreComposerTexts(text)
+}
+
+func (m model) restoreComposerTexts(texts ...string) model {
+	combined := strings.Join(texts, "\n")
+	var previews []composerPastePreview
+	offset := 0
+	for _, text := range texts {
+		previews = append(previews, shiftComposerPastePreviews(m.historyPastes[text], offset)...)
+		offset += utf8.RuneCountInString(text) + 1
+	}
 	if draft := m.composerValue(); strings.TrimSpace(draft) != "" {
 		draftPreviews := m.pastePreviewsFor(draft)
-		previews = append(append([]composerPastePreview(nil), previews...), shiftComposerPastePreviews(draftPreviews, utf8.RuneCountInString(text)+1)...)
-		text += "\n" + draft
+		previews = append(previews, shiftComposerPastePreviews(draftPreviews, utf8.RuneCountInString(combined)+1)...)
+		combined += "\n" + draft
 	}
-	m = m.restoreComposerText(text, previews)
+	m = m.restoreComposerText(combined, previews)
 	m.recomputeSuggestions()
 	return m
 }
@@ -224,13 +234,7 @@ func (m model) returnQueuedMessagesToComposer() model {
 	for _, name := range notices {
 		m = m.appendSystemNotice(pinnedSkillExitedNotice(name))
 	}
-	combined := strings.Join(rest, "\n")
-	if draft := m.composerValue(); strings.TrimSpace(draft) != "" {
-		combined += "\n" + draft
-	}
-	m.setComposerState(composerState{text: combined, cursor: len([]rune(combined))})
-	m.recomputeSuggestions()
-	return m
+	return m.restoreComposerTexts(rest...)
 }
 
 func (m model) hasQueuedMessage() bool {

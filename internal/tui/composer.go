@@ -434,7 +434,7 @@ func (m model) insertComposerTextWithPastePreview(state composerState, text stri
 			end:    insertStart + insertedRunes,
 			label:  previewLabel,
 		})
-		sortComposerPastePreviews(nextPreviews)
+		normalizeComposerPastePreviews(nextPreviews)
 		m.composerPastePreviews = nextPreviews
 		return m
 	}
@@ -471,10 +471,29 @@ func composerPastePreviewLabel(text string, maxLines, maxChars int) (string, boo
 }
 
 func composerPastePreviewLabelWithIndex(label string, pasteNumber int) string {
-	if pasteNumber <= 1 {
+	prefixAt := strings.Index(label, composerPasteLabelPrefix)
+	if prefixAt < 0 {
 		return label
 	}
-	return strings.Replace(label, composerPasteLabelPrefix, composerPasteLabelPrefix+" #"+strconv.Itoa(pasteNumber), 1)
+	prefixEnd := prefixAt + len(composerPasteLabelPrefix)
+	baseLabel := label
+	currentNumber := 1
+	suffix := label[prefixEnd:]
+	if strings.HasPrefix(suffix, " #") {
+		if colon := strings.IndexByte(suffix, ':'); colon > 2 {
+			if number, err := strconv.Atoi(suffix[2:colon]); err == nil {
+				currentNumber = number
+				baseLabel = label[:prefixEnd] + suffix[colon:]
+			}
+		}
+	}
+	if currentNumber == pasteNumber {
+		return label
+	}
+	if pasteNumber <= 1 {
+		return baseLabel
+	}
+	return baseLabel[:prefixEnd] + " #" + strconv.Itoa(pasteNumber) + baseLabel[prefixEnd:]
 }
 
 func formatThousandsPTBR(n int) string {
@@ -507,19 +526,21 @@ func (m model) pastePreviewsFor(text string) []composerPastePreview {
 	limit := utf8.RuneCountInString(text)
 	var out []composerPastePreview
 	for _, preview := range validComposerPastePreviews(m.currentComposerState(), m.composerPastePreviews) {
-		preview.start -= shift
-		preview.end -= shift
-		if preview.start < 0 || preview.end > limit {
+		preview.start = maxInt(0, preview.start-shift)
+		preview.end = minInt(limit, preview.end-shift)
+		if preview.start >= preview.end {
 			continue
 		}
 		out = append(out, preview)
 	}
+	renumberComposerPastePreviews(out)
 	return out
 }
 
 func (m model) restoreComposerText(text string, previews []composerPastePreview) model {
 	m.setComposerState(composerState{text: text, cursor: utf8.RuneCountInString(text)})
 	m.composerPastePreviews = append([]composerPastePreview(nil), previews...)
+	normalizeComposerPastePreviews(m.composerPastePreviews)
 	return m
 }
 
@@ -551,7 +572,7 @@ func composerPastePreviewsAfterInsert(previews []composerPastePreview, pos int, 
 		}
 		next = append(next, preview)
 	}
-	sortComposerPastePreviews(next)
+	normalizeComposerPastePreviews(next)
 	return next
 }
 
@@ -641,7 +662,7 @@ func deleteComposerRangeWithPastePreviews(state composerState, previews []compos
 		}
 		nextPreviews = append(nextPreviews, preview)
 	}
-	sortComposerPastePreviews(nextPreviews)
+	normalizeComposerPastePreviews(nextPreviews)
 	return nextState, nextPreviews
 }
 
@@ -672,6 +693,7 @@ func validComposerPastePreviews(state composerState, previews []composerPastePre
 		out = append(out, preview)
 		lastEnd = preview.end
 	}
+	renumberComposerPastePreviews(out)
 	return out
 }
 
@@ -682,6 +704,17 @@ func sortComposerPastePreviews(previews []composerPastePreview) {
 		}
 		return previews[i].start < previews[j].start
 	})
+}
+
+func normalizeComposerPastePreviews(previews []composerPastePreview) {
+	sortComposerPastePreviews(previews)
+	renumberComposerPastePreviews(previews)
+}
+
+func renumberComposerPastePreviews(previews []composerPastePreview) {
+	for i := range previews {
+		previews[i].label = composerPastePreviewLabelWithIndex(previews[i].label, i+1)
+	}
 }
 
 func composerPastePreviewsAfterDelete(previews []composerPastePreview, deleteIndex int) []composerPastePreview {
@@ -701,7 +734,7 @@ func composerPastePreviewsAfterDelete(previews []composerPastePreview, deleteInd
 		}
 		next = append(next, preview)
 	}
-	sortComposerPastePreviews(next)
+	normalizeComposerPastePreviews(next)
 	return next
 }
 
