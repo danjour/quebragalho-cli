@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -795,6 +796,47 @@ func applyConfiguredSandboxPolicy(policy sandbox.Policy, cfg config.SandboxConfi
 	return policy
 }
 
+const execStreamJSONIdleStart = 500 * time.Millisecond
+
+func readExecStreamJSONInput(stdin io.Reader) ([]byte, error) {
+	type chunk struct {
+		data []byte
+		err  error
+	}
+	chunks := make(chan chunk)
+	go func() {
+		for {
+			buf := make([]byte, 64*1024)
+			n, err := stdin.Read(buf)
+			chunks <- chunk{data: buf[:n], err: err}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var data []byte
+	for {
+		select {
+		case read := <-chunks:
+			data = append(data, read.data...)
+			if errors.Is(read.err, io.EOF) {
+				return data, nil
+			}
+			if read.err != nil {
+				return nil, read.err
+			}
+		case <-time.After(execStreamJSONIdleStart):
+			if completeLineReady(data) {
+				return data, nil
+			}
+		}
+	}
+}
+
+func completeLineReady(data []byte) bool {
+	return len(data) > 0 && data[len(data)-1] == '\n' && len(bytes.TrimSpace(data)) > 0
+}
+
 func resolveWorkspaceRoot(cwd string, deps appDeps) (string, error) {
 	return resolveWorkspaceRootWithView(cwd, deps.workspaceView())
 }
@@ -813,7 +855,7 @@ func resolveExecPrompt(options execOptions, workspaceRoot string, stdin io.Reade
 			}
 			input = string(data)
 		} else {
-			data, err := io.ReadAll(stdin)
+			data, err := readExecStreamJSONInput(stdin)
 			if err != nil {
 				return "", nil, execUsageError{fmt.Sprintf("failed to read stream-json input: %v", err)}
 			}

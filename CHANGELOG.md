@@ -3,7 +3,7 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.28 — 2026-12-14
 
 ### Novidades
 
@@ -15,6 +15,12 @@ o CLI. A versão mais nova está no topo.
 - `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
 - Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
 - Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
+
+### Correções
+
+- `qg models list` (texto e `--json`) passa a mostrar também os modelos que a sua conta do qg oferece e que ainda não estavam no catálogo embutido, os mesmos que já apareciam no `/model`. No `--json`, essas entradas têm os mesmos campos das outras.
+- `qg exec --input-format stream-json` começa a trabalhar assim que recebe uma mensagem completa, sem esperar a entrada padrão ser fechada. Integrações que mantêm a entrada aberta não ficam mais paradas.
+- Um provedor com endpoint próprio definido no `.qg/config.json` de um projeto não recebe mais as chaves das variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`). Nesse caso o qg para com um erro claro, sem mostrar a chave.
 
 ### Mudanças
 
