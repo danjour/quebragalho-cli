@@ -873,7 +873,7 @@ func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oauth store: %v", err)
 	}
-	if err := store.Save(oauth.ProviderKey("chatgpt"), oauth.Token{AccessToken: "bearer-123"}); err != nil {
+	if err := store.Save(oauth.ProviderKey("corp"), oauth.Token{AccessToken: "bearer-123"}); err != nil {
 		t.Fatalf("save token: %v", err)
 	}
 
@@ -881,7 +881,7 @@ func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 		ActiveProvider: "opengateway",
 		Providers: []config.ProviderProfile{
 			{Name: "opengateway", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://gateway.example.com/v1", APIKeyStored: true, Model: "some-model"},
-			{Name: "chatgpt", CatalogID: "chatgpt", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://chatgpt.com/backend-api/codex", Model: "gpt-5.5"},
+			{Name: "corp", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://corp.example.com/v1", Model: "corp-model"},
 		},
 	}
 	summary := summarizeConfig(resolved)
@@ -895,11 +895,11 @@ func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 	if byName["opengateway"].OAuthLogin {
 		t.Fatalf("key-authed provider must not claim the OAuth login: %+v", byName["opengateway"])
 	}
-	if !byName["chatgpt"].OAuthLogin || byName["chatgpt"].APIKeySet {
-		t.Fatalf("chatgpt must be marked oauth-login and keyless: %+v", byName["chatgpt"])
+	if !byName["corp"].OAuthLogin || byName["corp"].APIKeySet {
+		t.Fatalf("corp must be marked oauth-login and keyless: %+v", byName["corp"])
 	}
 
-	rendered := formatProviderSummaries("list", summary.Providers)
+	rendered := formatProviderSummaries("list", providerListEntries(summary.Providers, nil))
 	if !strings.Contains(rendered, "oauth login") {
 		t.Fatalf("list should render the oauth login state, got:\n%s", rendered)
 	}

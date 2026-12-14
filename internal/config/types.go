@@ -25,6 +25,11 @@ const (
 	ProviderKindOpenAICompatible ProviderKind = "openai-compatible"
 )
 
+const (
+	AuthMethodAPIKey = "api-key"
+	AuthMethodOAuth  = "oauth"
+)
+
 type ProviderProfile struct {
 	Name            string            `json:"name"`
 	Provider        string            `json:"provider,omitempty"`
@@ -42,6 +47,7 @@ type ProviderProfile struct {
 	Model           string            `json:"model,omitempty"`
 	ParseThinkTags  *bool             `json:"parseThinkTags,omitempty"`
 	Description     string            `json:"description,omitempty"`
+	AuthMethod      string            `json:"authMethod,omitempty"`
 }
 
 func HasProviderProfile(profile ProviderProfile) bool {
@@ -59,7 +65,16 @@ func HasProviderProfile(profile ProviderProfile) bool {
 		profile.CustomHeaders != nil ||
 		strings.TrimSpace(profile.Model) != "" ||
 		profile.ParseThinkTags != nil ||
-		strings.TrimSpace(profile.Description) != ""
+		strings.TrimSpace(profile.Description) != "" ||
+		strings.TrimSpace(profile.AuthMethod) != ""
+}
+
+func (profile ProviderProfile) UsesOAuth() bool {
+	return profile.authMethod() == AuthMethodOAuth
+}
+
+func (profile ProviderProfile) authMethod() string {
+	return strings.ToLower(strings.TrimSpace(profile.AuthMethod))
 }
 
 type SandboxConfig struct {
@@ -654,6 +669,7 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 		ParseThinkTags       *bool             `json:"parseThinkTags"`
 		ParseThinkTagsSnake  *bool             `json:"parse_think_tags"`
 		Description          string            `json:"description"`
+		AuthMethod           string            `json:"authMethod"`
 	}
 
 	var raw rawProfile
@@ -677,6 +693,7 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 	profile.Model = strings.TrimSpace(envstr.FirstNonEmpty(raw.Model, raw.ModelID))
 	profile.ParseThinkTags = firstNonNilBool(raw.ParseThinkTags, raw.ParseThinkTagsSnake)
 	profile.Description = strings.TrimSpace(raw.Description)
+	profile.AuthMethod = strings.TrimSpace(raw.AuthMethod)
 	return nil
 }
 

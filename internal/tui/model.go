@@ -27,6 +27,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
@@ -78,6 +79,11 @@ type model struct {
 	newTurnSessionProvider          func(config.ProviderProfile, qgruntime.Provider) qgruntime.TurnSessionProvider
 	probeProviderHealth             func(context.Context, providerhealth.Options) providerhealth.Result
 	discoverProviderModels          func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
+	connector                       providerconnect.Connector
+	openBrowser                     func(context.Context, string) error
+	providerPanel                   *providerPanelState
+	providerPanelSeq                int
+	activeProviderDisconnected      bool
 	registry                        *tools.Registry
 	mediaCatalog                    *agent.MediaCatalog
 	videoJobs                       *mediajobs.Tracker
@@ -916,6 +922,8 @@ func newModel(ctx context.Context, options Options) model {
 		newTurnSessionProvider:      options.NewTurnSessionProvider,
 		probeProviderHealth:         options.ProbeProviderHealth,
 		discoverProviderModels:      options.DiscoverProviderModels,
+		connector:                   options.Connector,
+		openBrowser:                 options.OpenBrowser,
 		registry:                    registry,
 		mediaCatalog:                options.MediaCatalog,
 		videoJobs:                   options.VideoJobs,
@@ -1092,8 +1100,8 @@ func (m model) Init() tea.Cmd {
 	if strings.TrimSpace(m.cwd) != "" {
 		cmds = append(cmds, gitSweepCmd(m.ctx, m.cwd, true))
 	}
-	if descriptor, ok := m.activeProviderDescriptor(); ok {
-		if cmd := m.modelPickerProviderDiscoveryCmd(descriptor, m.providerProfile); cmd != nil {
+	if _, ok := m.activeProviderDescriptor(); ok {
+		if cmd := m.modelPickerProfileDiscoveryCmd(m.providerProfile, m.activeProfileKey()); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
@@ -1135,7 +1143,7 @@ func (m model) prRefreshCmd() tea.Cmd {
 
 func (m model) noBlockingModal() bool {
 	return m.promptPhase() == PromptNone &&
-		m.mcpAddWizard == nil && m.mcpManager == nil && m.picker == nil &&
+		m.mcpAddWizard == nil && m.mcpManager == nil && m.picker == nil && m.providerPanel == nil &&
 		m.sttKeyPrompt == nil && m.autoCompactPrompt == nil && m.renamePrompt == nil && m.terminalAttach == nil
 }
 
@@ -1341,6 +1349,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if next, ok := m.captureSTTKeyPromptPaste(msg.content); ok {
 			return next, nil
 		}
+		if next, ok := m.captureProviderPanelPaste(msg.content); ok {
+			return next, nil
+		}
 		if msg.content == "" {
 			return m, readClipboardImageCmd()
 		}
@@ -1374,6 +1385,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleTerminalAttachPaste(msg.Content)
 		}
 		if next, ok := m.captureSTTKeyPromptPaste(msg.Content); ok {
+			return next, nil
+		}
+		if next, ok := m.captureProviderPanelPaste(msg.Content); ok {
 			return next, nil
 		}
 		return m.routePaste(msg.Content)
@@ -1437,6 +1451,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.sttKeyPrompt != nil {
 			return m.handleSTTKeyPromptKey(msg)
+		}
+		if m.providerPanel != nil {
+			return m.handleProviderPanelKey(msg)
 		}
 		if m.autoCompactPrompt != nil {
 			return m.handleAutoCompactPromptKey(msg)
@@ -2083,6 +2100,12 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applySetupBrowserOpened(msg), nil
 	case modelPickerModelsDiscoveredMsg:
 		return m.applyModelPickerModelsDiscovered(msg), nil
+	case providerSnapshotMsg:
+		return m.applyProviderSnapshotMsg(msg)
+	case providerConnectDoneMsg:
+		return m.applyProviderConnectDone(msg)
+	case providerDisconnectDoneMsg:
+		return m.applyProviderDisconnectDone(msg)
 	case mcpCommandResultMsg:
 		return m.applyMCPCommandResultMessage(msg), nil
 	case mcpReconnectResultMsg:
@@ -2159,6 +2182,7 @@ func (m model) transcriptView() string {
 	mcpOverlay := m.mcpManagerOverlay(width)
 	pickerOverlay := m.pickerOverlay(width)
 	sttKeyOverlay := m.sttKeyPromptOverlay(width)
+	providerOverlay := m.providerPanelOverlay(width)
 	autoCompactOverlay := m.autoCompactPromptOverlay(width)
 	terminalAttachOverlay := m.terminalAttachOverlay(width)
 	viewportOverlay := ""
@@ -2167,6 +2191,8 @@ func (m model) transcriptView() string {
 		viewportOverlay = terminalAttachOverlay
 	case sttKeyOverlay != "":
 		viewportOverlay = sttKeyOverlay
+	case providerOverlay != "":
+		viewportOverlay = providerOverlay
 	case autoCompactOverlay != "":
 		viewportOverlay = autoCompactOverlay
 	case helpOverlayContent != "":
@@ -3568,12 +3594,10 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		previousProvider, previousModel := m.providerName, m.modelName
 		text := ""
 		var switchPersistErr error
-		owner := strings.TrimSpace(item.OwnerProvider)
-		if owner != "" && !strings.EqualFold(owner, strings.TrimSpace(m.providerName)) {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: qgLoginGuidance()})
-			return m, nil
+		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, true)
+		if m.providerName != previousProvider {
+			cmd = m.activeProviderDiscoveryCmd()
 		}
-		m, text, switchPersistErr = m.handleModelCommand(item.Value)
 		if m.providerName != previousProvider || m.modelName != previousModel {
 			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
 			return m.showTransientNoticeInline(notice, tone), cmd
@@ -3986,6 +4010,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchSandboxSetupCommand(command)
 	case commandProvider:
 		return m.dispatchProviderCommand(command)
+	case commandConnect:
+		return m.dispatchConnectCommand(command)
 	case commandModel:
 		return m.dispatchModelCommand(command)
 	case commandSTTModel:
@@ -4191,10 +4217,11 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		}
 	}
 	if m.provider == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendAssistant,
-			text: "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), then relaunch.",
-		})
+		text := "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), then relaunch."
+		if m.connector != nil {
+			text += " Ou conecte um provedor agora com /connect (conta ou chave de API)."
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: text})
 		return m, nil
 	}
 	if peer == nil {

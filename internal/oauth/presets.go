@@ -34,18 +34,11 @@ type providerPreset struct {
 	IssuerURL                   string
 	Scopes                      []string
 	Flow                        Flow
+	ExtraAuthParams             map[string]string
+	Redirect                    LoopbackRedirect
 }
 
 var builtinOAuthPresets = map[string]providerPreset{
-	"xai": {
-		ClientID:                    "b1a00492-073a-47ea-816f-4c329264a828",
-		AuthorizationEndpoint:       "https://auth.x.ai/oauth2/authorize",
-		TokenEndpoint:               "https://auth.x.ai/oauth2/token",
-		DeviceAuthorizationEndpoint: "https://auth.x.ai/oauth2/device/code",
-		IssuerURL:                   "https://auth.x.ai",
-		Scopes:                      []string{"openid", "profile", "email", "offline_access", "grok-cli:access", "api:access"},
-		Flow:                        FlowLoopback,
-	},
 	"huggingface": {
 		AuthorizationEndpoint:       "https://huggingface.co/oauth/authorize",
 		TokenEndpoint:               "https://huggingface.co/oauth/token",
@@ -53,14 +46,6 @@ var builtinOAuthPresets = map[string]providerPreset{
 		IssuerURL:                   "https://huggingface.co",
 		Scopes:                      []string{"openid", "profile", "email", "inference-api"},
 		Flow:                        FlowDevice,
-	},
-	"chatgpt": {
-		ClientID:              "app_EMoamEEZ73f0CkXaXp7hrann",
-		AuthorizationEndpoint: "https://auth.openai.com/oauth/authorize",
-		TokenEndpoint:         "https://auth.openai.com/oauth/token",
-		IssuerURL:             "https://auth.openai.com",
-		Scopes:                []string{"openid", "profile", "email", "offline_access", "api.connectors.read", "api.connectors.invoke"},
-		Flow:                  FlowLoopback,
 	},
 }
 

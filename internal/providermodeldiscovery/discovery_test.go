@@ -142,32 +142,6 @@ func TestSupportsVisionUsesModelsResponseMetadata(t *testing.T) {
 	}
 }
 
-func TestParseModelsResponseSupportsChatGPTCatalog(t *testing.T) {
-	models, err := parseModelsResponse([]byte(`{
-		"models": [
-			{"slug":"gpt-5.6-sol","display_name":"GPT-5.6 Sol","description":"Frontier coding model","visibility":"list","context_window":400000,"default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]},
-			{"slug":"gpt-5.6-terra","display_name":"GPT-5.6 Terra","visibility":"list"},
-			{"slug":"internal-router","display_name":"Internal","visibility":"hide"},
-			{"slug":"server-only","display_name":"Server only","visibility":"none"}
-		]
-	}`))
-	if err != nil {
-		t.Fatalf("parseModelsResponse: %v", err)
-	}
-	if got, want := modelIDs(models), []string{"gpt-5.6-sol", "gpt-5.6-terra"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("models = %#v, want visible ChatGPT models %#v", got, want)
-	}
-	if models[0].Description != "GPT-5.6 Sol" || models[0].ContextWindow != 400000 {
-		t.Fatalf("ChatGPT metadata = %#v", models[0])
-	}
-	if got := strings.Join(models[0].ReasoningEfforts, ","); got != "low,medium,high,xhigh" {
-		t.Fatalf("reasoning efforts = %q", got)
-	}
-	if models[0].DefaultReasoningEffort != "high" || !models[0].Reasoning {
-		t.Fatalf("reasoning metadata = %#v", models[0])
-	}
-}
-
 func TestDiscoverSendsAuthAndCustomHeadersWithoutAttribution(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for header, want := range map[string]string{
@@ -263,13 +237,13 @@ func TestDiscoverOpenAICompatibleModelsHandlesBaseURLWithoutVersion(t *testing.T
 	}
 }
 
-func TestDiscoverOpenAICompatibleModelsRejectsUnsupportedProviders(t *testing.T) {
+func TestDiscoverRejectsUnsupportedProviderKinds(t *testing.T) {
 	_, err := Discover(context.Background(), config.ProviderProfile{
-		Name:         "google",
-		ProviderKind: config.ProviderKindGoogle,
-		BaseURL:      "https://generativelanguage.googleapis.com",
+		Name:         "bedrock",
+		ProviderKind: "bedrock",
+		BaseURL:      "https://bedrock.example.com",
 	}, Options{})
-	if err == nil || !strings.Contains(err.Error(), "single provider") {
+	if err == nil || !strings.Contains(err.Error(), "does not expose model discovery") {
 		t.Fatalf("Discover error = %v, want unsupported provider message", err)
 	}
 }

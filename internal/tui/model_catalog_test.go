@@ -130,9 +130,9 @@ func TestModelSupportsVisionTUIFallsBackWhenLiveMetadataOmitsModalities(t *testi
 	m := model{
 		modelName:    "gpt-5.6-sol",
 		modelCatalog: registry,
-		providerName: "chatgpt",
+		providerName: "corp",
 		modelPickerLiveByProvider: map[string][]providermodeldiscovery.Model{
-			"chatgpt": {{ID: "gpt-5.6-sol"}},
+			"corp": {{ID: "gpt-5.6-sol"}},
 		},
 	}
 

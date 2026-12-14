@@ -118,12 +118,33 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   `_AUTHORIZE_URL` e `_TOKEN_URL` (ou `_ISSUER_URL`), só no login. O token é conferido
   em `<url>/models`, guardado criptografado por padrão e vale só para essa URL: se o perfil passar
   a apontar para outro endereço (por exemplo por um `.qg/config.json` de projeto), o qg
-  recusa usá-lo e pede novo login. Renova sozinho ao abrir o provedor (cada `qg exec`,
-  abertura do TUI), sem variáveis de ambiente, mas não no meio de uma sessão longa.
+  recusa usá-lo e pede novo login. Renova sozinho quando vence, a cada pedido (inclusive
+  no meio de uma sessão longa), sem variáveis de ambiente; se o provedor recusar o token,
+  o qg renova uma vez e repete o pedido.
   `qg logout` só mexe no perfil do Quebra Galho; `qg auth logout <perfil>` remove o login
   OAuth. `qg providers remove <perfil>` também apaga o login, e `qg providers rename
   <antigo> <novo>` leva o login para o nome novo (se já existir um login com esse nome,
   ele é mantido e o qg avisa).
+
+### Conectar outros provedores
+
+Além do Quebra Galho, o qg conecta vários provedores ao mesmo tempo por chave de API.
+Todos aparecem juntos no `/model`, e você troca de modelo e de provedor quando quiser.
+No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids estão em
+`qg providers catalog`). O provedor conectado passa a ficar ativo.
+
+- Chave de API: `qg providers connect openai` (ou `anthropic`, `google`, `openrouter`,
+  `xai`, `groq`, `deepseek`, `mistral`) pede a chave sem mostrá-la; em scripts use
+  `--api-key-stdin`. A chave é validada no provedor e guardada só no cofre de
+  credenciais, nunca no `config.json`: se o cofre não estiver disponível (ou estiver em
+  texto puro, `QG_CRED_STORAGE=file`), nada é salvo. Para outro endpoint compatível com
+  OpenAI: `qg providers connect custom --base-url <url> --name <perfil> [--model <modelo>]`
+  (https, ou http só para localhost e redes privadas).
+- `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,
+  expirado, desconectado ou erro de vínculo. `qg providers disconnect <perfil>` apaga as
+  credenciais guardadas; o
+  perfil continua salvo e pode ser conectado de novo. No TUI, `/providers` mostra o
+  mesmo painel.
 
 ## No dia a dia
 
