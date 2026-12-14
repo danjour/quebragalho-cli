@@ -300,6 +300,7 @@ type model struct {
 	inputHistory      []string
 	historyIdx        int
 	historyDraft      string
+	konami            konamiState
 
 	streamingText              []byte
 	streamingReasoning         []byte
@@ -1267,7 +1268,15 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next, cmd, routed := m.routeBTWParentMessage(msg); routed {
 		return next, cmd
 	}
+	if m.konami.clip != nil && m.konamiBlocked(m.now()) {
+		m.konamiStop()
+	}
 	switch msg := msg.(type) {
+	case konamiTickMsg:
+		if m.konami.clip == nil || uint64(msg) != m.konami.generation {
+			return m, nil
+		}
+		return m.advanceKonami(m.now())
 	case peerMessageMsg:
 		return m.handlePeerMessageMsg(msg)
 	case peerStatusMsg:
@@ -1293,6 +1302,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case updateCheckTickMsg:
 		return m.handleUpdateCheckTick(msg)
 	case tea.MouseMsg:
+		m.konamiReset()
+		if m.konami.clip != nil {
+			return m, nil
+		}
 		if mouseRelease(msg) {
 			if m.transcriptSelection.dragging {
 				m = m.stopEdgeScroll()
@@ -1366,6 +1379,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case videoFramesMsg:
 		return m.handleVideoFrames(msg)
 	case tea.PasteMsg:
+		m.konamiReset()
+		if m.konami.clip != nil {
+			return m, nil
+		}
 		if m.terminalAttach != nil {
 			return m.handleTerminalAttachPaste(msg.Content)
 		}
@@ -1415,6 +1432,15 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleUsageAccountResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
+		if m.konami.clip != nil {
+			m.konamiStop()
+			return m, nil
+		}
+		if !m.konamiBlocked(now) {
+			if cmd, handled := m.konamiKey(msg, now); handled {
+				return m, cmd
+			}
+		}
 		if !m.lastKeyTime.IsZero() && now.Sub(m.lastKeyTime) < 100*time.Millisecond {
 			m.burstCount++
 		} else {
@@ -1965,6 +1991,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.BlurMsg:
+		m.konamiReset()
+		if m.konami.clip != nil {
+			m.konamiStop()
+		}
 		m.terminalFocused = false
 		m.composerCursorVisible = false
 		m.composerBlinkTicking = false
@@ -2092,7 +2122,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) View() tea.View {
 	var content string
-	if m.setup.visible {
+	if m.konami.clip != nil {
+		content = m.konamiView()
+	} else if m.setup.visible {
 		content = m.setupView(chatWidth(m.width))
 	} else if m.helpOverlay || m.leaderHelpOverlay || !m.transcriptDetailed {
 		content = m.transcriptView()
@@ -2100,11 +2132,20 @@ func (m model) View() tea.View {
 		content = m.detailedTranscriptView()
 	}
 	for index, renderer := range m.attachmentRenderers {
-		renderer.Set(m.attachmentImageDraw(index))
+		if m.konami.clip != nil {
+			renderer.Set(nil)
+		} else {
+			renderer.Set(m.attachmentImageDraw(index))
+		}
+	}
+	if m.konami.clip != nil {
+		for _, renderer := range m.mediaRenderers {
+			renderer.Set(nil)
+		}
 	}
 
 	view := tea.NewView(content)
-	view.AltScreen = m.altScreen
+	view.AltScreen = m.altScreen || m.konami.clip != nil
 	view.ReportFocus = true
 	view.KeyboardEnhancements.ReportEventTypes = m.dictation.voiceModeEnabled
 	if m.wantsMouseCapture() {
