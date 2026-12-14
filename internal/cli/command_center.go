@@ -184,6 +184,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return writeExecUsageError(stderr, err.Error())
 	}
 	live := loadLiveQGModels(stderr, deps)
+	live = uniqueLiveModels(live)
 	models = appendLiveOnlyModels(registry, models, live, options.provider)
 	if options.json {
 		entries := snapshotMaps(models)
@@ -482,6 +483,7 @@ func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary
 	}
 	appended := make([]modelSummary, 0, len(live))
 	for _, info := range live {
+		info.ID = strings.TrimSpace(info.ID)
 		if info.ID == "" || providermodelcatalog.IsKnownNonCodingModelID(info.ID) {
 			continue
 		}
@@ -553,9 +555,28 @@ func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
 func qgLiveByIndex(models []qgaccount.ModelInfo) map[string]qgaccount.ModelInfo {
 	index := make(map[string]qgaccount.ModelInfo, len(models))
 	for _, model := range models {
-		index[model.ID] = model
+		if id := strings.TrimSpace(model.ID); id != "" {
+			index[id] = model
+		}
 	}
 	return index
+}
+
+func uniqueLiveModels(models []qgaccount.ModelInfo) []qgaccount.ModelInfo {
+	seen := make(map[string]struct{}, len(models))
+	unique := make([]qgaccount.ModelInfo, 0, len(models))
+	for _, model := range models {
+		model.ID = strings.TrimSpace(model.ID)
+		if model.ID == "" {
+			continue
+		}
+		if _, ok := seen[model.ID]; ok {
+			continue
+		}
+		seen[model.ID] = struct{}{}
+		unique = append(unique, model)
+	}
+	return unique
 }
 
 func enrichModelSnapshotJSON(entry map[string]any, live qgaccount.ModelInfo) {
