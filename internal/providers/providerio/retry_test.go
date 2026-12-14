@@ -588,6 +588,32 @@ func TestPreSendBudgetResetsAfterSuccessfulHop(t *testing.T) {
 	}
 }
 
+func TestSharedHTTPClientDirectRedirect(t *testing.T) {
+	client := *HTTPClient(nil)
+	client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "api.example.com" {
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{
+				"Location": {"https://other.api.example.com/audio"},
+			}, Body: http.NoBody}, nil
+		}
+		if req.Header.Get("Authorization") != "" || req.Header.Get("X-Custom") != "" {
+			t.Fatal("credentials forwarded to subdomain")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	req, _ := http.NewRequest(http.MethodPost, "https://api.example.com/audio", nil)
+	req.Header.Set("Authorization", "Bearer test")
+	req.Header.Set("X-Custom", "private")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("redirect not followed: %d", resp.StatusCode)
+	}
+}
+
 func TestRedirectStripsCredentialsAndCustomHeadersCrossSite(t *testing.T) {
 	type seenHeaders struct {
 		apiKey  string

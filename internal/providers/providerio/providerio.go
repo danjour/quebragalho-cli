@@ -92,7 +92,7 @@ var sharedHTTPClient = func() *http.Client {
 		startIdleConnCloser(transport, defaultIdleConnCloseInterval)
 	}
 	transport.DisableKeepAlives = runtime.GOOS == "darwin"
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 }()
 
 const defaultIdleConnCloseInterval = 30 * time.Second

@@ -207,6 +207,17 @@ func writeDoctorConfig(t *testing.T, body string) string {
 	return path
 }
 
+func TestConfigValidationWarnsAboutSkippedRemoteHTTP(t *testing.T) {
+	path := writeDoctorConfig(t, `{"activeProvider":"good","providers":[
+		{"name":"good","provider_kind":"openai","model":"gpt-4.1"},
+		{"name":"old","provider_kind":"openai-compatible","base_url":"http://old.example.com/v1?key=private","model":"m"}]}`)
+	result := configValidationCheck(path, "")
+	text := formatDetails(result.Details)
+	if result.Status != StatusWarn || !strings.Contains(text, "old") || !strings.Contains(text, "https") || strings.Contains(text, "private") {
+		t.Fatalf("unexpected validation: %#v", result)
+	}
+}
+
 func TestConfigValidationCheckPassesForValidConfig(t *testing.T) {
 	path := writeDoctorConfig(t, `{
 		"activeProvider": "main",
