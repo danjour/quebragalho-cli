@@ -12,6 +12,7 @@ var (
 	ErrSecureStoreRequired = errors.New("não foi possível guardar a credencial no cofre seguro; nada foi salvo")
 	ErrUnknownProvider     = errors.New("provedor desconhecido")
 	ErrNotConnected        = errors.New("provedor não está conectado")
+	ErrNotAnOfficialClient = errors.New("este provedor não entra pela conta de um cliente oficial")
 )
 
 type Method string
@@ -19,6 +20,8 @@ type Method string
 const (
 	MethodAPIKey Method = "api-key"
 	MethodOAuth  Method = "oauth"
+	// MethodAgent is a login held by an official client that qg drives over ACP.
+	MethodAgent Method = "agent"
 )
 
 type State string
@@ -37,6 +40,18 @@ type Option struct {
 	CustomBaseURL  bool
 	DefaultBaseURL string
 	Recommended    bool
+	// Agent is set for an official client: connecting it needs no key, only the
+	// client installed and signed in.
+	Agent bool
+}
+
+// AgentRequest connects an official client that the user installed.
+type AgentRequest struct {
+	CatalogID string
+	Name      string
+	// AuthMethod picks one of the client's login methods when it offers several.
+	AuthMethod string
+	Activate   bool
 }
 
 type APIKeyRequest struct {
@@ -70,6 +85,7 @@ type ProviderStatus struct {
 type Connector interface {
 	Options() []Option
 	ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Result, error)
+	ConnectAgent(ctx context.Context, request AgentRequest) (Result, error)
 	Disconnect(name string) error
 	Status() ([]ProviderStatus, error)
 	Profiles() ([]config.ProviderProfile, error)

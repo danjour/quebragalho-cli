@@ -27,6 +27,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -58,6 +59,8 @@ type appDeps struct {
 	validateLoginKey             func(context.Context, string) error
 	validateEndpointKey          func(ctx context.Context, baseURL, key string) error
 	validateProviderKey          providerconnect.KeyValidator
+	probeAgent                   func(context.Context, acpagent.Options, string) (acpagent.ProbeResult, error)
+	agentLookPath                func(string) (string, error)
 	discoverProviderModels       func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	newQGAccountClient           func() (qgAccountAPI, error)
 	newQGDeviceClient            func() (qgDeviceAPI, error)

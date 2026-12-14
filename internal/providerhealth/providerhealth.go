@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/proxydial"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -52,6 +53,10 @@ type Options struct {
 	Timeout       time.Duration
 	UserAgent     string
 	OAuthResolver providerio.TokenResolver
+	// AgentProbe and LookPath check a provider that signs in through an
+	// official client; acpagent.Probe and exec.LookPath by default.
+	AgentProbe func(context.Context, acpagent.Options, string) (acpagent.ProbeResult, error)
+	LookPath   func(string) (string, error)
 }
 
 type Resolver interface {
@@ -206,6 +211,13 @@ func Probe(ctx context.Context, options Options) Result {
 		"apiModel":     metadata.APIModel,
 		"providerKind": metadata.ProviderKind,
 	}, profile))
+
+	if profile.UsesAgentLogin() {
+		for _, agentCheck := range agentChecks(ctx, profile, options) {
+			result.add(agentCheck)
+		}
+		return result.finalize()
+	}
 
 	oauthConfigured := false
 	if options.OAuthResolver != nil {

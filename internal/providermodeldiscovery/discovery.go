@@ -51,6 +51,10 @@ type Options struct {
 }
 
 func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, profile config.ProviderProfile, options Options) ([]Model, error) {
+	if provider.Agent != nil {
+		// The official client chooses the model and exposes no listing here.
+		return []Model{agentModel(provider.DefaultModel)}, nil
+	}
 	if catalogOAuthProfile(provider, profile) {
 		return modelsFromCatalog(providermodelcatalog.OAuthModels(provider)), nil
 	}
@@ -112,6 +116,8 @@ func Discover(ctx context.Context, profile config.ProviderProfile, options Optio
 		return models, nil
 	}
 	switch discoveryProviderKind(profile) {
+	case config.ProviderKindACPAgent:
+		return []Model{agentModel(profile.Model)}, nil
 	case config.ProviderKindOpenAI, config.ProviderKindOpenAICompatible:
 		return discoverOpenAIModels(ctx, profile, options)
 	case config.ProviderKindAnthropic, config.ProviderKindAnthropicCompat:
@@ -121,6 +127,16 @@ func Discover(ctx context.Context, profile config.ProviderProfile, options Optio
 	default:
 		return nil, fmt.Errorf("provider %s does not expose model discovery", displayProviderName(profile))
 	}
+}
+
+// agentModel is the one model an official client offers: whichever the client
+// itself is set to use.
+func agentModel(id string) Model {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		id = providercatalog.AgentDefaultModel
+	}
+	return Model{ID: id, Description: "o modelo é escolhido no cliente oficial", Source: "catalog"}
 }
 
 func staticOAuthModels(profile config.ProviderProfile) ([]Model, bool) {

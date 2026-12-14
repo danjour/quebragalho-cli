@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,8 @@ type fakeConnector struct {
 	statuses     []providerconnect.ProviderStatus
 	profiles     []config.ProviderProfile
 	apiKeyReqs   []providerconnect.APIKeyRequest
+	agentReqs    []providerconnect.AgentRequest
+	agentErr     error
 	disconnected []string
 }
 
@@ -40,6 +43,17 @@ func (f *fakeConnector) ConnectAPIKey(ctx context.Context, request providerconne
 	f.apiKeyReqs = append(f.apiKeyReqs, request)
 	profile := config.ProviderProfile{Name: request.CatalogID, CatalogID: request.CatalogID, AuthMethod: config.AuthMethodAPIKey, BaseURL: request.BaseURL, Model: firstNonEmptyString(request.Model, "gpt-4.1"), APIKeyStored: true}
 	return f.connect(request.CatalogID, providerconnect.MethodAPIKey, profile), nil
+}
+
+func (f *fakeConnector) ConnectAgent(ctx context.Context, request providerconnect.AgentRequest) (providerconnect.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.agentReqs = append(f.agentReqs, request)
+	if f.agentErr != nil {
+		return providerconnect.Result{}, f.agentErr
+	}
+	profile := config.ProviderProfile{Name: request.CatalogID, CatalogID: request.CatalogID, AuthMethod: config.AuthMethodAgent, Model: "default"}
+	return f.connect(request.CatalogID, providerconnect.MethodAgent, profile), nil
 }
 
 func (f *fakeConnector) Disconnect(name string) error {
@@ -220,6 +234,50 @@ func TestConnectCustomProviderAsksBaseURLFirst(t *testing.T) {
 	if m.providerName != "custom" {
 		t.Fatalf("active provider = %q, want custom", m.providerName)
 	}
+}
+
+func TestConnectAnOfficialClientAsksForNoKeyAndSwitchesToIt(t *testing.T) {
+	connector := &fakeConnector{options: []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini CLI (cliente oficial)", Agent: true}}}
+	m, recorder := newConnectTestModel(t, connector)
+
+	m, cmd := connectSubmit(t, m, "/connect gemini-agent")
+	if cmd == nil || m.providerPanel == nil || m.providerPanel.step != providerStepKeyWait {
+		t.Fatalf("an official client has nothing to type: it must start connecting right away, got %#v", m.providerPanel)
+	}
+	assertContains(t, connectView(t, m), "cliente oficial está instalado")
+
+	m, _ = connectUpdate(t, m, execCmd(cmd))
+	if m.providerPanel != nil {
+		t.Fatal("a successful connection should close the panel")
+	}
+	if len(connector.apiKeyReqs) != 0 || len(connector.agentReqs) != 1 {
+		t.Fatalf("requests: %d API key, %d agent; want only the agent one", len(connector.apiKeyReqs), len(connector.agentReqs))
+	}
+	if request := connector.agentReqs[0]; request.CatalogID != "gemini-agent" || !request.Activate {
+		t.Fatalf("agent request = %+v", request)
+	}
+	if m.providerName != "gemini-agent" || m.modelName != "default" {
+		t.Fatalf("active provider = %s/%s, want gemini-agent/default", m.providerName, m.modelName)
+	}
+	if built := recorder.lastBuilt(t); built.Name != "gemini-agent" || built.AuthMethod != config.AuthMethodAgent {
+		t.Fatalf("provider built from %+v", built)
+	}
+	assertContains(t, transcriptText(m.transcript), "Provedor conectado: Gemini CLI (cliente oficial) · conta (cliente oficial)")
+}
+
+func TestConnectingAnOfficialClientThatIsNotSignedInShowsWhatToDo(t *testing.T) {
+	connector := &fakeConnector{
+		options:  []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini CLI (cliente oficial)", Agent: true}},
+		agentErr: errors.New("Gemini CLI (cliente oficial) pede login: rode `gemini` uma vez e entre na sua conta"),
+	}
+	m, _ := newConnectTestModel(t, connector)
+	m, cmd := connectSubmit(t, m, "/connect gemini-agent")
+	m, _ = connectUpdate(t, m, execCmd(cmd))
+	if m.providerPanel == nil || m.providerPanel.step != providerStepChoose {
+		t.Fatalf("a failed connection should go back to the list, got %#v", m.providerPanel)
+	}
+	assertContains(t, connectView(t, m), "pede login")
+	assertContains(t, connectView(t, m), "rode `gemini` uma vez")
 }
 
 func providerPanelTestConnector() *fakeConnector {

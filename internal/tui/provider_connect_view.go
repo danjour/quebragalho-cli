@@ -40,9 +40,13 @@ func (m model) providerPanelOverlay(width int) string {
 	case providerStepBaseURL, providerStepKey, providerStepModel:
 		lines, footer = state.inputLines(inner)
 	case providerStepKeyWait:
+		detail := "Validando a credencial com o provedor."
+		if state.option.Agent {
+			detail = "Conferindo se o cliente oficial está instalado e com sessão aberta."
+		}
 		lines = []string{
 			qgTheme.ink.Bold(true).Render("Conectando " + state.option.Name + "…"),
-			qgTheme.faint.Render("Validando a credencial com o provedor."),
+			qgTheme.faint.Render(detail),
 		}
 		footer = "Esc cancelar"
 	}
@@ -90,6 +94,9 @@ func providerOptionMethods(option providerconnect.Option) string {
 	parts := []string{}
 	if option.APIKey {
 		parts = append(parts, "chave de API")
+	}
+	if option.Agent {
+		parts = append(parts, "conta (cliente oficial)")
 	}
 	if option.CustomBaseURL {
 		parts = append(parts, "URL própria")

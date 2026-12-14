@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"reflect"
 	"sort"
 	"strings"
@@ -158,9 +159,35 @@ func configFilesCheck(userPath string, projectPath string) Check {
 	return check("config.files", "Config files", StatusPass, "QG config file inputs are available for inspection.", details)
 }
 
+// lookPath finds an official client's command; tests replace it.
+var lookPath = exec.LookPath
+
+func agentConfigCheck(profile config.ProviderProfile) Check {
+	details := map[string]any{
+		"name":           profile.Name,
+		"provider":       profile.ProviderKind,
+		"model":          profile.Model,
+		"authConfigured": "official client",
+	}
+	descriptor, ok := providercatalog.Get(profile.CatalogID)
+	if !ok || descriptor.Agent == nil {
+		return check("provider.config", "Provider config", StatusFail,
+			fmt.Sprintf("Provider %s signs in through an official client, but %q is not one. Run `qg providers catalog` to see the available ones.", providerName(profile), profile.CatalogID), details)
+	}
+	if _, err := lookPath(descriptor.Agent.Command); err != nil {
+		return check("provider.config", "Provider config", StatusFail,
+			fmt.Sprintf("Provider %s signs in through %s, but the command %q was not found. To install it: %s.", providerName(profile), descriptor.Name, descriptor.Agent.Command, descriptor.Agent.InstallHint), details)
+	}
+	return check("provider.config", "Provider config", StatusPass,
+		fmt.Sprintf("Provider config loaded for %s; the login is held by %s, not by qg.", providerName(profile), descriptor.Name), details)
+}
+
 func providerConfigCheck(profile config.ProviderProfile) Check {
 	if emptyProviderProfile(profile) {
 		return check("provider.config", "Provider config", StatusFail, "No LLM provider is configured.", map[string]any{"help": "Set a provider in config or environment."})
+	}
+	if profile.UsesAgentLogin() {
+		return agentConfigCheck(profile)
 	}
 	credential := "not set"
 	switch {

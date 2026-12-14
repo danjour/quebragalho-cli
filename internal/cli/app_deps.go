@@ -295,6 +295,12 @@ func wrapProviderCredentialDeps(deps *appDeps) {
 	baseProbeProviderHealth := deps.probeProviderHealth
 	deps.probeProviderHealth = func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
 		options.Profile = runtimeCredentialProfile(options.Profile, *deps)
+		if options.AgentProbe == nil {
+			options.AgentProbe = deps.probeAgent
+		}
+		if options.LookPath == nil {
+			options.LookPath = deps.agentLookPath
+		}
 		login, err := resolveProviderOAuth(options.Profile, *deps)
 		switch {
 		case err != nil:

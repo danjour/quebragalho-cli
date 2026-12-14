@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -41,8 +43,13 @@ type Options struct {
 	KeyStore    func(dir string) (KeyStore, error)
 	OAuthStore  func() (*oauth.Store, error)
 	ValidateKey KeyValidator
-	Getenv      func(string) string
-	Now         func() time.Time
+	// ProbeAgent starts an official client and checks it is signed in;
+	// acpagent.Probe by default.
+	ProbeAgent func(ctx context.Context, options acpagent.Options, authMethod string) (acpagent.ProbeResult, error)
+	// LookPath finds an official client's command; exec.LookPath by default.
+	LookPath func(string) (string, error)
+	Getenv   func(string) string
+	Now      func() time.Time
 }
 
 type Service struct {
@@ -72,6 +79,12 @@ func New(options Options) *Service {
 	}
 	if options.ValidateKey == nil {
 		options.ValidateKey = DiscoveryValidator("")
+	}
+	if options.ProbeAgent == nil {
+		options.ProbeAgent = acpagent.Probe
+	}
+	if options.LookPath == nil {
+		options.LookPath = exec.LookPath
 	}
 	return &Service{options: options}
 }
@@ -108,7 +121,7 @@ func (s *Service) Options() []Option {
 	descriptors := providercatalog.All()
 	options := make([]Option, 0, len(descriptors))
 	for _, descriptor := range descriptors {
-		if !descriptor.APIKey {
+		if !descriptor.APIKey && descriptor.Agent == nil {
 			continue
 		}
 		options = append(options, Option{
@@ -118,9 +131,65 @@ func (s *Service) Options() []Option {
 			CustomBaseURL:  descriptor.CustomBaseURL,
 			DefaultBaseURL: descriptor.DefaultBaseURL,
 			Recommended:    descriptor.Recommended,
+			Agent:          descriptor.Agent != nil,
 		})
 	}
 	return options
+}
+
+// ConnectAgent connects an official client the user installed and signed in
+// to. Nothing is stored but the profile: the client keeps the login.
+func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Result, error) {
+	descriptor, err := lookupDescriptor(request.CatalogID)
+	if err != nil {
+		return Result{}, err
+	}
+	if descriptor.Agent == nil {
+		return Result{}, fmt.Errorf("%w: %s", ErrNotAnOfficialClient, descriptor.Name)
+	}
+	name, err := connectProfileName(request.Name, descriptor)
+	if err != nil {
+		return Result{}, err
+	}
+	spec, err := acpagent.SpecFor(descriptor, request.AuthMethod)
+	if err != nil {
+		return Result{}, err
+	}
+	configPath, err := s.options.ConfigPath()
+	if err != nil {
+		return Result{}, err
+	}
+	if _, err := readUserConfig(configPath); err != nil {
+		return Result{}, err
+	}
+	probe, err := s.options.ProbeAgent(ctx, acpagent.Options{Spec: spec, LookPath: s.options.LookPath}, spec.AuthMethod)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Result{}, ctxErr
+		}
+		return Result{}, err
+	}
+	profile := config.ProviderProfile{
+		Name:            name,
+		CatalogID:       descriptor.ID,
+		Model:           descriptor.DefaultModel,
+		AuthMethod:      config.AuthMethodAgent,
+		AgentAuthMethod: probe.AuthMethod,
+	}
+	if probe.AuthMethod == "" {
+		profile.AgentAuthMethod = spec.AuthMethod
+	}
+	written, err := config.ReplaceProvider(configPath, profile, request.Activate)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{
+		Name:      name,
+		CatalogID: descriptor.ID,
+		Method:    MethodAgent,
+		Model:     profile.Model,
+		Active:    strings.EqualFold(strings.TrimSpace(written.ActiveProvider), name),
+	}, nil
 }
 
 func (s *Service) ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Result, error) {
@@ -224,6 +293,12 @@ func (s *Service) Disconnect(name string) error {
 	profile, found := findProfile(cfg.Providers, name)
 	if found {
 		name = strings.TrimSpace(profile.Name)
+	}
+	if found && profile.UsesAgentLogin() {
+		// There is no credential to delete: the login stays with the official
+		// client. Disconnecting forgets the profile.
+		_, err := config.RemoveProvider(configPath, name)
+		return err
 	}
 	removed := false
 	if oauth.ValidateProviderName(name) == nil {

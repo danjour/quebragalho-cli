@@ -155,6 +155,8 @@ func newProviderConnector(deps appDeps) *providerconnect.Service {
 		KeyStore:    providerconnect.CredentialKeyStore,
 		OAuthStore:  func() (*oauth.Store, error) { return newAuthStore(deps) },
 		ValidateKey: deps.validateProviderKey,
+		ProbeAgent:  deps.probeAgent,
+		LookPath:    deps.agentLookPath,
 		Getenv:      deps.getenv,
 		Now:         deps.now,
 	})

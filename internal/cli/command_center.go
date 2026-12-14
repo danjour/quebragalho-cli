@@ -404,8 +404,11 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 }
 
 func providerMethodLabel(method string) string {
-	if method == string(providerconnect.MethodOAuth) {
+	switch providerconnect.Method(method) {
+	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
+	case providerconnect.MethodAgent:
+		return "conta (cliente oficial)"
 	}
 	return "chave de API"
 }
@@ -619,6 +622,9 @@ func apiKeyState(set bool) string {
 }
 
 func providerCredentialState(provider providerSummary) string {
+	if provider.AgentLogin {
+		return "not used (official client)"
+	}
 	if !provider.APIKeySet && provider.OAuthLogin {
 		return "oauth login"
 	}
@@ -696,8 +702,16 @@ vários provedores ficam conectados ao mesmo tempo e você troca de modelo
 com /model. A chave é validada no provedor, nunca aparece na tela e só é
 guardada no cofre de credenciais: se o cofre não estiver disponível, nada é
 salvo. Provedores com URL própria também exigem --base-url.
+Para entrar com a conta (assinatura), o qg usa o cliente oficial que você
+instalou, sem se passar por ele: claude-agent, codex-agent e gemini-agent
+rodam o cliente em modo ACP, que faz o login e as chamadas por conta própria.
+O qg não guarda credencial desse login; ele só confere que o cliente está
+instalado e com sessão aberta. O cliente roda as próprias ferramentas na pasta
+do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e
+as ferramentas do qg não são oferecidas a ele.
 Disconnect apaga o login e a chave guardados do perfil; o perfil continua
-salvo e pode ser conectado de novo.
+salvo e pode ser conectado de novo. Num cliente oficial ele remove o perfil
+e não mexe no login do cliente.
 
 Detect sonda runtimes locais em execução (Ollama, LM Studio) e mostra
 comandos de adoção mais os próximos passos por provedor.
@@ -716,6 +730,8 @@ Opções do connect:
       --base-url <url>          URL do endpoint (provedor custom)
       --name <name>             Nome do perfil (padrão: o id do catálogo)
       --model <model>           Modelo padrão do perfil
+      --auth-method <id>        Método de login do cliente oficial, quando ele
+                                oferece mais de um
 
 Opções do add:
       --name <name>             Nome do perfil de provedor salvo

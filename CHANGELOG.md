@@ -12,6 +12,7 @@ o CLI. A versão mais nova está no topo.
 - Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
+- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
 
 ### Mudanças
 
