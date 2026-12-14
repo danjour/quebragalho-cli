@@ -17,6 +17,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/proxydial"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -491,7 +492,7 @@ func newConnectivityClient(timeout time.Duration, resolver Resolver, sensitiveHe
 			if len(via) >= maxConnectivityRedirects {
 				return fmt.Errorf("provider connectivity exceeded %d redirects", maxConnectivityRedirects)
 			}
-			if len(via) > 0 && req.URL.Host != via[0].URL.Host {
+			if len(via) > 0 && !providerurl.SameOrigin(req.URL, via[0].URL) {
 				for _, h := range sensitiveHeaders {
 					req.Header.Del(h)
 				}

@@ -13,6 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
@@ -126,10 +127,12 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 	statusLine, statusLineWarnings := cfg.StatusLine.Adjusted()
 	cfg.StatusLine = statusLine
 
+	var providerWarnings []string
 	providers, active, err := normalizeProvidersWithOptions(cfg.Providers, cfg.ActiveProvider, normalizeOptions{
 		defaultModels:            true,
 		activeModel:              strings.TrimSpace(options.Overrides.ActiveProviderModel),
 		projectEndpointProviders: cfg.projectEndpointProviders,
+		warnings:                 &providerWarnings,
 	}, options.Env)
 	if err != nil {
 		return ResolvedConfig{Providers: providers}, err
@@ -154,6 +157,7 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		CrossSessionInbound:                  cfg.CrossSessionInbound,
 		StatusLine:                           statusLine,
 		StatusLineWarnings:                   statusLineWarnings,
+		ProviderWarnings:                     providerWarnings,
 		ProjectStatusLineCommandIgnored:      projectStatusLineCommandIgnored,
 	}, nil
 }
@@ -951,6 +955,7 @@ func unionStrings(base []string, extra []string) []string {
 }
 
 type normalizeOptions struct {
+	warnings                 *[]string
 	defaultModels            bool
 	activeModel              string
 	projectEndpointProviders map[string]struct{}
@@ -989,6 +994,11 @@ func normalizeProvidersWithOptions(providers []ProviderProfile, activeName strin
 		if err != nil {
 			if strings.TrimSpace(provider.Name) == activeName {
 				return nil, ProviderProfile{}, err
+			}
+			var urlErr *providerurl.Error
+			if options.warnings != nil && errors.As(err, &urlErr) {
+				warning := providerError(provider, "provedor %q ignorado: %s", provider.Name, urlErr)
+				*options.warnings = append(*options.warnings, warning.Error())
 			}
 			continue
 		}
@@ -1076,7 +1086,7 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 			if options.defaultModels && profile.Model == "" {
 				profile.Model = modelregistry.DefaultModelID
 			}
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "openai provider %s requires official baseURL %s", profile.Name, OpenAIBaseURL)
 	case ProviderKindOpenAICompatible:
@@ -1086,11 +1096,11 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		if isOfficialOpenAIBaseURL(profile.BaseURL) {
 			return ProviderProfile{}, providerError(profile, "openai-compatible provider %s requires custom baseURL", profile.Name)
 		}
-		return profile, nil
+		return validatedProviderBaseURL(profile)
 	case ProviderKindAnthropic:
 		if profile.BaseURL == "" || isOfficialAnthropicBaseURL(profile.BaseURL) {
 			profile.BaseURL = AnthropicBaseURL
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "anthropic provider %s requires official baseURL %s", profile.Name, AnthropicBaseURL)
 	case ProviderKindAnthropicCompat:
@@ -1100,16 +1110,26 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		if isOfficialAnthropicBaseURL(profile.BaseURL) {
 			return ProviderProfile{}, providerError(profile, "anthropic-compatible provider %s requires custom baseURL", profile.Name)
 		}
-		return profile, nil
+		return validatedProviderBaseURL(profile)
 	case ProviderKindGoogle:
 		if profile.BaseURL == "" || isOfficialGoogleBaseURL(profile.BaseURL) {
 			profile.BaseURL = GoogleBaseURL
-			return profile, nil
+			return validatedProviderBaseURL(profile)
 		}
 		return ProviderProfile{}, providerError(profile, "google provider %s requires official baseURL %s", profile.Name, GoogleBaseURL)
 	default:
 		return ProviderProfile{}, providerError(profile, "unknown provider kind %q for provider %s", profile.ProviderKind, profile.Name)
 	}
+}
+
+func validatedProviderBaseURL(profile ProviderProfile) (ProviderProfile, error) {
+	if strings.TrimSpace(profile.BaseURL) == "" {
+		return profile, nil
+	}
+	if err := providerurl.ValidateTransport(profile.BaseURL); err != nil {
+		return ProviderProfile{}, err
+	}
+	return profile, nil
 }
 
 func applyCatalogDescriptor(profile *ProviderProfile, descriptor providercatalog.Descriptor, explicitBaseURL bool) {

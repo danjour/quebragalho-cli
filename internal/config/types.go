@@ -394,6 +394,7 @@ type ResolvedConfig struct {
 	CrossSessionInbound                  string
 	StatusLine                           StatusLineConfig
 	StatusLineWarnings                   []string
+	ProviderWarnings                     []string
 	ProjectStatusLineCommandIgnored      bool
 }
 
