@@ -3,12 +3,18 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.28 — 2026-12-14
 
 ### Novidades
 
 - Colar um texto grande no campo de mensagem mostra um item compacto, como `[texto colado: 1.200 linhas]` (ou `[texto colado: 5.000 caracteres]` para uma linha só), e o envio leva o texto inteiro. Backspace logo depois do item, ou Delete logo antes, remove a colagem toda. O item continua compacto ao voltar a mensagem com ↑ ou ao editar uma mensagem da fila.
 - O tamanho que conta como "grande" é configurável: `preferences.pasteCollapse.lines` e `preferences.pasteCollapse.chars` no `config.json`, ou as variáveis `QG_PASTE_COLLAPSE_LINES` e `QG_PASTE_COLLAPSE_CHARS`. Vale o que for atingido primeiro.
+
+### Correções
+
+- `qg models list` (texto e `--json`) passa a mostrar também os modelos que a sua conta do qg oferece e que ainda não estavam no catálogo embutido, os mesmos que já apareciam no `/model`. No `--json`, essas entradas têm os mesmos campos das outras.
+- `qg exec --input-format stream-json` começa a trabalhar assim que recebe uma mensagem completa, sem esperar a entrada padrão ser fechada. Integrações que mantêm a entrada aberta não ficam mais paradas.
+- Um provedor com endpoint próprio definido no `.qg/config.json` de um projeto não recebe mais as chaves das variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`). Nesse caso o qg para com um erro claro, sem mostrar a chave.
 
 ### Mudanças
 
