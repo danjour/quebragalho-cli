@@ -565,7 +565,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	var persisted bool
 	var persistErr error
 	if persist {
-		persisted, persistErr = m.persistActiveProvider(target)
+		persisted, persistErr = m.persistSelectedModel(target)
 	}
 	recent := []config.RecentModelEntry{
 		{Provider: previousProviderName, Model: previousModel},
@@ -602,22 +602,6 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	return m, strings.Join(lines, "\n"), true, persistErr
 }
 
-func (m model) persistActiveProvider(profile config.ProviderProfile) (bool, error) {
-	path := strings.TrimSpace(m.userConfigPath)
-	name := strings.TrimSpace(profile.Name)
-	if path == "" || name == "" {
-		return false, nil
-	}
-	persisted, err := config.ProviderPersisted(path, name)
-	if err != nil || !persisted {
-		return false, err
-	}
-	if _, err := config.SetActiveProvider(path, name); err != nil {
-		return false, err
-	}
-	return m.persistSelectedModel(profile)
-}
-
 func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadata providers.RuntimeMetadata, nextProvider qgruntime.Provider, modelID string) (model, error) {
 	if nextProvider == nil {
 		return m, errors.New("provedor não pode ser reconstruído nesta sessão")
@@ -626,7 +610,6 @@ func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadat
 	m.providerProfile = nextProfile
 	m.provider = nextProvider
 	m.providerName = displayValue(nextProfile.Name, string(metadata.ProviderKind))
-	config.SetActiveProviderEnv(nextProfile.Name)
 	m.modelName = modelID
 	m.streamUsage = qgruntime.Usage{}
 	m.lastCompletedRate = ""
@@ -670,6 +653,24 @@ func (m model) savedProviderByName(name string) (config.ProviderProfile, bool) {
 		return m.providerProfile, true
 	}
 	return config.ProviderProfile{}, false
+}
+
+// providerIdentityName is the key used to select a configured provider. The
+// kind/transport is only a display fallback; it may not identify a profile.
+func (m model) providerIdentityName() string {
+	if name := strings.TrimSpace(m.providerProfile.Name); name != "" {
+		return name
+	}
+	name := strings.TrimSpace(m.providerName)
+	if name == "" {
+		return ""
+	}
+	// The TUI may show the transport kind when a profile has no name. That
+	// label is not a provider key and must not be forwarded to children.
+	if kind := strings.TrimSpace(string(m.providerProfile.ProviderKind)); kind != "" && strings.EqualFold(name, kind) {
+		return ""
+	}
+	return name
 }
 
 func (m model) persistSelectedModel(profile config.ProviderProfile) (bool, error) {

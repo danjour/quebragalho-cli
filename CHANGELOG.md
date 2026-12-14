@@ -12,6 +12,9 @@ o CLI. A versão mais nova está no topo.
 - Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
+- `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
+- Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
+- Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
 
 ### Mudanças
 

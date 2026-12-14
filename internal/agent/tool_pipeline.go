@@ -388,6 +388,7 @@ func (p *toolExecutionPipeline) execute(ctx context.Context, call ToolCall) (Too
 		Sandbox:                    options.Sandbox,
 		ToolCallID:                 call.ID,
 		SessionID:                  options.SessionID,
+		Provider:                   options.ProviderName,
 		Model:                      options.Model,
 		ReasoningEffort:            options.ReasoningEffort,
 		Depth:                      options.Depth,

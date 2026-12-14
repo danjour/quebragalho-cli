@@ -303,6 +303,48 @@ func TestBuildArgsInheritsParentModelAndReasoning(t *testing.T) {
 	}
 }
 
+func TestBuildArgsModelProviderFollowsTheModelThatIsChosen(t *testing.T) {
+	executor := Executor{NewSessionID: func() (string, error) { return "child", nil }}
+	for _, tc := range []struct {
+		name      string
+		pinned    string
+		parent    string
+		wantModel string
+	}{
+		{"inherited model keeps the parent provider", "", "gateway/gpt-4.1", "gateway/gpt-4.1"},
+		{"inherited model of an unknown provider stays bare", "", "gpt-4.1", "gpt-4.1"},
+		// The parent runs on "gateway", the specialist pins a bare model: it
+		// must not be sent to the parent's provider.
+		{"pinned bare model does not inherit the parent provider", "fast-model", "gateway/gpt-4.1", "fast-model"},
+		{"pinned provider/model wins over the parent", "other/fast-model", "gateway/gpt-4.1", "other/fast-model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := executor.BuildArgs(BuildArgsInput{
+				Manifest:    pinnedManifest(tc.pinned, ""),
+				Prompt:      "Do the thing",
+				ParentModel: tc.parent,
+			})
+			if err != nil {
+				t.Fatalf("BuildArgs returned error: %v", err)
+			}
+			if got, _ := argValue(result.Args, "--model"); got != tc.wantModel {
+				t.Fatalf("--model = %q, want %q (args %#v)", got, tc.wantModel, result.Args)
+			}
+		})
+	}
+}
+
+func TestBuildArgsWithoutAnyModelEmitsNoModelFlag(t *testing.T) {
+	executor := Executor{NewSessionID: func() (string, error) { return "child", nil }}
+	result, err := executor.BuildArgs(BuildArgsInput{Manifest: pinnedManifest("", ""), Prompt: "Do the thing"})
+	if err != nil {
+		t.Fatalf("BuildArgs returned error: %v", err)
+	}
+	if got, ok := argValue(result.Args, "--model"); ok {
+		t.Fatalf("--model = %q, want no flag so the child uses its own default provider", got)
+	}
+}
+
 func TestBuildArgsDefaultsToReadOnlyToolAllowlist(t *testing.T) {
 	executor := Executor{NewSessionID: func() (string, error) { return "child", nil }}
 

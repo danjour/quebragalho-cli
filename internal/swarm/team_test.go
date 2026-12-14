@@ -1,6 +1,10 @@
 package swarm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+)
 
 func TestResolveModelInherit(t *testing.T) {
 	pol := Policy{Model: "orchestrator-model"}
@@ -12,6 +16,23 @@ func TestResolveModelInherit(t *testing.T) {
 	}
 	if got := resolveModel(pol, Definition{Model: "explicit"}); got != "explicit" {
 		t.Fatalf("explicit model = %q, want explicit", got)
+	}
+}
+
+func TestMemberModelKeepsProviderOnlyWhenInherited(t *testing.T) {
+	options := tools.RunOptions{Provider: "gateway", Model: "gpt-5"}
+	pol := policyFrom(options)
+	if got := resolveModel(pol, Definition{Model: modelInherit}); got != "gateway/gpt-5" {
+		t.Fatalf("inherited model = %q, want gateway/gpt-5", got)
+	}
+	if got := resolveModel(pol, Definition{Model: "fast-model"}); got != "fast-model" {
+		t.Fatalf("pinned bare model = %q, want it untouched by the orchestrator provider", got)
+	}
+	if got := resolveModel(pol, Definition{Model: "other/fast-model"}); got != "other/fast-model" {
+		t.Fatalf("pinned provider/model = %q, want it untouched", got)
+	}
+	if got := resolveModel(policyFrom(tools.RunOptions{Model: "gpt-5"}), Definition{Model: modelInherit}); got != "gpt-5" {
+		t.Fatalf("inherited model without a provider = %q, want the bare model", got)
 	}
 }
 

@@ -124,10 +124,12 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 	overrides := config.Overrides{}
 	if b.modelFlag != "" {
 		modelRegistry, _ := modelregistry.DefaultRegistry()
-		if entry, _, ok := modelRegistry.ResolveWithFallback(b.modelFlag); ok && !entry.ConversationUsable() {
+		provider, bareModel := splitModelRef(b.deps.configView(), b.workspaceRoot, b.modelFlag)
+		overrides.ActiveProvider = provider
+		if entry, _, ok := modelRegistry.ResolveWithFallback(bareModel); ok && !entry.ConversationUsable() {
 			return errors.New(entry.ID + " não é um modelo de conversa (tipo " + entry.Type.DisplayName() + "); escolha um modelo da lista do /model")
 		}
-		resolvedModel, notice := resolveSelectedModel(modelRegistry, b.modelFlag)
+		resolvedModel, notice := resolveSelectedModel(modelRegistry, bareModel)
 		overrides.ActiveProviderModel = resolvedModel
 		if notice != "" {
 			_, _ = fmt.Fprintln(b.stderr, notice)

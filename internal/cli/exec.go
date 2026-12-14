@@ -195,7 +195,9 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		modelOverride = options.specModel
 	}
 	if modelOverride != "" {
-		resolvedModel, notice := resolveSelectedModel(modelRegistry, modelOverride)
+		provider, bareModel := splitModelRef(bundle.deps.configView(), workspaceRoot, modelOverride)
+		overrides.ActiveProvider = provider
+		resolvedModel, notice := resolveSelectedModel(modelRegistry, bareModel)
 		overrides.Provider.Model = resolvedModel
 		if notice != "" {
 			if _, err := fmt.Fprintln(stderr, notice); err != nil {

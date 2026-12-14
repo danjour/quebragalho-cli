@@ -38,6 +38,43 @@ Review the diff.`)
 	}
 }
 
+func TestParseMarkdownAcceptsProviderQualifiedModels(t *testing.T) {
+	manifest, err := ParseMarkdown(`---
+name: reviewer
+description: Reviews code
+model: gateway/vendor-only-model
+---
+Review.`)
+	if err != nil {
+		t.Fatalf("ParseMarkdown returned error: %v", err)
+	}
+	if manifest.Metadata.Model != "gateway/vendor-only-model" {
+		t.Fatalf("Model = %q, want the provider/model reference kept", manifest.Metadata.Model)
+	}
+
+	manifest, err = ParseMarkdown(`---
+name: reviewer
+description: Reviews code
+model: gateway/muse-spark
+---
+Review.`)
+	if err != nil {
+		t.Fatalf("ParseMarkdown returned error: %v", err)
+	}
+	if manifest.Metadata.Model != "gateway/muse-spark-1.3-contributor" {
+		t.Fatalf("Model = %q, want the alias canonicalised after the provider", manifest.Metadata.Model)
+	}
+
+	if _, err = ParseMarkdown(`---
+name: reviewer
+description: Reviews code
+model: gateway/
+---
+Review.`); err == nil {
+		t.Fatal("a provider with no model must still be rejected")
+	}
+}
+
 func TestParseMarkdownRejectsScalarTools(t *testing.T) {
 	_, err := ParseMarkdown(`---
 name: explorer

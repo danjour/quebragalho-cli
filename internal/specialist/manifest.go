@@ -15,6 +15,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 )
 
 type Location string
@@ -261,7 +262,16 @@ func Validate(manifest *Manifest) error {
 		}
 		modelID, ok := registry.ResolveID(manifest.Metadata.Model)
 		if !ok {
-			return fmt.Errorf("specialist %q references unknown model %q", manifest.Metadata.Name, manifest.Metadata.Model)
+			// A provider/model reference names a model of a configured
+			// provider; its catalog is only known at run time.
+			provider, tail, qualified := providermodelref.Cut(manifest.Metadata.Model)
+			if !qualified {
+				return fmt.Errorf("specialist %q references unknown model %q", manifest.Metadata.Name, manifest.Metadata.Model)
+			}
+			if tailID, found := registry.ResolveID(tail); found {
+				tail = tailID
+			}
+			modelID = providermodelref.Format(provider, tail)
 		}
 		manifest.Metadata.Model = modelID
 	}
