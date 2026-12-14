@@ -285,6 +285,59 @@ func TestRunModelsListProviderFilterCoversAppendedModels(t *testing.T) {
 	}
 }
 
+func TestRunModelsListSkipsLiveModelsWithoutID(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{ID: ""},
+		{ID: "muse-spark-1.3-contributor"},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), " [qg] ctx=0 out=0 - \n") {
+		t.Fatalf("empty live id must not render a blank model row:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithDeps([]string{"models", "list", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("json exit = %d: %s", code, stderr.String())
+	}
+	var payload struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("JSON decode: %v\n%s", err, stdout.String())
+	}
+	for _, model := range payload.Models {
+		if id, _ := model["id"].(string); id == "" {
+			t.Fatalf("empty live id must not appear in JSON:\n%s", stdout.String())
+		}
+	}
+}
+
+func TestRunModelsListSkipsKnownNonConversationLiveModels(t *testing.T) {
+	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
+		{ID: "gpt-realtime-mini", DisplayName: strPtr("GPT Realtime Mini")},
+		{ID: "muse-spark-1.3-contributor"},
+	}}
+	deps := accountDeps(t, fake)
+
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list", "--provider", "qg"}, &stdout, &stderr, deps); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if strings.Contains(out, "gpt-realtime-mini") {
+		t.Fatalf("non-conversation live model must not appear:\n%s", out)
+	}
+	if !strings.Contains(out, "muse-spark-1.3-contributor") {
+		t.Fatalf("conversation models must stay listed:\n%s", out)
+	}
+}
+
 func sortedStringKeys(entry map[string]any) []string {
 	keys := make([]string, 0, len(entry))
 	for key := range entry {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 )
@@ -480,6 +481,9 @@ func appendLiveOnlyModels(models []modelSummary, live []qgaccount.ModelInfo, pro
 	}
 	appended := make([]modelSummary, 0, len(live))
 	for _, info := range live {
+		if info.ID == "" || providermodelcatalog.IsKnownNonCodingModelID(info.ID) {
+			continue
+		}
 		if !info.ConversationUsable() {
 			continue
 		}
