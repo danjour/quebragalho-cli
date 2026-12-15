@@ -196,6 +196,11 @@ func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
 			m = h.turn(discoverEfforts(m, reduced), "low")
 			h.turn(discoverEfforts(m, liveEffortModel("kimi-k3", "low", "max")), "max")
 		}},
+		{"flag then discovery offers a default", func(h *effortHarness) {
+			withDefault := reduced
+			withDefault.DefaultReasoningEffort = "high"
+			h.turn(discoverEfforts(h.boot(kimi, "max"), withDefault), "high")
+		}},
 		{"flag then discovery empties the offer", func(h *effortHarness) {
 			h.turn(discoverEfforts(h.boot(kimi, "max"), emptied), "")
 		}},

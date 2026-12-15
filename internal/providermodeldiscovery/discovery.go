@@ -517,7 +517,11 @@ func EffortModel(registry modelregistry.Registry, profile config.ProviderProfile
 	for _, model := range models {
 		if strings.EqualFold(strings.TrimSpace(model.ID), target) {
 			reasoning := model.Reasoning || (model.APIModel != nil && model.APIModel.SupportsReasoning())
-			return effort.WithAPI(reasoning, model.ReasoningEfforts), true
+			effort = effort.WithAPI(reasoning, model.ReasoningEfforts)
+			if fallback := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(model.DefaultReasoningEffort))); fallback != "" {
+				effort.Default = fallback
+			}
+			return effort, true
 		}
 	}
 	return effort, known

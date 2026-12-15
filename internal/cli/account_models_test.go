@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -527,6 +528,7 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 		Models []struct {
 			ID               string   `json:"id"`
 			ReasoningEfforts []string `json:"reasoningEfforts"`
+			Capabilities     []string `json:"capabilities"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
@@ -535,6 +537,9 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 	got := map[string]string{}
 	for _, model := range payload.Models {
 		got[model.ID] = strings.Join(model.ReasoningEfforts, ",")
+		if len(model.ReasoningEfforts) > 0 && !slices.Contains(model.Capabilities, "reasoning") {
+			t.Errorf("%s offers %v but capabilities %v lack reasoning", model.ID, model.ReasoningEfforts, model.Capabilities)
+		}
 	}
 	for id, want := range map[string]string{
 		"glm-5.2":          "minimal,low,medium,high",

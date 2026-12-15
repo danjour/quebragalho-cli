@@ -612,7 +612,7 @@ func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 		Provider:     string(modelregistry.ProviderQG),
 		APIModel:     info.ID,
 		Status:       string(modelregistry.ModelStatusActive),
-		Capabilities: liveSnapshotCapabilities(info.Capabilities),
+		Capabilities: liveSnapshotCapabilities(info),
 	}
 	if info.ContextLength != nil && *info.ContextLength > 0 {
 		snapshot.ContextWindow = int(*info.ContextLength)
@@ -626,7 +626,8 @@ func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 	return snapshot
 }
 
-func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
+func liveSnapshotCapabilities(info qgaccount.ModelInfo) []string {
+	caps := info.Capabilities
 	names := []string{
 		string(modelregistry.ModelCapabilityChat),
 		string(modelregistry.ModelCapabilityStreaming),
@@ -638,7 +639,7 @@ func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
 	if caps.Vision {
 		names = append(names, string(modelregistry.ModelCapabilityVision))
 	}
-	if caps.Reasoning {
+	if info.SupportsReasoning() {
 		names = append(names, string(modelregistry.ModelCapabilityReasoning))
 	}
 	return names

@@ -38,6 +38,8 @@ func TestRunExecSendsTheReasoningEffortThePolicyOffers(t *testing.T) {
 		{"registry entry without reasoning", qg, "jev-1.13", effortTestModels, []string{"-r", "high"}, "", "does not support reasoning effort"},
 		{"live-only id", qg, "claude-opus-5.5", effortTestModels, []string{"-r", "max"}, "max", ""},
 		{"levels from the api", qg, "kimi-k3", `{"data":[{"id":"kimi-k3","capabilities":{"reasoning":true},"reasoning_efforts":["low","high"]}]}`, []string{"-r", "max"}, "low", `reasoning effort "max" is not supported by kimi-k3; using low instead`},
+		{"api default replaces a level it does not offer", qg, "live-default", `{"data":[{"id":"live-default","reasoning":true,"reasoning_efforts":["low","high"],"default_reasoning_level":"high"}]}`, []string{"-r", "max"}, "high", `reasoning effort "max" is not supported by live-default; using high instead`},
+		{"api default outside the offer falls back to the first level", qg, "live-default", `{"data":[{"id":"live-default","reasoning":true,"reasoning_efforts":["low","high"],"default_reasoning_level":"max"}]}`, []string{"-r", "medium"}, "low", "using low instead"},
 		{"api says the model takes no level", qg, "kimi-k3", `{"data":[{"id":"kimi-k3","capabilities":{"reasoning":true},"reasoning_efforts":[]}]}`, []string{"-r", "max"}, "", "does not support reasoning effort"},
 		{"api level the registry lacks", qg, "glm-5.2", `{"data":[{"id":"glm-5.2","capabilities":{"reasoning":true},"reasoning_efforts":["max"]}]}`, []string{"-r", "max"}, "max", ""},
 		{"unlisted qg id with a name rule", qg, "deepseek-v4.1-flash-1214", effortTestModels, []string{"-r", "medium"}, "low", "using low instead"},
