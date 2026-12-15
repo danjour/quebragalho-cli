@@ -981,7 +981,7 @@ func newModel(ctx context.Context, options Options) model {
 	switch m.requestedEffort {
 	case "":
 		m = m.loadPanelEffort()
-	case "auto":
+	case "auto", modelregistry.ReasoningEffortNone:
 		m.reasoningEffort = ""
 	}
 	m = m.announceEffortSubstitution()

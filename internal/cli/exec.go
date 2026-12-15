@@ -1070,7 +1070,7 @@ func discoveredCatalogModels(ctx context.Context, profile config.ProviderProfile
 
 func resolveExecReasoningEffort(ctx context.Context, registry modelregistry.Registry, profile config.ProviderProfile, requested string, discovery *execModelDiscovery) (string, string) {
 	want := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(requested)))
-	if want == "" || want == "auto" {
+	if want == "" || want == "auto" || want == modelregistry.ReasoningEffortNone {
 		return "", ""
 	}
 	model, effective := providermodeldiscovery.ResolveReasoningEffort(registry, profile, profile.Model, discovery.get(ctx), want)

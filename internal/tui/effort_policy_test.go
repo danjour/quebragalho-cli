@@ -188,6 +188,12 @@ func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
 	}{
 		{"flag offered", func(h *effortHarness) { h.turn(h.boot(kimi, "max"), "max") }},
 		{"flag auto", func(h *effortHarness) { h.turn(h.boot(kimi, "auto"), "") }},
+		{"flag none", func(h *effortHarness) {
+			m := h.turn(h.boot(kimi, "none"), "")
+			if text := transcriptText(m.transcript); strings.Contains(text, "não suportado") || strings.Contains(text, "ignorando") {
+				h.t.Fatalf("flag none must not warn, transcript %q", text)
+			}
+		}},
 		{"flag then discovery reduces the offer", func(h *effortHarness) {
 			h.turn(discoverEfforts(h.boot(kimi, "max"), reduced), "low")
 		}},
@@ -246,6 +252,9 @@ func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
 			m, text, ok, err := m.handleModelCommandScope("plain-api-model", false)
 			if !ok || err != nil {
 				h.t.Fatalf("switch refused: %q %v", text, err)
+			}
+			if m.effortPreference() != "auto" || !strings.Contains(text, "nível automático (redefinido)") {
+				h.t.Fatalf("preference after switch = %q, text %q; want it cleared", m.effortPreference(), text)
 			}
 			h.turn(m, "")
 		}},

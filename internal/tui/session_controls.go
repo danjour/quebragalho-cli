@@ -187,8 +187,9 @@ func (m model) announceEffortSubstitution() model {
 }
 
 func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
-	efforts := m.panelReasoningEfforts()
-	if (entryKnown || len(efforts) > 0) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
+	effort, known := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider())
+	efforts := effort.Offered()
+	if (entryKnown || known) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
 		m.reasoningEffort = ""
 		return m, true
 	}

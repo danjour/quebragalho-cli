@@ -35,6 +35,8 @@ func TestRunExecSendsTheReasoningEffortThePolicyOffers(t *testing.T) {
 		{"max with --reasoning-effort value", qg, "kimi-k3", effortTestModels, []string{"--reasoning-effort", "max"}, "max", ""},
 		{"max with --reasoning-effort=value", qg, "kimi-k3", effortTestModels, []string{"--reasoning-effort=max"}, "max", ""},
 		{"auto omits the field", qg, "glm-5.2", effortTestModels, []string{"-r", "auto"}, "", ""},
+		{"none omits the field", qg, "kimi-k3", effortTestModels, []string{"-r", "none"}, "", ""},
+		{"none with --reasoning-effort omits the field", qg, "glm-5.2", effortTestModels, []string{"--reasoning-effort", "NONE"}, "", ""},
 		{"registry entry without reasoning", qg, "jev-1.13", effortTestModels, []string{"-r", "high"}, "", "does not support reasoning effort"},
 		{"live-only id", qg, "claude-opus-5.5", effortTestModels, []string{"-r", "max"}, "max", ""},
 		{"levels from the api", qg, "kimi-k3", `{"data":[{"id":"kimi-k3","capabilities":{"reasoning":true},"reasoning_efforts":["low","high"]}]}`, []string{"-r", "max"}, "low", `reasoning effort "max" is not supported by kimi-k3; using low instead`},
