@@ -131,7 +131,8 @@ func resolveCapabilities(profile config.ProviderProfile, options Options) (qgrun
 		caps.SupportsVision = entry.Supports(modelregistry.ModelCapabilityVision)
 		caps.SupportsReasoning = entry.Supports(modelregistry.ModelCapabilityReasoning)
 		caps.SupportsPromptCache = entry.Supports(modelregistry.ModelCapabilityPromptCache)
-		for _, effort := range registry.ReasoningEfforts(entry.ID) {
+		offer, _ := registry.EffortModel(entry.ID, modelregistry.ProviderQG)
+		for _, effort := range offer.Offered() {
 			caps.ReasoningEfforts = append(caps.ReasoningEfforts, string(effort))
 		}
 	}

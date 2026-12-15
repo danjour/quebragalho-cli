@@ -114,7 +114,7 @@ func TestDefaultRegistryReasoningAndProviderAssertions(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 
-	efforts := registry.ReasoningEfforts("deepseek-v4-pro")
+	efforts := qgOffer(registry, "deepseek-v4-pro")
 	wantEfforts := []ReasoningEffort{ReasoningEffortLow, ReasoningEffortHigh, ReasoningEffortMax}
 	if len(efforts) != len(wantEfforts) {
 		t.Fatalf("ReasoningEfforts length = %d, want %d: %#v", len(efforts), len(wantEfforts), efforts)
@@ -127,7 +127,7 @@ func TestDefaultRegistryReasoningAndProviderAssertions(t *testing.T) {
 	if _, err := registry.Require("qwen3.8-omni-flash"); err != nil {
 		t.Fatalf("Require(qwen3.8-omni-flash) returned error: %v", err)
 	}
-	if efforts := registry.ReasoningEfforts("qwen3.8-omni-flash"); len(efforts) != 5 || efforts[0] != ReasoningEffortLow || efforts[4] != ReasoningEffortMax {
+	if efforts := qgOffer(registry, "qwen3.8-omni-flash"); len(efforts) != 5 || efforts[0] != ReasoningEffortLow || efforts[4] != ReasoningEffortMax {
 		t.Fatalf("qwen3.8-omni-flash reasoning efforts = %#v, want low through max", efforts)
 	}
 

@@ -98,7 +98,7 @@ func TestEffectiveReasoningEffortUsesNameFallback(t *testing.T) {
 	}
 
 	reg := resolveTestRegistry(t)
-	picker := reg.ReasoningEfforts("gpt-5")
+	picker := qgOffer(reg, "gpt-5")
 	if len(picker) == 0 {
 		t.Fatal("picker should advertise efforts for a gpt-5 name")
 	}

@@ -19,7 +19,8 @@ func titleEffort(t *testing.T, modelID string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := generateSessionTitle(context.Background(), provider, registry.ReasoningEfforts(modelID), "User: fix login bug"); err != nil {
+	offer, _ := registry.EffortModel(modelID, modelregistry.ProviderQG)
+	if _, err := generateSessionTitle(context.Background(), provider, offer.Offered(), "User: fix login bug"); err != nil {
 		t.Fatal(err)
 	}
 	if len(provider.requests) != 1 {
