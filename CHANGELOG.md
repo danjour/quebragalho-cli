@@ -3,7 +3,7 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.29 — 2026-12-15
 
 ### Novidades
 
@@ -15,16 +15,18 @@ o CLI. A versão mais nova está no topo.
 - Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
 - Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
 
+### Correções
+
+- Uma sessão que começava no exato momento em que o daemon era desligado não continua mais rodando depois: ela é encerrada junto com as outras.
+
 ### Mudanças
 
 - Logins OAuth, inclusive os feitos com `qg login --oauth`, agora são renovados no próprio pedido quando vencem, também no meio de uma sessão longa; se o provedor recusar o token, o qg renova uma vez e repete o pedido.
 - `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
 - O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
 - Os logins antigos `chatgpt` e `xai` (dos presets da v0.0.27) não valem mais: o qg não usa nem renova esses tokens. O perfil aparece como desconectado; reconecte com chave de API, por exemplo `qg providers connect openai` (para o antigo `chatgpt`) ou `qg providers connect xai`.
-
-### Segurança
-
 - Provedores remotos exigem HTTPS. Se o provedor ativo usa `http://`, troque a URL por `https://` no `config.json` antes de abrir o qg. HTTP continua permitido em localhost e redes privadas. `qg providers list` e `qg doctor` avisam quando um provedor inativo foi ignorado.
+- Em uma pasta que você ainda não marcou como confiável, os provedores do `.qg/config.json` do projeto que definem um endereço próprio (`baseURL`) não são usados, nem o `activeProvider` do projeto que aponta para um deles: é a mesma regra que já vale para hooks, plugins e servidores MCP do projeto. O qg avisa quais provedores ignorou; para usá-los, rode `qg trust` na pasta. Projetos que só escolhem o modelo, ou um provedor seu, funcionam como antes.
 
 ## 0.0.28 — 2026-12-14
 
