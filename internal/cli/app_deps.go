@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -34,8 +35,7 @@ type configDeps struct {
 }
 
 type providerDeps struct {
-	newProvider          func(config.ProviderProfile) (qgruntime.Provider, error)
-	exportActiveProvider func(providerName string)
+	newProvider func(config.ProviderProfile) (qgruntime.Provider, error)
 }
 
 type sessionDeps struct {
@@ -80,7 +80,7 @@ func (d appDeps) configView() configDeps {
 }
 
 func (d appDeps) providerView() providerDeps {
-	return providerDeps{newProvider: d.newProvider, exportActiveProvider: d.exportActiveProvider}
+	return providerDeps{newProvider: d.newProvider}
 }
 
 func (d appDeps) sessionView() sessionDeps {
@@ -129,14 +129,11 @@ func fillConfigDeps(deps *appDeps, defaults appDeps) {
 }
 
 func fillProviderDeps(deps *appDeps, defaults appDeps) {
-	if deps.newProvider == nil {
-		deps.newProvider = defaults.newProvider
+	if deps.newProviderWithOptions == nil {
+		deps.newProviderWithOptions = defaults.newProviderWithOptions
 	}
 	if deps.probeProviderHealth == nil {
 		deps.probeProviderHealth = defaults.probeProviderHealth
-	}
-	if deps.discoverProviderModels == nil {
-		deps.discoverProviderModels = defaults.discoverProviderModels
 	}
 	if deps.detectLocalRuntimes == nil {
 		deps.detectLocalRuntimes = defaults.detectLocalRuntimes
@@ -281,22 +278,43 @@ func fillInteractionDeps(deps *appDeps, defaults appDeps) {
 }
 
 func wrapProviderCredentialDeps(deps *appDeps) {
-	baseNewProvider := deps.newProvider
-	userConfigPath := deps.userConfigPath
+	overrideNewProvider := deps.newProvider
+	newProviderWithOptions := deps.newProviderWithOptions
 	deps.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-		profile, err := applyOAuthToken(applyStoredProviderKeyAt(profile, userConfigPath), *deps)
+		profile = runtimeCredentialProfile(profile, *deps)
+		login, err := resolveProviderOAuth(profile, *deps)
 		if err != nil {
 			return nil, err
 		}
-		return baseNewProvider(profile)
+		if overrideNewProvider != nil {
+			return overrideNewProvider(profile)
+		}
+		return newProviderWithOptions(profile, login.providerOptions())
 	}
 	baseProbeProviderHealth := deps.probeProviderHealth
 	deps.probeProviderHealth = func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
-		options.Profile = applyStoredProviderKeyAt(options.Profile, userConfigPath)
-		if withToken, err := applyOAuthToken(options.Profile, *deps); err == nil {
-			options.Profile = withToken
+		options.Profile = runtimeCredentialProfile(options.Profile, *deps)
+		if options.AgentProbe == nil {
+			options.AgentProbe = deps.probeAgent
+		}
+		if options.LookPath == nil {
+			options.LookPath = deps.agentLookPath
+		}
+		login, err := resolveProviderOAuth(options.Profile, *deps)
+		switch {
+		case err != nil:
+			options.OAuthResolver = failingTokenResolver(err)
+		case login != nil:
+			options.OAuthResolver = login.resolver
 		}
 		return baseProbeProviderHealth(ctx, options)
+	}
+	overrideDiscover := deps.discoverProviderModels
+	deps.discoverProviderModels = func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+		if overrideDiscover != nil {
+			return overrideDiscover(ctx, runtimeCredentialProfile(profile, *deps))
+		}
+		return discoverProviderModelsWithCredentials(ctx, profile, *deps, false)
 	}
 }
 
@@ -309,6 +327,9 @@ func fillBrowserAuthDeps(deps *appDeps, defaults appDeps) {
 	}
 	if deps.validateEndpointKey == nil {
 		deps.validateEndpointKey = defaults.validateEndpointKey
+	}
+	if deps.validateProviderKey == nil {
+		deps.validateProviderKey = defaults.validateProviderKey
 	}
 }
 
@@ -346,12 +367,13 @@ func buildProviderWithView(resolved config.ResolvedConfig, deps providerDeps) (q
 	if !config.HasProviderProfile(resolved.Provider) {
 		return nil, nil
 	}
+	// Deliberately do not export the session provider into QG_PROVIDER: child
+	// processes (specialists, swarm members) inherit the process environment,
+	// and a pinned bare model must resolve against the user's configured
+	// default, never against the parent session's provider override.
 	provider, err := deps.newProvider(resolved.Provider)
 	if err != nil {
 		return nil, err
-	}
-	if deps.exportActiveProvider != nil {
-		deps.exportActiveProvider(resolved.Provider.Name)
 	}
 	return provider, nil
 }

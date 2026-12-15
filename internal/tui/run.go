@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
 )
 
@@ -89,6 +90,8 @@ func Run(ctx context.Context, options Options) int {
 	finalModel, runErr := program.Run()
 	close(hupStop)
 	if m, ok := finalModel.(model); ok {
+		// The active provider may have changed since startup.
+		closeModelProvider(m.provider)
 		m.killStatuslineSync()
 		discardExitImageTemps(m)
 	}
@@ -111,6 +114,17 @@ func Run(ctx context.Context, options Options) int {
 		return 1
 	}
 	return 0
+}
+
+// closeModelProvider ends a provider that owns a process (an ACP official
+// client). Providers without a Close are left alone.
+func closeModelProvider(provider qgruntime.Provider) {
+	if provider == nil {
+		return
+	}
+	if closer, ok := provider.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
 }
 
 func startPeerService(service *peermsg.Service, forward func(tea.Msg)) bool {

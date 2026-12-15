@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"reflect"
 	"sort"
 	"strings"
@@ -17,7 +18,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -156,9 +159,35 @@ func configFilesCheck(userPath string, projectPath string) Check {
 	return check("config.files", "Config files", StatusPass, "QG config file inputs are available for inspection.", details)
 }
 
+// lookPath finds an official client's command; tests replace it.
+var lookPath = exec.LookPath
+
+func agentConfigCheck(profile config.ProviderProfile) Check {
+	details := map[string]any{
+		"name":           profile.Name,
+		"provider":       profile.ProviderKind,
+		"model":          profile.Model,
+		"authConfigured": "official client",
+	}
+	descriptor, ok := providercatalog.Get(profile.CatalogID)
+	if !ok || descriptor.Agent == nil {
+		return check("provider.config", "Provider config", StatusFail,
+			fmt.Sprintf("Provider %s signs in through an official client, but %q is not one. Run `qg providers catalog` to see the available ones.", providerName(profile), profile.CatalogID), details)
+	}
+	if _, err := lookPath(descriptor.Agent.Command); err != nil {
+		return check("provider.config", "Provider config", StatusFail,
+			fmt.Sprintf("Provider %s signs in through %s, but the command %q was not found. To install it: %s.", providerName(profile), descriptor.Name, descriptor.Agent.Command, descriptor.Agent.InstallHint), details)
+	}
+	return check("provider.config", "Provider config", StatusPass,
+		fmt.Sprintf("Provider config loaded for %s; the login is held by %s, not by qg.", providerName(profile), descriptor.Name), details)
+}
+
 func providerConfigCheck(profile config.ProviderProfile) Check {
 	if emptyProviderProfile(profile) {
 		return check("provider.config", "Provider config", StatusFail, "No LLM provider is configured.", map[string]any{"help": "Set a provider in config or environment."})
+	}
+	if profile.UsesAgentLogin() {
+		return agentConfigCheck(profile)
 	}
 	credential := "not set"
 	switch {
@@ -174,12 +203,35 @@ func providerConfigCheck(profile config.ProviderProfile) Check {
 		"model":          profile.Model,
 		"authConfigured": credential,
 	}
-	if credential == "not set" && !localProviderBaseURL(profile.BaseURL) {
+	if credential == "not set" && profile.UsesOAuth() {
 		return check("provider.config", "Provider config", StatusFail,
-			fmt.Sprintf("No API key configured for %s. Set %s in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`).", providerName(profile), providercatalog.KeyEnvHint),
+			fmt.Sprintf("Provider %s uses account login (OAuth) and is not connected. Run `%s`.", providerName(profile), oauthReconnectCommand(profile)),
 			details)
 	}
+	if credential == "not set" && !localProviderBaseURL(profile.BaseURL) {
+		return check("provider.config", "Provider config", StatusFail, missingCredentialMessage(profile), details)
+	}
 	return check("provider.config", "Provider config", StatusPass, fmt.Sprintf("Provider config loaded for %s.", providerName(profile)), details)
+}
+
+func oauthReconnectCommand(profile config.ProviderProfile) string {
+	name := strings.ToLower(strings.TrimSpace(profile.Name))
+	if oauth.ValidateProviderName(name) != nil {
+		return "qg login --oauth <perfil> --base-url <url>"
+	}
+	return fmt.Sprintf("qg login --oauth %s --base-url <url>", name)
+}
+
+func missingCredentialMessage(profile config.ProviderProfile) string {
+	descriptor, ok := providercatalog.Get(profile.CatalogID)
+	if !ok || descriptor.ID == providercatalog.QGID {
+		return fmt.Sprintf("No API key configured for %s. Set %s in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`).", providerName(profile), providercatalog.KeyEnvHint)
+	}
+	message := fmt.Sprintf("No API key configured for %s. Run `%s`", providerName(profile), providerconnect.ConnectCommand(profile))
+	if envVar := strings.TrimSpace(profile.APIKeyEnv); envVar != "" {
+		message += " or set " + envVar + " in your environment"
+	}
+	return message + "."
 }
 
 func providerHasStoredOAuthLogin(profile config.ProviderProfile) bool {
@@ -219,6 +271,9 @@ func providerModelCheck(profile config.ProviderProfile) Check {
 	if strings.TrimSpace(profile.Model) == "" {
 		return check("provider.model", "Provider model", StatusFail, "Provider model is required.", map[string]any{"provider": providerName(profile)})
 	}
+	if !qgGatewayProfile(profile) {
+		return passThroughModelCheck(profile)
+	}
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
 		return check("provider.model", "Provider model", StatusFail, "Model registry could not be loaded: "+err.Error(), nil)
@@ -239,6 +294,40 @@ func providerModelCheck(profile config.ProviderProfile) Check {
 		"provider":     model.Provider,
 		"capabilities": model.Capabilities,
 	})
+}
+
+func qgGatewayProfile(profile config.ProviderProfile) bool {
+	descriptor, ok := providercatalog.Get(profile.CatalogID)
+	if ok && descriptor.ID == providercatalog.QGID {
+		return true
+	}
+	gateway, ok := providercatalog.Get(providercatalog.QGID)
+	if !ok {
+		return false
+	}
+	baseURL := providerconnect.EffectiveBaseURL(profile)
+	if baseURL == "" {
+		kind := strings.ToLower(strings.TrimSpace(string(profile.ProviderKind)))
+		return kind == "" || kind == string(config.ProviderKindOpenAICompatible)
+	}
+	return config.SameBaseURL(baseURL, gateway.DefaultBaseURL)
+}
+
+func passThroughModelCheck(profile config.ProviderProfile) Check {
+	model := strings.TrimSpace(profile.Model)
+	details := map[string]any{"model": model, "provider": providerName(profile)}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+		known := providermodelcatalog.Models(descriptor)
+		if profile.UsesOAuth() {
+			known = providermodelcatalog.OAuthModels(descriptor)
+		}
+		for _, entry := range known {
+			if strings.EqualFold(strings.TrimSpace(entry.ID), model) {
+				return check("provider.model", "Provider model", StatusPass, fmt.Sprintf("Model %s is listed for %s.", model, descriptor.Name), details)
+			}
+		}
+	}
+	return check("provider.model", "Provider model", StatusWarn, fmt.Sprintf("Model %s is not in the known list for %s; runtime will pass it through to the configured provider. Run `qg doctor --connectivity` to validate the endpoint and auth.", model, providerName(profile)), details)
 }
 
 func connectivityCheck(profile config.ProviderProfile, enabled bool, modelStatus Status, health *providerhealth.Result) Check {
@@ -407,16 +496,20 @@ func configValidationCheck(userPath string, projectPath string) Check {
 		messages := make([]string, 0, len(issues))
 		for _, issue := range issues {
 			messages = append(messages, issue.Message)
+			if !issue.Warning {
+				status = StatusFail
+			} else if status == StatusPass {
+				status = StatusWarn
+			}
 		}
 		details[path] = map[string]any{"issues": messages}
-		status = StatusFail
 		issueCount += len(issues)
 	}
 
 	if status == StatusPass {
 		return check("config.validation", "Config validation", StatusPass, "QG config files parsed and validated successfully.", nil)
 	}
-	return check("config.validation", "Config validation", StatusFail, fmt.Sprintf("QG config validation found %d issue(s).", issueCount), details)
+	return check("config.validation", "Config validation", status, fmt.Sprintf("QG config validation found %d issue(s).", issueCount), details)
 }
 
 func jsonParsePosition(data []byte) (int, int, bool) {

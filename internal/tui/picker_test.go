@@ -96,8 +96,8 @@ func TestModelPickerShowsLoadingUntilDiscoveryCompletes(t *testing.T) {
 	}
 
 	updated, _ = m.Update(modelPickerModelsDiscoveredMsg{
-		providerID: "qg",
-		models:     []providermodeldiscovery.Model{{ID: "live-cloud-a", Description: "Live Cloud A"}},
+		profile: "qg",
+		models:  []providermodeldiscovery.Model{{ID: "live-cloud-a", Description: "Live Cloud A"}},
 	})
 	m = updated.(model)
 	loaded := plainRender(t, m.pickerOverlay(100))
@@ -167,7 +167,7 @@ func TestModelPickerKeepsUnknownWhenDiscoveryFails(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected opening the model picker to start discovery")
 	}
-	updated, _ = m.Update(modelPickerModelsDiscoveredMsg{providerID: "qg", models: nil, err: errors.New("offline")})
+	updated, _ = m.Update(modelPickerModelsDiscoveredMsg{profile: "qg", models: nil, err: errors.New("offline")})
 	m = updated.(model)
 	view := plainRender(t, m.pickerOverlay(100))
 	assertNotContains(t, view, "Checking available models...")
@@ -427,30 +427,6 @@ func TestRecentModelPairsForPickerPinsActiveDedupesAndCaps(t *testing.T) {
 	}
 	if len(got) != config.MaxRecentModels {
 		t.Fatalf("len = %d, want config.MaxRecentModels (%d)", len(got), config.MaxRecentModels)
-	}
-}
-
-func TestRecentModelPairsForPickerCanonicalizesChatGPTOpenAIModelAliases(t *testing.T) {
-	m := newModel(context.Background(), Options{
-		ProviderName: "chatgpt",
-		ModelName:    "gpt-5.6-sol",
-		ProviderProfile: config.ProviderProfile{
-			Name:      "chatgpt",
-			CatalogID: "chatgpt",
-		},
-		RecentModels: []config.RecentModelEntry{
-			{Provider: "chatgpt", Model: "openai/gpt-5.6-sol"},
-			{Provider: "chatgpt", Model: "gpt-5.6-terra"},
-		},
-	})
-
-	got := m.recentModelPairsForPicker()
-	want := []config.RecentModelEntry{
-		{Provider: "chatgpt", Model: "gpt-5.6-sol"},
-		{Provider: "chatgpt", Model: "gpt-5.6-terra"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("recentModelPairsForPicker() = %#v, want %#v", got, want)
 	}
 }
 

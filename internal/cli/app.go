@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,10 +22,12 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/observability"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -52,11 +52,14 @@ type appDeps struct {
 	resolveConfig                func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error)
 	resolveMCPConfig             func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error)
 	newProvider                  func(config.ProviderProfile) (qgruntime.Provider, error)
-	exportActiveProvider         func(providerName string)
+	newProviderWithOptions       func(config.ProviderProfile, providers.Options) (qgruntime.Provider, error)
 	getenv                       func(string) string
 	probeProviderHealth          func(context.Context, providerhealth.Options) providerhealth.Result
 	validateLoginKey             func(context.Context, string) error
 	validateEndpointKey          func(ctx context.Context, baseURL, key string) error
+	validateProviderKey          providerconnect.KeyValidator
+	probeAgent                   func(context.Context, acpagent.Options, string) (acpagent.ProbeResult, error)
+	agentLookPath                func(string) (string, error)
 	discoverProviderModels       func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	newQGAccountClient           func() (qgAccountAPI, error)
 	newQGDeviceClient            func() (qgDeviceAPI, error)
@@ -128,11 +131,10 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 
 func defaultAppDeps() appDeps {
 	return appDeps{
-		getwd:                os.Getwd,
-		stdin:                os.Stdin,
-		userConfigPath:       config.DefaultUserConfigPath,
-		exportActiveProvider: config.SetActiveProviderEnv,
-		getenv:               os.Getenv,
+		getwd:          os.Getwd,
+		stdin:          os.Stdin,
+		userConfigPath: config.DefaultUserConfigPath,
+		getenv:         os.Getenv,
 		resolveConfig: func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error) {
 			options, err := config.DefaultResolveOptions(workspaceRoot)
 			if err != nil {
@@ -149,16 +151,15 @@ func defaultAppDeps() appDeps {
 			options.ExcludeProject = excludeProject
 			return config.ResolveMCP(options)
 		},
-		newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-			return providers.New(profile, providers.Options{
-				UserAgent: userAgent(),
-			})
+		newProviderWithOptions: func(profile config.ProviderProfile, options providers.Options) (qgruntime.Provider, error) {
+			options.UserAgent = userAgent()
+			return providers.New(profile, options)
 		},
-		probeProviderHealth:    providerhealth.Probe,
-		validateLoginKey:       defaultValidateLoginKey,
-		validateEndpointKey:    defaultValidateEndpointKey,
-		discoverProviderModels: defaultDiscoverProviderModels,
-		detectLocalRuntimes:    provideronboarding.DetectLocalRuntimes,
+		probeProviderHealth: providerhealth.Probe,
+		validateLoginKey:    defaultValidateLoginKey,
+		validateEndpointKey: defaultValidateEndpointKey,
+		validateProviderKey: providerconnect.DiscoveryValidator(userAgent()),
+		detectLocalRuntimes: provideronboarding.DetectLocalRuntimes,
 		newSessionStore: func() *sessions.Store {
 			return sessions.NewStore(sessions.StoreOptions{})
 		},
@@ -619,9 +620,25 @@ func resolveInteractiveSetup(resolved config.ResolvedConfig) (config.ResolvedCon
 		if qg, ok := qgCredentialProfile(resolved); ok {
 			resolved.Provider = qg
 			resolved.ActiveProvider = qg.Name
+		} else if connected, ok := connectedProfile(resolved); ok {
+			resolved.Provider = connected
+			resolved.ActiveProvider = connected.Name
 		}
 	}
-	return resolved, !qgCredentialPresent(resolved)
+	if qgCredentialPresent(resolved) {
+		return resolved, false
+	}
+	_, connected := connectedProfile(resolved)
+	return resolved, !connected
+}
+
+func connectedProfile(resolved config.ResolvedConfig) (config.ProviderProfile, bool) {
+	for _, profile := range append([]config.ProviderProfile{resolved.Provider}, resolved.Providers...) {
+		if strings.TrimSpace(profile.AuthMethod) != "" && !setupRequired(config.ResolvedConfig{Provider: profile}) {
+			return profile, true
+		}
+	}
+	return config.ProviderProfile{}, false
 }
 
 func buildProvider(resolved config.ResolvedConfig, deps appDeps) (qgruntime.Provider, error) {
@@ -770,6 +787,21 @@ func closeMCPRuntime(stderr io.Writer, runtime mcpToolRuntime) {
 	}
 }
 
+// closeProvider ends a provider that owns a process (an ACP official client).
+// Providers without a Close are left alone; errors are reported, never fatal.
+func closeProvider(stderr io.Writer, provider qgruntime.Provider) {
+	if provider == nil {
+		return
+	}
+	closer, ok := provider.(interface{ Close() error })
+	if !ok {
+		return
+	}
+	if err := closer.Close(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "[qg] provider_close_error: %s\n", err)
+	}
+}
+
 func closeSpecialistRuntime(stderr io.Writer, runtime *agentToolRuntime) {
 	if runtime == nil {
 		return
@@ -833,7 +865,7 @@ Comandos:
   balance     Mostra o saldo atual da carteira do Quebra Galho
   key         Mostra o perfil ativo da chave de API (alias: whoami)
   whoami      Alias de key
-  providers   Inspeciona os perfis de provedor configurados
+  providers   Conecta provedores (conta ou chave de API) e inspeciona os perfis
   doctor      Verifica a saúde do backend de configuração e do provedor
   context     Relata o uso do orçamento de contexto da pasta de trabalho
   repo-map    Monta um mapa determinístico do repositório para o agente
@@ -1220,25 +1252,6 @@ func profileHasCredential(profile config.ProviderProfile) bool {
 	}
 	if env := strings.TrimSpace(profile.APIKeyEnv); env != "" {
 		return strings.TrimSpace(os.Getenv(env)) != ""
-	}
-	return false
-}
-
-func baseURLIsLoopback(baseURL string) bool {
-	u := strings.TrimSpace(baseURL)
-	if u == "" {
-		return false
-	}
-	parsed, err := url.Parse(u)
-	if err != nil || parsed.Host == "" {
-		return false
-	}
-	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return true
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.IsLoopback() || addr.IsPrivate()
 	}
 	return false
 }

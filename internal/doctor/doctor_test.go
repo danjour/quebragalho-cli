@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,9 +73,10 @@ func TestRunReportFailsInvalidModelAndMissingProvider(t *testing.T) {
 		Now:     fixedDoctorClock("2026-06-04T15:30:00Z"),
 		Runtime: "go",
 		Provider: config.ProviderProfile{
-			Name:         "openai",
+			Name:         "gateway",
 			ProviderKind: config.ProviderKindOpenAI,
-			BaseURL:      config.OpenAIBaseURL,
+			BaseURL:      "https://api.quebragalho.dev/v1",
+			APIKey:       "sk-test",
 			Model:        "not-a-qg-model",
 		},
 	})
@@ -155,45 +157,40 @@ func TestProviderModelMissingModelFails(t *testing.T) {
 	}
 }
 
-func TestProviderModelBuiltInUnknownModelFails(t *testing.T) {
-	report := Run(Options{
-		Now:     fixedDoctorClock("2026-06-04T15:45:00Z"),
-		Runtime: "go",
-		Provider: config.ProviderProfile{
-			Name:         "openai",
-			ProviderKind: config.ProviderKindOpenAI,
-			BaseURL:      config.OpenAIBaseURL,
-			Model:        "vendor/new-dynamic-model",
-		},
-	})
-
-	if report.OK {
-		t.Fatalf("built-in provider unknown model should fail: %#v", report)
+func TestProviderModelOtherProvidersAreNotCheckedAgainstTheQGRegistry(t *testing.T) {
+	cases := []struct {
+		name    string
+		profile config.ProviderProfile
+		status  Status
+	}{
+		{"listed catalog model", config.ProviderProfile{Name: "openai", CatalogID: "openai", ProviderKind: config.ProviderKindOpenAI, BaseURL: config.OpenAIBaseURL, APIKey: "sk-test", Model: "gpt-4.1"}, StatusPass},
+		{"unknown model", config.ProviderProfile{Name: "openai", ProviderKind: config.ProviderKindOpenAI, BaseURL: config.OpenAIBaseURL, APIKey: "sk-test", Model: "vendor/new-dynamic-model"}, StatusWarn},
+		{"qg model on another provider", config.ProviderProfile{Name: "openai", ProviderKind: config.ProviderKindOpenAI, BaseURL: config.OpenAIBaseURL, APIKey: "sk-test", Model: "muse-spark-1.3-contributor"}, StatusWarn},
 	}
-	check := report.Check("provider.model")
-	if check == nil || check.Status != StatusFail || !strings.Contains(check.Message, "unknown QG model") {
-		t.Fatalf("expected built-in unknown model failure: %#v", report.Checks)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			check := providerModelCheck(tc.profile)
+			if check.Status != tc.status {
+				t.Fatalf("provider.model = %#v, want %s", check, tc.status)
+			}
+			if tc.status == StatusWarn && !strings.Contains(check.Message, "runtime will pass it through") {
+				t.Fatalf("pass-through warning should explain the model is sent as-is, got %q", check.Message)
+			}
+		})
 	}
 }
 
-func TestProviderModelRegisteredProviderMismatchFails(t *testing.T) {
-	report := Run(Options{
-		Now:     fixedDoctorClock("2026-06-04T15:45:00Z"),
-		Runtime: "go",
-		Provider: config.ProviderProfile{
-			Name:         "openai",
-			ProviderKind: config.ProviderKindOpenAI,
-			BaseURL:      config.OpenAIBaseURL,
-			Model:        "muse-spark-1.3-contributor",
-		},
-	})
-
-	if report.OK {
-		t.Fatalf("registered provider mismatch should fail: %#v", report)
+func TestProviderConfigCheckPointsAccountLoginsAtConnect(t *testing.T) {
+	t.Setenv("QG_OAUTH_STORAGE", "file")
+	t.Setenv("QG_OAUTH_TOKENS_PATH", filepath.Join(t.TempDir(), "oauth-tokens.json"))
+	profile := config.ProviderProfile{Name: "work-gw", AuthMethod: config.AuthMethodOAuth, Model: "gpt-5.5"}
+	check := providerConfigCheck(profile)
+	if check.Status != StatusFail || !strings.Contains(check.Message, "qg login --oauth work-gw --base-url <url>") {
+		t.Fatalf("provider.config = %#v, want a reconnect hint for the account login", check)
 	}
-	check := report.Check("provider.model")
-	if check == nil || check.Status != StatusFail || !strings.Contains(check.Message, "not available for provider") {
-		t.Fatalf("expected registered provider mismatch failure: %#v", report.Checks)
+	keyless := providerConfigCheck(config.ProviderProfile{Name: "anthropic", CatalogID: "anthropic", ProviderKind: config.ProviderKindAnthropic, APIKeyEnv: "ANTHROPIC_API_KEY", Model: "claude-sonnet-4-5"})
+	if keyless.Status != StatusFail || !strings.Contains(keyless.Message, "qg providers connect anthropic") || !strings.Contains(keyless.Message, "ANTHROPIC_API_KEY") {
+		t.Fatalf("provider.config = %#v, want the connect command and the env var for a catalog provider", keyless)
 	}
 }
 
@@ -205,6 +202,17 @@ func writeDoctorConfig(t *testing.T, body string) string {
 		t.Fatalf("write config: %v", err)
 	}
 	return path
+}
+
+func TestConfigValidationWarnsAboutSkippedRemoteHTTP(t *testing.T) {
+	path := writeDoctorConfig(t, `{"activeProvider":"good","providers":[
+		{"name":"good","provider_kind":"openai","model":"gpt-4.1"},
+		{"name":"old","provider_kind":"openai-compatible","base_url":"http://old.example.com/v1?key=private","model":"m"}]}`)
+	result := configValidationCheck(path, "")
+	text := formatDetails(result.Details)
+	if result.Status != StatusWarn || !strings.Contains(text, "old") || !strings.Contains(text, "https") || strings.Contains(text, "private") {
+		t.Fatalf("unexpected validation: %#v", result)
+	}
 }
 
 func TestConfigValidationCheckPassesForValidConfig(t *testing.T) {
@@ -465,5 +473,27 @@ func TestRunReportsDetectedOrchestrator(t *testing.T) {
 	}
 	if strings.Contains(out, sentinel) {
 		t.Fatalf("doctor prints the value of FOO_SOCKET; only the variable name may be shown:\n%s", out)
+	}
+}
+
+func TestProviderConfigCheckForAnOfficialClient(t *testing.T) {
+	profile := config.ProviderProfile{Name: "g", CatalogID: "gemini-agent", ProviderKind: config.ProviderKindACPAgent, AuthMethod: config.AuthMethodAgent, Model: "default"}
+	defer func(previous func(string) (string, error)) { lookPath = previous }(lookPath)
+
+	lookPath = func(string) (string, error) { return "/usr/bin/gemini", nil }
+	if got := providerConfigCheck(profile); got.Status != StatusPass || !strings.Contains(got.Message, "held by") {
+		t.Fatalf("installed client = %#v, want a pass that says the client holds the login", got)
+	}
+	if got := providerModelCheck(profile); got.Status != StatusPass {
+		t.Fatalf("the client's own model must not warn as unknown: %#v", got)
+	}
+
+	lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	got := providerConfigCheck(profile)
+	if got.Status != StatusFail || !strings.Contains(got.Message, `"gemini"`) || !strings.Contains(got.Message, "npm install") {
+		t.Fatalf("missing client = %#v, want a failure with the install hint", got)
+	}
+	if strings.Contains(got.Message, "API key") {
+		t.Fatalf("an official client must never be told to set an API key: %q", got.Message)
 	}
 }

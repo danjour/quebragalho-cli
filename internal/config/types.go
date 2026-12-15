@@ -23,6 +23,17 @@ const (
 	ProviderKindAnthropicCompat  ProviderKind = "anthropic-compatible"
 	ProviderKindGoogle           ProviderKind = "google"
 	ProviderKindOpenAICompatible ProviderKind = "openai-compatible"
+	// ProviderKindACPAgent is an official client the user installed, driven
+	// over the Agent Client Protocol (see providercatalog.TransportACPAgent).
+	ProviderKindACPAgent ProviderKind = "acp-agent"
+)
+
+const (
+	AuthMethodAPIKey = "api-key"
+	AuthMethodOAuth  = "oauth"
+	// AuthMethodAgent means the login lives in an official client; QG holds no
+	// credential for the profile.
+	AuthMethodAgent = "agent"
 )
 
 type ProviderProfile struct {
@@ -42,6 +53,10 @@ type ProviderProfile struct {
 	Model           string            `json:"model,omitempty"`
 	ParseThinkTags  *bool             `json:"parseThinkTags,omitempty"`
 	Description     string            `json:"description,omitempty"`
+	AuthMethod      string            `json:"authMethod,omitempty"`
+	// AgentAuthMethod is the ACP authentication method id the official client
+	// was connected with. It is a method name, never a credential.
+	AgentAuthMethod string `json:"agentAuthMethod,omitempty"`
 }
 
 func HasProviderProfile(profile ProviderProfile) bool {
@@ -59,7 +74,23 @@ func HasProviderProfile(profile ProviderProfile) bool {
 		profile.CustomHeaders != nil ||
 		strings.TrimSpace(profile.Model) != "" ||
 		profile.ParseThinkTags != nil ||
-		strings.TrimSpace(profile.Description) != ""
+		strings.TrimSpace(profile.Description) != "" ||
+		strings.TrimSpace(profile.AuthMethod) != "" ||
+		strings.TrimSpace(profile.AgentAuthMethod) != ""
+}
+
+// UsesAgentLogin reports whether the profile signs in through an official
+// client instead of an API key or an OAuth token.
+func (profile ProviderProfile) UsesAgentLogin() bool {
+	return profile.authMethod() == AuthMethodAgent || profile.normalizedProviderKind() == ProviderKindACPAgent
+}
+
+func (profile ProviderProfile) UsesOAuth() bool {
+	return profile.authMethod() == AuthMethodOAuth
+}
+
+func (profile ProviderProfile) authMethod() string {
+	return strings.ToLower(strings.TrimSpace(profile.AuthMethod))
 }
 
 type SandboxConfig struct {
@@ -379,6 +410,7 @@ type ResolvedConfig struct {
 	CrossSessionInbound                  string
 	StatusLine                           StatusLineConfig
 	StatusLineWarnings                   []string
+	ProviderWarnings                     []string
 	ProjectStatusLineCommandIgnored      bool
 }
 
@@ -654,6 +686,8 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 		ParseThinkTags       *bool             `json:"parseThinkTags"`
 		ParseThinkTagsSnake  *bool             `json:"parse_think_tags"`
 		Description          string            `json:"description"`
+		AuthMethod           string            `json:"authMethod"`
+		AgentAuthMethod      string            `json:"agentAuthMethod"`
 	}
 
 	var raw rawProfile
@@ -677,6 +711,8 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 	profile.Model = strings.TrimSpace(envstr.FirstNonEmpty(raw.Model, raw.ModelID))
 	profile.ParseThinkTags = firstNonNilBool(raw.ParseThinkTags, raw.ParseThinkTagsSnake)
 	profile.Description = strings.TrimSpace(raw.Description)
+	profile.AuthMethod = strings.TrimSpace(raw.AuthMethod)
+	profile.AgentAuthMethod = strings.TrimSpace(raw.AgentAuthMethod)
 	return nil
 }
 

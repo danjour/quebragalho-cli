@@ -103,7 +103,7 @@ func (m *model) recomputeSuggestions() {
 	matchToken := trailingSlashToken(value)
 	if matchToken != "" {
 		switch parseCommand(value).kind {
-		case commandProvider, commandGatos:
+		case commandGatos:
 			matchToken = ""
 		}
 	}

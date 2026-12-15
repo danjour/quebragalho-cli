@@ -50,8 +50,10 @@ type ProviderSnapshot struct {
 	Active       bool   `json:"active"`
 	APIKeySet    bool   `json:"apiKeySet"`
 	OAuthLogin   bool   `json:"oauthLogin,omitempty"`
-	Status       string `json:"status,omitempty"`
-	Message      string `json:"message,omitempty"`
+	// AgentLogin means the login is held by an official client, not by qg.
+	AgentLogin bool   `json:"agentLogin,omitempty"`
+	Status     string `json:"status,omitempty"`
+	Message    string `json:"message,omitempty"`
 }
 
 type ModelSnapshotOptions struct {
@@ -158,6 +160,7 @@ func ProviderSnapshotFromProfile(profile config.ProviderProfile, active bool) Pr
 		Model:        profile.Model,
 		Active:       active,
 		APIKeySet:    profile.HasConfiguredCredential(),
+		AgentLogin:   profile.UsesAgentLogin(),
 		Status:       "ok",
 	}
 	metadata, err := providers.ResolveRuntimeMetadata(profile, providers.Options{})

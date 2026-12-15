@@ -46,24 +46,17 @@ func managerFor(t *testing.T, env map[string]string) *Manager {
 	return m
 }
 
-func TestNewManagerAllowPresetsForcesOptIn(t *testing.T) {
+func TestNewManagerKeepsEnvAsGiven(t *testing.T) {
 	store, err := NewStore(StoreOptions{FilePath: filepath.Join(t.TempDir(), "tok.json")})
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	m, err := NewManager(ManagerOptions{Store: store, AllowPresets: true})
+	m, err := NewManager(ManagerOptions{Store: store})
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	if m.env["QG_OAUTH_ALLOW_PRESETS"] != "1" {
-		t.Fatalf("AllowPresets should force the opt-in; got env[%q]=%q", "QG_OAUTH_ALLOW_PRESETS", m.env["QG_OAUTH_ALLOW_PRESETS"])
-	}
-	m2, err := NewManager(ManagerOptions{Store: store})
-	if err != nil {
-		t.Fatalf("NewManager: %v", err)
-	}
-	if m2.env != nil {
-		t.Fatalf("env should stay nil without AllowPresets, got %v", m2.env)
+	if m.env != nil {
+		t.Fatalf("env should stay nil, got %v", m.env)
 	}
 }
 

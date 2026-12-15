@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 )
 
@@ -92,7 +93,7 @@ var sharedHTTPClient = func() *http.Client {
 		startIdleConnCloser(transport, defaultIdleConnCloseInterval)
 	}
 	transport.DisableKeepAlives = runtime.GOOS == "darwin"
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 }()
 
 const defaultIdleConnCloseInterval = 30 * time.Second
@@ -128,6 +129,19 @@ func HTTPClient(client *http.Client) *http.Client {
 		return client
 	}
 	return sharedHTTPClient
+}
+
+func SendEvent(ctx context.Context, events chan<- qgruntime.StreamEvent, event qgruntime.StreamEvent) {
+	select {
+	case <-ctx.Done():
+		if event.Type == qgruntime.StreamEventError {
+			select {
+			case events <- event:
+			default:
+			}
+		}
+	case events <- event:
+	}
 }
 
 func scanSSEPayloads(scanner *bufio.Scanner, handle func(data string) bool, onComment func() bool) error {

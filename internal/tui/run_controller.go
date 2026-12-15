@@ -227,7 +227,8 @@ func (c *runController) wireInterleave() {
 
 func (c *runController) wireRunIdentity() {
 	c.options.SessionID = c.model.activeSession.SessionID
-	c.options.ProviderName = c.model.providerName
+	c.options.ProviderName = c.model.providerIdentityName()
+	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
 	c.options.ReasoningEffort = string(c.model.reasoningEffort)
 	c.options.ResponseStyle = c.model.responseStyle
@@ -244,7 +245,7 @@ func (c *runController) wireRunIdentity() {
 	if c.model.snapshotWriter != nil && c.model.sessionStore != nil {
 		writer := c.model.snapshotWriter
 		snapSessionID := c.runSessionID
-		snapProvider := c.model.providerName
+		snapProvider := c.model.providerIdentityName()
 		snapEffort := string(c.model.reasoningEffort)
 		snapGoalKey := c.runGoalKey
 		snapRunID := int64(c.model.runID)

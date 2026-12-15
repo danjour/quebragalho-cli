@@ -38,6 +38,41 @@ func TestDedupeModelsDoesNotAliasCapabilitySlices(t *testing.T) {
 	}
 }
 
+func TestEveryAPIKeyProviderListsItsDefaultModelFirst(t *testing.T) {
+	for _, descriptor := range providercatalog.All() {
+		if !descriptor.APIKey || descriptor.CustomBaseURL {
+			continue
+		}
+		models := Models(descriptor)
+		if len(models) < 2 {
+			t.Fatalf("Models(%s) = %#v, want a curated list", descriptor.ID, modelIDs(models))
+		}
+		if models[0].ID != descriptor.DefaultModel || models[0].Description != "catalog default" {
+			t.Fatalf("Models(%s)[0] = %#v, want default %q first", descriptor.ID, models[0], descriptor.DefaultModel)
+		}
+		seen := map[string]bool{}
+		for _, model := range models {
+			if seen[model.ID] {
+				t.Fatalf("Models(%s) repeats %q", descriptor.ID, model.ID)
+			}
+			seen[model.ID] = true
+		}
+	}
+}
+
+func TestLooksLikeCodingModelID(t *testing.T) {
+	for _, id := range []string{"gpt-4.1", "o4-mini", "claude-sonnet-4-5", "gemini-2.5-pro", "llama-3.3-70b-versatile", "codestral-latest", "deepseek-chat", "grok-code-fast-1"} {
+		if !LooksLikeCodingModelID(id) {
+			t.Errorf("%q should look like a coding model", id)
+		}
+	}
+	for _, id := range []string{"", "babbage-002", "davinci-002", "text-embedding-3-large", "whisper-1", "gpt-image-1", "omni-moderation-latest"} {
+		if LooksLikeCodingModelID(id) {
+			t.Errorf("%q should not look like a coding model", id)
+		}
+	}
+}
+
 func modelIDs(models []Model) []string {
 	ids := make([]string, 0, len(models))
 	for _, model := range models {

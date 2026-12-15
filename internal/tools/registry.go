@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
@@ -30,6 +31,7 @@ type RunOptions struct {
 	Sandbox                    *sandbox.Engine
 	ToolCallID                 string
 	SessionID                  string
+	Provider                   string
 	Model                      string
 	ReasoningEffort            string
 	Depth                      int
@@ -41,6 +43,13 @@ type RunOptions struct {
 	DisabledTools              []string
 	Progress                   func(streamjson.Event)
 	Diagnostics                func(ctx context.Context, absPath string) string
+}
+
+// ModelRef is the session's model as a provider/model reference, the form a
+// child process receives on --model. It is the bare model when the session
+// provider is unknown, so the child falls back to its own default provider.
+func (options RunOptions) ModelRef() string {
+	return providermodelref.Format(options.Provider, options.Model)
 }
 
 type sandboxAwareTool interface {
