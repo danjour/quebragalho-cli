@@ -1056,7 +1056,8 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		if !providercatalog.RuntimeSupported(descriptor) {
 			return ProviderProfile{}, providerError(profile, "provider %q uses transport %q: %s", descriptor.ID, descriptor.Transport, providercatalog.RuntimeUnsupportedReason(descriptor))
 		}
-		if profile.AuthMethod == AuthMethodOAuth && descriptor.OAuth == nil {
+		genericLogin := descriptor.ID == providercatalog.QGID && explicitBaseURL && !SameBaseURL(profile.BaseURL, descriptor.DefaultBaseURL)
+		if profile.AuthMethod == AuthMethodOAuth && descriptor.OAuth == nil && !genericLogin {
 			return ProviderProfile{}, providerError(profile, "provider %q does not support account login (authMethod %q)", descriptor.ID, AuthMethodOAuth)
 		}
 		if profile.AuthMethod == AuthMethodAPIKey && !descriptor.APIKey {

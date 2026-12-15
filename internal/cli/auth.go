@@ -152,12 +152,11 @@ func newAuthStore(deps appDeps) (*oauth.Store, error) {
 	})
 }
 
-func newOAuthManager(deps appDeps, store *oauth.Store, allowPresets bool) (*oauth.Manager, error) {
+func newOAuthManager(deps appDeps, store *oauth.Store) (*oauth.Manager, error) {
 	return oauth.NewManager(oauth.ManagerOptions{
-		Store:        store,
-		HTTPClient:   &http.Client{Timeout: 30 * time.Second},
-		AllowPresets: allowPresets,
-		Now:          deps.now,
+		Store:      store,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second},
+		Now:        deps.now,
 	})
 }
 
@@ -166,7 +165,7 @@ func newAuthManager(deps appDeps) (*oauth.Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newOAuthManager(deps, store, false)
+	return newOAuthManager(deps, store)
 }
 
 func runAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {

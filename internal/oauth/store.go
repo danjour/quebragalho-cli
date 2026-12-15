@@ -51,7 +51,7 @@ func FirstStored(store *Store, candidates []string) (Token, string, bool) {
 	}
 	for _, name := range candidates {
 		key := ProviderKey(name)
-		if token, ok, err := store.Load(key); err == nil && ok {
+		if token, ok, err := store.Load(key); err == nil && ok && !IsDeprecatedToken(token.Binding) {
 			return token, key, true
 		}
 	}
@@ -339,6 +339,9 @@ func (s *Store) Status(prefix string) ([]Status, error) {
 	out := make([]Status, 0, len(keys))
 	for _, k := range keys {
 		token := state.Tokens[k]
+		if strings.HasPrefix(k, KeyPrefixProvider) && IsDeprecatedToken(token.Binding) {
+			continue
+		}
 		out = append(out, Status{
 			Key:             k,
 			HasToken:        strings.TrimSpace(token.AccessToken) != "",
@@ -860,13 +863,4 @@ func FormatStatuses(statuses []Status) string {
 		}
 	}
 	return b.String()
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }

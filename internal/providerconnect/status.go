@@ -7,6 +7,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -61,11 +62,11 @@ func (v *credentialView) usesOAuth(profile config.ProviderProfile, descriptor pr
 	if profile.HasConfiguredCredential() {
 		return false
 	}
+	if !descriptor.APIKey && descriptor.OAuth != nil && known {
+		return true
+	}
 	if reserved, ok := providercatalog.Get(profile.Name); ok && reserved.ID == providercatalog.QGID {
 		return false
-	}
-	if known && !descriptor.APIKey && descriptor.OAuth != nil {
-		return true
 	}
 	return v.token(profile.Name).ok
 }
@@ -79,6 +80,9 @@ func (v *credentialView) oauthState(profile config.ProviderProfile) (State, stri
 		return StateMissing, "sem login com a conta; conecte de novo"
 	}
 	binding := lookup.token.Binding
+	if oauth.IsDeprecatedToken(binding) {
+		return StateMissing, "login antigo desativado; reconecte com uma chave de API: " + ReconnectCommand(profile)
+	}
 	if binding == nil || strings.TrimSpace(binding.BaseURL) == "" {
 		return StateBindingError, "o login não está vinculado a um endereço; conecte de novo"
 	}
@@ -167,7 +171,7 @@ func (v *credentialView) token(name string) oauthLookup {
 }
 
 func credentialRequired(profile config.ProviderProfile) bool {
-	if IsLocalBaseURL(profile.BaseURL) {
+	if providerurl.IsLocal(profile.BaseURL) {
 		return false
 	}
 	probe := profile

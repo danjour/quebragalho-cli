@@ -17,7 +17,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
@@ -397,22 +397,22 @@ func (a loginArgs) validateEndpoint() error {
 	if oauth.ValidateProviderName(a.name) != nil {
 		return execUsageError{fmt.Sprintf("invalid %s %q: use letters, digits, '.', '_' or '-' (max 64)", label, a.name)}
 	}
-	var problem *providerconnect.BaseURLError
-	if errors.As(providerconnect.ValidateBaseURL(a.baseURL), &problem) {
+	var problem *providerurl.Error
+	if errors.As(providerurl.Validate(a.baseURL), &problem) {
 		return execUsageError{loginBaseURLMessage(problem.Problem)}
 	}
 	return nil
 }
 
-func loginBaseURLMessage(problem providerconnect.BaseURLProblem) string {
+func loginBaseURLMessage(problem providerurl.Problem) string {
 	switch problem {
-	case providerconnect.BaseURLMalformed:
+	case providerurl.Malformed:
 		return "invalid --base-url: not a valid URL (expected e.g. https://gateway.example.com/v1)"
-	case providerconnect.BaseURLCredentials:
+	case providerurl.Credentials:
 		return "--base-url must not embed credentials (user:password@); use the prompt or --api-key-stdin"
-	case providerconnect.BaseURLNoHost:
+	case providerurl.NoHost:
 		return "--base-url needs a host, e.g. https://gateway.example.com/v1"
-	case providerconnect.BaseURLQuery:
+	case providerurl.Query:
 		return "--base-url must not contain a query string or fragment"
 	default:
 		return "--base-url must use https (http is accepted only for localhost and private-network hosts)"

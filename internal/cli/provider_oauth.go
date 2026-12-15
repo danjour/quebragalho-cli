@@ -65,11 +65,14 @@ func resolveProviderOAuth(profile config.ProviderProfile, deps appDeps) (*provid
 		}
 		return nil, nil
 	}
+	if oauth.IsDeprecatedToken(token.Binding) {
+		return nil, oauthDeprecatedError(profile)
+	}
 	baseURL := providerconnect.EffectiveBaseURL(profile)
 	if !token.Binding.Allows(baseURL) {
 		return nil, oauthMismatchError(profile, token.Binding.BaseURL)
 	}
-	manager, err := newOAuthManager(deps, store, false)
+	manager, err := newOAuthManager(deps, store)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +99,8 @@ func oauthResolveError(ctx context.Context, profile config.ProviderProfile, err 
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case errors.Is(err, oauth.ErrDeprecatedLogin):
+		return oauthDeprecatedError(profile)
 	case errors.As(err, &mismatch):
 		return oauthMismatchError(profile, mismatch.Bound)
 	case errors.Is(err, oauth.ErrNoToken), errors.Is(err, oauth.ErrNoBinding):
@@ -104,6 +109,10 @@ func oauthResolveError(ctx context.Context, profile config.ProviderProfile, err 
 		name := strings.ToLower(strings.TrimSpace(profile.Name))
 		return fmt.Errorf("o login OAuth de %s expirou ou não pôde ser renovado; rode %s de novo. Detalhe: %s", name, oauthReloginCommand(profile), redaction.ErrorMessage(err, redaction.Options{}))
 	}
+}
+
+func oauthDeprecatedError(profile config.ProviderProfile) error {
+	return fmt.Errorf("%w: o login antigo de %q não é mais aceito. Reconecte com uma chave de API: `%s`", providerconnect.ErrNotConnected, profile.Name, providerconnect.ReconnectCommand(profile))
 }
 
 func oauthMismatchError(profile config.ProviderProfile, bound string) error {

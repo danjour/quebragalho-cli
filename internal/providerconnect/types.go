@@ -70,7 +70,7 @@ type ProviderStatus struct {
 type Connector interface {
 	Options() []Option
 	ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Result, error)
-	Disconnect(name string) error
+	Disconnect(name string) (Result, error)
 	Status() ([]ProviderStatus, error)
 	Profiles() ([]config.ProviderProfile, error)
 }

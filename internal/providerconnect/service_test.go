@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/credstore"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 )
 
 type connectHarness struct {
@@ -239,8 +240,8 @@ func TestConnectAPIKeyCustomEndpointNeedsASafeBaseURL(t *testing.T) {
 	if _, err := service.ConnectAPIKey(ctx, APIKeyRequest{CatalogID: "custom", Key: "k"}); !errors.Is(err, ErrBaseURLRequired) {
 		t.Fatalf("custom without base URL err = %v, want ErrBaseURLRequired", err)
 	}
-	var baseURLErr *BaseURLError
-	if _, err := service.ConnectAPIKey(ctx, APIKeyRequest{CatalogID: "custom", Key: "k", BaseURL: "http://gw.example.com/v1"}); !errors.As(err, &baseURLErr) || baseURLErr.Problem != BaseURLInsecure {
+	var baseURLErr *providerurl.Error
+	if _, err := service.ConnectAPIKey(ctx, APIKeyRequest{CatalogID: "custom", Key: "k", BaseURL: "http://gw.example.com/v1"}); !errors.As(err, &baseURLErr) || baseURLErr.Problem != providerurl.Insecure {
 		t.Fatalf("remote http err = %v, want an insecure base URL error", err)
 	}
 	if _, err := service.ConnectAPIKey(ctx, APIKeyRequest{CatalogID: "openai", Key: "k", BaseURL: "https://proxy.example.com/v1"}); !errors.Is(err, ErrBaseURLNotAllowed) {
@@ -375,10 +376,10 @@ func TestDisconnectRemovesCredentialsButKeepsTheProfile(t *testing.T) {
 		t.Fatalf("ConnectAPIKey: %v", err)
 	}
 
-	if err := service.Disconnect("OpenAI"); err != nil {
+	if _, err := service.Disconnect("OpenAI"); err != nil {
 		t.Fatalf("Disconnect openai: %v", err)
 	}
-	if err := service.Disconnect("corp"); err != nil {
+	if _, err := service.Disconnect("corp"); err != nil {
 		t.Fatalf("Disconnect corp: %v", err)
 	}
 	if _, ok, _ := h.keys().Get("openai"); ok {
@@ -409,7 +410,7 @@ func TestDisconnectRemovesCredentialsButKeepsTheProfile(t *testing.T) {
 		t.Fatalf("profiles = (%+v, %v), want none usable", profiles, err)
 	}
 	for _, name := range []string{"openai", "ghost"} {
-		if err := service.Disconnect(name); !errors.Is(err, ErrNotConnected) {
+		if _, err := service.Disconnect(name); !errors.Is(err, ErrNotConnected) {
 			t.Fatalf("Disconnect(%q) err = %v, want ErrNotConnected", name, err)
 		}
 	}
@@ -489,7 +490,7 @@ func TestDisconnectNeverChangesTheActiveProvider(t *testing.T) {
 	if err := h.keys().Set("openai", "sk-openai"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service().Disconnect("openai"); err != nil {
+	if _, err := h.service().Disconnect("openai"); err != nil {
 		t.Fatalf("Disconnect: %v", err)
 	}
 	cfg := h.config()

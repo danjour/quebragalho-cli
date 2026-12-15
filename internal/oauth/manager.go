@@ -34,7 +34,6 @@ type ManagerOptions struct {
 	Registry      *Registry
 	HTTPClient    *http.Client
 	Env           map[string]string
-	AllowPresets  bool
 	Now           func() time.Time
 	RefreshBuffer time.Duration
 }
@@ -59,13 +58,9 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 	if buffer <= 0 {
 		buffer = defaultRefreshBuffer
 	}
-	env := opts.Env
-	if opts.AllowPresets {
-		env = envWithPresetsAllowed(env)
-	}
 	return &Manager{
 		store: opts.Store, registry: registry, client: client,
-		env: env, now: now, buffer: buffer, listen: net.Listen,
+		env: opts.Env, now: now, buffer: buffer, listen: net.Listen,
 	}, nil
 }
 
@@ -208,6 +203,9 @@ func (m *Manager) refreshAndSave(ctx context.Context, key string, current Token)
 	if err != nil {
 		return "", err
 	}
+	if strings.HasPrefix(key, KeyPrefixProvider) && IsDeprecatedToken(saved.Binding) {
+		return "", ErrDeprecatedLogin
+	}
 	if !sameGrant(saved, refreshed) {
 		if err := keepsBinding(key, current, saved); err != nil {
 			return "", err
@@ -257,6 +255,9 @@ func (m *Manager) loadToken(key string) (Token, error) {
 	}
 	if !ok {
 		return Token{}, fmt.Errorf("%w for %q", ErrNoToken, key)
+	}
+	if strings.HasPrefix(key, KeyPrefixProvider) && IsDeprecatedToken(token.Binding) {
+		return Token{}, ErrDeprecatedLogin
 	}
 	return token, nil
 }
