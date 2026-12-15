@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Novidades
+
+- Papéis de modelo (roles): defina um modelo dedicado para a role `task` via `qg roles set task <modelo|provedor/modelo>` ou `/roles` no TUI (também acessível em `/config`). Quando ativa, a role é anunciada no contexto do modelo principal e aplicada automaticamente nas delegações via `Task` e `swarm_spawn` (salvo quando um especialista fixa seu próprio modelo).
+
 ## 0.0.29 — 2026-12-15
 
 ### Novidades

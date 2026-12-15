@@ -38,6 +38,9 @@ func validateSemantics(cfg FileConfig) []Issue {
 	if err := validateSTTConfig(cfg.STT); err != nil {
 		issues = append(issues, Issue{FieldPath: "stt", Message: err.Error()})
 	}
+	if err := ValidateModelRoles(cfg.Preferences.Roles); err != nil {
+		issues = append(issues, Issue{FieldPath: "preferences.roles", Message: err.Error()})
+	}
 	return issues
 }
 

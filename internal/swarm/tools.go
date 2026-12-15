@@ -44,7 +44,11 @@ func (s *Swarm) hasActiveSwarm() bool {
 }
 
 func policyFrom(options tools.RunOptions) Policy {
-	return Policy{Model: options.ModelRef(), PermissionMode: options.PermissionMode}
+	model := options.RoleModel("task")
+	if model == "" {
+		model = options.ModelRef()
+	}
+	return Policy{Model: model, PermissionMode: options.PermissionMode}
 }
 
 func swarmStr(args map[string]any, key string) string {

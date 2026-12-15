@@ -33,6 +33,7 @@ type RunOptions struct {
 	SessionID                  string
 	Provider                   string
 	Model                      string
+	ModelRoles                 map[string]string
 	ReasoningEffort            string
 	Depth                      int
 	Cwd                        string
@@ -50,6 +51,22 @@ type RunOptions struct {
 // provider is unknown, so the child falls back to its own default provider.
 func (options RunOptions) ModelRef() string {
 	return providermodelref.Format(options.Provider, options.Model)
+}
+
+func (options RunOptions) RoleModel(role string) string {
+	if len(options.ModelRoles) == 0 {
+		return ""
+	}
+	target := strings.ToLower(strings.TrimSpace(role))
+	if target == "" {
+		return ""
+	}
+	for key, model := range options.ModelRoles {
+		if strings.ToLower(strings.TrimSpace(key)) == target {
+			return strings.TrimSpace(model)
+		}
+	}
+	return ""
 }
 
 type sandboxAwareTool interface {

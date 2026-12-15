@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
@@ -230,6 +231,7 @@ func (c *runController) wireRunIdentity() {
 	c.options.ProviderName = c.model.providerIdentityName()
 	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
+	c.options.ModelRoles = config.CloneModelRoles(c.model.modelRoles)
 	c.options.ReasoningEffort = string(c.model.reasoningEffort)
 	c.options.ResponseStyle = c.model.responseStyle
 	c.options.Cwd = c.model.cwd

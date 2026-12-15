@@ -22,6 +22,7 @@ const (
 	commandProvider
 	commandConnect
 	commandModel
+	commandRoles
 	commandContext
 	commandUsage
 	commandConfig
@@ -97,6 +98,14 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupModel,
 		description: "Mostra ou troca o modelo ativo.",
 		kind:        commandModel,
+	},
+	{
+		name:        "/roles",
+		aliases:     []string{"/role"},
+		usage:       "/roles",
+		group:       commandGroupModel,
+		description: "Modelo por papel (task).",
+		kind:        commandRoles,
 	},
 	{
 		name:        "/stt-model",

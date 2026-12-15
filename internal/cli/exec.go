@@ -506,6 +506,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		SessionTitle:         sessionTitle,
 		ProviderName:         resolved.Provider.Name,
 		Model:                resolved.Provider.Model,
+		ModelRoles:           config.CloneModelRoles(resolved.Preferences.Roles),
 		ModelSwitcher:        modelSwitcher,
 		TurnSessionProvider:  turnSessions,
 		ModelSessionSwitcher: modelSessionSwitcher,

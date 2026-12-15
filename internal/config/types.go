@@ -122,6 +122,23 @@ type PreferencesConfig struct {
 	CompactionModel  string             `json:"compactionModel,omitempty"`
 	AutoCompactLimit int                `json:"autoCompactLimit,omitempty"`
 	PasteCollapse    PasteCollapse      `json:"pasteCollapse,omitzero"`
+	Roles            map[string]string  `json:"roles,omitempty"`
+}
+
+func (p PreferencesConfig) RoleModel(role string) string {
+	if len(p.Roles) == 0 {
+		return ""
+	}
+	target := NormalizeRoleName(role)
+	if target == "" {
+		return ""
+	}
+	for key, model := range p.Roles {
+		if NormalizeRoleName(key) == target {
+			return strings.TrimSpace(model)
+		}
+	}
+	return ""
 }
 
 type RecentModelEntry struct {

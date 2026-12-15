@@ -59,6 +59,7 @@ type BuildArgsInput struct {
 	Prompt                string
 	ParentSessionID       string
 	ParentToolUseID       string
+	TaskRoleModel         string
 	ParentModel           string
 	ParentReasoningEffort string
 	CurrentDepth          int
@@ -74,6 +75,7 @@ type BuildResumeArgsInput struct {
 	CurrentDepth          int
 	Manifest              Manifest
 	Cwd                   string
+	TaskRoleModel         string
 	ParentModel           string
 	ParentReasoningEffort string
 	PermissionMode        string
@@ -97,6 +99,7 @@ type TaskParameters struct {
 type TaskRunOptions struct {
 	ToolCallID            string
 	ParentSessionID       string
+	TaskRoleModel         string
 	ParentModel           string
 	ParentReasoningEffort string
 	CurrentDepth          int
@@ -227,7 +230,7 @@ func (executor Executor) BuildArgs(input BuildArgsInput) (BuildArgsResult, error
 
 	args := []string{"exec", "--init-session-id", sessionID}
 	args = append(args, promptArgs...)
-	args = appendModelArgs(args, input.Manifest, input.ParentModel, input.ParentReasoningEffort)
+	args = appendModelArgs(args, input.Manifest, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
 	args = append(args, "--auto", memberAwareAutonomy(input.PermissionMode, input.MemberAutonomy), "--output-format", "stream-json")
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
@@ -279,7 +282,7 @@ func (executor Executor) BuildResumeArgs(input BuildResumeArgsInput) (BuildArgsR
 	}
 	args := []string{"exec", "--resume", sessionID}
 	args = append(args, promptArgs...)
-	args = appendModelArgs(args, input.Manifest, input.ParentModel, input.ParentReasoningEffort)
+	args = appendModelArgs(args, input.Manifest, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
 	args = append(args, "--auto", specialistAutonomy(input.PermissionMode), "--output-format", "stream-json")
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
@@ -309,6 +312,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 		Prompt:                params.Prompt,
 		ParentSessionID:       options.ParentSessionID,
 		ParentToolUseID:       options.ToolCallID,
+		TaskRoleModel:         options.TaskRoleModel,
 		ParentModel:           options.ParentModel,
 		ParentReasoningEffort: options.ParentReasoningEffort,
 		CurrentDepth:          options.CurrentDepth,
@@ -359,6 +363,7 @@ func (executor Executor) runResume(ctx context.Context, params TaskParameters, o
 		CurrentDepth:          options.CurrentDepth,
 		Manifest:              manifest,
 		Cwd:                   options.Cwd,
+		TaskRoleModel:         options.TaskRoleModel,
 		ParentModel:           options.ParentModel,
 		ParentReasoningEffort: options.ParentReasoningEffort,
 		PermissionMode:        options.PermissionMode,
@@ -644,8 +649,13 @@ func (executor Executor) cleanupBackgroundPromptFile(taskID string, promptFile s
 	cleanupPromptFile(promptFile)
 }
 
-func appendModelArgs(args []string, manifest Manifest, parentModel string, parentReasoningEffort string) []string {
-	resolvedModel := strings.TrimSpace(manifest.Metadata.Model)
+func appendModelArgs(args []string, manifest Manifest, taskRoleModel string, parentModel string, parentReasoningEffort string) []string {
+	manifestModel := strings.TrimSpace(manifest.Metadata.Model)
+	roleModel := strings.TrimSpace(taskRoleModel)
+	resolvedModel := manifestModel
+	if resolvedModel == "" {
+		resolvedModel = roleModel
+	}
 	if resolvedModel == "" {
 		resolvedModel = strings.TrimSpace(parentModel)
 	}
@@ -654,7 +664,7 @@ func appendModelArgs(args []string, manifest Manifest, parentModel string, paren
 	}
 
 	reasoningEffort := strings.TrimSpace(manifest.Metadata.ReasoningEffort)
-	if reasoningEffort == "" && strings.TrimSpace(manifest.Metadata.Model) == "" {
+	if reasoningEffort == "" && manifestModel == "" && roleModel == "" {
 		reasoningEffort = strings.TrimSpace(parentReasoningEffort)
 	}
 	if reasoningEffort != "" {

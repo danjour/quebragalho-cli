@@ -47,6 +47,7 @@ type Options struct {
 	RecentModels                []config.RecentModelEntry
 	RecapsEnabled               bool
 	LocalControl                config.LocalControlConfig
+	ModelRoles                  map[string]string
 	CompactionModel             string
 	AutoCompactLimit            int
 	PasteCollapse               config.PasteCollapse

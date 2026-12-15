@@ -382,6 +382,8 @@ type model struct {
 	recapIdleArmed               bool
 	recapIdleRunID               int
 	idleRecap                    string
+	modelRoles                   map[string]string
+	pendingRoleName              string
 	compactionModel              string
 	autoCompactLimit             int
 	pasteCollapse                config.PasteCollapse
@@ -908,6 +910,7 @@ func newModel(ctx context.Context, options Options) model {
 		providerProfile:             options.ProviderProfile,
 		favoriteModels:              favoriteModelSet(options.FavoriteModels),
 		recentModels:                normalizeRecentModelEntries(options.RecentModels),
+		modelRoles:                  config.CloneModelRoles(options.ModelRoles),
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
 		pasteCollapse:               options.PasteCollapse,
@@ -3687,6 +3690,10 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 	case pickerConfig:
 		m.picker = picker
 		return m.chooseConfigRow(item)
+	case pickerRole:
+		return m.openRoleModelPicker(item.Value)
+	case pickerRoleModel:
+		return m.chooseRoleModelItem(item)
 	case pickerTheme:
 		text := ""
 		m, text = m.handleThemeCommand(item.Value)
@@ -4057,6 +4064,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchConnectCommand(command)
 	case commandModel:
 		return m.dispatchModelCommand(command)
+	case commandRoles:
+		return m.dispatchRolesCommand(command)
 	case commandSTTModel:
 		return m.dispatchSTTModelCommand(command)
 	case commandVoice:

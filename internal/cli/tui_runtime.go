@@ -425,6 +425,7 @@ func (b *tuiRuntimeBundle) run() int {
 		RecentModels:          b.resolved.Preferences.RecentModels,
 		RecapsEnabled:         b.resolved.Preferences.RecapsEnabled(),
 		LocalControl:          b.resolved.LocalControl,
+		ModelRoles:            config.CloneModelRoles(b.resolved.Preferences.Roles),
 		CompactionModel:       b.resolved.Preferences.CompactionModel,
 		AutoCompactLimit:      b.resolved.Preferences.AutoCompactLimit,
 		PasteCollapse:         b.resolved.Preferences.PasteCollapse,

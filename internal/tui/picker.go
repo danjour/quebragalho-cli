@@ -29,6 +29,8 @@ const (
 	pickerUsage
 	pickerConfig
 	pickerStyle
+	pickerRole
+	pickerRoleModel
 )
 
 type pickerItem struct {

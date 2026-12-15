@@ -428,6 +428,8 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runConfig(args[1:], stdout, stderr, deps)
 	case "models":
 		return runModels(args[1:], stdout, stderr, deps)
+	case "roles", "role":
+		return runRoles(args[1:], stdout, stderr, deps)
 	case "balance":
 		return runBalance(args[1:], stdout, stderr, deps)
 	case "key", "whoami":

@@ -298,6 +298,18 @@ func mergeConfig(dst *FileConfig, src FileConfig) {
 		dst.Preferences.AutoCompactLimit = NormalizeAutoCompactLimit(src.Preferences.AutoCompactLimit)
 	}
 	dst.Preferences.PasteCollapse = dst.Preferences.PasteCollapse.merge(src.Preferences.PasteCollapse)
+	if len(src.Preferences.Roles) > 0 {
+		merged := NormalizeModelRoles(dst.Preferences.Roles)
+		if merged == nil {
+			merged = map[string]string{}
+		}
+		for role, model := range NormalizeModelRoles(src.Preferences.Roles) {
+			merged[role] = model
+		}
+		if len(merged) > 0 {
+			dst.Preferences.Roles = merged
+		}
+	}
 	mergeLocalControlConfig(&dst.LocalControl, src.LocalControl)
 	mergeKeyBindings(&dst.KeyBindings, src.KeyBindings)
 	mergeSTTConfig(&dst.STT, src.STT)

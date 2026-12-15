@@ -44,6 +44,7 @@ var completionRoot = completionNode{
 		{names: []string{"logout"}, flags: []string{"--json", "-h", "--help"}},
 		{names: []string{"config"}},
 		{names: []string{"models"}, children: []completionNode{{names: []string{"list", "ls"}}}},
+		{names: []string{"roles", "role"}, children: leafNodes("list", "set", "unset", "clear")},
 		{names: []string{"balance"}},
 		{names: []string{"key"}},
 		{names: []string{"whoami"}},
