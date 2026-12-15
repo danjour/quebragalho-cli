@@ -1156,6 +1156,9 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 			return ProviderProfile{}, providerError(profile, "openai-compatible provider %s requires baseURL", profile.Name)
 		}
 		if isOfficialOpenAIBaseURL(profile.BaseURL) {
+			if IsLegacyOpenAILogin(profile) {
+				return validatedProviderBaseURL(profile)
+			}
 			return ProviderProfile{}, providerError(profile, "openai-compatible provider %s requires custom baseURL", profile.Name)
 		}
 		return validatedProviderBaseURL(profile)
@@ -1307,6 +1310,10 @@ func ProviderKindForTransport(transport providercatalog.Transport) ProviderKind 
 	default:
 		return ProviderKind(strings.ToLower(string(transport)))
 	}
+}
+
+func IsLegacyOpenAILogin(profile ProviderProfile) bool {
+	return profile.UsesOAuth() && providercatalog.NormalizeID(profile.CatalogID) == providercatalog.QGID && isOfficialOpenAIBaseURL(profile.BaseURL)
 }
 
 func isOfficialOpenAIBaseURL(baseURL string) bool {

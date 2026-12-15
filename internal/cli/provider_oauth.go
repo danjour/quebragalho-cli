@@ -36,6 +36,9 @@ func (l *providerOAuthLogin) providerOptions() providers.Options {
 }
 
 func resolveProviderOAuth(profile config.ProviderProfile, deps appDeps) (*providerOAuthLogin, error) {
+	if config.IsLegacyOpenAILogin(profile) {
+		return nil, oauthDeprecatedError(profile)
+	}
 	name := strings.TrimSpace(profile.Name)
 	if name == "" || isQGGatewayName(name) || len(profile.OAuthLoginCandidates()) == 0 || oauth.ValidateProviderName(name) != nil {
 		if profile.UsesOAuth() {
