@@ -342,9 +342,11 @@ type ResolveOptions struct {
 	Env               map[string]string
 	Overrides         Overrides
 	ExcludeProject    bool
+	ProjectUntrusted  bool
 }
 
 type Overrides struct {
+	ProjectTrustRoot    string
 	ActiveProvider      string
 	ActiveProviderModel string
 	Providers           []ProviderProfile
@@ -380,6 +382,7 @@ type ResolvedConfig struct {
 	StatusLine                           StatusLineConfig
 	StatusLineWarnings                   []string
 	ProjectStatusLineCommandIgnored      bool
+	IgnoredProjectProviders              []string
 }
 
 type MCPConfig struct {

@@ -20,6 +20,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
 func TestRunExecHelpDocumentsM1Flags(t *testing.T) {
@@ -902,6 +903,10 @@ func TestRunExecJSONUnsafeOutputsWarningEvent(t *testing.T) {
 func TestRunExecUsesProjectConfigAndOpenAICompatibleProvider(t *testing.T) {
 	clearProviderEnv(t)
 	root := t.TempDir()
+	setTrustConfigRoot(t)
+	if err := workspacetrust.Trust(root); err != nil {
+		t.Fatal(err)
+	}
 	configDir := filepath.Join(root, ".qg")
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		t.Fatal(err)

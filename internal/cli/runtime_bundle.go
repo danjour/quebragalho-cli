@@ -126,7 +126,9 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 
 func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
 	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
+	overrides.ProjectTrustRoot = b.trustRoot
 	resolved, err := b.deps.configView().resolveConfig(b.workspaceRoot, overrides)
+	emitProjectProviderNotice(b.stderr, resolved.IgnoredProjectProviders)
 	if err != nil {
 		return err
 	}
