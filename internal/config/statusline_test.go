@@ -66,7 +66,7 @@ func TestStatusLineMergeProjectDropsCommand(t *testing.T) {
 	}}`), 0600); err != nil {
 		t.Fatalf("write project: %v", err)
 	}
-	resolved, err := Resolve(ResolveOptions{UserConfigPath: userPath, ProjectConfigPath: projectPath})
+	resolved, err := Resolve(ResolveOptions{UserConfigPath: userPath, ProjectConfigPath: projectPath, Env: map[string]string{}})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestSetStatusLineRoundTrip(t *testing.T) {
 	if !strings.Contains(string(raw), `"statusline"`) {
 		t.Fatalf("config.json lacks statusline:\n%s", raw)
 	}
-	resolved, err := Resolve(ResolveOptions{UserConfigPath: path})
+	resolved, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestSetStatusLineRoundTrip(t *testing.T) {
 	if _, err := SetStatusLine(path, StatusLineConfig{}); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	resolved, err = Resolve(ResolveOptions{UserConfigPath: path})
+	resolved, err = Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
 	if err != nil {
 		t.Fatalf("Resolve after clear: %v", err)
 	}
