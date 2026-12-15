@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,5 +176,151 @@ func TestACPTurnSendsTheModelAndThoughtLevelItStartedWith(t *testing.T) {
 	}
 	if model, effort := bodies[0]["model"], bodies[0]["reasoning_effort"]; model != "glm-5.2" || effort != "high" {
 		t.Fatalf("HTTP model=%v effort=%v, want the pair the turn started with: glm-5.2/high", model, effort)
+	}
+}
+
+type liveOffer struct {
+	mu     sync.Mutex
+	now    time.Time
+	models []providermodeldiscovery.Model
+	err    error
+}
+
+func (o *liveOffer) set(models []providermodeldiscovery.Model, err error, advance time.Duration) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.models, o.err, o.now = models, err, o.now.Add(advance)
+}
+
+func (o *liveOffer) discover(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.models, o.err
+}
+
+func (o *liveOffer) clock() time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.now
+}
+
+type thoughtLevelSession struct {
+	t         *testing.T
+	h         *clientHarness
+	ctx       context.Context
+	id        string
+	transport *testutil.ChatTransport
+}
+
+func newThoughtLevelSession(t *testing.T, ctx context.Context, model string, offer *liveOffer) *thoughtLevelSession {
+	t.Helper()
+	transport := &testutil.ChatTransport{}
+	deps := testDeps(t)
+	deps.ResolveConfig = func(_ string, o config.Overrides) (config.ResolvedConfig, error) {
+		selected := model
+		if o.Provider.Model != "" {
+			selected = o.Provider.Model
+		}
+		return config.ResolvedConfig{Provider: config.ProviderProfile{
+			Name: "qg", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible,
+			BaseURL: "http://qg.test/v1", APIKey: "sk-test", Model: selected,
+		}, MaxTurns: 1}, nil
+	}
+	deps.DiscoverModels = offer.discover
+	deps.Now = offer.clock
+	deps.NewProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		return providers.New(profile, providers.Options{HTTPClient: &http.Client{Transport: transport}})
+	}
+	h := newHarness(t, deps)
+	t.Cleanup(h.stop)
+	var created NewSessionResult
+	if err := h.client.Call(ctx, MethodSessionNew, NewSessionParams{Cwd: t.TempDir()}, &created); err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	return &thoughtLevelSession{t: t, h: h, ctx: ctx, id: created.SessionID, transport: transport}
+}
+
+func (s *thoughtLevelSession) set(value string) ([]SessionConfigOption, error) {
+	var result SetSessionConfigOptionResult
+	err := s.h.client.Call(s.ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: s.id, ConfigID: thoughtLevelContract, Value: value}, &result)
+	return result.ConfigOptions, err
+}
+
+func (s *thoughtLevelSession) prompt(wantEffort string, wantNotice string) {
+	s.t.Helper()
+	before := len(s.transport.Bodies())
+	if err := s.h.client.Call(s.ctx, MethodSessionPrompt, PromptParams{SessionID: s.id, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{}); err != nil {
+		s.t.Fatalf("session/prompt: %v", err)
+	}
+	bodies := s.transport.Bodies()
+	if len(bodies) == before {
+		s.t.Fatal("prompt sent no chat request")
+	}
+	got, present := bodies[len(bodies)-1]["reasoning_effort"]
+	s.t.Logf("HTTP model=%v reasoning_effort=%v present=%v", bodies[len(bodies)-1]["model"], got, present)
+	if wantEffort == "" && present || wantEffort != "" && got != wantEffort {
+		s.t.Fatalf("reasoning_effort = %v (present %v), want %q", got, present, wantEffort)
+	}
+	if wantNotice == "" {
+		return
+	}
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case text := <-s.h.updates:
+			if strings.Contains(text, wantNotice) {
+				s.t.Logf("notice %q", strings.TrimSpace(text))
+				return
+			}
+		case <-deadline:
+			s.t.Fatalf("no session/update text with %q", wantNotice)
+		}
+	}
+}
+
+func TestACPThoughtLevelFollowsDiscoveryThatArrivesAfterTheSessionOpens(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{err: errors.New("models endpoint unavailable")}
+	s := newThoughtLevelSession(t, ctx, "live-reasoner", offer)
+	offer.set([]providermodeldiscovery.Model{{ID: "live-reasoner", Reasoning: true}}, nil, 0)
+	options, err := s.set("high")
+	t.Logf("set high after late discovery: err=%v", err)
+	if err != nil {
+		t.Fatalf("set high after discovery answered: %v", err)
+	}
+	assertThoughtLevel(t, options, "high", "auto", "low", "medium", "high", "xhigh", "max")
+	s.prompt("high", "")
+}
+
+func TestACPTurnResolvesThePreferenceAgainstTheCurrentOffer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{models: []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true}}}
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max: %v", err)
+	}
+	s.prompt("max", "")
+	stale := 6 * time.Minute
+	offer.set([]providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"}}, nil, stale)
+	s.prompt("high", `reasoning effort "max" is not supported by kimi-k3; using high instead`)
+	offer.set([]providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low", "high"}}}, nil, stale)
+	s.prompt("low", "using low instead")
+	offer.set([]providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low", "high", "max"}}}, nil, stale)
+	s.prompt("max", "")
+}
+
+func TestACPThoughtLevelIgnoresCaseAndSpaces(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", &liveOffer{models: []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true}}})
+	for _, tc := range []struct{ value, current string }{{"HIGH", "high"}, {" Auto ", "auto"}} {
+		options, err := s.set(tc.value)
+		t.Logf("set %q: err=%v", tc.value, err)
+		if err != nil {
+			t.Fatalf("set %q: %v", tc.value, err)
+		}
+		assertThoughtLevel(t, options, tc.current, "auto", "low", "medium", "high", "xhigh", "max")
 	}
 }
