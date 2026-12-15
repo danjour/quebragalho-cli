@@ -716,6 +716,7 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 		m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{}
 	}
 	m.modelPickerLiveByProvider[msg.providerID] = append([]providermodeldiscovery.Model{}, msg.models...)
+	m = m.applyRequestedEffort()
 	if m.picker != nil && m.picker.kind == pickerModel {
 		selectedValue := ""
 		query := m.picker.query

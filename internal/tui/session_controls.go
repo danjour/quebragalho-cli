@@ -66,6 +66,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	}
 	if normalized == "auto" {
 		m.reasoningEffort = ""
+		m.requestedEffort = ""
 		return m, m.effortStatusCard("auto", "Auto é a preferência local: não envia reasoning_effort. O esforço aplicado pelo servidor não é informado.")
 	}
 
@@ -83,6 +84,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	}
 
 	m.reasoningEffort = requested
+	m.requestedEffort = ""
 	return m, m.effortStatusCard(string(requested), "Preferência de nível de raciocínio salva nesta sessão.")
 }
 
@@ -158,6 +160,37 @@ func joinReasoningEffortLabels(efforts []modelregistry.ReasoningEffort) string {
 	return strings.Join(values, ", ")
 }
 
+func (m model) applyRequestedEffort() model {
+	if m.requestedEffort == "" {
+		return m
+	}
+	var effective modelregistry.ReasoningEffort
+	if m.requestedEffort != "auto" {
+		registry, _ := modelregistry.DefaultRegistry()
+		_, effective = providermodeldiscovery.ResolveReasoningEffort(registry, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.requestedEffort)
+		if effective == modelregistry.ReasoningEffortNone {
+			effective = ""
+		}
+	}
+	if effective == m.reasoningEffort {
+		return m
+	}
+	m.reasoningEffort = effective
+	if m.requestedEffort == "auto" {
+		return m
+	}
+	requested := effortDisplayLabel(string(m.requestedEffort))
+	notice := fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", requested, m.modelName, effortDisplayLabel(string(effective)))
+	switch effective {
+	case "":
+		notice = fmt.Sprintf("%s não oferece nível de raciocínio; ignorando o nível %s.", m.modelName, requested)
+	case m.requestedEffort:
+		notice = fmt.Sprintf("Nível de raciocínio %s disponível em %s.", requested, m.modelName)
+	}
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: notice})
+	return m
+}
+
 func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
 	efforts := m.panelReasoningEfforts()
 	if (entryKnown || len(efforts) > 0) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
@@ -179,6 +212,7 @@ func (m model) cycleReasoningEffort() (model, tea.Cmd) {
 	if len(efforts) == 0 {
 		return m, nil
 	}
+	m.requestedEffort = ""
 	if m.reasoningEffort == "" {
 		m.reasoningEffort = efforts[0]
 		return m, nil

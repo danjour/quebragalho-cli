@@ -518,7 +518,7 @@ func applyLiveReasoningEfforts(registry modelregistry.Registry, models []modelSu
 			continue
 		}
 		effort, _ := registry.EffortModel(models[i].ID, modelregistry.ProviderKind(models[i].Provider))
-		models[i].ReasoningEfforts = qgcommands.ReasoningEffortNames(effort.WithAPI(info.Capabilities.Reasoning, info.ReasoningLevels()).Offered())
+		models[i].ReasoningEfforts = qgcommands.ReasoningEffortNames(effort.WithAPI(info.SupportsReasoning(), info.ReasoningLevels()).Offered())
 	}
 }
 

@@ -130,7 +130,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 		if info.AcceptsBonus {
 			bonus = "sim"
 		}
-		caps := fmt.Sprintf("tools %t · vision %t · reasoning %t", info.Capabilities.Tools, info.Capabilities.Vision, info.Capabilities.Reasoning)
+		caps := fmt.Sprintf("tools %t · vision %t · reasoning %t", info.Capabilities.Tools, info.Capabilities.Vision, info.SupportsReasoning())
 		price := "BRL não informado"
 		if info.PricingBRL.Currency == "BRL" {
 			money := func(value string) string {
@@ -147,7 +147,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 			PriceOut:     formatPalettePriceBRL(info.PricingBRL.Output),
 			HasTools:     info.Capabilities.Tools,
 			HasVision:    info.Capabilities.Vision,
-			HasReasoning: info.Capabilities.Reasoning,
+			HasReasoning: info.SupportsReasoning(),
 			HasBonus:     info.AcceptsBonus,
 			Favorite:     m.favoriteModels[info.ID],
 		})

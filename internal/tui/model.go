@@ -142,6 +142,7 @@ type model struct {
 	selfCorrectTests                bool
 	megaBrain                       bool
 	reasoningEffort                 modelregistry.ReasoningEffort
+	requestedEffort                 modelregistry.ReasoningEffort
 	responseStyle                   string
 	attachmentRenderers             []*termimage.ImageRenderer
 	mediaRenderers                  []*termimage.ImageRenderer
@@ -938,6 +939,7 @@ func newModel(ctx context.Context, options Options) model {
 		runtimeMessageSink:          options.RuntimeMessageSink,
 		permissionMode:              permissionMode,
 		reasoningEffort:             options.ReasoningEffort,
+		requestedEffort:             options.ReasoningEffort,
 		responseStyle:               defaultedResponseStyle(firstNonEmptyString(options.ResponseStyle, options.SavedResponseStyle)),
 		keyBindings:                 resolvedKeyBindings,
 		themeMode:                   resolveThemeMode(options.Theme, os.Getenv("QG_THEME"), options.SavedTheme),
@@ -966,19 +968,10 @@ func newModel(ctx context.Context, options Options) model {
 		dictation:                   newDictationController(options),
 		snapshotWriter:              snapshotWriter,
 	}
-	switch m.reasoningEffort {
-	case "":
+	if m.requestedEffort == "" {
 		m = m.loadPanelEffort()
-	case "auto":
-		m.reasoningEffort = ""
-	default:
-		if effort := m.effortModel(m.modelName); len(effort.Offered()) > 0 {
-			if effective := effort.Effective(m.reasoningEffort); effective != m.reasoningEffort {
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", effortDisplayLabel(string(m.reasoningEffort)), m.modelName, effortDisplayLabel(string(effective)))})
-				m.reasoningEffort = effective
-			}
-		}
 	}
+	m = m.applyRequestedEffort()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
 	}

@@ -414,7 +414,9 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 			effectiveModel = m.modelName
 		}
 	}
-	if strings.TrimSpace(snap.ReasoningEffort) != "" {
+	if m.requestedEffort != "" {
+		m = m.applyRequestedEffort()
+	} else if strings.TrimSpace(snap.ReasoningEffort) != "" {
 		m.reasoningEffort = modelregistry.ReasoningEffort(snap.ReasoningEffort)
 		if registry, err := modelregistry.DefaultRegistry(); err == nil {
 			if target, ok := m.resolveModelSwitchTarget(registry, effectiveModel); ok {

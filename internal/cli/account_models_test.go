@@ -513,7 +513,9 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 		{"id":"qg-live-reasoner","capabilities":{"reasoning":true}},
 		{"id":"qg-live-levels","capabilities":{"reasoning":true},"supported_reasoning_levels":[{"effort":"medium"}]},
 		{"id":"qg-live-none","capabilities":{"reasoning":true},"reasoning_efforts":[]},
-		{"id":"qg-live-plain","capabilities":{"reasoning":false}}
+		{"id":"qg-live-plain","capabilities":{"reasoning":false}},
+		{"id":"qg-live-root","reasoning":true},
+		{"id":"qg-live-params","supported_parameters":["tools","reasoning_effort"]}
 	]`), &live); err != nil {
 		t.Fatal(err)
 	}
@@ -543,6 +545,8 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 		"qg-live-levels":   "medium",
 		"qg-live-none":     "",
 		"qg-live-plain":    "",
+		"qg-live-root":     "low,medium,high,xhigh,max",
+		"qg-live-params":   "low,medium,high,xhigh,max",
 	} {
 		if got[id] != want {
 			t.Errorf("%s reasoningEfforts = %q, want %q", id, got[id], want)

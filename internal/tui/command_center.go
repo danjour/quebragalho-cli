@@ -456,6 +456,7 @@ func (m model) handleModelCommandScope(args string, persist bool) (model, string
 	} else {
 		m = m.recordRecentModels(recent...)
 	}
+	m.requestedEffort = ""
 	var resetEffort bool
 	m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())

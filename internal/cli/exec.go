@@ -1082,11 +1082,8 @@ func resolveExecReasoningEffort(ctx context.Context, registry modelregistry.Regi
 	if want == "" || want == "auto" {
 		return "", ""
 	}
-	model, known := providermodeldiscovery.EffortModel(registry, profile, profile.Model, discovery.get(ctx))
-	if !known && len(model.Offered()) == 0 {
-		return string(want), ""
-	}
-	switch effective := model.Effective(want); effective {
+	model, effective := providermodeldiscovery.ResolveReasoningEffort(registry, profile, profile.Model, discovery.get(ctx), want)
+	switch effective {
 	case modelregistry.ReasoningEffortNone:
 		return "", fmt.Sprintf("%s does not support reasoning effort; ignoring --reasoning-effort %s", model.ID, requested)
 	case want:

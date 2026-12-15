@@ -108,6 +108,21 @@ type ModelInfo struct {
 	SupportedReasoning []struct {
 		Effort string `json:"effort"`
 	} `json:"supported_reasoning_levels"`
+	Reasoning           bool     `json:"reasoning"`
+	SupportedParameters []string `json:"supported_parameters"`
+}
+
+func (m ModelInfo) SupportsReasoning() bool {
+	if m.Capabilities.Reasoning || m.Reasoning {
+		return true
+	}
+	for _, parameter := range m.SupportedParameters {
+		switch strings.ToLower(strings.TrimSpace(parameter)) {
+		case "reasoning", "reasoning_effort", "include_reasoning":
+			return true
+		}
+	}
+	return false
 }
 
 func (m ModelInfo) ReasoningLevels() []string {
