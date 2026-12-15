@@ -396,3 +396,40 @@ func TestRootModelFlagIsReportedWhenSetupOpensOnboarding(t *testing.T) {
 		t.Fatal("ResumeKeepsFlagModel = true: the resume would claim a model the wizard replaced")
 	}
 }
+
+func TestRootReasoningEffortFlagReachesTheInteractiveTUI(t *testing.T) {
+	for _, args := range [][]string{
+		{"--reasoning-effort", "max"},
+		{"--reasoning-effort=MAX"},
+		{"--dangerously-skip-permissions", "--reasoning-effort", "max"},
+		{"--reasoning-effort", "max", "--dangerously-skip-permissions"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			if got := captureTUIOptions(t, args...).ReasoningEffort; got != "max" {
+				t.Fatalf("ReasoningEffort = %q, want max", got)
+			}
+		})
+	}
+}
+
+func TestRootReasoningEffortFlagRejectsUnknownLevelsAndSubcommands(t *testing.T) {
+	isolateCLIUserState(t)
+	for args, want := range map[string]string{
+		"--reasoning-effort turbo":       "turbo",
+		"--reasoning-effort":             "--reasoning-effort",
+		"--reasoning-effort max version": "--reasoning-effort na raiz serve só para o TUI interativo",
+		"--reasoning-effort=max exec hi": "--reasoning-effort na raiz serve só para o TUI interativo",
+	} {
+		t.Run(args, func(t *testing.T) {
+			var stderr bytes.Buffer
+			launched := false
+			exitCode := runWithDeps(strings.Fields(args), &bytes.Buffer{}, &stderr, appDeps{
+				getwd:  func() (string, error) { return t.TempDir(), nil },
+				runTUI: func(context.Context, tui.Options) int { launched = true; return exitSuccess },
+			})
+			if exitCode == exitSuccess || launched || !strings.Contains(stderr.String(), want) {
+				t.Fatalf("exit = %d launched = %v stderr = %q, want an error naming %q", exitCode, launched, stderr.String(), want)
+			}
+		})
+	}
+}

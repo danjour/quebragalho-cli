@@ -25,7 +25,16 @@ A velocidade só atualiza quando o provedor envia um snapshot de uso. Se ele env
 
 Um nível escolhido pelo usuário é uma preferência local. Um default anunciado pelo discovery aparece com `(API)`. Sem escolha ou default conhecido, a statusline mostra `n/d`.
 
-A opção local `auto` omite `reasoning_effort` na requisição. O booleano `capabilities.reasoning` não confirma níveis individuais. Para modelos QG que anunciam reasoning, o painel permite a preferência local `low`, `medium`, `high`, `xhigh` ou `max`; o painel exibe apenas o nível escolhido, sem afirmar suporte da API.
+A opção `auto` omite `reasoning_effort` na requisição. Os níveis oferecidos para um modelo seguem uma regra só, a mesma no TUI, em `qg exec`, em `qg acp` e na saída `--json` de `qg models`:
+
+1. os níveis que a API informa para o modelo (`reasoning_efforts` ou `supported_reasoning_levels`); uma lista vazia informada pela API quer dizer que o modelo não aceita nível;
+2. os níveis declarados no catálogo embutido;
+3. no QG, os níveis conhecidos pelo nome do modelo (DeepSeek: `low`, `high` e `max`);
+4. no QG, para modelo que anuncia reasoning sem níveis conhecidos: `low`, `medium`, `high`, `xhigh` e `max`. O modelo anuncia reasoning com `capabilities.reasoning`, com `reasoning: true` ou com `reasoning`, `reasoning_effort` ou `include_reasoning` em `supported_parameters`.
+
+Fora do QG valem só os passos 1 e 2. O nível escolhido é o que vai em `reasoning_effort`. Um nível fora da lista do modelo é trocado pelo default do modelo, ou pelo primeiro da lista, com aviso; num modelo sem níveis, o nível é ignorado com aviso. Em `qg exec` e no TUI, um modelo que nem o catálogo nem a API conhecem recebe o nível pedido como veio; um modelo conhecido sem níveis não recebe o campo.
+
+`qg exec` aceita `-r <nível>`, `--reasoning-effort <nível>` e `--reasoning-effort=<nível>`. `qg --reasoning-effort <nível>` abre o TUI com esse nível. No TUI, o nível pedido na flag, salvo na sessão ou escolhido com `/effort` fica guardado como preferência, e a regra é aplicada a cada requisição sobre o modelo atual e a lista de modelos da API que já chegou. A statusline, `/effort` e o resumo de `/model` mostram como atual esse mesmo nível. Quando a regra troca ou ignora a preferência, o TUI avisa uma vez por mudança, inclusive depois de retomar uma sessão. Na retomada, o nível da flag vale no lugar do nível salvo na sessão. A flag deixa de valer quando você escolhe um nível ou troca de modelo. `qg acp` anuncia o nível de cada sessão na opção `thought_level` (categoria `thought_level`), com `auto` e os níveis do modelo atual; `session/set_config_option` com `thought_level` vale a partir da próxima requisição, e a troca para um modelo que não tem o nível escolhido volta a opção para `auto`.
 
 ## Permissões
 

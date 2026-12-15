@@ -475,15 +475,12 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	} else {
 		m = m.recordRecentModels(recent...)
 	}
+	m.requestedEffort = ""
 	var resetEffort bool
-	m, resetEffort = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
+	m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
-	} else if target.entry != nil {
-		if effective := modelregistry.EffectiveReasoningEffort(*target.entry, m.reasoningEffort); effective != modelregistry.ReasoningEffortNone {
-			effortLine = "nível: " + effortDisplayLabel(string(effective))
-		}
 	}
 	summary := target.modelID + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
 	effort := strings.TrimSpace(strings.TrimPrefix(effortLine, "nível: "))
@@ -576,16 +573,10 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	} else {
 		m = m.recordRecentModels(recent...)
 	}
-	efforts, known := m.discoveredReasoningEfforts()
-	if !known {
-		if registry, registryErr := modelregistry.DefaultRegistry(); registryErr == nil {
-			if entry, ok := registry.Resolve(modelID); ok {
-				efforts, known = entry.ReasoningEfforts, true
-			}
-		}
-	}
+	_, entryKnown := m.modelCatalog.Resolve(modelID)
+	m.requestedEffort = ""
 	var resetEffort bool
-	m, resetEffort = m.reconcileEffortForModelSwitch(efforts, known)
+	m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
 	summary := modelID + " · " + m.providerName
 	if resetEffort {
 		summary += " · nível automático (redefinido)"
@@ -693,12 +684,11 @@ func (m model) persistSelectedModel(profile config.ProviderProfile) (bool, error
 }
 
 type modelSwitchTarget struct {
-	modelID          string
-	entry            *modelregistry.ModelEntry
-	notice           string
-	reasoningEfforts []modelregistry.ReasoningEffort
-	profile          string
-	unknown          bool
+	modelID string
+	entry   *modelregistry.ModelEntry
+	notice  string
+	profile string
+	unknown bool
 }
 
 func (m model) resolveModelSwitchTarget(registry modelregistry.Registry, args string) (modelSwitchTarget, bool) {
@@ -729,7 +719,7 @@ func (m model) resolveProfileModelSwitchTarget(registry modelregistry.Registry, 
 	}
 	if providercatalog.NormalizeID(profile.CatalogID) == providercatalog.QGID {
 		if entry, notice, ok := registry.ResolveWithFallback(rest); ok {
-			return modelSwitchTarget{modelID: entry.ID, entry: &entry, notice: notice, reasoningEfforts: entry.ReasoningEfforts, profile: profile.Name}, true
+			return modelSwitchTarget{modelID: entry.ID, entry: &entry, notice: notice, profile: profile.Name}, true
 		}
 	}
 	modelID, known := m.profileModelID(profile, rest)
@@ -765,10 +755,9 @@ func (m model) resolveActiveModelSwitchTarget(registry modelregistry.Registry, a
 	entry, notice, ok := registry.ResolveWithFallback(args)
 	if ok {
 		return modelSwitchTarget{
-			modelID:          entry.ID,
-			entry:            &entry,
-			notice:           notice,
-			reasoningEfforts: entry.ReasoningEfforts,
+			modelID: entry.ID,
+			entry:   &entry,
+			notice:  notice,
 		}, true
 	}
 	provider, hasDescriptor := m.activeProviderDescriptor()

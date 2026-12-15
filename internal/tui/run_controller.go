@@ -230,7 +230,7 @@ func (c *runController) wireRunIdentity() {
 	c.options.ProviderName = c.model.providerIdentityName()
 	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
-	c.options.ReasoningEffort = string(c.model.reasoningEffort)
+	c.options.ReasoningEffort = string(c.model.currentEffort())
 	c.options.ResponseStyle = c.model.responseStyle
 	c.options.Cwd = c.model.cwd
 	c.options.Images = c.images

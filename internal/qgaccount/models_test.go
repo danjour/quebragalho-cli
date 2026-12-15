@@ -286,3 +286,34 @@ func TestModelCapabilitiesTracksVisionPresence(t *testing.T) {
 		})
 	}
 }
+
+func TestModelInfoReasoningLevelsKeepsAbsentApartFromEmpty(t *testing.T) {
+	var models []ModelInfo
+	if err := json.Unmarshal([]byte(`[
+		{"id":"silent"},
+		{"id":"empty","reasoning_efforts":[]},
+		{"id":"flat","reasoning_efforts":["low","max"]},
+		{"id":"objects","supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"}]},
+		{"id":"both","reasoning_efforts":["low"],"supported_reasoning_levels":[{"effort":"high"}]}
+	]`), &models); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"silent":  nil,
+		"empty":   {},
+		"flat":    {"low", "max"},
+		"objects": {"medium", "high"},
+		"both":    {"low", "high"},
+	}
+	for _, model := range models {
+		got := model.ReasoningLevels()
+		if (got == nil) != (want[model.ID] == nil) || len(got) != len(want[model.ID]) {
+			t.Fatalf("%s: ReasoningLevels() = %#v, want %#v", model.ID, got, want[model.ID])
+		}
+		for index := range got {
+			if got[index] != want[model.ID][index] {
+				t.Fatalf("%s: ReasoningLevels() = %#v, want %#v", model.ID, got, want[model.ID])
+			}
+		}
+	}
+}

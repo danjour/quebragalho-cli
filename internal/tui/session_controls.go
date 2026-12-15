@@ -66,6 +66,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	}
 	if normalized == "auto" {
 		m.reasoningEffort = ""
+		m.requestedEffort = ""
 		return m, m.effortStatusCard("auto", "Auto é a preferência local: não envia reasoning_effort. O esforço aplicado pelo servidor não é informado.")
 	}
 
@@ -83,6 +84,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	}
 
 	m.reasoningEffort = requested
+	m.requestedEffort = ""
 	return m, m.effortStatusCard(string(requested), "Preferência de nível de raciocínio salva nesta sessão.")
 }
 
@@ -111,9 +113,9 @@ func (m model) effortStatusCard(value string, detail string) string {
 }
 
 func (m model) effortText() string {
-	efforts := m.availableReasoningEfforts()
+	efforts := m.panelReasoningEfforts()
 	fields := []commandField{
-		{Key: "preferência local", Value: m.effortDisplay()},
+		{Key: "preferência local", Value: m.effortPreference()},
 		{Key: "auto", Value: "não envia reasoning_effort; default do servidor não confirmado"},
 		{Key: "nível ativo", Value: effortDisplayLabel(m.effortDisplay())},
 		{Key: "modelo", Value: displayValue(m.modelName, "nenhum")},
@@ -149,54 +151,59 @@ func joinReasoningEffortLabels(efforts []modelregistry.ReasoningEffort) string {
 	return strings.Join(values, ", ")
 }
 
-func (m model) reconcileEffortForModelSwitch(efforts []modelregistry.ReasoningEffort, ringKnown bool) (model, bool) {
-	dropped := false
-	if ringKnown && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
+func (m model) currentEffort() modelregistry.ReasoningEffort {
+	if m.reasoningEffort == "" {
+		return ""
+	}
+	registry, _ := modelregistry.DefaultRegistry()
+	_, effort := providermodeldiscovery.ResolveReasoningEffort(registry, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.reasoningEffort)
+	if effort == modelregistry.ReasoningEffortNone {
+		return ""
+	}
+	return effort
+}
+
+func (m model) effortSubstitutionNotice() string {
+	current := m.currentEffort()
+	if current == m.reasoningEffort {
+		return ""
+	}
+	requested := effortDisplayLabel(string(m.reasoningEffort))
+	if current == "" {
+		return fmt.Sprintf("%s não oferece nível de raciocínio; ignorando o nível %s.", m.modelName, requested)
+	}
+	return fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", requested, m.modelName, effortDisplayLabel(string(current)))
+}
+
+func (m model) announceEffortSubstitution() model {
+	notice := m.effortSubstitutionNotice()
+	if notice == m.effortNoticeShown {
+		return m
+	}
+	m.effortNoticeShown = notice
+	if notice != "" {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: notice})
+	}
+	return m
+}
+
+func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
+	efforts := m.panelReasoningEfforts()
+	if (entryKnown || len(efforts) > 0) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
 		m.reasoningEffort = ""
-		dropped = true
+		return m, true
 	}
-	return m, dropped && m.reasoningEffort == ""
-}
-
-func (m model) availableReasoningEfforts() []modelregistry.ReasoningEffort {
-	if strings.TrimSpace(m.modelName) == "" {
-		return nil
-	}
-	if efforts, found := m.discoveredReasoningEfforts(); found {
-		return efforts
-	}
-	registry, err := modelregistry.DefaultRegistry()
-	if err != nil {
-		return nil
-	}
-	return registry.ReasoningEfforts(m.modelName)
-}
-
-func (m model) discoveredReasoningEfforts() ([]modelregistry.ReasoningEffort, bool) {
-	return reasoningEffortsFromModels(m.discoveredModelsForActiveProvider(), m.modelName)
-}
-
-func reasoningEffortsFromModels(models []providermodeldiscovery.Model, modelName string) ([]modelregistry.ReasoningEffort, bool) {
-	for _, discovered := range models {
-		if !strings.EqualFold(strings.TrimSpace(discovered.ID), strings.TrimSpace(modelName)) {
-			continue
-		}
-		seen := map[modelregistry.ReasoningEffort]bool{}
-		efforts := make([]modelregistry.ReasoningEffort, 0, len(discovered.ReasoningEfforts))
-		for _, raw := range discovered.ReasoningEfforts {
-			effort := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(raw)))
-			if effort == modelregistry.ReasoningEffortNone || !modelregistry.ValidReasoningEffort(effort) || seen[effort] {
-				continue
-			}
-			seen[effort] = true
-			efforts = append(efforts, effort)
-		}
-		return efforts, true
-	}
-	return nil, false
+	return m, false
 }
 
 func (m model) effortDisplay() string {
+	if current := m.currentEffort(); current != "" {
+		return string(current)
+	}
+	return "auto"
+}
+
+func (m model) effortPreference() string {
 	if m.reasoningEffort == "" {
 		return "auto"
 	}
@@ -204,20 +211,17 @@ func (m model) effortDisplay() string {
 }
 
 func (m model) cycleReasoningEffort() (model, tea.Cmd) {
-	efforts := m.availableReasoningEfforts()
+	efforts := m.panelReasoningEfforts()
 	if len(efforts) == 0 {
 		return m, nil
 	}
-	if m.reasoningEffort == "" {
-		m.reasoningEffort = efforts[0]
-		return m, nil
-	}
-	idx := reasoningEffortIndex(efforts, m.reasoningEffort)
-	if idx == -1 || idx == len(efforts)-1 {
+	m.requestedEffort = ""
+	next := reasoningEffortIndex(efforts, m.currentEffort()) + 1
+	if next == len(efforts) {
 		m.reasoningEffort = ""
 		return m, nil
 	}
-	m.reasoningEffort = efforts[idx+1]
+	m.reasoningEffort = efforts[next]
 	return m, nil
 }
 

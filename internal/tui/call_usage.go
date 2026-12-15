@@ -213,8 +213,8 @@ func sessionUsageFromEvents(events []sessions.Event) (usage.Normalized, bool, tr
 }
 
 func (m model) statusEffort() string {
-	if m.reasoningEffort != "" {
-		return effortDisplayLabel(string(m.reasoningEffort))
+	if current := m.currentEffort(); current != "" {
+		return effortDisplayLabel(string(current))
 	}
 	for _, candidate := range m.discoveredModelsForActiveProvider() {
 		if candidate.Source != "live" || !strings.EqualFold(candidate.ID, m.modelName) {

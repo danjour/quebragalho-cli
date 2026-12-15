@@ -148,10 +148,8 @@ func (registry Registry) SupportsCapability(pattern string, capability ModelCapa
 }
 
 func (registry Registry) ReasoningEfforts(pattern string) []ReasoningEffort {
-	if model, ok := registry.Get(pattern); ok {
-		return append([]ReasoningEffort{}, effectiveReasoningEfforts(model)...)
-	}
-	return reasoningEffortsForModelName(pattern)
+	model, _ := registry.EffortModel(pattern, ProviderQG)
+	return model.Offered()
 }
 
 func reasoningEffortsForModelName(name string) []ReasoningEffort {

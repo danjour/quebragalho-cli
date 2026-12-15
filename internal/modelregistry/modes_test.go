@@ -82,7 +82,7 @@ func TestEveryModeResolvesToRealRegistryModel(t *testing.T) {
 			if !ValidReasoningEffort(mode.Effort) {
 				t.Fatalf("mode %q has invalid effort %q", mode.Name, mode.Effort)
 			}
-			if effective := EffectiveReasoningEffort(entry, mode.Effort); effective != mode.Effort {
+			if effective := EffortModelFromEntry(entry).Effective(mode.Effort); effective != mode.Effort {
 				t.Fatalf("mode %q effort %q is not supported by %s (effective %q)", mode.Name, mode.Effort, entry.ID, effective)
 			}
 		}

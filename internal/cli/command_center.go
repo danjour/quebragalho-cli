@@ -228,6 +228,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	live := loadLiveQGModels(stderr, deps)
 	live = uniqueLiveModels(live)
 	models = appendLiveOnlyModels(registry, models, live, options.provider)
+	applyLiveReasoningEfforts(registry, models, live)
 	if options.json {
 		entries := snapshotMaps(models)
 		if live != nil {
@@ -586,6 +587,18 @@ func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary
 		return models[i].Provider < models[j].Provider
 	})
 	return models
+}
+
+func applyLiveReasoningEfforts(registry modelregistry.Registry, models []modelSummary, live []qgaccount.ModelInfo) {
+	index := qgLiveByIndex(live)
+	for i := range models {
+		info, ok := index[models[i].ID]
+		if !ok {
+			continue
+		}
+		effort, _ := registry.EffortModel(models[i].ID, modelregistry.ProviderKind(models[i].Provider))
+		models[i].ReasoningEfforts = qgcommands.ReasoningEffortNames(effort.WithAPI(info.SupportsReasoning(), info.ReasoningLevels()).Offered())
+	}
 }
 
 func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {

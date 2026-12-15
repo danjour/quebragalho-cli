@@ -14,6 +14,8 @@ o CLI. A versão mais nova está no topo.
 - `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
 - Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
 - Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
+- `qg --reasoning-effort <nível>` abre o TUI já com esse nível de raciocínio, só nesta sessão. Ao retomar uma sessão com `--continue` ou `--resume`, o nível da flag vale no lugar do nível salvo.
+- `qg acp` passa a oferecer o nível de raciocínio de cada sessão na opção `thought_level`, com `auto` e os níveis do modelo escolhido. O nível escolhido vai nas próximas mensagens e volta para `auto` quando o modelo novo não tem esse nível.
 
 ### Mudanças
 
@@ -21,6 +23,14 @@ o CLI. A versão mais nova está no topo.
 - `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
 - O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
 - Os logins antigos `chatgpt` e `xai` (dos presets da v0.0.27) não valem mais: o qg não usa nem renova esses tokens. O perfil aparece como desconectado; reconecte com chave de API, por exemplo `qg providers connect openai` (para o antigo `chatgpt`) ou `qg providers connect xai`.
+
+### Correções
+
+- O nível de raciocínio escolhido para um modelo do QG agora é o que vai de fato na requisição, e o TUI, `qg exec`, `qg acp` e `qg models list --json` mostram e aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
+- No TUI, o nível que vai na requisição é o que a tela mostra como atual. Quando a lista de modelos da API chega depois da abertura, um nível salvo na sessão ou escolhido com `/effort` que o modelo não oferece é trocado ou ignorado com um aviso. Ao trocar para um modelo sem raciocínio, o TUI não manda mais o nível do modelo anterior.
+- `qg exec -r auto` não manda mais um nível no lugar de `auto`.
+- `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
+- `qg models list --json` publica em `reasoningEfforts` os níveis que cada modelo aceita, incluindo os modelos que só a sua conta oferece, os níveis que a API informar e os modelos que anunciam raciocínio por `reasoning` ou `supported_parameters`, como `qg exec` já fazia.
 
 ### Segurança
 

@@ -292,7 +292,7 @@ func TestResumeRestoresModelThroughProviderRebuild(t *testing.T) {
 
 	snap := readContinuationSnapshotForTest(t, store, sessionID)
 	snap.ModelID = restored
-	snap.ReasoningEffort = "xhigh"
+	snap.ReasoningEffort = "minimal"
 	if err := store.WriteContinuation(snap); err != nil {
 		t.Fatal(err)
 	}

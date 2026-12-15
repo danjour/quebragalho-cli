@@ -504,3 +504,52 @@ func stringListValues(value any) []string {
 	}
 	return names
 }
+
+func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
+	var live []qgaccount.ModelInfo
+	if err := json.Unmarshal([]byte(`[
+		{"id":"deepseek-v4-pro","capabilities":{"reasoning":true}},
+		{"id":"glm-5.3","capabilities":{"reasoning":true},"reasoning_efforts":["low","high"]},
+		{"id":"qg-live-reasoner","capabilities":{"reasoning":true}},
+		{"id":"qg-live-levels","capabilities":{"reasoning":true},"supported_reasoning_levels":[{"effort":"medium"}]},
+		{"id":"qg-live-none","capabilities":{"reasoning":true},"reasoning_efforts":[]},
+		{"id":"qg-live-plain","capabilities":{"reasoning":false}},
+		{"id":"qg-live-root","reasoning":true},
+		{"id":"qg-live-params","supported_parameters":["tools","reasoning_effort"]}
+	]`), &live); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runWithDeps([]string{"models", "list", "--json"}, &stdout, &stderr, accountDeps(t, &fakeQGAccount{models: live})); code != exitSuccess {
+		t.Fatalf("exit = %d: %s", code, stderr.String())
+	}
+	var payload struct {
+		Models []struct {
+			ID               string   `json:"id"`
+			ReasoningEfforts []string `json:"reasoningEfforts"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v\n%s", err, stdout.String())
+	}
+	got := map[string]string{}
+	for _, model := range payload.Models {
+		got[model.ID] = strings.Join(model.ReasoningEfforts, ",")
+	}
+	for id, want := range map[string]string{
+		"glm-5.2":          "minimal,low,medium,high",
+		"deepseek-v4-pro":  "low,high,max",
+		"kimi-k3":          "low,medium,high,xhigh,max",
+		"glm-5.3":          "low,high",
+		"qg-live-reasoner": "low,medium,high,xhigh,max",
+		"qg-live-levels":   "medium",
+		"qg-live-none":     "",
+		"qg-live-plain":    "",
+		"qg-live-root":     "low,medium,high,xhigh,max",
+		"qg-live-params":   "low,medium,high,xhigh,max",
+	} {
+		if got[id] != want {
+			t.Errorf("%s reasoningEfforts = %q, want %q", id, got[id], want)
+		}
+	}
+}
