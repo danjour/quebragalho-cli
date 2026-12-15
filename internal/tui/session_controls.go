@@ -124,7 +124,7 @@ func (m model) effortStatusCard(value string, detail string) string {
 func (m model) effortText() string {
 	efforts := m.panelReasoningEfforts()
 	fields := []commandField{
-		{Key: "preferência local", Value: m.effortDisplay()},
+		{Key: "preferência local", Value: m.effortPreference()},
 		{Key: "auto", Value: "não envia reasoning_effort; default do servidor não confirmado"},
 		{Key: "nível ativo", Value: effortDisplayLabel(m.effortDisplay())},
 		{Key: "modelo", Value: displayValue(m.modelName, "nenhum")},
@@ -160,34 +160,39 @@ func joinReasoningEffortLabels(efforts []modelregistry.ReasoningEffort) string {
 	return strings.Join(values, ", ")
 }
 
-func (m model) applyRequestedEffort() model {
-	if m.requestedEffort == "" {
+func (m model) currentEffort() modelregistry.ReasoningEffort {
+	if m.reasoningEffort == "" {
+		return ""
+	}
+	registry, _ := modelregistry.DefaultRegistry()
+	_, effort := providermodeldiscovery.ResolveReasoningEffort(registry, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.reasoningEffort)
+	if effort == modelregistry.ReasoningEffortNone {
+		return ""
+	}
+	return effort
+}
+
+func (m model) effortSubstitutionNotice() string {
+	current := m.currentEffort()
+	if current == m.reasoningEffort {
+		return ""
+	}
+	requested := effortDisplayLabel(string(m.reasoningEffort))
+	if current == "" {
+		return fmt.Sprintf("%s não oferece nível de raciocínio; ignorando o nível %s.", m.modelName, requested)
+	}
+	return fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", requested, m.modelName, effortDisplayLabel(string(current)))
+}
+
+func (m model) announceEffortSubstitution() model {
+	notice := m.effortSubstitutionNotice()
+	if notice == m.effortNoticeShown {
 		return m
 	}
-	var effective modelregistry.ReasoningEffort
-	if m.requestedEffort != "auto" {
-		registry, _ := modelregistry.DefaultRegistry()
-		_, effective = providermodeldiscovery.ResolveReasoningEffort(registry, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.requestedEffort)
-		if effective == modelregistry.ReasoningEffortNone {
-			effective = ""
-		}
+	m.effortNoticeShown = notice
+	if notice != "" {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: notice})
 	}
-	if effective == m.reasoningEffort {
-		return m
-	}
-	m.reasoningEffort = effective
-	if m.requestedEffort == "auto" {
-		return m
-	}
-	requested := effortDisplayLabel(string(m.requestedEffort))
-	notice := fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", requested, m.modelName, effortDisplayLabel(string(effective)))
-	switch effective {
-	case "":
-		notice = fmt.Sprintf("%s não oferece nível de raciocínio; ignorando o nível %s.", m.modelName, requested)
-	case m.requestedEffort:
-		notice = fmt.Sprintf("Nível de raciocínio %s disponível em %s.", requested, m.modelName)
-	}
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: notice})
 	return m
 }
 
@@ -201,6 +206,13 @@ func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
 }
 
 func (m model) effortDisplay() string {
+	if current := m.currentEffort(); current != "" {
+		return string(current)
+	}
+	return "auto"
+}
+
+func (m model) effortPreference() string {
 	if m.reasoningEffort == "" {
 		return "auto"
 	}
@@ -213,16 +225,12 @@ func (m model) cycleReasoningEffort() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.requestedEffort = ""
-	if m.reasoningEffort == "" {
-		m.reasoningEffort = efforts[0]
-		return m, nil
-	}
-	idx := reasoningEffortIndex(efforts, m.reasoningEffort)
-	if idx == -1 || idx == len(efforts)-1 {
+	next := reasoningEffortIndex(efforts, m.currentEffort()) + 1
+	if next == len(efforts) {
 		m.reasoningEffort = ""
 		return m, nil
 	}
-	m.reasoningEffort = efforts[idx+1]
+	m.reasoningEffort = efforts[next]
 	return m, nil
 }
 

@@ -856,7 +856,7 @@ func TestResolveExecReasoningEffortGatingAndNotices(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, notice := resolveExecReasoningEffort(context.Background(), registry, config.ProviderProfile{Model: tc.model}, tc.requested, &execModelDiscovery{loaded: true})
+			got, notice := resolveExecReasoningEffort(context.Background(), registry, config.ProviderProfile{CatalogID: "qg", Model: tc.model}, tc.requested, &execModelDiscovery{loaded: true})
 			if got != tc.want || !strings.Contains(notice, tc.wantNotice) || (tc.wantNotice == "" && notice != "") {
 				t.Fatalf("resolveExecReasoningEffort(%q, %q) = %q, %q; want %q, notice %q", tc.model, tc.requested, got, notice, tc.want, tc.wantNotice)
 			}

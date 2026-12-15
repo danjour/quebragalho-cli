@@ -33,16 +33,16 @@ func TestPanelEffortsUseTheRegistryWhenDiscoveryIsSilent(t *testing.T) {
 
 func TestInitialEffortHonorsAutoAndTheOfferedLevels(t *testing.T) {
 	auto := newModel(context.Background(), Options{ModelName: "kimi-k3", ProviderProfile: effortPolicyProfile("kimi-k3"), ReasoningEffort: "auto"})
-	if auto.reasoningEffort != "" {
-		t.Fatalf("auto start effort = %q, want empty", auto.reasoningEffort)
+	if auto.currentEffort() != "" {
+		t.Fatalf("auto start effort = %q, want empty", auto.currentEffort())
 	}
 	kept := newModel(context.Background(), Options{ModelName: "kimi-k3", ProviderProfile: effortPolicyProfile("kimi-k3"), ReasoningEffort: "max"})
-	if kept.reasoningEffort != modelregistry.ReasoningEffortMax {
-		t.Fatalf("kimi-k3 start effort = %q, want max", kept.reasoningEffort)
+	if kept.currentEffort() != modelregistry.ReasoningEffortMax {
+		t.Fatalf("kimi-k3 start effort = %q, want max", kept.currentEffort())
 	}
 	coerced := newModel(context.Background(), Options{ModelName: "glm-5.2", ProviderProfile: effortPolicyProfile("glm-5.2"), ReasoningEffort: "max"})
-	if coerced.reasoningEffort != modelregistry.ReasoningEffortMinimal {
-		t.Fatalf("glm-5.2 start effort = %q, want minimal", coerced.reasoningEffort)
+	if coerced.currentEffort() != modelregistry.ReasoningEffortMinimal {
+		t.Fatalf("glm-5.2 start effort = %q, want minimal", coerced.currentEffort())
 	}
 	if !strings.Contains(transcriptText(coerced.transcript), "usando mínimo") {
 		t.Fatalf("coerced start effort must be announced, transcript %q", transcriptText(coerced.transcript))
@@ -68,9 +68,8 @@ func TestModelSwitchKeepsALevelTheTargetOffers(t *testing.T) {
 	}
 }
 
-func effortHTTPModel(t *testing.T, store *sessions.Store, transport *testutil.ChatTransport, modelID string, effort modelregistry.ReasoningEffort, keepFlagModel bool) model {
+func effortHTTPModel(t *testing.T, store *sessions.Store, transport *testutil.ChatTransport, profile config.ProviderProfile, effort modelregistry.ReasoningEffort, keepFlagModel bool) model {
 	t.Helper()
-	profile := effortPolicyProfile(modelID)
 	build := func(p config.ProviderProfile) (qgruntime.Provider, error) {
 		return providers.New(p, providers.Options{HTTPClient: &http.Client{Transport: transport}})
 	}
@@ -80,8 +79,8 @@ func effortHTTPModel(t *testing.T, store *sessions.Store, transport *testutil.Ch
 	}
 	return newModel(context.Background(), Options{
 		Cwd:                  t.TempDir(),
-		ProviderName:         "qg",
-		ModelName:            modelID,
+		ProviderName:         profile.Name,
+		ModelName:            profile.Model,
 		Provider:             provider,
 		NewProvider:          build,
 		Registry:             tools.NewRegistry(),
@@ -104,79 +103,208 @@ func sentReasoningEffort(t *testing.T, transport *testutil.ChatTransport, prompt
 	return nil, false
 }
 
-func TestResumeSendsTheExplicitReasoningEffortOverTheSavedOne(t *testing.T) {
-	t.Setenv(config.ActiveProviderEnv, "")
-	for _, tc := range []struct {
-		flag modelregistry.ReasoningEffort
-		want string
-	}{
-		{"max", "max"},
-		{"auto", ""},
-	} {
-		t.Run(string(tc.flag), func(t *testing.T) {
-			store := testSessionStore(t)
-			saved := &testutil.ChatTransport{}
-			first := runTextTurn(t, effortHTTPModel(t, store, saved, "kimi-k3", "low", false), "first turn")
-			if got, _ := sentReasoningEffort(t, saved, "first turn"); got != "low" {
-				t.Fatalf("setup sent %v, want low", got)
-			}
-			transport := &testutil.ChatTransport{}
-			resumed, notice := effortHTTPModel(t, store, transport, "kimi-k3", tc.flag, true).handleResumeCommand(first.activeSession.SessionID)
-			if strings.TrimSpace(notice) != "" || !resumed.resumedExact {
-				t.Fatalf("resume notice %q, exact %v", notice, resumed.resumedExact)
-			}
-			runTextTurn(t, resumed, "after resume")
-			got, present := sentReasoningEffort(t, transport, "after resume")
-			if tc.want == "" && present {
-				t.Fatalf("reasoning_effort = %v, want the field omitted", got)
-			}
-			if tc.want != "" && got != tc.want {
-				t.Fatalf("reasoning_effort = %v, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestDiscoveryAfterBootReconcilesTheRequestedReasoningEffort(t *testing.T) {
-	t.Setenv(config.ActiveProviderEnv, "")
-	for _, tc := range []struct {
-		name   string
-		model  string
-		flag   modelregistry.ReasoningEffort
-		levels []string
-		want   string
-	}{
-		{"api says the model takes no level", "kimi-k3", "max", []string{}, ""},
-		{"api levels without the request", "kimi-k3", "max", []string{"low", "high"}, "low"},
-		{"api level the registry lacks", "glm-5.2", "max", []string{"max"}, "max"},
-		{"registry model without reasoning", "jev-1.13", "high", nil, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			transport := &testutil.ChatTransport{}
-			m := effortHTTPModel(t, nil, transport, tc.model, tc.flag, false)
-			updated, _ := m.Update(modelPickerModelsDiscoveredMsg{providerID: "qg", models: []providermodeldiscovery.Model{
-				{ID: tc.model, Reasoning: tc.levels != nil, ReasoningEfforts: tc.levels, Source: "live"},
-			}})
-			m = updated.(model)
-			offered := effortNames(m.panelReasoningEfforts())
-			runTextTurn(t, m, "after discovery")
-			got, present := sentReasoningEffort(t, transport, "after discovery")
-			if tc.want == "" && present {
-				t.Fatalf("reasoning_effort = %v, want the field omitted (panel offers %q)", got, offered)
-			}
-			if tc.want != "" && (got != tc.want || !strings.Contains(offered, tc.want)) {
-				t.Fatalf("reasoning_effort = %v, panel offers %q; want %s", got, offered, tc.want)
-			}
-		})
-	}
-}
-
 func effortNames(efforts []modelregistry.ReasoningEffort) string {
 	names := make([]string, 0, len(efforts))
 	for _, effort := range efforts {
 		names = append(names, string(effort))
 	}
 	return strings.Join(names, ",")
+}
+
+type effortHarness struct {
+	t         *testing.T
+	transport *testutil.ChatTransport
+	turns     int
+}
+
+func (h *effortHarness) boot(profile config.ProviderProfile, flag modelregistry.ReasoningEffort) model {
+	return effortHTTPModel(h.t, nil, h.transport, profile, flag, false)
+}
+
+func (h *effortHarness) resume(savedModel string, saved modelregistry.ReasoningEffort, bootModel string, flag modelregistry.ReasoningEffort, keepFlagModel bool) model {
+	h.t.Helper()
+	store := testSessionStore(h.t)
+	first := runTextTurn(h.t, effortHTTPModel(h.t, store, &testutil.ChatTransport{}, effortPolicyProfile(savedModel), saved, false), "saved turn")
+	resumed, notice := effortHTTPModel(h.t, store, h.transport, effortPolicyProfile(bootModel), flag, keepFlagModel).handleResumeCommand(first.activeSession.SessionID)
+	if strings.TrimSpace(notice) != "" || !resumed.resumedExact {
+		h.t.Fatalf("resume notice %q, exact %v", notice, resumed.resumedExact)
+	}
+	return resumed
+}
+
+func discoverEfforts(m model, models ...providermodeldiscovery.Model) model {
+	updated, _ := m.Update(modelPickerModelsDiscoveredMsg{providerID: "qg", models: models})
+	return updated.(model)
+}
+
+func liveEffortModel(id string, levels ...string) providermodeldiscovery.Model {
+	return providermodeldiscovery.Model{ID: id, Reasoning: levels != nil, ReasoningEfforts: levels, Source: "live"}
+}
+
+func (h *effortHarness) turn(m model, want string) model {
+	h.t.Helper()
+	h.turns++
+	prompt := fmt.Sprintf("turn %d", h.turns)
+	m = runTextTurn(h.t, m, prompt)
+	raw, present := sentReasoningEffort(h.t, h.transport, prompt)
+	sent := ""
+	if present {
+		sent = fmt.Sprint(raw)
+	}
+	offered := effortNames(m.panelReasoningEfforts())
+	shown := m.effortDisplay()
+	h.t.Logf("%s: http=%q shown=%q offered=%q", prompt, sent, shown, offered)
+	if sent != want {
+		h.t.Fatalf("%s: reasoning_effort = %q, want %q (shown %q, offered %q)", prompt, sent, want, shown, offered)
+	}
+	if !present {
+		if shown != "auto" {
+			h.t.Fatalf("%s: field omitted but the screen shows %q", prompt, shown)
+		}
+		return m
+	}
+	if shown != sent || m.statusEffort() != effortDisplayLabel(sent) {
+		h.t.Fatalf("%s: http %q, screen shows %q / status %q", prompt, sent, shown, m.statusEffort())
+	}
+	if !reasoningEffortAllowed(m.panelReasoningEfforts(), modelregistry.ReasoningEffort(sent)) {
+		h.t.Fatalf("%s: http %q is not offered by the panel %q", prompt, sent, offered)
+	}
+	return m
+}
+
+func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
+	t.Setenv(config.ActiveProviderEnv, "")
+	localProfile := config.ProviderProfile{Name: "local", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://llm.example.test/v1", APIKey: "sk-test", Model: "kimi-k3"}
+	kimi := effortPolicyProfile("kimi-k3")
+	reduced := liveEffortModel("kimi-k3", "low", "high")
+	emptied := liveEffortModel("kimi-k3", []string{}...)
+	for _, tc := range []struct {
+		name string
+		run  func(h *effortHarness)
+	}{
+		{"flag offered", func(h *effortHarness) { h.turn(h.boot(kimi, "max"), "max") }},
+		{"flag auto", func(h *effortHarness) { h.turn(h.boot(kimi, "auto"), "") }},
+		{"flag then discovery reduces the offer", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.boot(kimi, "max"), reduced), "low")
+		}},
+		{"flag then discovery arrives late", func(h *effortHarness) {
+			m := h.turn(h.boot(kimi, "max"), "max")
+			m = h.turn(discoverEfforts(m, reduced), "low")
+			h.turn(discoverEfforts(m, liveEffortModel("kimi-k3", "low", "max")), "max")
+		}},
+		{"flag then discovery empties the offer", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.boot(kimi, "max"), emptied), "")
+		}},
+		{"flag on a registry model without reasoning", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.boot(effortPolicyProfile("jev-1.13"), "high"), liveEffortModel("jev-1.13")), "")
+		}},
+		{"chosen before discovery then the offer shrinks", func(h *effortHarness) {
+			m, _ := h.boot(kimi, "").handleEffortCommand("max")
+			m = h.turn(m, "max")
+			h.turn(discoverEfforts(m, reduced), "low")
+		}},
+		{"chosen before discovery then the offer empties", func(h *effortHarness) {
+			m, _ := h.boot(kimi, "").handleEffortCommand("max")
+			h.turn(discoverEfforts(m, emptied), "")
+		}},
+		{"chosen after discovery", func(h *effortHarness) {
+			m, _ := discoverEfforts(h.boot(kimi, "max"), reduced).handleEffortCommand("high")
+			h.turn(m, "high")
+		}},
+		{"cycled before discovery", func(h *effortHarness) {
+			m := h.boot(kimi, "")
+			for range 5 {
+				m, _ = m.cycleReasoningEffort()
+			}
+			m = h.turn(m, "max")
+			h.turn(discoverEfforts(m, reduced), "low")
+		}},
+		{"cycled after discovery", func(h *effortHarness) {
+			m := discoverEfforts(h.boot(kimi, ""), reduced)
+			m, _ = m.cycleReasoningEffort()
+			m = h.turn(m, "low")
+			m, _ = m.cycleReasoningEffort()
+			h.turn(m, "high")
+		}},
+		{"model switch keeps an offered level", func(h *effortHarness) {
+			m, _ := h.boot(kimi, "").handleEffortCommand("max")
+			m, _, _, _ = m.handleModelCommandScope("deepseek-v4-pro", false)
+			h.turn(m, "max")
+		}},
+		{"model switch to an api-only model without reasoning", func(h *effortHarness) {
+			m := discoverEfforts(h.boot(kimi, ""), reduced, liveEffortModel("plain-api-model"))
+			m, _ = m.handleEffortCommand("low")
+			m, text, ok, err := m.handleModelCommandScope("plain-api-model", false)
+			if !ok || err != nil {
+				h.t.Fatalf("switch refused: %q %v", text, err)
+			}
+			h.turn(m, "")
+		}},
+		{"resume keeps the saved level", func(h *effortHarness) { h.turn(h.resume("kimi-k3", "low", "kimi-k3", "", false), "low") }},
+		{"resume with saved level then the offer shrinks", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.resume("kimi-k3", "max", "kimi-k3", "", false), reduced), "low")
+		}},
+		{"resume with saved level then the offer empties", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.resume("kimi-k3", "max", "kimi-k3", "", false), emptied), "")
+		}},
+		{"resume with flag over the saved level", func(h *effortHarness) { h.turn(h.resume("kimi-k3", "low", "kimi-k3", "max", true), "max") }},
+		{"resume with flag auto over the saved level", func(h *effortHarness) { h.turn(h.resume("kimi-k3", "low", "kimi-k3", "auto", true), "") }},
+		{"resume with flag then the offer shrinks", func(h *effortHarness) {
+			h.turn(discoverEfforts(h.resume("kimi-k3", "low", "kimi-k3", "max", true), reduced), "low")
+		}},
+		{"resume with flag restores a model with fewer levels", func(h *effortHarness) {
+			h.turn(h.resume("glm-5.2", "low", "kimi-k3", "max", false), "minimal")
+		}},
+		{"non-qg profile with flag", func(h *effortHarness) { h.turn(h.boot(localProfile, "max"), "") }},
+		{"non-qg profile with a chosen level", func(h *effortHarness) {
+			m, _ := h.boot(localProfile, "").handleEffortCommand("max")
+			h.turn(m, "")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.run(&effortHarness{t: t, transport: &testutil.ChatTransport{}})
+		})
+	}
+}
+
+func TestTUIForwardsTheEffortLikeExecForAModelNothingIsKnownAbout(t *testing.T) {
+	t.Setenv(config.ActiveProviderEnv, "")
+	h := &effortHarness{t: t, transport: &testutil.ChatTransport{}}
+	profile := config.ProviderProfile{Name: "local", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://llm.example.test/v1", APIKey: "sk-test", Model: "deepseek-local"}
+	m := runTextTurn(t, h.boot(profile, "medium"), "unknown model")
+	got, _ := sentReasoningEffort(t, h.transport, "unknown model")
+	if got != "medium" || m.effortDisplay() != "medium" || len(m.panelReasoningEfforts()) != 0 {
+		t.Fatalf("http %v, shown %q, panel %q; want medium forwarded and shown with an empty panel", got, m.effortDisplay(), effortNames(m.panelReasoningEfforts()))
+	}
+}
+
+func TestEffortSubstitutionIsAnnouncedOncePerChange(t *testing.T) {
+	t.Setenv(config.ActiveProviderEnv, "")
+	h := &effortHarness{t: t, transport: &testutil.ChatTransport{}}
+	for _, tc := range []struct {
+		name string
+		m    func() model
+		want string
+	}{
+		{"boot", func() model { return h.boot(effortPolicyProfile("glm-5.2"), "max") }, "usando mínimo"},
+		{"resume on the same model", func() model { return h.resume("glm-5.2", "low", "glm-5.2", "max", true) }, "usando mínimo"},
+		{"resume that restores the model", func() model { return h.resume("glm-5.2", "low", "kimi-k3", "max", false) }, "usando mínimo"},
+		{"late discovery", func() model {
+			return discoverEfforts(h.boot(effortPolicyProfile("kimi-k3"), "max"), liveEffortModel("kimi-k3", "low", "high"))
+		}, "usando baixo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.t = t
+			m := tc.m()
+			if got := strings.Count(transcriptText(m.transcript), tc.want); got != 1 {
+				t.Fatalf("notice %q shown %d times before the turn, transcript %q", tc.want, got, transcriptText(m.transcript))
+			}
+			m = runTextTurn(t, runTextTurn(t, m, "first"), "second")
+			if got := strings.Count(transcriptText(m.transcript), tc.want); got != 1 {
+				t.Fatalf("notice %q shown %d times after two turns", tc.want, got)
+			}
+		})
+	}
 }
 
 func TestAnExplicitEffortChoiceOutlivesTheRequestedOne(t *testing.T) {

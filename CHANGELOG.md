@@ -13,6 +13,7 @@ o CLI. A versão mais nova está no topo.
 ### Correções
 
 - O nível de raciocínio escolhido para um modelo do QG agora é o que vai de fato na requisição, e o TUI, `qg exec`, `qg acp` e `qg models list --json` mostram e aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
+- No TUI, o nível que vai na requisição é o que a tela mostra como atual. Quando a lista de modelos da API chega depois da abertura, um nível salvo na sessão ou escolhido com `/effort` que o modelo não oferece é trocado ou ignorado com um aviso. Ao trocar para um modelo sem raciocínio, o TUI não manda mais o nível do modelo anterior.
 - `qg exec -r auto` não manda mais um nível no lugar de `auto`.
 - `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
 - `qg models list --json` publica em `reasoningEfforts` os níveis que cada modelo aceita, incluindo os modelos que só a sua conta oferece, os níveis que a API informar e os modelos que anunciam raciocínio por `reasoning` ou `supported_parameters`, como `qg exec` já fazia.

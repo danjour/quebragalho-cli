@@ -170,12 +170,15 @@ func TestCycleReasoningEffortWrapsToAuto(t *testing.T) {
 	}
 }
 
-func TestCycleReasoningEffortUnknownResetsToAuto(t *testing.T) {
+func TestCycleReasoningEffortAdvancesFromTheShownLevel(t *testing.T) {
 	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.reasoningEffort = modelregistry.ReasoningEffort("__unknown_effort__")
+	if shown := m.effortDisplay(); shown != "minimal" {
+		t.Fatalf("unknown preference shows %q, want the first offered level minimal", shown)
+	}
 	next, _ := m.cycleReasoningEffort()
-	if next.reasoningEffort != "" {
-		t.Fatalf("expected unknown effort to reset to auto, got %q", next.reasoningEffort)
+	if next.effortDisplay() != "low" {
+		t.Fatalf("cycle from the shown minimal = %q, want low", next.effortDisplay())
 	}
 }
 

@@ -392,7 +392,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		}
 	}
 	if persist && m.userConfigPath != "" && err == nil {
-		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortDisplay())
+		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference())
 	}
 	m.picker = nil
 	m.clearModelPickerLoadState()

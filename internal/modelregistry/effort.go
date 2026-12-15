@@ -27,7 +27,9 @@ func EffortModelFromEntry(entry ModelEntry) EffortModel {
 
 func (registry Registry) EffortModel(id string, provider ProviderKind) (EffortModel, bool) {
 	if entry, ok := registry.Resolve(id); ok {
-		return EffortModelFromEntry(entry), true
+		model := EffortModelFromEntry(entry)
+		model.Provider = provider
+		return model, true
 	}
 	return EffortModel{ID: strings.TrimSpace(id), Provider: provider}, false
 }

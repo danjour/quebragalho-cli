@@ -143,6 +143,7 @@ type model struct {
 	megaBrain                       bool
 	reasoningEffort                 modelregistry.ReasoningEffort
 	requestedEffort                 modelregistry.ReasoningEffort
+	effortNoticeShown               string
 	responseStyle                   string
 	attachmentRenderers             []*termimage.ImageRenderer
 	mediaRenderers                  []*termimage.ImageRenderer
@@ -968,10 +969,13 @@ func newModel(ctx context.Context, options Options) model {
 		dictation:                   newDictationController(options),
 		snapshotWriter:              snapshotWriter,
 	}
-	if m.requestedEffort == "" {
+	switch m.requestedEffort {
+	case "":
 		m = m.loadPanelEffort()
+	case "auto":
+		m.reasoningEffort = ""
 	}
-	m = m.applyRequestedEffort()
+	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
 	}

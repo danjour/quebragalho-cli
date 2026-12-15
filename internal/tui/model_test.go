@@ -3275,7 +3275,7 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 		})
 	}
 
-	t.Run("explicit level keeps single nivel", func(t *testing.T) {
+	t.Run("live model without reasoning keeps the preference but claims no level", func(t *testing.T) {
 		m := newBase()
 		m.reasoningEffort = "high"
 		m.providerProfile.CatalogID = "qg"
@@ -3287,8 +3287,8 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 		if next.reasoningEffort != "high" {
 			t.Fatalf("explicit preference dropped: %q", next.reasoningEffort)
 		}
-		if !strings.Contains(text, "nível alto") {
-			t.Fatalf("explicit summary must show nível alto, got: %q", text)
+		if strings.Contains(text, "· nível") || next.effortDisplay() != "auto" {
+			t.Fatalf("summary %q shows %q; a model without reasoning must not claim a level", text, next.effortDisplay())
 		}
 		if strings.Contains(text, "nível nível:") || strings.Contains(text, "(redefinido)") || strings.Contains(text, "(reset)") {
 			t.Fatalf("explicit summary has duplicated/reset marker: %q", text)

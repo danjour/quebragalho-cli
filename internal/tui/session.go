@@ -367,6 +367,10 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	if m.reconstructedResume {
 		rows = appendRow(rows, rowSystem, m.reconstructNotice)
 	}
+	m.effortNoticeShown = m.effortSubstitutionNotice()
+	if m.effortNoticeShown != "" {
+		resumeWarnings = append(resumeWarnings, m.effortNoticeShown)
+	}
 	for _, warning := range resumeWarnings {
 		rows = appendRow(rows, rowSystem, warning)
 	}
@@ -414,9 +418,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 			effectiveModel = m.modelName
 		}
 	}
-	if m.requestedEffort != "" {
-		m = m.applyRequestedEffort()
-	} else if strings.TrimSpace(snap.ReasoningEffort) != "" {
+	if m.requestedEffort == "" && strings.TrimSpace(snap.ReasoningEffort) != "" {
 		m.reasoningEffort = modelregistry.ReasoningEffort(snap.ReasoningEffort)
 		if registry, err := modelregistry.DefaultRegistry(); err == nil {
 			if target, ok := m.resolveModelSwitchTarget(registry, effectiveModel); ok {
@@ -490,9 +492,9 @@ func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) 
 	}
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
-	var dropped bool
-	m, dropped = m.reconcileEffortForModelSwitch(target.entry != nil)
-	_ = dropped
+	if m.requestedEffort == "" {
+		m, _ = m.reconcileEffortForModelSwitch(target.entry != nil)
+	}
 	return m, "", true
 }
 
