@@ -457,14 +457,10 @@ func (m model) handleModelCommandScope(args string, persist bool) (model, string
 		m = m.recordRecentModels(recent...)
 	}
 	var resetEffort bool
-	m, resetEffort = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
+	m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
-	} else if target.entry != nil {
-		if effective := modelregistry.EffectiveReasoningEffort(*target.entry, m.reasoningEffort); effective != modelregistry.ReasoningEffortNone {
-			effortLine = "nível: " + effortDisplayLabel(string(effective))
-		}
 	}
 	summary := target.modelID + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
 	effort := strings.TrimSpace(strings.TrimPrefix(effortLine, "nível: "))
@@ -566,20 +562,18 @@ func (m model) persistSelectedModel(profile config.ProviderProfile) (bool, error
 }
 
 type modelSwitchTarget struct {
-	modelID          string
-	entry            *modelregistry.ModelEntry
-	notice           string
-	reasoningEfforts []modelregistry.ReasoningEffort
+	modelID string
+	entry   *modelregistry.ModelEntry
+	notice  string
 }
 
 func (m model) resolveModelSwitchTarget(registry modelregistry.Registry, args string) (modelSwitchTarget, bool) {
 	entry, notice, ok := registry.ResolveWithFallback(args)
 	if ok {
 		return modelSwitchTarget{
-			modelID:          entry.ID,
-			entry:            &entry,
-			notice:           notice,
-			reasoningEfforts: entry.ReasoningEfforts,
+			modelID: entry.ID,
+			entry:   &entry,
+			notice:  notice,
 		}, true
 	}
 	if provider, ok := m.activeProviderDescriptor(); ok {

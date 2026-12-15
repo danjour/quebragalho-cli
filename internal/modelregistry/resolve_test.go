@@ -69,31 +69,31 @@ func TestResolveWithFallbackActiveNoNotice(t *testing.T) {
 func TestEffectiveReasoningEffort(t *testing.T) {
 	reg := resolveTestRegistry(t)
 	m, _ := reg.Get("claude-sonnet-4-5")
-	if got := EffectiveReasoningEffort(m, ReasoningEffortHigh); got != ReasoningEffortHigh {
+	if got := EffortModelFromEntry(m).Effective(ReasoningEffortHigh); got != ReasoningEffortHigh {
 		t.Errorf("supported effort = %q; want high", got)
 	}
-	if got := EffectiveReasoningEffort(m, ReasoningEffortXHigh); got != ReasoningEffortLow {
+	if got := EffortModelFromEntry(m).Effective(ReasoningEffortXHigh); got != ReasoningEffortLow {
 		t.Errorf("unsupported effort should fall back to default low, got %q", got)
 	}
-	if got := EffectiveReasoningEffort(m, ""); got != ReasoningEffortLow {
+	if got := EffortModelFromEntry(m).Effective(""); got != ReasoningEffortLow {
 		t.Errorf("empty effort should use default low, got %q", got)
 	}
 }
 
 func TestEffectiveReasoningEffortUsesNameFallback(t *testing.T) {
-	gpt5 := ModelEntry{ID: "gpt-5-proxy", APIModel: "gpt-5", Provider: ProviderOpenAI}
-	if got := EffectiveReasoningEffort(gpt5, ReasoningEffortHigh); got != ReasoningEffortHigh {
+	gpt5 := ModelEntry{ID: "gpt-5-proxy", APIModel: "gpt-5", Provider: ProviderQG}
+	if got := EffortModelFromEntry(gpt5).Effective(ReasoningEffortHigh); got != ReasoningEffortHigh {
 		t.Errorf("supported (via name fallback) effort = %q; want high", got)
 	}
-	if got := EffectiveReasoningEffort(gpt5, ReasoningEffortMinimal); got != ReasoningEffortMinimal {
+	if got := EffortModelFromEntry(gpt5).Effective(ReasoningEffortMinimal); got != ReasoningEffortMinimal {
 		t.Errorf("minimal (via name fallback) = %q; want minimal", got)
 	}
-	if got := EffectiveReasoningEffort(gpt5, ReasoningEffortXHigh); got != ReasoningEffortMinimal {
+	if got := EffortModelFromEntry(gpt5).Effective(ReasoningEffortXHigh); got != ReasoningEffortMinimal {
 		t.Errorf("unsupported effort on a fallback model = %q; want minimal (first inferred)", got)
 	}
 
 	gpt4o := ModelEntry{ID: "gpt-4o", APIModel: "gpt-4o", Provider: ProviderOpenAI}
-	if got := EffectiveReasoningEffort(gpt4o, ReasoningEffortHigh); got != ReasoningEffortNone {
+	if got := EffortModelFromEntry(gpt4o).Effective(ReasoningEffortHigh); got != ReasoningEffortNone {
 		t.Errorf("non-reasoning model = %q; want none", got)
 	}
 
@@ -103,7 +103,7 @@ func TestEffectiveReasoningEffortUsesNameFallback(t *testing.T) {
 		t.Fatal("picker should advertise efforts for a gpt-5 name")
 	}
 	for _, tier := range picker {
-		if got := EffectiveReasoningEffort(gpt5, tier); got != tier {
+		if got := EffortModelFromEntry(gpt5).Effective(tier); got != tier {
 			t.Errorf("picker advertises %q but resolver returns %q", tier, got)
 		}
 	}

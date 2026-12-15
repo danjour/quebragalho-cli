@@ -260,10 +260,6 @@ func ModelSnapshotFromEntry(model modelregistry.ModelEntry) ModelSnapshot {
 	for _, capability := range model.Capabilities {
 		capabilities = append(capabilities, string(capability))
 	}
-	efforts := make([]string, 0, len(model.ReasoningEfforts))
-	for _, effort := range model.ReasoningEfforts {
-		efforts = append(efforts, string(effort))
-	}
 	return ModelSnapshot{
 		ID:               model.ID,
 		DisplayName:      model.DisplayName,
@@ -273,9 +269,17 @@ func ModelSnapshotFromEntry(model modelregistry.ModelEntry) ModelSnapshot {
 		ContextWindow:    model.ContextLimits.ContextWindow,
 		MaxOutputTokens:  model.ContextLimits.MaxOutputTokens,
 		Capabilities:     capabilities,
-		ReasoningEfforts: efforts,
+		ReasoningEfforts: ReasoningEffortNames(modelregistry.EffortModelFromEntry(model).Offered()),
 		Description:      model.Description,
 	}
+}
+
+func ReasoningEffortNames(efforts []modelregistry.ReasoningEffort) []string {
+	names := make([]string, 0, len(efforts))
+	for _, effort := range efforts {
+		names = append(names, string(effort))
+	}
+	return names
 }
 
 func SessionSnapshots(items []sessions.Metadata) []SessionSnapshot {

@@ -1,0 +1,117 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/testutil"
+)
+
+const thoughtLevelContract = "thought_level"
+
+func TestACPThoughtLevelReachesTheHTTPRequest(t *testing.T) {
+	transport := &testutil.ChatTransport{}
+	deps := testDeps(t)
+	deps.ResolveConfig = func(_ string, o config.Overrides) (config.ResolvedConfig, error) {
+		model := "kimi-k3"
+		if o.Provider.Model != "" {
+			model = o.Provider.Model
+		}
+		return config.ResolvedConfig{Provider: config.ProviderProfile{
+			Name: "qg", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible,
+			BaseURL: "http://qg.test/v1", APIKey: "sk-test", Model: model,
+		}, MaxTurns: 1}, nil
+	}
+	deps.DiscoverModels = func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+		return []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true}, {ID: "glm-5.2", Reasoning: true}}, nil
+	}
+	deps.NewProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		return providers.New(profile, providers.Options{HTTPClient: &http.Client{Transport: transport}})
+	}
+	h := newHarness(t, deps)
+	defer h.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var created NewSessionResult
+	if err := h.client.Call(ctx, MethodSessionNew, NewSessionParams{Cwd: t.TempDir()}, &created); err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	assertThoughtLevel(t, created.ConfigOptions, "auto", "auto", "low", "medium", "high", "xhigh", "max")
+
+	prompt := func(want string) {
+		t.Helper()
+		before := len(transport.Bodies())
+		if err := h.client.Call(ctx, MethodSessionPrompt, PromptParams{SessionID: created.SessionID, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{}); err != nil {
+			t.Fatalf("session/prompt: %v", err)
+		}
+		bodies := transport.Bodies()
+		if len(bodies) == before {
+			t.Fatal("prompt sent no chat request")
+		}
+		got, present := bodies[len(bodies)-1]["reasoning_effort"]
+		if want == "" && present {
+			t.Fatalf("reasoning_effort = %v, want it omitted", got)
+		}
+		if want != "" && got != want {
+			t.Fatalf("reasoning_effort = %v, want %q", got, want)
+		}
+	}
+	set := func(configID, value string) []SessionConfigOption {
+		t.Helper()
+		var result SetSessionConfigOptionResult
+		if err := h.client.Call(ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: created.SessionID, ConfigID: configID, Value: value}, &result); err != nil {
+			t.Fatalf("set %s=%s: %v", configID, value, err)
+		}
+		return result.ConfigOptions
+	}
+
+	prompt("")
+	assertThoughtLevel(t, set(thoughtLevelContract, "low"), "low", "auto", "low", "medium", "high", "xhigh", "max")
+	prompt("low")
+	set(thoughtLevelContract, "max")
+	prompt("max")
+
+	err := h.client.Call(ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: created.SessionID, ConfigID: thoughtLevelContract, Value: "ultra"}, &SetSessionConfigOptionResult{})
+	var rpcErr *rpcError
+	if !errors.As(err, &rpcErr) || rpcErr.Code != codeInvalidParams {
+		t.Fatalf("unsupported level error = %v, want invalid params", err)
+	}
+
+	assertThoughtLevel(t, set(configIDModel, "glm-5.2"), "auto", "auto", "minimal", "low", "medium", "high")
+	prompt("")
+	set(thoughtLevelContract, "high")
+	assertThoughtLevel(t, set(configIDModel, "kimi-k3"), "high", "auto", "low", "medium", "high", "xhigh", "max")
+	prompt("high")
+	set(thoughtLevelContract, "auto")
+	prompt("")
+}
+
+func assertThoughtLevel(t *testing.T, options []SessionConfigOption, current string, values ...string) {
+	t.Helper()
+	for _, option := range options {
+		if option.ID != thoughtLevelContract {
+			continue
+		}
+		if option.Category != thoughtLevelContract || option.Type != configOptionTypeSelect || option.CurrentValue != current {
+			t.Fatalf("thought_level option = %+v, want category %q, select, current %q", option, thoughtLevelContract, current)
+		}
+		if len(option.Options) != len(values) {
+			t.Fatalf("thought_level values = %+v, want %v", option.Options, values)
+		}
+		for index, value := range values {
+			if option.Options[index].Value != value {
+				t.Fatalf("thought_level values = %+v, want %v", option.Options, values)
+			}
+		}
+		return
+	}
+	t.Fatalf("no thought_level option in %+v", options)
+}

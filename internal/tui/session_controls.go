@@ -120,7 +120,7 @@ func (m model) effortStatusCard(value string, detail string) string {
 }
 
 func (m model) effortText() string {
-	efforts := m.availableReasoningEfforts()
+	efforts := m.panelReasoningEfforts()
 	fields := []commandField{
 		{Key: "preferência local", Value: m.effortDisplay()},
 		{Key: "auto", Value: "não envia reasoning_effort; default do servidor não confirmado"},
@@ -158,51 +158,13 @@ func joinReasoningEffortLabels(efforts []modelregistry.ReasoningEffort) string {
 	return strings.Join(values, ", ")
 }
 
-func (m model) reconcileEffortForModelSwitch(efforts []modelregistry.ReasoningEffort, ringKnown bool) (model, bool) {
-	dropped := false
-	if ringKnown && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
+func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
+	efforts := m.panelReasoningEfforts()
+	if (entryKnown || len(efforts) > 0) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
 		m.reasoningEffort = ""
-		dropped = true
+		return m, true
 	}
-	return m, dropped && m.reasoningEffort == ""
-}
-
-func (m model) availableReasoningEfforts() []modelregistry.ReasoningEffort {
-	if strings.TrimSpace(m.modelName) == "" {
-		return nil
-	}
-	if efforts, found := m.discoveredReasoningEfforts(); found {
-		return efforts
-	}
-	registry, err := modelregistry.DefaultRegistry()
-	if err != nil {
-		return nil
-	}
-	return registry.ReasoningEfforts(m.modelName)
-}
-
-func (m model) discoveredReasoningEfforts() ([]modelregistry.ReasoningEffort, bool) {
-	return reasoningEffortsFromModels(m.discoveredModelsForActiveProvider(), m.modelName)
-}
-
-func reasoningEffortsFromModels(models []providermodeldiscovery.Model, modelName string) ([]modelregistry.ReasoningEffort, bool) {
-	for _, discovered := range models {
-		if !strings.EqualFold(strings.TrimSpace(discovered.ID), strings.TrimSpace(modelName)) {
-			continue
-		}
-		seen := map[modelregistry.ReasoningEffort]bool{}
-		efforts := make([]modelregistry.ReasoningEffort, 0, len(discovered.ReasoningEfforts))
-		for _, raw := range discovered.ReasoningEfforts {
-			effort := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(raw)))
-			if effort == modelregistry.ReasoningEffortNone || !modelregistry.ValidReasoningEffort(effort) || seen[effort] {
-				continue
-			}
-			seen[effort] = true
-			efforts = append(efforts, effort)
-		}
-		return efforts, true
-	}
-	return nil, false
+	return m, false
 }
 
 func (m model) effortDisplay() string {
@@ -213,7 +175,7 @@ func (m model) effortDisplay() string {
 }
 
 func (m model) cycleReasoningEffort() (model, tea.Cmd) {
-	efforts := m.availableReasoningEfforts()
+	efforts := m.panelReasoningEfforts()
 	if len(efforts) == 0 {
 		return m, nil
 	}

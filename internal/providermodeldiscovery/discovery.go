@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -293,6 +294,22 @@ func SupportsVision(registry modelregistry.Registry, modelID string, models []Mo
 	return modelregistry.SupportsVision(registry, modelID)
 }
 
+func EffortModel(registry modelregistry.Registry, profile config.ProviderProfile, modelID string, models []Model) (modelregistry.EffortModel, bool) {
+	provider := modelregistry.ProviderOpenAICompatible
+	if strings.TrimSpace(profile.CatalogID) == providercatalog.QGID {
+		provider = modelregistry.ProviderQG
+	}
+	effort, known := registry.EffortModel(modelID, provider)
+	target := strings.TrimSpace(modelID)
+	for _, model := range models {
+		if strings.EqualFold(strings.TrimSpace(model.ID), target) {
+			reasoning := model.Reasoning || (model.APIModel != nil && model.APIModel.Capabilities.Reasoning)
+			return effort.WithAPI(reasoning, model.ReasoningEfforts), true
+		}
+	}
+	return effort, known
+}
+
 func VisionEvidence(model Model) modelregistry.VisionEvidence {
 	evidence := modelregistry.VisionEvidence{
 		InputModalities: append([]string{}, model.InputModalities...),
@@ -311,6 +328,9 @@ func VisionEvidence(model Model) modelregistry.VisionEvidence {
 }
 
 func reasoningEfforts(item modelsResponseItem) []string {
+	if item.ReasoningEfforts == nil && item.SupportedReasoning == nil {
+		return nil
+	}
 	efforts := append([]string{}, item.ReasoningEfforts...)
 	for _, level := range item.SupportedReasoning {
 		efforts = append(efforts, level.Effort)
@@ -337,7 +357,7 @@ func modelsFromCatalog(models []providermodelcatalog.Model) []Model {
 			ContextWindow:          model.ContextWindow,
 			ToolCall:               model.ToolCall,
 			Reasoning:              model.Reasoning,
-			ReasoningEfforts:       append([]string{}, model.ReasoningEfforts...),
+			ReasoningEfforts:       slices.Clone(model.ReasoningEfforts),
 			DefaultReasoningEffort: model.DefaultReasoningEffort,
 			InputModalities:        append([]string{}, model.InputModalities...),
 			OutputModalities:       append([]string{}, model.OutputModalities...),

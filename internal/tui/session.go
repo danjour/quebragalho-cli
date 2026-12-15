@@ -419,7 +419,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 		if registry, err := modelregistry.DefaultRegistry(); err == nil {
 			if target, ok := m.resolveModelSwitchTarget(registry, effectiveModel); ok {
 				var dropped bool
-				m, dropped = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
+				m, dropped = m.reconcileEffortForModelSwitch(target.entry != nil)
 				if dropped {
 					*resumeWarnings = append(*resumeWarnings, "nível de raciocínio "+strings.TrimSpace(snap.ReasoningEffort)+" indisponível no modelo "+effectiveModel+", redefinido para automático")
 				}
@@ -489,7 +489,7 @@ func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) 
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
 	var dropped bool
-	m, dropped = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
+	m, dropped = m.reconcileEffortForModelSwitch(target.entry != nil)
 	_ = dropped
 	return m, "", true
 }

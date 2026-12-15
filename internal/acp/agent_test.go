@@ -186,7 +186,7 @@ func TestACPEndToEndPrompt(t *testing.T) {
 	if newRes.Modes == nil || newRes.Modes.CurrentModeID != string(agent.PermissionModeAuto) {
 		t.Fatalf("expected auto mode, got %+v", newRes.Modes)
 	}
-	if len(newRes.ConfigOptions) != 2 || newRes.ConfigOptions[0].ID != configIDModel || newRes.ConfigOptions[0].CurrentValue != "fake-model" {
+	if len(newRes.ConfigOptions) != 3 || newRes.ConfigOptions[0].ID != configIDModel || newRes.ConfigOptions[0].CurrentValue != "fake-model" {
 		t.Fatalf("model config option = %+v, want fake-model fallback", newRes.ConfigOptions)
 	}
 	if newRes.ConfigOptions[1].ID != configIDMode || newRes.ConfigOptions[1].CurrentValue != string(agent.PermissionModeAuto) {
@@ -429,7 +429,7 @@ func TestACPModelConfigOptionsCatalogSelectionAndLoad(t *testing.T) {
 	if err := h.client.Call(ctx, MethodSessionLoad, LoadSessionParams{SessionID: created.SessionID, Cwd: workspace}, &loaded); err != nil {
 		t.Fatalf("session/load: %v", err)
 	}
-	if len(loaded.ConfigOptions) != 2 || loaded.ConfigOptions[0].CurrentValue != "deepseek-v4.1-flash" {
+	if len(loaded.ConfigOptions) != 3 || loaded.ConfigOptions[0].CurrentValue != "deepseek-v4.1-flash" {
 		t.Fatalf("load model option = %+v", loaded.ConfigOptions)
 	}
 	if loaded.ConfigOptions[1].CurrentValue != string(agent.PermissionModeAuto) {
@@ -515,7 +515,7 @@ func TestACPModelDiscoveryAddsAllDiscoveredModels(t *testing.T) {
 			return []providermodeldiscovery.Model{{ID: "qwen3.8-max"}, {ID: "deepseek-v4.1-flash"}}, nil
 		},
 	}}
-	_, options, restricted, err := a.resolveModelChoices(context.Background(), t.TempDir())
+	_, options, restricted, _, err := a.resolveModelChoices(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestACPModelDiscoveryHonorsCancellation(t *testing.T) {
 			return nil, context.Canceled
 		},
 	}}
-	if _, _, _, err := a.resolveModelChoices(ctx, t.TempDir()); !errors.Is(err, context.Canceled) {
+	if _, _, _, _, err := a.resolveModelChoices(ctx, t.TempDir()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("resolve error = %v, want context canceled", err)
 	}
 }

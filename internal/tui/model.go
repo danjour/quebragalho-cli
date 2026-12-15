@@ -966,8 +966,18 @@ func newModel(ctx context.Context, options Options) model {
 		dictation:                   newDictationController(options),
 		snapshotWriter:              snapshotWriter,
 	}
-	if m.reasoningEffort == "" {
+	switch m.reasoningEffort {
+	case "":
 		m = m.loadPanelEffort()
+	case "auto":
+		m.reasoningEffort = ""
+	default:
+		if effort := m.effortModel(m.modelName); len(effort.Offered()) > 0 {
+			if effective := effort.Effective(m.reasoningEffort); effective != m.reasoningEffort {
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", effortDisplayLabel(string(m.reasoningEffort)), m.modelName, effortDisplayLabel(string(effective)))})
+				m.reasoningEffort = effective
+			}
+		}
 	}
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})

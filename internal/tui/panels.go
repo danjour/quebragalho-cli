@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
@@ -25,35 +26,20 @@ type usageAccountResult struct {
 }
 
 func (m model) panelReasoningEfforts() []modelregistry.ReasoningEffort {
-	efforts := m.availableReasoningEfforts()
-	if len(efforts) == 0 && m.providerProfile.CatalogID == "qg" {
-		if info := m.apiModel(m.modelName); info != nil && info.Capabilities.Reasoning {
-			return []modelregistry.ReasoningEffort{"low", "medium", "high", "xhigh", "max"}
-		}
-	}
-	return efforts
+	return m.panelReasoningEffortsFor(m.modelName)
 }
 
 func (m model) panelReasoningEffortsFor(modelID string) []modelregistry.ReasoningEffort {
-	if id := strings.TrimSpace(modelID); id == "" || strings.EqualFold(id, strings.TrimSpace(m.modelName)) {
-		return m.panelReasoningEfforts()
+	return m.effortModel(modelID).Offered()
+}
+
+func (m model) effortModel(modelID string) modelregistry.EffortModel {
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil || strings.TrimSpace(modelID) == "" {
+		return modelregistry.EffortModel{}
 	}
-	if efforts, found := reasoningEffortsFromModels(m.discoveredModelsForActiveProvider(), modelID); found && len(efforts) > 0 {
-		return efforts
-	}
-	if registry, err := modelregistry.DefaultRegistry(); err == nil {
-		if efforts := registry.ReasoningEfforts(modelID); len(efforts) > 0 {
-			return efforts
-		}
-	}
-	if m.providerProfile.CatalogID == "qg" {
-		for _, candidate := range m.discoveredModelsForActiveProvider() {
-			if strings.EqualFold(strings.TrimSpace(candidate.ID), strings.TrimSpace(modelID)) && candidate.Reasoning {
-				return []modelregistry.ReasoningEffort{"low", "medium", "high", "xhigh", "max"}
-			}
-		}
-	}
-	return nil
+	effort, _ := providermodeldiscovery.EffortModel(registry, m.providerProfile, modelID, m.discoveredModelsForActiveProvider())
+	return effort
 }
 
 func (m model) effortPreferenceKey() string { return m.providerName + "/" + m.modelName }

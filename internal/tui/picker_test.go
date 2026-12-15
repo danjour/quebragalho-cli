@@ -876,7 +876,7 @@ func TestModelPickerNavigatesAndChoosesAppliesHandler(t *testing.T) {
 }
 
 func TestEffortPickerOpensForSupportedModel(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.input.SetValue("/effort")
 
 	updated, _ := m.Update(testKey(tea.KeyEnter))
@@ -1038,7 +1038,7 @@ func TestEffortPickerPrefersLiveProviderReasoningLevels(t *testing.T) {
 		}},
 	}
 
-	got := m.availableReasoningEfforts()
+	got := m.panelReasoningEfforts()
 	want := []modelregistry.ReasoningEffort{
 		modelregistry.ReasoningEffortLow,
 		modelregistry.ReasoningEffortHigh,
@@ -1058,7 +1058,7 @@ func TestEffortPickerDoesNotFallbackWhenLiveModelAdvertisesNoSelectableEfforts(t
 		"test-provider": {{ID: "gpt-5.5", ReasoningEfforts: []string{"none"}}},
 	}
 
-	if got := m.availableReasoningEfforts(); len(got) != 0 {
+	if got := m.panelReasoningEfforts(); len(got) != 0 {
 		t.Fatalf("live model with only none exposed efforts %#v, want none", got)
 	}
 }

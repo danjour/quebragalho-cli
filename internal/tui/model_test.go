@@ -3297,8 +3297,8 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 
 	t.Run("reset shows redefinido", func(t *testing.T) {
 		m := newBase()
-		m.reasoningEffort = "high"
-		next, text, ok, err := m.handleModelCommandScope("qwen3.8-omni-flash", false)
+		m.reasoningEffort = "max"
+		next, text, ok, err := m.handleModelCommandScope("glm-5.2", false)
 		if err != nil || !ok {
 			t.Fatalf("reset switch refused: text=%q err=%v", text, err)
 		}
@@ -3313,7 +3313,7 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 		}
 	})
 
-	t.Run("automatic shows effective nivel", func(t *testing.T) {
+	t.Run("automatic does not claim a level it will not send", func(t *testing.T) {
 		m := newBase()
 		m.reasoningEffort = ""
 		next, text, ok, err := m.handleModelCommandScope("deepseek-v4-pro", false)
@@ -3326,11 +3326,8 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 		if strings.Contains(text, "(redefinido)") || strings.Contains(text, "(reset)") {
 			t.Fatalf("auto summary must not show reset: %q", text)
 		}
-		if !strings.Contains(text, "· nível baixo") {
-			t.Fatalf("auto summary must show effective baixo, got: %q", text)
-		}
-		if strings.Contains(text, "nível nível:") {
-			t.Fatalf("auto summary must not duplicate nivel: %q", text)
+		if strings.Contains(text, "· nível") {
+			t.Fatalf("auto summary must not name a level, got: %q", text)
 		}
 	})
 
