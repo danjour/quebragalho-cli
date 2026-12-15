@@ -1385,7 +1385,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.konamiReset()
 		if m.konami.clip != nil {
-			return m, nil
+			// Interrupt the video and process the paste normally; dropping
+			// it silently would lose the user's text.
+			m.konamiStop()
 		}
 		if m.terminalAttach != nil {
 			return m.handleTerminalAttachPaste(msg.Content)
@@ -4033,6 +4035,13 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchSTTModelCommand(command)
 	case commandVoice:
 		return m.dispatchVoiceCommand(command)
+	case commandGatos:
+		now := m.now()
+		if m.konamiBlocked(now) {
+			return m, nil
+		}
+		cmd := m.konamiStart(now)
+		return m, cmd
 	case commandContext:
 		return m.dispatchContextCommand(command)
 	case commandConfig:

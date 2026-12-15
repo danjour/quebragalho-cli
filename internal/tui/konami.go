@@ -140,11 +140,9 @@ func (m *model) konamiKey(msg tea.KeyPressMsg, now time.Time) (tea.Cmd, bool) {
 		}
 		return nil, false
 	}
-	if m.konami.step == 3 && m.historyIdx < len(m.inputHistory) {
-		// The two ↑ keys may have recalled history; do not leave that draft behind.
-		*m = m.recallHistory(len(m.inputHistory))
-	}
-	if m.konami.step >= 4 && m.composerValue() != "" &&
+	// A recalled history entry is not typed input: arrows keep navigating it
+	// normally, and the cleanup happens only when the code completes below.
+	if m.konami.step >= 4 && m.historyIdx == len(m.inputHistory) && m.composerValue() != "" &&
 		(m.konami.step != len(konamiKeys)+1 || !strings.EqualFold(m.composerValue(), "b")) {
 		m.konamiReset()
 		return nil, false
@@ -153,6 +151,11 @@ func (m *model) konamiKey(msg tea.KeyPressMsg, now time.Time) (tea.Cmd, bool) {
 	m.konami.last = now
 	if m.konami.step != len(konamiKeys)+2 {
 		return nil, false
+	}
+	// Only the completed code clears the composer and returns from history;
+	// a partial sequence stays indistinguishable from normal input.
+	if m.historyIdx < len(m.inputHistory) {
+		*m = m.recallHistory(len(m.inputHistory))
 	}
 	m.input.SetValue("")
 	m.resetComposerFromInput()
@@ -206,6 +209,8 @@ func (m model) konamiView() string {
 	if cols < 1 || rows < 1 {
 		return ""
 	}
+	// Keep downsampled colors only for this frame, never across terminal resizes.
+	cells := make(map[[2]color.Color]string)
 	var content strings.Builder
 	for y := 0; y < rows*2; y += 2 {
 		for x := 0; x < cols; x++ {
@@ -216,7 +221,13 @@ func (m model) konamiView() string {
 			y2 := bounds.Min.Y + (y+2)*bounds.Dy()/(rows*2)
 			upper := konamiPixel(frame, x0, y0, x1, y1)
 			lower := konamiPixel(frame, x0, y1, x1, y2)
-			content.WriteString(lipgloss.NewStyle().Foreground(upper).Background(lower).Render("▀"))
+			pair := [2]color.Color{upper, lower}
+			cell, ok := cells[pair]
+			if !ok {
+				cell = lipgloss.NewStyle().Foreground(upper).Background(lower).Render("▀")
+				cells[pair] = cell
+			}
+			content.WriteString(cell)
 		}
 		if y+2 < rows*2 {
 			content.WriteByte('\n')

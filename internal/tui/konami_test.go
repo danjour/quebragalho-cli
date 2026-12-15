@@ -16,9 +16,9 @@ import (
 )
 
 func konamiTestKeys(upper bool) []tea.KeyPressMsg {
-	keys := make([]tea.KeyPressMsg, 0, 10)
-	for _, code := range konamiKeys {
-		keys = append(keys, testKey(code))
+	keys := []tea.KeyPressMsg{
+		testKey(tea.KeyUp), testKey(tea.KeyUp), testKey(tea.KeyDown), testKey(tea.KeyDown),
+		testKey(tea.KeyLeft), testKey(tea.KeyRight), testKey(tea.KeyLeft), testKey(tea.KeyRight),
 	}
 	if upper {
 		keys = append(keys,
@@ -42,14 +42,15 @@ func konamiTestPress(t *testing.T, m model, key tea.KeyPressMsg) (model, tea.Cmd
 
 func konamiTestEnter(t *testing.T, m model, now *time.Time, upper bool) model {
 	t.Helper()
-	for i, key := range konamiTestKeys(upper) {
+	keys := konamiTestKeys(upper)
+	for i, key := range keys {
 		*now = now.Add(50 * time.Millisecond)
 		var cmd tea.Cmd
 		m, cmd = konamiTestPress(t, m, key)
-		if i < len(konamiKeys)+1 && m.konami.clip != nil {
+		if i < len(keys)-1 && m.konami.clip != nil {
 			t.Fatalf("clip started after key %d", i)
 		}
-		if i == len(konamiKeys)+1 && cmd == nil {
+		if i == len(keys)-1 && cmd == nil {
 			t.Fatalf("complete code did not schedule the first tick: state=%#v composer=%q", m.konami, m.composerValue())
 		}
 	}
@@ -63,6 +64,115 @@ func konamiTestEnter(t *testing.T, m model, now *time.Time, upper bool) model {
 		t.Fatal("clip should use the alternate screen")
 	}
 	return m
+}
+
+func TestKonamiLiteralSequencePlays(t *testing.T) {
+	m := sizedTestModel(100)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	m = konamiTestEnter(t, m, &now, false)
+	if !strings.Contains(m.View().Content, "▀") {
+		t.Fatal("literal sequence did not render a frame")
+	}
+}
+
+func TestKonamiPartialSequenceKeepsMultilineHistory(t *testing.T) {
+	long := strings.Repeat("linha longa que quebra ", 8)
+	arrows := []tea.KeyPressMsg{
+		testKey(tea.KeyUp), testKey(tea.KeyUp), testKey(tea.KeyDown), testKey(tea.KeyDown),
+	}
+	oracle := sizedTestModel(40)
+	oracle.inputHistory = []string{long}
+	oracle.historyIdx = len(oracle.inputHistory)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	oracle.now = func() time.Time { return now }
+	for _, key := range arrows {
+		now = now.Add(50 * time.Millisecond)
+		// Undo the observer by clearing its step before each key so only
+		// the normal handler acts.
+		oracle.konamiReset()
+		oracle, _ = konamiTestPress(t, oracle, key)
+	}
+	oracleValue, oracleIdx := oracle.composerValue(), oracle.historyIdx
+
+	m := sizedTestModel(40)
+	m.inputHistory = []string{long}
+	m.historyIdx = len(m.inputHistory)
+	now = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	for i, key := range arrows {
+		now = now.Add(50 * time.Millisecond)
+		m, _ = konamiTestPress(t, m, key)
+		if m.composerValue() == "" {
+			t.Fatalf("partial sequence emptied the composer after key %d", i+1)
+		}
+	}
+	if m.composerValue() != oracleValue || m.historyIdx != oracleIdx {
+		t.Fatalf("partial sequence diverges from plain navigation: composer %q (plain %q), historyIdx %d (plain %d)",
+			m.composerValue(), oracleValue, m.historyIdx, oracleIdx)
+	}
+	if m.konami.clip != nil {
+		t.Fatal("partial sequence started playback")
+	}
+}
+
+func TestKonamiPasteDuringVideoInterruptsAndKeepsText(t *testing.T) {
+	m := sizedTestModel(100)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	m = konamiTestEnter(t, m, &now, false)
+	if m.konami.clip == nil {
+		t.Fatal("setup: video not playing")
+	}
+	updated, _ := m.Update(tea.PasteMsg{Content: "texto colado"})
+	m = updated.(model)
+	if m.konami.clip != nil {
+		t.Fatal("paste did not interrupt the video")
+	}
+	if got := m.composerValue(); got != "texto colado" {
+		t.Fatalf("paste during video gave composer %q", got)
+	}
+	if strings.Contains(m.View().Content, "▀") {
+		t.Fatal("view after paste still renders the video")
+	}
+	if !strings.Contains(m.View().Content, "texto colado") {
+		t.Fatalf("view after paste = %q, want pasted text present", m.View().Content)
+	}
+}
+
+func TestGatosCommandHiddenAndPlays(t *testing.T) {
+	if strings.Contains(formatGroupedCommandHelp(), "/gatos") {
+		t.Fatal("/gatos must not appear in /help")
+	}
+	for _, suggestion := range matchCommandSuggestions("/ga") {
+		if suggestion.Name == "/gatos" {
+			t.Fatal("/gatos must not appear in autocomplete")
+		}
+	}
+	if got := parseCommand("/gatos"); got.kind != commandGatos {
+		t.Fatalf("/gatos parsed as kind %v", got.kind)
+	}
+	m := sizedTestModel(100)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	for _, r := range "/gatos" {
+		m, _ = konamiTestPress(t, m, testKeyText(string(r)))
+	}
+	if m.suggestionsActive() {
+		t.Fatal("palette intercepted /gatos")
+	}
+	m, cmd := konamiTestPress(t, m, testKey(tea.KeyEnter))
+	if m.konami.clip == nil {
+		t.Fatal("/gatos did not start playback")
+	}
+	if cmd == nil {
+		t.Fatal("/gatos did not schedule the first tick")
+	}
+	updated, _ := m.Update(tea.PasteMsg{Content: "oi"})
+	m = updated.(model)
+	if m.konami.clip != nil || m.composerValue() != "oi" {
+		t.Fatalf("/gatos video should stop on paste: clip=%v composer=%q", m.konami.clip != nil, m.composerValue())
+	}
 }
 
 func TestKonamiPixelAveragesDownsampledBlocks(t *testing.T) {
