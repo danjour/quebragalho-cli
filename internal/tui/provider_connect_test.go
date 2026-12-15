@@ -2,7 +2,10 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -468,6 +471,42 @@ func TestModelPickerUnifiesConnectedProfilesAndSwitchesProvider(t *testing.T) {
 	built := recorder.lastBuilt(t)
 	if built.Name != "corp" || built.Model != "corp-large" || !built.UsesOAuth() || built.APIKey != "" {
 		t.Fatalf("provider built from %#v, want the keyless corp OAuth profile on corp-large", built)
+	}
+}
+
+func TestPickingAnotherProvidersModelChangesTheSessionButNotTheSavedDefault(t *testing.T) {
+	m, _ := multiProfilePickerModel(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	saved := `{"activeProvider":"openrouter","providers":[` +
+		`{"name":"openrouter","catalogID":"openrouter","model":"openai/gpt-4.1","apiKeyStored":true},` +
+		`{"name":"work","catalogID":"custom","baseURL":"https://llm.work.test/v1","model":"coder","apiKey":"fixture"}]}`
+	if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.userConfigPath = path
+	m.picker = m.newModelPicker()
+	m.picker.selected = pickerItemIndex(m.picker.items, "work", "work-fast")
+	updated, _ := m.choosePicker()
+	m = updated.(model)
+	if m.providerName != "work" || m.modelName != "work-fast" {
+		t.Fatalf("session provider = %s/%s, want work/work-fast", m.providerName, m.modelName)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg config.FileConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("config is not valid JSON: %v", err)
+	}
+	if cfg.ActiveProvider != "openrouter" {
+		t.Fatalf("activeProvider = %q: a session's model choice must not become the default of every new session", cfg.ActiveProvider)
+	}
+	for _, profile := range cfg.Providers {
+		if profile.Name == "work" && profile.Model != "work-fast" {
+			t.Fatalf("work's saved model = %q, want the model picked for it", profile.Model)
+		}
 	}
 }
 

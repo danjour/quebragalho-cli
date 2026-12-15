@@ -13,6 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
@@ -617,15 +618,6 @@ func mergeProfile(base ProviderProfile, next ProviderProfile) ProviderProfile {
 
 const ActiveProviderEnv = "QG_PROVIDER"
 
-func SetActiveProviderEnv(name string) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		_ = os.Unsetenv(ActiveProviderEnv)
-		return
-	}
-	_ = os.Setenv(ActiveProviderEnv, name)
-}
-
 const MaxTurnsEnv = "QG_MAX_TURNS"
 
 func applyEnv(cfg *FileConfig, env map[string]string) {
@@ -990,6 +982,18 @@ func normalizeProvidersWithOptions(providers []ProviderProfile, activeName strin
 
 	if activeName == "" && len(providers) == 1 {
 		activeName = providers[0].Name
+	}
+	// Select before validation: a qualified model may target a profile
+	// with no saved model, or override an unusable default profile.
+	if strings.Contains(options.activeModel, "/") {
+		names := make([]string, len(providers))
+		for i := range providers {
+			names[i] = providers[i].Name
+		}
+		ref := providermodelref.Resolve(options.activeModel, names)
+		if ref.Provider != "" {
+			activeName, options.activeModel = ref.Provider, ref.Model
+		}
 	}
 
 	normalized := make([]ProviderProfile, 0, len(providers))

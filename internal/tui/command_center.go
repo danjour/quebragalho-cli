@@ -565,7 +565,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	var persisted bool
 	var persistErr error
 	if persist {
-		persisted, persistErr = m.persistActiveProvider(target)
+		persisted, persistErr = m.persistSelectedModel(target)
 	}
 	recent := []config.RecentModelEntry{
 		{Provider: previousProviderName, Model: previousModel},
@@ -602,22 +602,6 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	return m, strings.Join(lines, "\n"), true, persistErr
 }
 
-func (m model) persistActiveProvider(profile config.ProviderProfile) (bool, error) {
-	path := strings.TrimSpace(m.userConfigPath)
-	name := strings.TrimSpace(profile.Name)
-	if path == "" || name == "" {
-		return false, nil
-	}
-	persisted, err := config.ProviderPersisted(path, name)
-	if err != nil || !persisted {
-		return false, err
-	}
-	if _, err := config.SetActiveProvider(path, name); err != nil {
-		return false, err
-	}
-	return m.persistSelectedModel(profile)
-}
-
 func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadata providers.RuntimeMetadata, nextProvider qgruntime.Provider, modelID string) (model, error) {
 	if nextProvider == nil {
 		return m, errors.New("provedor não pode ser reconstruído nesta sessão")
@@ -626,7 +610,6 @@ func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadat
 	m.providerProfile = nextProfile
 	m.provider = nextProvider
 	m.providerName = displayValue(nextProfile.Name, string(metadata.ProviderKind))
-	config.SetActiveProviderEnv(nextProfile.Name)
 	m.modelName = modelID
 	m.streamUsage = qgruntime.Usage{}
 	m.lastCompletedRate = ""
@@ -670,6 +653,14 @@ func (m model) savedProviderByName(name string) (config.ProviderProfile, bool) {
 		return m.providerProfile, true
 	}
 	return config.ProviderProfile{}, false
+}
+
+// providerIdentityName is the key used to select a configured provider.
+// Only the profile's own Name identifies one: providerName is a display
+// label (it falls back to the transport kind for a nameless profile) and
+// must never be forwarded to children as if it were a provider key.
+func (m model) providerIdentityName() string {
+	return strings.TrimSpace(m.providerProfile.Name)
 }
 
 func (m model) persistSelectedModel(profile config.ProviderProfile) (bool, error) {
