@@ -60,6 +60,7 @@ const (
 	commandAgora
 	commandVoice
 	commandSTTModel
+	commandGatos
 	commandUnknown
 	commandAutoCompact
 )
@@ -465,6 +466,11 @@ func parseCommand(input string) parsedCommand {
 
 	if strings.HasPrefix(trimmed, "/") {
 		name, args := splitCommand(trimmed)
+		if name == "/gatos" {
+			// Hidden easter egg: parsed here, never registered, so it stays
+			// out of /help and autocomplete.
+			return parsedCommand{kind: commandGatos, name: name, text: args}
+		}
 		command, ok := resolveCommand(name)
 		if ok {
 			return parsedCommand{kind: command.kind, name: command.name, text: args}

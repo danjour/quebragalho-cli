@@ -100,14 +100,13 @@ func (m *model) recomputeSuggestions() {
 	}
 	m.suggestionsAreFiles = false
 
-	if !commandSuggestionsOpen(value) {
-		m.suggestions = nil
-		m.suggestionIdx = 0
-		m.commandPaletteOpen = false
-		m.filePaletteOpen = false
-		return
-	}
 	matchToken := trailingSlashToken(value)
+	if matchToken != "" {
+		switch parseCommand(value).kind {
+		case commandGatos:
+			matchToken = ""
+		}
+	}
 	if matchToken == "" {
 		m.suggestions = nil
 		m.suggestionIdx = 0
@@ -125,10 +124,6 @@ func (m *model) recomputeSuggestions() {
 	if m.suggestionIdx < 0 {
 		m.suggestionIdx = 0
 	}
-}
-
-func commandSuggestionsOpen(value string) bool {
-	return trailingSlashToken(value) != ""
 }
 
 func trailingSlashToken(value string) string {
