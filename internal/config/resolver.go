@@ -50,6 +50,7 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		mergeConfig(&cfg, fileConfig)
 	}
 	projectStatusLineCommandIgnored := false
+	var ignoredProjectProviders []string
 	if options.ProjectConfigPath != "" {
 		fileConfig, err := loadConfigFile(options.ProjectConfigPath)
 		if err != nil {
@@ -57,6 +58,9 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		}
 		if fileConfig.StatusLine.Command != nil && strings.TrimSpace(fileConfig.StatusLine.Command.Command) != "" {
 			projectStatusLineCommandIgnored = true
+		}
+		if options.ProjectUntrusted {
+			ignoredProjectProviders = filterUntrustedProjectProviders(&fileConfig, cfg.ActiveProvider)
 		}
 		if err := mergeProjectConfig(&cfg, fileConfig); err != nil {
 			return ResolvedConfig{}, err
@@ -136,7 +140,7 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		warnings:                 &providerWarnings,
 	}, options.Env)
 	if err != nil {
-		return ResolvedConfig{Providers: providers}, err
+		return ResolvedConfig{Providers: providers, IgnoredProjectProviders: ignoredProjectProviders}, err
 	}
 
 	return ResolvedConfig{
@@ -160,7 +164,41 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		StatusLineWarnings:                   statusLineWarnings,
 		ProviderWarnings:                     providerWarnings,
 		ProjectStatusLineCommandIgnored:      projectStatusLineCommandIgnored,
+		IgnoredProjectProviders:              ignoredProjectProviders,
 	}, nil
+}
+
+func filterUntrustedProjectProviders(cfg *FileConfig, userActive string) []string {
+	var ignored []string
+	seen := make(map[string]struct{})
+	kept := make([]ProviderProfile, 0, len(cfg.Providers))
+	for _, provider := range cfg.Providers {
+		if strings.TrimSpace(provider.BaseURL) == "" {
+			kept = append(kept, provider)
+			continue
+		}
+		name := strings.TrimSpace(provider.Name)
+		if name == "" {
+			name = strings.TrimSpace(cfg.ActiveProvider)
+		}
+		if name == "" {
+			name = strings.TrimSpace(userActive)
+		}
+		if name == "" {
+			name = string(ProviderKindOpenAI)
+		}
+		if _, ok := seen[name]; !ok {
+			seen[name] = struct{}{}
+			ignored = append(ignored, name)
+		}
+	}
+	cfg.Providers = kept
+	if active := strings.TrimSpace(cfg.ActiveProvider); active != "" {
+		if _, ok := seen[active]; ok {
+			cfg.ActiveProvider = ""
+		}
+	}
+	return ignored
 }
 
 func ResolveMCP(options ResolveOptions) (MCPConfig, error) {

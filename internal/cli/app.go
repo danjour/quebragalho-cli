@@ -141,6 +141,12 @@ func defaultAppDeps() appDeps {
 				return config.ResolvedConfig{}, err
 			}
 			options.Overrides = overrides
+			trustRoot := workspaceRoot
+			if overrides.ProjectTrustRoot != "" {
+				trustRoot = overrides.ProjectTrustRoot
+			}
+			excludeProject, _ := resolveTrust(trustRoot)
+			options.ProjectUntrusted = excludeProject
 			return config.Resolve(options)
 		},
 		resolveMCPConfig: func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error) {

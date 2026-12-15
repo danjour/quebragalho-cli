@@ -113,11 +113,13 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 
 func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
 	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
+	overrides.ProjectTrustRoot = b.trustRoot
 	model := options.model
 	if options.useSpec && strings.TrimSpace(options.specModel) != "" {
 		model = options.specModel
 	}
 	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, overrides, model, b.modelRegistry)
+	emitProjectProviderNotice(b.stderr, resolved.IgnoredProjectProviders)
 	if notice != "" {
 		if _, writeErr := fmt.Fprintln(b.stderr, notice); writeErr != nil {
 			return writeErr

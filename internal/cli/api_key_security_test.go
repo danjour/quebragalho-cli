@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
 func isolateAPIKeyUserEnv(t *testing.T) {
@@ -293,6 +294,10 @@ func prepareExecAPIKeyTest(t *testing.T) (string, *execAPIKeyAuthCapture) {
 	baseURL, gotAuth := startExecAPIKeyServer(t)
 	root := t.TempDir()
 	writeExecAPIKeyProjectConfig(t, root, baseURL)
+	setTrustConfigRoot(t)
+	if err := workspacetrust.Trust(root); err != nil {
+		t.Fatal(err)
+	}
 	return root, gotAuth
 }
 

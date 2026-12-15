@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
@@ -99,4 +100,19 @@ func emitTrustNotice(stderr io.Writer, skips ...trustSkip) {
 		return
 	}
 	_, _ = fmt.Fprintln(stderr, "qg: ignoring project hooks/plugins/MCP servers in an untrusted workspace. Run 'qg trust' to enable.")
+}
+
+func emitProjectProviderNotice(stderr io.Writer, names []string) {
+	if stderr == nil || len(names) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(stderr, "qg: ignoring project providers with a custom baseURL in an untrusted workspace (%s). Run 'qg trust' to enable.\n", formatProjectProviderNames(names))
+}
+
+func formatProjectProviderNames(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, fmt.Sprintf("%q", name))
+	}
+	return strings.Join(quoted, ", ")
 }

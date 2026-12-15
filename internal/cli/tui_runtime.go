@@ -434,6 +434,9 @@ func (b *tuiRuntimeBundle) run() int {
 			if b.resolved.ProjectStatusLineCommandIgnored {
 				notes = append(notes, "Statusline: o comando de statusline do projeto (.qg/config.json) foi ignorado — comandos externos só valem na config do usuário.")
 			}
+			if len(b.resolved.IgnoredProjectProviders) > 0 {
+				notes = append(notes, "Provedores: os provedores do projeto (.qg/config.json) que definem baseURL próprio foram ignorados ("+formatProjectProviderNames(b.resolved.IgnoredProjectProviders)+") — rode `qg trust` para liberar.")
+			}
 			notes = append(notes, b.resolved.StatusLineWarnings...)
 			return strings.Join(notes, "\n")
 		}(),
