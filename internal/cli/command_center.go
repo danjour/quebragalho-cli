@@ -639,7 +639,7 @@ func liveSnapshotCapabilities(info qgaccount.ModelInfo) []string {
 	if caps.Vision {
 		names = append(names, string(modelregistry.ModelCapabilityVision))
 	}
-	if info.SupportsReasoning() {
+	if info.SupportsReasoning() || len(info.ReasoningLevels()) > 0 {
 		names = append(names, string(modelregistry.ModelCapabilityReasoning))
 	}
 	return names

@@ -513,6 +513,7 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 		{"id":"glm-5.3","capabilities":{"reasoning":true},"reasoning_efforts":["low","high"]},
 		{"id":"qg-live-reasoner","capabilities":{"reasoning":true}},
 		{"id":"qg-live-levels","capabilities":{"reasoning":true},"supported_reasoning_levels":[{"effort":"medium"}]},
+		{"id":"qg-live-levels-only","supported_reasoning_levels":[{"effort":"medium"}]},
 		{"id":"qg-live-none","capabilities":{"reasoning":true},"reasoning_efforts":[]},
 		{"id":"qg-live-plain","capabilities":{"reasoning":false}},
 		{"id":"qg-live-root","reasoning":true},
@@ -542,16 +543,17 @@ func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]string{
-		"glm-5.2":          "minimal,low,medium,high",
-		"deepseek-v4-pro":  "low,high,max",
-		"kimi-k3":          "low,medium,high,xhigh,max",
-		"glm-5.3":          "low,high",
-		"qg-live-reasoner": "low,medium,high,xhigh,max",
-		"qg-live-levels":   "medium",
-		"qg-live-none":     "",
-		"qg-live-plain":    "",
-		"qg-live-root":     "low,medium,high,xhigh,max",
-		"qg-live-params":   "low,medium,high,xhigh,max",
+		"glm-5.2":             "minimal,low,medium,high",
+		"deepseek-v4-pro":     "low,high,max",
+		"kimi-k3":             "low,medium,high,xhigh,max",
+		"glm-5.3":             "low,high",
+		"qg-live-reasoner":    "low,medium,high,xhigh,max",
+		"qg-live-levels":      "medium",
+		"qg-live-levels-only": "medium",
+		"qg-live-none":        "",
+		"qg-live-plain":       "",
+		"qg-live-root":        "low,medium,high,xhigh,max",
+		"qg-live-params":      "low,medium,high,xhigh,max",
 	} {
 		if got[id] != want {
 			t.Errorf("%s reasoningEfforts = %q, want %q", id, got[id], want)
