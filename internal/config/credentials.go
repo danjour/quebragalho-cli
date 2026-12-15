@@ -69,12 +69,23 @@ func ClearProviderKeyStored(path, provider string) (cleared bool, err error) {
 }
 
 func ClearProviderInlineKey(path, provider string) (cleared bool, err error) {
+	return DisconnectProviderCredentials(path, provider, false)
+}
+
+func DisconnectProviderCredentials(path, provider string, removedLogin bool) (bool, error) {
 	return mutateProviderProfile(path, provider, func(p *ProviderProfile) bool {
-		if p.APIKey == "" && !p.APIKeyStored {
-			return false
-		}
+		changed := p.APIKey != "" || p.APIKeyStored
 		p.APIKey, p.APIKeyStored = "", false
-		return true
+		// Old login profiles inferred OAuth from the token alone. Preserve
+		// that requirement so loopback doesn't become anonymous on logout.
+		if removedLogin && p.AuthMethod == "" && !changed && p.BaseURL != "" {
+			qg, _ := providercatalog.Get(providercatalog.QGID)
+			if p.CatalogID == "" || (p.CatalogID == qg.ID && !SameBaseURL(p.BaseURL, qg.DefaultBaseURL)) {
+				p.AuthMethod = AuthMethodOAuth
+				return true
+			}
+		}
+		return changed
 	})
 }
 
@@ -165,6 +176,9 @@ func (profile ProviderProfile) MissingCredentialEnv() (string, bool) {
 	if profile.HasConfiguredCredential() {
 		return "", false
 	}
+	if profile.UsesOAuth() {
+		return "", true
+	}
 	if catalogID := strings.TrimSpace(profile.CatalogID); catalogID != "" {
 		descriptor, err := providercatalog.Require(catalogID)
 		if err != nil {
@@ -206,6 +220,15 @@ func (profile ProviderProfile) normalizedProviderKind() ProviderKind {
 }
 
 func (profile ProviderProfile) OAuthLoginCandidates() []string {
+	switch profile.authMethod() {
+	case AuthMethodOAuth:
+		if name := strings.TrimSpace(profile.Name); name != "" {
+			return []string{name}
+		}
+		return nil
+	case AuthMethodAPIKey:
+		return nil
+	}
 	if profile.HasConfiguredCredential() {
 		return nil
 	}

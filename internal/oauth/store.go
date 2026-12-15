@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -50,7 +51,7 @@ func FirstStored(store *Store, candidates []string) (Token, string, bool) {
 	}
 	for _, name := range candidates {
 		key := ProviderKey(name)
-		if token, ok, err := store.Load(key); err == nil && ok {
+		if token, ok, err := store.Load(key); err == nil && ok && !IsDeprecatedToken(token.Binding) {
 			return token, key, true
 		}
 	}
@@ -252,6 +253,44 @@ func (s *Store) Load(key string) (Token, bool, error) {
 	return token, ok, nil
 }
 
+func (s *Store) lockRefresh(ctx context.Context) (func(), error) {
+	path := s.blob.refreshLockPath()
+	if path == "" {
+		return func() {}, nil
+	}
+	return acquireFileLockWithin(ctx, path, refreshLockTimeout)
+}
+
+func (s *Store) swap(key string, expected Token, next Token) (Token, error) {
+	if err := ValidateKey(key); err != nil {
+		return Token{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var result Token
+	err := s.blob.withLock(func() error {
+		state, err := s.readState()
+		if err != nil {
+			return err
+		}
+		stored, ok := state.Tokens[key]
+		if !ok {
+			return fmt.Errorf("%w for %q", ErrNoToken, key)
+		}
+		if !sameGrant(stored, expected) {
+			result = stored
+			return nil
+		}
+		state.Tokens[key] = next
+		if err := s.writeState(state); err != nil {
+			return err
+		}
+		result = next
+		return nil
+	})
+	return result, err
+}
+
 func (s *Store) Delete(key string) (bool, error) {
 	if err := ValidateKey(key); err != nil {
 		return false, err
@@ -300,6 +339,9 @@ func (s *Store) Status(prefix string) ([]Status, error) {
 	out := make([]Status, 0, len(keys))
 	for _, k := range keys {
 		token := state.Tokens[k]
+		if strings.HasPrefix(k, KeyPrefixProvider) && IsDeprecatedToken(token.Binding) {
+			continue
+		}
 		out = append(out, Status{
 			Key:             k,
 			HasToken:        strings.TrimSpace(token.AccessToken) != "",
@@ -370,6 +412,7 @@ type blobStore interface {
 	write(data []byte) error
 	reset() error
 	withLock(fn func() error) error
+	refreshLockPath() string
 	location() string
 }
 
@@ -438,6 +481,8 @@ func (b fileBlob) withLock(fn func() error) error {
 	defer unlock()
 	return fn()
 }
+
+func (b fileBlob) refreshLockPath() string { return b.path + ".refresh.lockfile" }
 
 func (b fileBlob) location() string { return b.path }
 
@@ -725,6 +770,13 @@ func (b keyringBlob) withLock(fn func() error) error {
 	return fn()
 }
 
+func (b keyringBlob) refreshLockPath() string {
+	if b.lockPath == "" {
+		return ""
+	}
+	return strings.TrimSuffix(b.lockPath, ".lockfile") + ".refresh.lockfile"
+}
+
 func (b keyringBlob) location() string { return "keyring:" + b.service + "/" + b.account }
 
 func decodeKeyringBlob(encoded string) ([]byte, error) {
@@ -811,13 +863,4 @@ func FormatStatuses(statuses []Status) string {
 		}
 	}
 	return b.String()
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }

@@ -280,9 +280,13 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 	}
 	for _, provider := range src.Providers {
 		provider.APIKeyStored = false
-		candidate := providerMergeCandidate(*dst, provider)
+		provider.AuthMethod = ""
+		candidate, existing, found := providerMergeCandidate(*dst, provider)
 		if err := validateProjectProviderMerge(provider, candidate); err != nil {
 			return err
+		}
+		if found && changesProviderIdentity(existing, candidate) && hasInheritedProviderCredentialMaterial(provider, candidate) {
+			return providerError(candidate, "project provider %s cannot change the catalog or provider kind of a credentialed provider", candidate.Name)
 		}
 		mergeProvider(dst, provider)
 		if strings.TrimSpace(provider.BaseURL) != "" {
@@ -352,14 +356,26 @@ func mergeProvider(cfg *FileConfig, provider ProviderProfile) {
 	cfg.Providers = append(cfg.Providers, provider)
 }
 
-func providerMergeCandidate(cfg FileConfig, provider ProviderProfile) ProviderProfile {
+func providerMergeCandidate(cfg FileConfig, provider ProviderProfile) (ProviderProfile, ProviderProfile, bool) {
 	provider.Name = providerMergeName(cfg, provider)
 	for _, existing := range cfg.Providers {
 		if existing.Name == provider.Name {
-			return mergeProfile(existing, provider)
+			return mergeProfile(existing, provider), existing, true
 		}
 	}
-	return provider
+	return provider, ProviderProfile{}, false
+}
+
+func changesProviderIdentity(existing ProviderProfile, candidate ProviderProfile) bool {
+	return catalogIdentity(existing.CatalogID) != catalogIdentity(candidate.CatalogID) ||
+		effectiveProviderKind(existing) != effectiveProviderKind(candidate)
+}
+
+func catalogIdentity(catalogID string) string {
+	if descriptor, ok := providercatalog.Get(catalogID); ok {
+		return descriptor.ID
+	}
+	return providercatalog.NormalizeID(catalogID)
 }
 
 func providerMergeName(cfg FileConfig, provider ProviderProfile) string {
@@ -406,7 +422,7 @@ func projectEndpointNeedsCredentialGuard(profile ProviderProfile) bool {
 
 func projectAPIKeyEnvAllowed(profile ProviderProfile, envName string) bool {
 	descriptor, ok := catalogDescriptorForProfile(profile)
-	if !ok {
+	if !ok || profile.UsesOAuth() {
 		return false
 	}
 	baseURL := strings.TrimSpace(profile.BaseURL)
@@ -421,7 +437,13 @@ func projectAPIKeyEnvAllowed(profile ProviderProfile, envName string) bool {
 
 func projectBaseURLAllowed(profile ProviderProfile) bool {
 	descriptor, ok := catalogDescriptorForProfile(profile)
-	return ok && SameBaseURL(profile.BaseURL, descriptor.DefaultBaseURL)
+	if !ok {
+		return false
+	}
+	if profile.UsesOAuth() && descriptor.OAuth != nil {
+		return SameBaseURL(profile.BaseURL, descriptor.OAuth.BaseURL)
+	}
+	return SameBaseURL(profile.BaseURL, descriptor.DefaultBaseURL)
 }
 
 var ambientProviderAPIKeyEnvVars = []string{
@@ -481,10 +503,7 @@ func hasInheritedProviderCredentialMaterial(project ProviderProfile, candidate P
 	if project.CustomHeaders == nil && hasCustomHeaderMaterial(candidate.CustomHeaders) {
 		return true
 	}
-	if candidate.APIKeyStored {
-		return true
-	}
-	return false
+	return candidate.APIKeyStored || candidate.UsesOAuth()
 }
 
 func hasCustomHeaderMaterial(headers map[string]string) bool {
@@ -504,9 +523,16 @@ func effectiveProviderKind(profile ProviderProfile) ProviderKind {
 		return ProviderKind(provider)
 	}
 	if descriptor, ok := catalogDescriptorForProfile(profile); ok {
-		return providerKindForCatalogTransport(descriptor.Transport)
+		return catalogProviderKind(profile, descriptor)
 	}
 	return ""
+}
+
+func catalogProviderKind(profile ProviderProfile, descriptor providercatalog.Descriptor) ProviderKind {
+	if profile.UsesOAuth() && descriptor.OAuth != nil {
+		return ProviderKindForTransport(descriptor.OAuth.Transport)
+	}
+	return ProviderKindForTransport(descriptor.Transport)
 }
 
 func catalogDescriptorForProfile(profile ProviderProfile) (providercatalog.Descriptor, bool) {
@@ -576,6 +602,9 @@ func mergeProfile(base ProviderProfile, next ProviderProfile) ProviderProfile {
 	}
 	if next.ParseThinkTags != nil {
 		base.ParseThinkTags = next.ParseThinkTags
+	}
+	if next.AuthMethod != "" {
+		base.AuthMethod = next.AuthMethod
 	}
 	return base
 }
@@ -663,13 +692,17 @@ func applyProviderEnv(cfg *FileConfig, providerKind ProviderKind, env envProfile
 	if providerKind == ProviderKindAnthropic && baseURL != "" && !isOfficialAnthropicBaseURL(baseURL) {
 		profile.ProviderKind = ProviderKindAnthropicCompat
 	}
-	if baseURL == "" {
-		for _, existing := range cfg.Providers {
-			if strings.TrimSpace(existing.Name) == profile.Name {
-				profile.ProviderKind = ""
-				break
-			}
+	for _, existing := range cfg.Providers {
+		if strings.TrimSpace(existing.Name) != profile.Name {
+			continue
 		}
+		if existing.UsesOAuth() {
+			return
+		}
+		if baseURL == "" {
+			profile.ProviderKind = ""
+		}
+		break
 	}
 	mergeProvider(cfg, profile)
 }
@@ -1005,9 +1038,15 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 	profile.AuthScheme = strings.TrimSpace(profile.AuthScheme)
 	profile.AuthHeaderValue = strings.TrimSpace(profile.AuthHeaderValue)
 	profile.Model = strings.TrimSpace(profile.Model)
+	profile.AuthMethod = profile.authMethod()
 
 	if profile.Name == "" {
 		profile.Name = string(ProviderKindOpenAI)
+	}
+	switch profile.AuthMethod {
+	case "", AuthMethodAPIKey, AuthMethodOAuth:
+	default:
+		return ProviderProfile{}, providerError(profile, "provider %s has unknown authMethod %q (want %q or %q)", profile.Name, profile.AuthMethod, AuthMethodAPIKey, AuthMethodOAuth)
 	}
 	if profile.CatalogID != "" {
 		descriptor, err := providercatalog.Require(profile.CatalogID)
@@ -1016,6 +1055,13 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		}
 		if !providercatalog.RuntimeSupported(descriptor) {
 			return ProviderProfile{}, providerError(profile, "provider %q uses transport %q: %s", descriptor.ID, descriptor.Transport, providercatalog.RuntimeUnsupportedReason(descriptor))
+		}
+		genericLogin := descriptor.ID == providercatalog.QGID && explicitBaseURL && !SameBaseURL(profile.BaseURL, descriptor.DefaultBaseURL)
+		if profile.AuthMethod == AuthMethodOAuth && descriptor.OAuth == nil && !genericLogin {
+			return ProviderProfile{}, providerError(profile, "provider %q does not support account login (authMethod %q)", descriptor.ID, AuthMethodOAuth)
+		}
+		if profile.AuthMethod == AuthMethodAPIKey && !descriptor.APIKey {
+			return ProviderProfile{}, providerError(profile, "provider %q does not accept an API key (authMethod %q)", descriptor.ID, AuthMethodAPIKey)
 		}
 		applyCatalogDescriptor(&profile, descriptor, explicitBaseURL)
 	}
@@ -1030,7 +1076,7 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		hasEnvironmentProviderCredential(profile, env) {
 		return ProviderProfile{}, providerError(profile, "project provider %s cannot receive environment credentials for a custom provider endpoint", profile.Name)
 	}
-	if strings.TrimSpace(profile.APIKey) == "" {
+	if strings.TrimSpace(profile.APIKey) == "" && !profile.UsesOAuth() {
 		profile.APIKey = profile.EnvAPIKey(func(key string) string { return envstr.Value(env, key) })
 	}
 
@@ -1092,7 +1138,16 @@ func applyCatalogDescriptor(profile *ProviderProfile, descriptor providercatalog
 		profile.CatalogID = descriptor.ID
 	}
 	if profile.ProviderKind == "" && strings.TrimSpace(profile.Provider) == "" {
-		profile.ProviderKind = providerKindForCatalogTransport(descriptor.Transport)
+		profile.ProviderKind = catalogProviderKind(*profile, descriptor)
+	}
+	if profile.UsesOAuth() && descriptor.OAuth != nil {
+		if profile.BaseURL == "" {
+			profile.BaseURL = descriptor.OAuth.BaseURL
+		}
+		if profile.Model == "" {
+			profile.Model = descriptor.OAuth.DefaultModel
+		}
+		return
 	}
 	if profile.BaseURL == "" {
 		profile.BaseURL = descriptor.DefaultBaseURL
@@ -1163,12 +1218,16 @@ func isOfficialGoogleBaseURL(baseURL string) bool {
 	return strings.EqualFold(parsed.Host, official.Host)
 }
 
-func providerKindForCatalogTransport(transport providercatalog.Transport) ProviderKind {
+func ProviderKindForTransport(transport providercatalog.Transport) ProviderKind {
 	switch transport {
 	case providercatalog.TransportOpenAI:
 		return ProviderKindOpenAI
 	case providercatalog.TransportOpenAICompatible:
 		return ProviderKindOpenAICompatible
+	case providercatalog.TransportAnthropic:
+		return ProviderKindAnthropic
+	case providercatalog.TransportGoogle:
+		return ProviderKindGoogle
 	default:
 		return ProviderKind(strings.ToLower(string(transport)))
 	}
