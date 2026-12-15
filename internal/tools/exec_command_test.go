@@ -15,6 +15,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/testutil"
 )
 
 func TestIndependentExecCommandConstructorsShareDefaultManager(t *testing.T) {
@@ -424,16 +425,10 @@ func TestExecCommandReapsFinishedUnpolledSession(t *testing.T) {
 		t.Fatalf("session_id is not numeric: %v", err)
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, ok := manager.Snapshot(sessionID); !ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session %d was not reaped; manager has %d sessions", sessionID, manager.Len())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.WaitFor(t, "session reaped", func() bool {
+		_, ok := manager.Snapshot(sessionID)
+		return !ok
+	})
 }
 
 func TestExecToolResultSurfacesBufferTruncationOutsideByteBudget(t *testing.T) {
