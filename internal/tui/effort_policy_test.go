@@ -246,6 +246,15 @@ func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
 			m, _, _, _ = m.handleModelCommandScope("deepseek-v4-pro", false)
 			h.turn(m, "max")
 		}},
+		{"reselecting the same model keeps the preference", func(h *effortHarness) {
+			m, _ := h.boot(kimi, "").handleEffortCommand("max")
+			m = h.turn(discoverEfforts(m, reduced), "low")
+			m, text, ok, err := m.handleModelCommandScope("kimi-k3", false)
+			if !ok || err != nil || strings.Contains(text, "redefinido") {
+				h.t.Fatalf("reselect: ok=%v err=%v text %q; want the preference kept", ok, err, text)
+			}
+			h.turn(discoverEfforts(m, liveEffortModel("kimi-k3", "low", "high", "max")), "max")
+		}},
 		{"model switch to an api-only model without reasoning", func(h *effortHarness) {
 			m := discoverEfforts(h.boot(kimi, ""), reduced, liveEffortModel("plain-api-model"))
 			m, _ = m.handleEffortCommand("low")

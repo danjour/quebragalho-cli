@@ -475,9 +475,11 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	} else {
 		m = m.recordRecentModels(recent...)
 	}
-	m.requestedEffort = ""
 	var resetEffort bool
-	m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
+	if !m.isSameModel(previousProviderName, previousModel) {
+		m.requestedEffort = ""
+		m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
+	}
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
@@ -503,6 +505,10 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		lines = append(lines, warn)
 	}
 	return m, strings.Join(lines, "\n"), true, persistErr
+}
+
+func (m model) isSameModel(providerName string, modelID string) bool {
+	return providerName == m.providerName && strings.EqualFold(strings.TrimSpace(modelID), strings.TrimSpace(m.modelName))
 }
 
 func (m model) switchableActiveProfile() config.ProviderProfile {
@@ -574,9 +580,11 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		m = m.recordRecentModels(recent...)
 	}
 	_, entryKnown := m.modelCatalog.Resolve(modelID)
-	m.requestedEffort = ""
 	var resetEffort bool
-	m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
+	if !m.isSameModel(previousProviderName, previousModel) {
+		m.requestedEffort = ""
+		m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
+	}
 	summary := modelID + " · " + m.providerName
 	if resetEffort {
 		summary += " · nível automático (redefinido)"
