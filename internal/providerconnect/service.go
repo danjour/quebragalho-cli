@@ -370,7 +370,7 @@ func (s *Service) Profiles() ([]config.ProviderProfile, error) {
 	statuses := s.statuses(filepath.Dir(configPath), saved, activeProfileName(cfg))
 	usable := make([]config.ProviderProfile, 0, len(saved))
 	for index, profile := range saved {
-		if statuses[index].State == StateConnected {
+		if statuses[index].State.Usable() {
 			usable = append(usable, WithCatalogDefaults(profile))
 		}
 	}

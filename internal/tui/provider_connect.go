@@ -98,7 +98,7 @@ func mergeSavedProviders(previous []config.ProviderProfile, snapshot providerSna
 	order := []string{}
 	for _, profile := range snapshot.profiles {
 		key := providerKey(profile.Name)
-		if state, ok := states[key]; key == "" || (ok && state != providerconnect.StateConnected) {
+		if state, ok := states[key]; key == "" || (ok && !state.Usable()) {
 			continue
 		}
 		if _, seen := connected[key]; !seen {
@@ -246,6 +246,8 @@ func providerStateLabel(state providerconnect.State) string {
 	switch state {
 	case providerconnect.StateConnected:
 		return "conectado"
+	case providerconnect.StateInstalled:
+		return "instalado (sessão não verificada)"
 	case providerconnect.StateExpired:
 		return "expirado"
 	case providerconnect.StateMissing:
@@ -544,7 +546,7 @@ func (m model) useProviderRow() (model, tea.Cmd) {
 		return m, nil
 	}
 	label := providerStatusLabel(row)
-	if row.State != providerconnect.StateConnected {
+	if !row.State.Usable() {
 		state.status = label + " está " + providerStateLabel(row.State) + ". Pressione c para conectar de novo."
 		return m, nil
 	}

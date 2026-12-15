@@ -70,7 +70,7 @@ func TestProvidersConnectAnOfficialClientNeedsNoKeyAndStoresNone(t *testing.T) {
 	if code := runWithDeps([]string{"providers", "list"}, &stdout, &stderr, deps); code != exitSuccess {
 		t.Fatalf("list exit = %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "conta (cliente oficial)") || !strings.Contains(stdout.String(), "conectado") || !strings.Contains(stdout.String(), "not used (official client)") {
+	if !strings.Contains(stdout.String(), "conta (cliente oficial)") || !strings.Contains(stdout.String(), "instalado (sessão não verificada)") || !strings.Contains(stdout.String(), "not used (official client)") {
 		t.Fatalf("list = %s", stdout.String())
 	}
 

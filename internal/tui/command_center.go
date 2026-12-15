@@ -606,6 +606,9 @@ func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadat
 	if nextProvider == nil {
 		return m, errors.New("provedor não pode ser reconstruído nesta sessão")
 	}
+	// The replaced provider may own an agent process; end it instead of
+	// leaking one official client per switch.
+	closeModelProvider(m.provider)
 	m.activeProviderDisconnected = false
 	m.providerProfile = nextProfile
 	m.provider = nextProvider

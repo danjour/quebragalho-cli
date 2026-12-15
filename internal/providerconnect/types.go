@@ -31,7 +31,15 @@ const (
 	StateExpired      State = "expired"
 	StateMissing      State = "missing"
 	StateBindingError State = "binding-error"
+	// StateInstalled means an official client binary was found on PATH. The
+	// login lives inside that client and is only known by starting it, so
+	// this is explicitly not "connected": the session was never verified.
+	StateInstalled State = "installed"
 )
+
+// Usable reports whether a profile with this state may be offered for use.
+// An installed official client counts: signs-in is verified by using it.
+func (s State) Usable() bool { return s == StateConnected || s == StateInstalled }
 
 type Option struct {
 	CatalogID      string

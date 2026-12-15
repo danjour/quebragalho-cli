@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Env selects the behavior when a test binary re-executes itself as the agent.
@@ -35,6 +38,21 @@ const (
 	Crash = "crash"
 	// OldProtocol answers initialize with an unsupported protocol version.
 	OldProtocol = "old-protocol"
+	// LeavesChild spawns a long-lived descendant that inherits stdout, then
+	// exits when the first prompt arrives.
+	LeavesChild = "leaves-child"
+	// NoReadAfterPrompt stops reading stdin after the prompt and floods
+	// permission requests the client must answer without blocking its reader.
+	NoReadAfterPrompt = "no-read-after-prompt"
+	// GiantLine writes one line far over any sane bound, then answers the turn.
+	GiantLine = "giant-line"
+	// DirtyProtocol sends invalid JSON and an unknown-id response before the
+	// prompt answer, which the client must record in Diagnostics.
+	DirtyProtocol = "dirty-protocol"
+	// Flood sends a huge number of tiny text chunks in one turn.
+	Flood = "flood"
+	// IgnoresEOF stays alive even after the client closes stdin.
+	IgnoresEOF = "ignores-eof"
 )
 
 type message struct {
@@ -45,7 +63,13 @@ type message struct {
 }
 
 // ServeFromEnv runs the agent with the behavior named by Env.
-func ServeFromEnv() { Serve(os.Stdin, os.Stdout, os.Getenv(Env)) }
+func ServeFromEnv() {
+	behavior := os.Getenv(Env)
+	Serve(os.Stdin, os.Stdout, behavior)
+	if behavior == IgnoresEOF {
+		time.Sleep(5 * time.Minute)
+	}
+}
 
 // Serve runs the agent until in reaches EOF.
 func Serve(in io.Reader, out io.Writer, behavior string) {
@@ -103,6 +127,19 @@ func textChunk(kind, text string) map[string]any {
 	return map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": text}}
 }
 
+func spawnChild() {
+	child := exec.Command(os.Args[0], "-test.run=^TestFakeAgentProcess$")
+	child.Env = append(os.Environ(), Env+"="+IgnoresEOF)
+	child.Stdout = os.Stdout
+	child.Stderr = os.Stderr
+	if err := child.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "child-pid=%d\n", child.Process.Pid)
+	_ = child.Process.Release()
+}
+
 func (a *agent) handle(msg message) {
 	switch {
 	case msg.Method == "initialize":
@@ -143,8 +180,16 @@ func (a *agent) handle(msg message) {
 		a.sessions++
 		a.reply(msg.ID, map[string]any{"sessionId": fmt.Sprintf("sess-%d", a.sessions)})
 	case msg.Method == "session/prompt":
+		if a.behavior == NoReadAfterPrompt {
+			a.prompt(msg)
+			time.Sleep(5 * time.Minute)
+			return
+		}
 		go a.prompt(msg)
 	case msg.Method == "session/cancel":
+		if a.behavior == IgnoresEOF {
+			return
+		}
 		a.cancelOnce.Do(func() { close(a.cancelled) })
 	case msg.Method == "session/close":
 		a.closedSessions++
@@ -181,6 +226,49 @@ func (a *agent) prompt(msg message) {
 	case Hang:
 		<-a.cancelled
 		a.reply(msg.ID, map[string]any{"stopReason": "cancelled"})
+		return
+	case LeavesChild:
+		spawnChild()
+		os.Exit(0)
+	case NoReadAfterPrompt:
+		// This prompt runs on the input loop, so no replies are consumed.
+		for i := range 3000 {
+			a.send(map[string]any{
+				"id": "perm-" + strconv.Itoa(i), "method": "session/request_permission",
+				"params": map[string]any{
+					"sessionId": params.SessionID,
+					"toolCall":  map[string]any{"toolCallId": "call-1"},
+					"options":   []map[string]any{{"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}},
+				},
+			})
+		}
+		a.update(params.SessionID, textChunk("agent_message_chunk", "flooded\n"))
+		a.reply(msg.ID, map[string]any{"stopReason": "end_turn"})
+		return
+	case GiantLine:
+		big := strings.Repeat("x", 8<<20)
+		_, _ = io.WriteString(a.out, big+"\n")
+		a.update(params.SessionID, textChunk("agent_message_chunk", "after-giant\n"))
+		a.reply(msg.ID, map[string]any{"stopReason": "end_turn"})
+		return
+	case DirtyProtocol:
+		_, _ = a.out.Write([]byte("this is not json\n"))
+		a.send(map[string]any{"id": 999999, "result": map[string]any{}})
+		a.update(params.SessionID, textChunk("agent_message_chunk", "dirty-ok\n"))
+		a.reply(msg.ID, map[string]any{"stopReason": "end_turn"})
+		return
+	case Flood:
+		// Exercise the byte bound independently of consumer scheduling.
+		a.update(params.SessionID, textChunk("agent_message_chunk", strings.Repeat("x", (1<<20)+1)))
+		chunk := strings.Repeat("0123", 50)
+		for range 6000 {
+			a.update(params.SessionID, textChunk("agent_message_chunk", chunk))
+		}
+		a.reply(msg.ID, map[string]any{"stopReason": "end_turn"})
+		return
+	case IgnoresEOF:
+		a.update(params.SessionID, textChunk("agent_message_chunk", "alive\n"))
+		a.reply(msg.ID, map[string]any{"stopReason": "end_turn"})
 		return
 	}
 

@@ -787,6 +787,21 @@ func closeMCPRuntime(stderr io.Writer, runtime mcpToolRuntime) {
 	}
 }
 
+// closeProvider ends a provider that owns a process (an ACP official client).
+// Providers without a Close are left alone; errors are reported, never fatal.
+func closeProvider(stderr io.Writer, provider qgruntime.Provider) {
+	if provider == nil {
+		return
+	}
+	closer, ok := provider.(interface{ Close() error })
+	if !ok {
+		return
+	}
+	if err := closer.Close(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "[qg] provider_close_error: %s\n", err)
+	}
+}
+
 func closeSpecialistRuntime(stderr io.Writer, runtime *agentToolRuntime) {
 	if runtime == nil {
 		return

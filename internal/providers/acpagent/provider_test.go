@@ -185,6 +185,15 @@ func TestOneAgentProcessServesSeveralRequestsUntilItIdles(t *testing.T) {
 	}
 }
 
+func TestClientRejectsRelativeExecutable(t *testing.T) {
+	opts := options(acptest.Echo)
+	opts.LookPath = func(string) (string, error) { return "./fake-agent", nil }
+	_, err := acpagent.Probe(context.Background(), opts, "")
+	if err == nil || !strings.Contains(err.Error(), "absolute path") {
+		t.Fatalf("relative agent path: %v", err)
+	}
+}
+
 func TestAMissingClientSaysHowToInstallIt(t *testing.T) {
 	opts := options(acptest.Echo)
 	opts.LookPath = func(string) (string, error) { return "", errors.New("not found") }
@@ -276,6 +285,61 @@ func TestProbeReportsTheClientAndTheMethodItHadToUse(t *testing.T) {
 func newProbeOptions(opts acpagent.Options) acpagent.Options {
 	opts.Args = []string{"-test.run=^TestFakeAgentProcess$"}
 	return opts
+}
+
+func TestAFloodedTurnIsBoundedAndReportsTheDrop(t *testing.T) {
+	provider := newProvider(t, options(acptest.Flood))
+	events, err := provider.StreamCompletion(context.Background(), conversation())
+	if err != nil {
+		t.Fatalf("StreamCompletion: %v", err)
+	}
+	var reported, done bool
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case <-timeout:
+			t.Fatal("flood stalled the turn")
+		case event, ok := <-events:
+			if !ok {
+				if !reported || !done {
+					t.Fatalf("flood loss reported=%v, done=%v", reported, done)
+				}
+				return
+			}
+			switch event.Type {
+			case qgruntime.StreamEventText:
+				if len(event.Content) > 1<<20 {
+					t.Fatal("oversized update reached the consumer")
+				}
+			case qgruntime.StreamEventError:
+				reported = reported || strings.Contains(event.Error, "dropped")
+			case qgruntime.StreamEventDone:
+				done = true
+			}
+		}
+	}
+}
+
+func TestCloseEndsAnAgentThatIgnoresEOF(t *testing.T) {
+	provider := newProvider(t, options(acptest.IgnoresEOF))
+	events, err := provider.StreamCompletion(context.Background(), conversation())
+	if err != nil {
+		t.Fatalf("StreamCompletion: %v", err)
+	}
+	got := collect(t, events)
+	if !strings.Contains(got.text, "alive") {
+		t.Fatalf("text = %q, want the agent's answer", got.text)
+	}
+	done := make(chan error, 1)
+	go func() { done <- provider.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Provider.Close hung on an agent ignoring stdin EOF")
+	}
 }
 
 func TestScrubEnvRemovesOnlyQGVariables(t *testing.T) {

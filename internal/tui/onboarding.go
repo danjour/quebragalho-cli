@@ -364,6 +364,7 @@ func (m model) completeSetup() (tea.Model, tea.Cmd) {
 		m.modelName = result.Provider.Model
 		if m.newProvider != nil {
 			if provider, providerErr := m.newProvider(result.Provider); providerErr == nil {
+				closeModelProvider(m.provider)
 				m.provider = provider
 			}
 		}

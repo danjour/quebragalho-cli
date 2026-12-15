@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -38,6 +39,16 @@ const (
 	cancelGrace = 5 * time.Second
 	closeGrace  = 2 * time.Second
 	stderrTail  = 4 << 10
+
+	// maxLineBytes bounds one JSON-RPC line from the agent. A line past it is
+	// discarded up to its newline and recorded, never buffered whole: a
+	// misbehaving agent must not be able to grow this process without limit.
+	maxLineBytes     = 4 << 20
+	maxProtocolNotes = 32
+	// writeQueueSize bounds outbound messages waiting for the agent to read
+	// its stdin. Responses to the agent's requests are produced on the read
+	// loop, so they must never block it.
+	writeQueueSize = 64
 )
 
 // Launch describes how to start the agent. Command is resolved without a shell
@@ -142,19 +153,21 @@ type message struct {
 
 // Client is a live connection to one agent process.
 type Client struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stderr *tailBuffer
-
-	writeMu sync.Mutex
+	stdin    io.WriteCloser
+	stderr   *tailBuffer
+	outbound chan []byte
+	killTree func()
 
 	mu       sync.Mutex
 	nextID   int64
 	pending  map[int64]chan message
 	handlers map[string]func(Update)
 
-	done    chan struct{}
-	readErr error
+	notesMu sync.Mutex
+	notes   []string
+
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // Start launches the agent. The process lives until Close or until it exits.
@@ -165,84 +178,148 @@ func Start(launch Launch) (*Client, error) {
 	cmd := exec.Command(launch.Command, launch.Args...)
 	cmd.Dir = launch.Dir
 	cmd.Env = launch.Env
-	stdin, err := cmd.StdinPipe()
+	// Own both pipes: Cmd.Wait must not close stdout while a final reply is
+	// being read, or wait on a writer stalled in an inherited stdin.
+	input, stdin, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	defer input.Close()
+	stdout, output, err := os.Pipe()
 	if err != nil {
+		stdin.Close()
 		return nil, err
 	}
+	defer output.Close()
 	stderr := &tailBuffer{limit: stderrTail}
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, output, stderr
+	cmd.WaitDelay = 250 * time.Millisecond // descendants can inherit stderr too
+	terminate, err := startAgentProcess(cmd)
+	if err != nil {
+		stdin.Close()
+		stdout.Close()
 		return nil, fmt.Errorf("start %s: %w", launch.Command, err)
 	}
 	client := &Client{
-		cmd:      cmd,
 		stdin:    stdin,
 		stderr:   stderr,
+		killTree: sync.OnceFunc(terminate),
+		outbound: make(chan []byte, writeQueueSize),
 		pending:  make(map[int64]chan message),
 		handlers: make(map[string]func(Update)),
 		done:     make(chan struct{}),
 	}
-	go client.readLoop(stdout)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		client.readLoop(stdout)
+	}()
+	go client.writeLoop()
+	go func() {
+		_ = cmd.Wait()
+		client.killTree()
+		select {
+		case <-readDone:
+		case <-time.After(250 * time.Millisecond):
+		}
+		close(client.done)
+		_ = stdout.Close()
+		_ = stdin.Close()
+	}()
 	return client, nil
 }
 
 // Done is closed when the agent process has gone away.
 func (c *Client) Done() <-chan struct{} { return c.done }
 
-// Diagnostics returns the tail of the agent's stderr, for error messages.
-func (c *Client) Diagnostics() string { return strings.TrimSpace(c.stderr.String()) }
+// Diagnostics returns the tail of the agent's stderr and the protocol
+// problems recorded while reading, for error messages.
+func (c *Client) Diagnostics() string {
+	parts := []string{strings.TrimSpace(c.stderr.String())}
+	c.notesMu.Lock()
+	parts = append(parts, c.notes...)
+	c.notesMu.Unlock()
+	return strings.Join(nonEmpty(parts), "; ")
+}
 
-func (c *Client) readLoop(stdout io.Reader) {
-	reader := bufio.NewReader(stdout)
-	var loopErr error
-	for {
-		line, err := reader.ReadBytes('\n')
-		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
-			c.handleLine(trimmed)
-		}
-		if err != nil {
-			loopErr = err
-			break
+func nonEmpty(values []string) []string {
+	out := values[:0]
+	for _, value := range values {
+		if value != "" {
+			out = append(out, value)
 		}
 	}
-	_ = c.cmd.Wait()
-	c.mu.Lock()
-	c.readErr = loopErr
-	pending := c.pending
-	c.pending = make(map[int64]chan message)
-	c.mu.Unlock()
-	close(c.done)
-	for _, ch := range pending {
-		close(ch)
+	return out
+}
+
+func (c *Client) noteProtocol(format string, args ...any) {
+	c.notesMu.Lock()
+	defer c.notesMu.Unlock()
+	if len(c.notes) >= maxProtocolNotes {
+		return
+	}
+	c.notes = append(c.notes, fmt.Sprintf(format, args...))
+}
+
+func (c *Client) readLoop(stdout io.Reader) {
+	reader := bufio.NewReaderSize(stdout, 32<<10)
+	var line []byte
+	oversized := false
+	for {
+		chunk, err := reader.ReadSlice('\n')
+		if !oversized && len(line)+len(chunk) <= maxLineBytes {
+			line = append(line, chunk...)
+		} else if !oversized {
+			oversized = true
+			line = nil
+			c.noteProtocol("agent sent a line over %d bytes; discarded", maxLineBytes)
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if !oversized {
+			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+				c.handleLine(trimmed)
+			}
+		}
+		line = line[:0]
+		oversized = false
+		if err != nil {
+			return
+		}
 	}
 }
 
 func (c *Client) handleLine(line []byte) {
 	var msg message
 	if err := json.Unmarshal(line, &msg); err != nil {
+		c.noteProtocol("invalid JSON from agent: %v", err)
 		return
 	}
 	switch {
 	case msg.Method == "" && len(msg.ID) > 0:
 		var id int64
 		if err := json.Unmarshal(msg.ID, &id); err != nil {
+			c.noteProtocol("agent response with invalid id")
 			return
 		}
 		c.mu.Lock()
 		ch := c.pending[id]
 		delete(c.pending, id)
 		c.mu.Unlock()
-		if ch != nil {
-			ch <- msg
+		if ch == nil {
+			c.noteProtocol("agent response with unknown id %d", id)
+			return
 		}
+		ch <- msg
 	case msg.Method != "" && len(msg.ID) > 0:
 		c.handleRequest(msg)
 	case msg.Method == "session/update":
 		c.handleUpdate(msg.Params)
+	case msg.Method != "":
+		c.noteProtocol("agent notification with unsupported method")
+	default:
+		c.noteProtocol("agent sent a message with neither method nor id")
 	}
 }
 
@@ -261,6 +338,7 @@ type updateParams struct {
 func (c *Client) handleUpdate(params json.RawMessage) {
 	var parsed updateParams
 	if err := json.Unmarshal(params, &parsed); err != nil {
+		c.noteProtocol("invalid session/update from agent: %v", err)
 		return
 	}
 	c.mu.Lock()
@@ -285,7 +363,8 @@ type permissionParams struct {
 
 func (c *Client) handleRequest(msg message) {
 	if msg.Method != "session/request_permission" {
-		c.write(message{JSONRPC: "2.0", ID: msg.ID, Error: &Error{Code: codeMethodNotFound, Message: "method not supported: " + msg.Method}})
+		c.noteProtocol("unsupported agent request")
+		c.enqueue(message{JSONRPC: "2.0", ID: msg.ID, Error: &Error{Code: codeMethodNotFound, Message: "method not supported"}})
 		return
 	}
 	// The client has no way to show the operation to the user, so nothing the
@@ -306,18 +385,39 @@ func (c *Client) handleRequest(msg message) {
 		}
 	}
 	result, _ := json.Marshal(map[string]any{"outcome": outcome})
-	c.write(message{JSONRPC: "2.0", ID: msg.ID, Result: result})
+	c.enqueue(message{JSONRPC: "2.0", ID: msg.ID, Result: result})
 }
 
-func (c *Client) write(msg message) error {
+// enqueue queues a message for writeLoop without ever blocking the caller.
+// It runs on the read loop (responses to agent requests), so a full queue —
+// the agent stopped reading its stdin — drops the message and records it
+// instead of freezing every later read.
+func (c *Client) enqueue(msg message) {
 	data, err := json.Marshal(msg)
 	if err != nil {
-		return err
+		return
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.stdin.Write(append(data, '\n'))
-	return err
+	select {
+	case c.outbound <- append(data, '\n'):
+	default:
+		c.noteProtocol("outbound queue full; dropped a message to the agent")
+	}
+}
+
+// writeLoop is the only writer to the agent's stdin. A blocked write parks
+// here alone; reads, calls and Close keep making progress around it.
+func (c *Client) writeLoop() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case data := <-c.outbound:
+			if _, err := c.stdin.Write(data); err != nil {
+				c.killTree()
+				return
+			}
+		}
+	}
 }
 
 // call sends a request and waits for its response, the agent exiting or ctx.
@@ -345,24 +445,39 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	}()
 
 	idRaw, _ := json.Marshal(id)
-	if err := c.write(message{JSONRPC: "2.0", ID: idRaw, Method: method, Params: raw}); err != nil {
-		return c.exitErrorOr(err)
+	data, err := json.Marshal(message{JSONRPC: "2.0", ID: idRaw, Method: method, Params: raw})
+	if err != nil {
+		return err
 	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case resp, ok := <-ch:
-		if !ok {
+	case <-c.done:
+		return c.exitError()
+	case c.outbound <- append(data, '\n'):
+	default:
+		return errors.New("agent input queue full")
+	}
+	var resp message
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		// The final response may have arrived immediately before process exit.
+		select {
+		case resp = <-ch:
+		default:
 			return c.exitError()
 		}
-		if resp.Error != nil {
-			return resp.Error
-		}
-		if result != nil && len(resp.Result) > 0 {
-			return json.Unmarshal(resp.Result, result)
-		}
-		return nil
+	case resp = <-ch:
 	}
+	if resp.Error != nil {
+		return resp.Error
+	}
+	if result != nil && len(resp.Result) > 0 {
+		return json.Unmarshal(resp.Result, result)
+	}
+	return nil
 }
 
 func (c *Client) exitError() error {
@@ -451,7 +566,10 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentB
 	case res := <-finished:
 		return res.stopReason, res.err
 	case <-ctx.Done():
-		_ = c.write(message{JSONRPC: "2.0", Method: "session/cancel", Params: mustJSON(map[string]any{"sessionId": sessionID})})
+		// The cancel goes through the bounded writer, never a bare write: if
+		// the agent stopped reading, waiting on its stdin would freeze the
+		// turn that is trying to end.
+		c.enqueue(message{JSONRPC: "2.0", Method: "session/cancel", Params: mustJSON(map[string]any{"sessionId": sessionID})})
 		select {
 		case res := <-finished:
 			if res.err == nil {
@@ -469,19 +587,23 @@ func mustJSON(value any) json.RawMessage {
 	return data
 }
 
-// Close ends the agent process.
+// Close allows a graceful EOF, then terminates the entire process tree.
+// Closing a pipe can itself wait for a blocked writer on Windows.
 func (c *Client) Close() error {
-	_ = c.stdin.Close()
+	c.closeOnce.Do(func() {
+		go c.stdin.Close()
+		select {
+		case <-c.done:
+		case <-time.After(closeGrace):
+			go c.killTree()
+		}
+	})
 	select {
 	case <-c.done:
 		return nil
-	case <-time.After(closeGrace):
+	case <-time.After(3 * time.Second):
+		return errors.New("timed out stopping the agent process tree")
 	}
-	if c.cmd.Process != nil {
-		_ = c.cmd.Process.Kill()
-	}
-	<-c.done
-	return nil
 }
 
 type tailBuffer struct {

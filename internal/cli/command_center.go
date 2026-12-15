@@ -426,6 +426,8 @@ func providerStateLabel(state string, detail string) string {
 	switch providerconnect.State(state) {
 	case providerconnect.StateConnected:
 		label = "conectado"
+	case providerconnect.StateInstalled:
+		label = "instalado (sessão não verificada)"
 	case providerconnect.StateExpired:
 		label = "expirado"
 	case providerconnect.StateMissing:

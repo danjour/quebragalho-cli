@@ -241,6 +241,9 @@ func (b *runtimeBundle) shutdown() {
 	if b.specialist != nil {
 		closeSpecialistRuntime(b.stderr, b.specialist)
 	}
+	if b.provider != nil {
+		closeProvider(b.stderr, b.provider)
+	}
 	if b.worktreeLock {
 		worktree := b.deps.worktreeView()
 		if releaseErr := worktree.releaseWorktree(context.Background(), worktrees.Options{Cwd: b.trustRoot}, b.worktreePath); releaseErr != nil {

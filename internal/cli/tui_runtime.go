@@ -399,6 +399,9 @@ func (b *tuiRuntimeBundle) shutdown() {
 	if b.specialist != nil {
 		closeSpecialistRuntime(b.stderr, b.specialist)
 	}
+	if b.provider != nil {
+		closeProvider(b.stderr, b.provider)
+	}
 }
 
 func (b *tuiRuntimeBundle) run() int {

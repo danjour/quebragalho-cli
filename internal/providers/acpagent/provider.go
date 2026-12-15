@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,14 @@ import (
 )
 
 const defaultIdleTimeout = 2 * time.Minute
+
+// maxPendingEvents bounds undrained stream events and maxBufferedChars bounds
+// their total text. A prompt handler runs on the client's read loop, so push
+// must never block it; excess events are counted and reported.
+const (
+	maxPendingEvents = 256
+	maxBufferedChars = 1 << 20
+)
 
 // Spec says which official client to run and how to help the user with it.
 type Spec struct {
@@ -270,11 +279,15 @@ func (p *Provider) release() {
 	client := p.client
 	p.idle = time.AfterFunc(p.options.IdleTimeout, func() {
 		p.mu.Lock()
-		defer p.mu.Unlock()
-		if p.active == 0 && p.client == client {
-			p.client = nil
-			go client.Close()
+		if p.active != 0 || p.client != client {
+			p.mu.Unlock()
+			return
 		}
+		// Serialize idle teardown with Close so shutdown cannot return
+		// while this process is still alive.
+		_ = client.Close()
+		p.client = nil
+		p.mu.Unlock()
 	})
 }
 
@@ -286,6 +299,9 @@ func startClient(ctx context.Context, options Options) (*acpclient.Client, acpcl
 	path, err := options.LookPath(options.Command)
 	if err != nil {
 		return nil, acpclient.InitializeResult{}, &NotInstalledError{Spec: options.Spec}
+	}
+	if !filepath.IsAbs(path) {
+		return nil, acpclient.InitializeResult{}, fmt.Errorf("%s: refused a relative client path %q; the client must resolve to an absolute path", options.Name, path)
 	}
 	cwd := options.Cwd
 	if cwd == "" {
@@ -474,13 +490,20 @@ func renderTranscript(messages []qgruntime.Message) string {
 }
 
 type eventQueue struct {
-	mu     sync.Mutex
-	events []qgruntime.StreamEvent
-	closed bool
-	wake   chan struct{}
+	mu       sync.Mutex
+	events   []qgruntime.StreamEvent
+	tail     strings.Builder
+	chars    int
+	dropped  int
+	closed   bool
+	wake     chan struct{}
+	closeCh  chan struct{}
+	closeOne sync.Once
 }
 
-func newEventQueue() *eventQueue { return &eventQueue{wake: make(chan struct{}, 1)} }
+func newEventQueue() *eventQueue {
+	return &eventQueue{wake: make(chan struct{}, 1), closeCh: make(chan struct{})}
+}
 
 func (q *eventQueue) signal() {
 	select {
@@ -489,10 +512,32 @@ func (q *eventQueue) signal() {
 	}
 }
 
-// push never blocks: it runs on the client's read loop.
+// Only text and reasoning events enter this queue. Bound bytes as well as
+// count, without repeatedly copying a growing string on the read goroutine.
 func (q *eventQueue) push(event qgruntime.StreamEvent) {
 	q.mu.Lock()
-	q.events = append(q.events, event)
+	if q.closed {
+		q.mu.Unlock()
+		return
+	}
+	n := len(q.events)
+	merge := n > 0 && q.events[n-1].Type == event.Type
+	switch {
+	case q.chars+len(event.Content) > maxBufferedChars || (!merge && n >= maxPendingEvents):
+		q.dropped++
+	case merge:
+		last := &q.events[n-1]
+		if q.tail.Len() == 0 {
+			q.tail.WriteString(last.Content)
+		}
+		q.tail.WriteString(event.Content)
+		last.Content = q.tail.String()
+		q.chars += len(event.Content)
+	default:
+		q.tail.Reset()
+		q.events = append(q.events, event)
+		q.chars += len(event.Content)
+	}
 	q.mu.Unlock()
 	q.signal()
 }
@@ -501,24 +546,39 @@ func (q *eventQueue) close() {
 	q.mu.Lock()
 	q.closed = true
 	q.mu.Unlock()
+	q.closeOne.Do(func() { close(q.closeCh) })
 	q.signal()
 }
 
-// drain hands every event to send, in order, until the queue is closed and empty.
+// drain hands every event to send, in order, until the queue is closed and
+// empty. Dropped events surface as one error event, so a flooded turn ends
+// loudly instead of silently losing its tail.
 func (q *eventQueue) drain(send func(qgruntime.StreamEvent)) {
 	for {
 		q.mu.Lock()
-		batch, closed := q.events, q.closed
+		batch, closed, dropped := q.events, q.closed, q.dropped
 		q.events = nil
+		q.tail.Reset()
+		q.chars = 0
+		q.dropped = 0
 		q.mu.Unlock()
 		for _, event := range batch {
 			send(event)
+		}
+		if dropped > 0 {
+			send(qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: fmt.Sprintf("acpagent: dropped %d stream events from a flooded agent turn", dropped), Err: errEventsDropped})
+			send(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: fmt.Sprintf("\n[qg: dropped %d upstream events; the agent flooded]\n", dropped)})
 		}
 		if len(batch) == 0 {
 			if closed {
 				return
 			}
-			<-q.wake
+			select {
+			case <-q.wake:
+			case <-q.closeCh:
+			}
 		}
 	}
 }
+
+var errEventsDropped = errors.New("acpagent: stream events dropped under flood")

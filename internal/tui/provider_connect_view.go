@@ -217,6 +217,8 @@ func providerStateStyle(state providerconnect.State) lipgloss.Style {
 	switch state {
 	case providerconnect.StateConnected:
 		return qgTheme.green
+	case providerconnect.StateInstalled:
+		return qgTheme.amber
 	case providerconnect.StateExpired:
 		return qgTheme.amber
 	case providerconnect.StateBindingError:
