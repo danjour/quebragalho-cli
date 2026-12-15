@@ -132,11 +132,11 @@ func TestKonamiPasteDuringVideoInterruptsAndKeepsText(t *testing.T) {
 	if got := m.composerValue(); got != "texto colado" {
 		t.Fatalf("paste during video gave composer %q", got)
 	}
-	if strings.Contains(m.View().Content, "▀") {
-		t.Fatal("view after paste still renders the video")
-	}
-	if !strings.Contains(m.View().Content, "texto colado") {
-		t.Fatalf("view after paste = %q, want pasted text present", m.View().Content)
+	// The normal welcome art also uses half-blocks. Check that playback
+	// released the alternate screen and the composer is visible again.
+	view := m.View()
+	if view.AltScreen || !strings.Contains(plainFrame(view.Content), "texto colado") {
+		t.Fatalf("expected the chat with pasted text, altScreen=%v content=%q", view.AltScreen, view.Content)
 	}
 }
 
