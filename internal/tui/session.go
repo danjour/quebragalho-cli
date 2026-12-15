@@ -420,15 +420,6 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 	}
 	if m.requestedEffort == "" && strings.TrimSpace(snap.ReasoningEffort) != "" {
 		m.reasoningEffort = modelregistry.ReasoningEffort(snap.ReasoningEffort)
-		if registry, err := modelregistry.DefaultRegistry(); err == nil {
-			if target, ok := m.resolveModelSwitchTarget(registry, effectiveModel); ok {
-				var dropped bool
-				m, dropped = m.reconcileEffortForModelSwitch(target.entry != nil)
-				if dropped {
-					*resumeWarnings = append(*resumeWarnings, "nível de raciocínio "+strings.TrimSpace(snap.ReasoningEffort)+" indisponível no modelo "+effectiveModel+", redefinido para automático")
-				}
-			}
-		}
 	}
 	filtered := sessions.FilterContinuationForModel(sessions.RepairOrphanToolCalls(snap.Messages), snap.ModelID, effectiveModel)
 	if recorded := strings.TrimSpace(snap.Provider); recorded != "" && recorded != strings.TrimSpace(m.providerName) {
@@ -489,9 +480,6 @@ func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) 
 	}
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
-	if m.requestedEffort == "" {
-		m, _ = m.reconcileEffortForModelSwitch(target.entry != nil)
-	}
 	return m, "", true
 }
 

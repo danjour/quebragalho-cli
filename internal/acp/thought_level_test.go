@@ -115,3 +115,64 @@ func assertThoughtLevel(t *testing.T, options []SessionConfigOption, current str
 	}
 	t.Fatalf("no thought_level option in %+v", options)
 }
+
+func TestACPTurnSendsTheModelAndThoughtLevelItStartedWith(t *testing.T) {
+	transport := &testutil.ChatTransport{}
+	deps := testDeps(t)
+	deps.ResolveConfig = func(_ string, o config.Overrides) (config.ResolvedConfig, error) {
+		model := "glm-5.2"
+		if o.Provider.Model != "" {
+			model = o.Provider.Model
+		}
+		return config.ResolvedConfig{Provider: config.ProviderProfile{
+			Name: "qg", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible,
+			BaseURL: "http://qg.test/v1", APIKey: "sk-test", Model: model,
+		}, MaxTurns: 1}, nil
+	}
+	deps.DiscoverModels = func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+		return []providermodeldiscovery.Model{{ID: "glm-5.2", Reasoning: true}, {ID: "kimi-k3", Reasoning: true}}, nil
+	}
+	building := make(chan struct{})
+	release := make(chan struct{})
+	deps.NewProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		close(building)
+		<-release
+		return providers.New(profile, providers.Options{HTTPClient: &http.Client{Transport: transport}})
+	}
+	h := newHarness(t, deps)
+	defer h.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var created NewSessionResult
+	if err := h.client.Call(ctx, MethodSessionNew, NewSessionParams{Cwd: t.TempDir()}, &created); err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	set := func(configID, value string) {
+		t.Helper()
+		if err := h.client.Call(ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: created.SessionID, ConfigID: configID, Value: value}, &SetSessionConfigOptionResult{}); err != nil {
+			t.Fatalf("set %s=%s: %v", configID, value, err)
+		}
+	}
+	set(thoughtLevelContract, "high")
+
+	done := make(chan error, 1)
+	go func() {
+		done <- h.client.Call(ctx, MethodSessionPrompt, PromptParams{SessionID: created.SessionID, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{})
+	}()
+	<-building
+	set(configIDModel, "kimi-k3")
+	set(thoughtLevelContract, "max")
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("session/prompt: %v", err)
+	}
+
+	bodies := transport.Bodies()
+	if len(bodies) != 1 {
+		t.Fatalf("chat requests = %d, want 1", len(bodies))
+	}
+	if model, effort := bodies[0]["model"], bodies[0]["reasoning_effort"]; model != "glm-5.2" || effort != "high" {
+		t.Fatalf("HTTP model=%v effort=%v, want the pair the turn started with: glm-5.2/high", model, effort)
+	}
+}

@@ -371,8 +371,9 @@ func (a *Agent) handleSessionPrompt(ctx context.Context, params json.RawMessage)
 }
 
 func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, images []qgruntime.ImageBlock) (string, error) {
+	model, effort := sess.turnSettings()
 	overrides := config.Overrides{}
-	if model := sess.currentModel(); model != "" {
+	if model != "" {
 		overrides.Provider.Model = model
 	}
 	resolved, err := a.deps.ResolveConfig(sess.cwd, overrides)
@@ -420,7 +421,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		BetweenTurns:    workspace.RefreshMCP,
 		ProviderName:    resolved.Provider.Name,
 		Model:           resolved.Provider.Model,
-		ReasoningEffort: string(sess.currentEffort()),
+		ReasoningEffort: string(effort),
 		Registry:        registry,
 		Sandbox:         sandboxEngine,
 		PermissionMode:  mode,
@@ -1065,16 +1066,10 @@ func (s *acpSession) setEffort(value string) bool {
 	return true
 }
 
-func (s *acpSession) currentEffort() modelregistry.ReasoningEffort {
+func (s *acpSession) turnSettings() (string, modelregistry.ReasoningEffort) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.effort
-}
-
-func (s *acpSession) currentModel() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.model
+	return s.model, s.effort
 }
 
 func (s *acpSession) hasModel(model string) bool {

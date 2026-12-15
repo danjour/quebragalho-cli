@@ -310,9 +310,6 @@ func TestResumeRestoresModelThroughProviderRebuild(t *testing.T) {
 	if len(built) != 1 || built[0].Model != restored {
 		t.Fatalf("provider must be rebuilt with the restored model, got %#v", built)
 	}
-	if fresh.reasoningEffort != "" {
-		t.Fatalf("unsupported stored effort must be dropped, got %q", fresh.reasoningEffort)
-	}
 	if fresh.provider != qgruntime.Provider(newProvider) {
 		t.Fatal("live provider must be the rebuilt one")
 	}
@@ -324,6 +321,9 @@ func TestResumeRestoresModelThroughProviderRebuild(t *testing.T) {
 		t.Fatalf("old provider must see no new request, got %d", len(oldProvider.requests))
 	}
 	req := newProvider.requests[0]
+	if req.ReasoningEffort != "" || fresh.effortDisplay() != "auto" {
+		t.Fatalf("unsupported stored effort must not be sent, got %q (shown %q)", req.ReasoningEffort, fresh.effortDisplay())
+	}
 	if requestContains(req, "Previous session context") {
 		t.Fatal("resumed turn must not use the textual summary")
 	}

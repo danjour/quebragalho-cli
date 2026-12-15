@@ -34,11 +34,10 @@ func (m model) panelReasoningEffortsFor(modelID string) []modelregistry.Reasonin
 }
 
 func (m model) effortModel(modelID string) modelregistry.EffortModel {
-	registry, err := modelregistry.DefaultRegistry()
-	if err != nil || strings.TrimSpace(modelID) == "" {
+	if strings.TrimSpace(modelID) == "" {
 		return modelregistry.EffortModel{}
 	}
-	effort, _ := providermodeldiscovery.EffortModel(registry, m.providerProfile, modelID, m.discoveredModelsForActiveProvider())
+	effort, _ := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, modelID, m.discoveredModelsForActiveProvider())
 	return effort
 }
 

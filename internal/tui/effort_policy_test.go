@@ -121,11 +121,15 @@ func (h *effortHarness) boot(profile config.ProviderProfile, flag modelregistry.
 	return effortHTTPModel(h.t, nil, h.transport, profile, flag, false)
 }
 
-func (h *effortHarness) resume(savedModel string, saved modelregistry.ReasoningEffort, bootModel string, flag modelregistry.ReasoningEffort, keepFlagModel bool) model {
+func (h *effortHarness) resume(savedModel string, saved modelregistry.ReasoningEffort, bootModel string, flag modelregistry.ReasoningEffort, keepFlagModel bool, discoveredFirst ...providermodeldiscovery.Model) model {
 	h.t.Helper()
 	store := testSessionStore(h.t)
 	first := runTextTurn(h.t, effortHTTPModel(h.t, store, &testutil.ChatTransport{}, effortPolicyProfile(savedModel), saved, false), "saved turn")
-	resumed, notice := effortHTTPModel(h.t, store, h.transport, effortPolicyProfile(bootModel), flag, keepFlagModel).handleResumeCommand(first.activeSession.SessionID)
+	fresh := effortHTTPModel(h.t, store, h.transport, effortPolicyProfile(bootModel), flag, keepFlagModel)
+	if discoveredFirst != nil {
+		fresh = discoverEfforts(fresh, discoveredFirst...)
+	}
+	resumed, notice := fresh.handleResumeCommand(first.activeSession.SessionID)
 	if strings.TrimSpace(notice) != "" || !resumed.resumedExact {
 		h.t.Fatalf("resume notice %q, exact %v", notice, resumed.resumedExact)
 	}
@@ -267,6 +271,39 @@ func TestTUISendsTheReasoningEffortItShowsAndOffers(t *testing.T) {
 	}
 }
 
+func TestResumeKeepsTheSavedEffortWhicheverArrivesFirst(t *testing.T) {
+	t.Setenv(config.ActiveProviderEnv, "")
+	for _, tc := range []struct {
+		model                string
+		saved                modelregistry.ReasoningEffort
+		restricted, widened  []string
+		restrictedSubstitute string
+	}{
+		{"kimi-k3", "max", []string{"low", "high"}, []string{"low", "high", "max"}, "low"},
+		{"glm-5.2", "high", []string{"low", "medium"}, []string{"low", "medium", "high"}, "low"},
+	} {
+		restricted := liveEffortModel(tc.model, tc.restricted...)
+		widened := liveEffortModel(tc.model, tc.widened...)
+		for _, order := range []struct {
+			name   string
+			resume func(h *effortHarness) model
+		}{
+			{"resume then discover", func(h *effortHarness) model {
+				return discoverEfforts(h.resume(tc.model, tc.saved, tc.model, "", false), restricted)
+			}},
+			{"discover then resume", func(h *effortHarness) model {
+				return h.resume(tc.model, tc.saved, tc.model, "", false, restricted)
+			}},
+		} {
+			t.Run(tc.model+" "+string(tc.saved)+" "+order.name, func(t *testing.T) {
+				h := &effortHarness{t: t, transport: &testutil.ChatTransport{}}
+				m := h.turn(order.resume(h), tc.restrictedSubstitute)
+				h.turn(discoverEfforts(m, widened), string(tc.saved))
+			})
+		}
+	}
+}
+
 func TestTUIForwardsTheEffortLikeExecForAModelNothingIsKnownAbout(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
 	h := &effortHarness{t: t, transport: &testutil.ChatTransport{}}
@@ -314,4 +351,21 @@ func TestAnExplicitEffortChoiceOutlivesTheRequestedOne(t *testing.T) {
 	if got := updated.(model).reasoningEffort; got != modelregistry.ReasoningEffortLow {
 		t.Fatalf("effort after discovery = %q, want the chosen low", got)
 	}
+}
+
+func BenchmarkEffortResolution(b *testing.B) {
+	m := newModel(context.Background(), Options{ModelName: "kimi-k3", ProviderProfile: effortPolicyProfile("kimi-k3"), ReasoningEffort: "max"})
+	m = discoverEfforts(m, liveEffortModel("kimi-k3", "low", "high"))
+	b.Run("currentEffort", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			m.currentEffort()
+		}
+	})
+	b.Run("panelReasoningEfforts", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			m.panelReasoningEfforts()
+		}
+	})
 }

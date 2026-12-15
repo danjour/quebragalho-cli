@@ -27,7 +27,9 @@ o CLI. A versão mais nova está no topo.
 ### Correções
 
 - O nível de raciocínio escolhido para um modelo do QG agora é o que vai de fato na requisição, e o TUI, `qg exec`, `qg acp` e `qg models list --json` mostram e aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
-- No TUI, o nível que vai na requisição é o que a tela mostra como atual. Quando a lista de modelos da API chega depois da abertura, um nível salvo na sessão ou escolhido com `/effort` que o modelo não oferece é trocado ou ignorado com um aviso. Ao trocar para um modelo sem raciocínio, o TUI não manda mais o nível do modelo anterior.
+- No TUI, o nível que vai na requisição é o que a tela mostra como atual no envio. Quando a lista de modelos da API chega depois da abertura, um nível salvo na sessão ou escolhido com `/effort` que o modelo não oferece é trocado ou ignorado com um aviso. Ao trocar para um modelo sem raciocínio, o TUI não manda mais o nível do modelo anterior.
+- Retomar uma sessão não apaga mais o nível salvo nela quando a lista de modelos da API chega antes da retomada. Se a API oferece menos níveis, o TUI usa o substituto com um aviso, e o nível salvo volta quando a oferta volta a incluí-lo, em qualquer ordem entre retomada e lista de modelos.
+- Em `qg acp`, trocar de modelo e de nível durante um turno não mistura mais o modelo antigo com o nível novo: o turno usa o modelo e o nível que tinha no início.
 - `qg exec -r auto` não manda mais um nível no lugar de `auto`.
 - `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
 - `qg models list --json` publica em `reasoningEfforts` os níveis que cada modelo aceita, incluindo os modelos que só a sua conta oferece, os níveis que a API informar e os modelos que anunciam raciocínio por `reasoning` ou `supported_parameters`, como `qg exec` já fazia.

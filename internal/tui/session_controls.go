@@ -155,8 +155,7 @@ func (m model) currentEffort() modelregistry.ReasoningEffort {
 	if m.reasoningEffort == "" {
 		return ""
 	}
-	registry, _ := modelregistry.DefaultRegistry()
-	_, effort := providermodeldiscovery.ResolveReasoningEffort(registry, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.reasoningEffort)
+	_, effort := providermodeldiscovery.ResolveReasoningEffort(m.modelCatalog, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.reasoningEffort)
 	if effort == modelregistry.ReasoningEffortNone {
 		return ""
 	}
