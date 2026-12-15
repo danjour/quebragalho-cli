@@ -15,6 +15,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -208,55 +209,57 @@ func (s *Service) ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Res
 	}, nil
 }
 
-func (s *Service) Disconnect(name string) error {
+func (s *Service) Disconnect(name string) (Result, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return ErrNotConnected
+		return Result{}, ErrNotConnected
 	}
 	configPath, err := s.options.ConfigPath()
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	cfg, err := readUserConfig(configPath)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	profile, found := findProfile(cfg.Providers, name)
 	if found {
 		name = strings.TrimSpace(profile.Name)
 	}
 	removed := false
+	removedLogin := false
 	if oauth.ValidateProviderName(name) == nil {
 		if tokens, err := s.options.OAuthStore(); err == nil {
 			deleted, err := tokens.Delete(oauth.ProviderKey(name))
 			if err != nil {
-				return err
+				return Result{}, err
 			}
-			removed = removed || deleted
+			removedLogin = deleted
+			removed = deleted
 		} else if found && legacyOrOAuth(profile) {
-			return err
+			return Result{}, err
 		}
 	}
 	if keys, err := s.options.KeyStore(filepath.Dir(configPath)); err == nil {
 		deleted, err := keys.Delete(name)
 		if err != nil {
-			return err
+			return Result{}, err
 		}
 		removed = removed || deleted
 	} else if found && profile.APIKeyStored {
-		return err
+		return Result{}, err
 	}
 	if found {
-		cleared, err := config.ClearProviderInlineKey(configPath, name)
+		cleared, err := config.DisconnectProviderCredentials(configPath, name, removedLogin)
 		if err != nil {
-			return err
+			return Result{}, err
 		}
 		removed = removed || cleared
 	}
 	if !removed {
-		return fmt.Errorf("%w: %s", ErrNotConnected, name)
+		return Result{}, fmt.Errorf("%w: %s", ErrNotConnected, name)
 	}
-	return nil
+	return Result{Name: name, CatalogID: strings.TrimSpace(profile.CatalogID)}, nil
 }
 
 func (s *Service) Status() ([]ProviderStatus, error) {
@@ -331,6 +334,9 @@ func ConnectCommand(profile config.ProviderProfile) string {
 		return "qg providers connect <catálogo>"
 	}
 	command := "qg providers connect " + descriptor.ID
+	if descriptor.CustomBaseURL {
+		command += " --base-url <url>"
+	}
 	if name := strings.TrimSpace(profile.Name); name != "" && !strings.EqualFold(name, descriptor.ID) {
 		if oauth.ValidateProviderName(name) != nil {
 			name = "<nome>"
@@ -338,6 +344,25 @@ func ConnectCommand(profile config.ProviderProfile) string {
 		command += " --name " + name
 	}
 	return command
+}
+
+// ReconnectCommand maps legacy login profiles, saved under the generic qg
+// catalog entry, to their actual API-key provider.
+func ReconnectCommand(profile config.ProviderProfile) string {
+	descriptor, ok := providercatalog.Get(profile.CatalogID)
+	if !ok || descriptor.ID == providercatalog.QGID && !strings.EqualFold(profile.Name, providercatalog.QGID) {
+		id := strings.TrimSpace(profile.Name)
+		if strings.EqualFold(id, "chatgpt") {
+			id = "openai"
+		}
+		descriptor, ok = providercatalog.Get(id)
+	}
+	if !ok || !descriptor.APIKey {
+		profile.CatalogID = "custom"
+	} else {
+		profile.CatalogID = descriptor.ID
+	}
+	return ConnectCommand(profile)
 }
 
 func WithCatalogDefaults(profile config.ProviderProfile) config.ProviderProfile {
@@ -400,7 +425,7 @@ func connectBaseURL(descriptor providercatalog.Descriptor, requested string) (st
 	if baseURL == "" {
 		return "", fmt.Errorf("%w (%s)", ErrBaseURLRequired, descriptor.Name)
 	}
-	if err := ValidateBaseURL(baseURL); err != nil {
+	if err := providerurl.Validate(baseURL); err != nil {
 		return "", err
 	}
 	return baseURL, nil

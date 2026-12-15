@@ -50,13 +50,13 @@ func (ts *providerTokenServer) lastForm() url.Values {
 	return ts.form
 }
 
-func newTestManager(t *testing.T, env map[string]string, allowPresets bool) *Manager {
+func newTestManager(t *testing.T, env map[string]string) *Manager {
 	t.Helper()
 	store, err := NewStore(StoreOptions{FilePath: filepath.Join(t.TempDir(), "tok.json")})
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	m, err := NewManager(ManagerOptions{Store: store, Env: env, AllowPresets: allowPresets})
+	m, err := NewManager(ManagerOptions{Store: store, Env: env})
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -113,11 +113,12 @@ func TestLoginBoundHuggingFaceLoopbackOverrideUsesAnyPortWithOfflineAccess(t *te
 		"expires_in":    3600,
 	})
 	m := newTestManager(t, map[string]string{
-		"QG_OAUTH_HUGGINGFACE_CLIENT_ID": "hf-client",
-		"QG_OAUTH_HUGGINGFACE_TOKEN_URL": ts.URL + "/token",
-		"QG_OAUTH_HUGGINGFACE_FLOW":      "loopback",
-		"QG_OAUTH_HUGGINGFACE_SCOPES":    "openid offline_access",
-	}, true)
+		"QG_OAUTH_HUGGINGFACE_CLIENT_ID":     "hf-client",
+		"QG_OAUTH_HUGGINGFACE_AUTHORIZE_URL": "https://huggingface.co/oauth/authorize",
+		"QG_OAUTH_HUGGINGFACE_TOKEN_URL":     ts.URL + "/token",
+		"QG_OAUTH_HUGGINGFACE_FLOW":          "loopback",
+		"QG_OAUTH_HUGGINGFACE_SCOPES":        "openid offline_access",
+	})
 	listener := &recordingListener{}
 	m.listen = listener.listen
 
@@ -174,7 +175,7 @@ func TestLoginBoundEnvProviderUsesLoopbackAndStoresTokens(t *testing.T) {
 		"QG_OAUTH_ACME_TOKEN_URL":     ts.URL + "/token",
 		"QG_OAUTH_ACME_SCOPES":        "openid offline_access",
 	}
-	m := newTestManager(t, env, false)
+	m := newTestManager(t, env)
 	listener := &recordingListener{}
 	m.listen = listener.listen
 
@@ -233,20 +234,20 @@ func TestLoginBoundEnvProviderUsesLoopbackAndStoresTokens(t *testing.T) {
 	}
 }
 
-func TestLoginBoundHuggingFacePresetNeedsOptIn(t *testing.T) {
-	m := newTestManager(t, map[string]string{"QG_OAUTH_HUGGINGFACE_CLIENT_ID": "hf-client"}, false)
+func TestLoginBoundHuggingFaceNeedsEnvEndpoints(t *testing.T) {
+	m := newTestManager(t, map[string]string{"QG_OAUTH_HUGGINGFACE_CLIENT_ID": "hf-client"})
 	opened := false
 	_, err := m.LoginBound(context.Background(), "huggingface", testHuggingFaceBaseURL, func(string) error { opened = true; return nil })
 	if err == nil || !strings.Contains(err.Error(), "QG_OAUTH_HUGGINGFACE_TOKEN_URL") {
-		t.Fatalf("err = %v, want the preset endpoints withheld without the opt-in", err)
+		t.Fatalf("err = %v, want a missing-endpoints error", err)
 	}
 	if opened {
-		t.Fatal("browser opened without the preset opt-in")
+		t.Fatal("browser opened without endpoints")
 	}
 }
 
 func TestLoginBoundRejectsInvalidBaseURLBeforeOpening(t *testing.T) {
-	m := newTestManager(t, map[string]string{}, true)
+	m := newTestManager(t, map[string]string{})
 	listener := &recordingListener{}
 	m.listen = listener.listen
 	for _, baseURL := range []string{"", "  ", "http://router.huggingface.co/v1", "router.huggingface.co/v1"} {
@@ -309,7 +310,7 @@ func TestRefreshKeepsBindingAndIDToken(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := newProviderTokenServer(t, tc.response)
-			m := newTestManager(t, map[string]string{}, false)
+			m := newTestManager(t, map[string]string{})
 			key := ProviderKey("acme")
 			binding := &Binding{BaseURL: testBoundBaseURL, ClientID: "env-client", ClientSecret: "env-secret", TokenEndpoint: ts.URL + "/token"}
 			seed := Token{
@@ -342,7 +343,7 @@ func TestRefreshKeepsBindingAndIDToken(t *testing.T) {
 
 func TestBoundResolverForcesRefreshOnlyWithinBinding(t *testing.T) {
 	ts := newProviderTokenServer(t, map[string]any{"access_token": "at-forced", "expires_in": 3600})
-	m := newTestManager(t, map[string]string{}, false)
+	m := newTestManager(t, map[string]string{})
 	key := ProviderKey("huggingface-work")
 	seed := Token{
 		AccessToken:  "at-valid",
