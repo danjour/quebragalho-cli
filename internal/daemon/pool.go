@@ -165,6 +165,9 @@ func (p *Pool) Run(ctx context.Context, spec WorkerSpec, sink Sink) (int, error)
 			return 0, ErrPoolDraining
 		}
 		code, err := p.runOnce(ctx, stat.id, spec, sink)
+		if errors.Is(err, ErrPoolDraining) {
+			return 0, ErrPoolDraining
+		}
 		switch {
 		case err != nil:
 			lastErr = err
@@ -211,7 +214,11 @@ func (p *Pool) runOnce(ctx context.Context, id int, spec WorkerSpec, sink Sink) 
 	}
 	p.track(id, handle)
 	defer p.untrack(id)
-
+	if p.isDraining() {
+		_ = handle.Kill()
+		_, _ = handle.Wait()
+		return 0, ErrPoolDraining
+	}
 	lines := handle.Stdout()
 	var readErr error
 	for {
