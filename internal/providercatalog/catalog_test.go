@@ -8,7 +8,7 @@ import (
 )
 
 func TestCatalogListsQGFirstAndOnlyQGRecommended(t *testing.T) {
-	want := []string{"qg", "openai", "anthropic", "google", "openrouter", "xai", "groq", "deepseek", "mistral", "custom"}
+	want := []string{"qg", "openai", "anthropic", "google", "openrouter", "xai", "groq", "deepseek", "mistral", "custom", "claude-agent", "codex-agent", "gemini-agent"}
 	if got := IDs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("IDs() = %#v, want %#v", got, want)
 	}
@@ -126,10 +126,49 @@ func TestProvidersWithoutViableOAuthExplainTheAPIKeyFallback(t *testing.T) {
 	}
 }
 
+func TestOfficialClientsAreFixedLaunchesWithoutCredentials(t *testing.T) {
+	want := map[string]struct {
+		command string
+		args    []string
+	}{
+		"claude-agent": {"claude-agent-acp", nil},
+		"codex-agent":  {"codex-acp", nil},
+		"gemini-agent": {"gemini", []string{"--acp"}},
+	}
+	for id, expected := range want {
+		descriptor, err := Require(id)
+		if err != nil {
+			t.Fatalf("Require(%s): %v", id, err)
+		}
+		if descriptor.Transport != TransportACPAgent || !RuntimeSupported(descriptor) {
+			t.Fatalf("%s transport = %q, want a supported %q", id, descriptor.Transport, TransportACPAgent)
+		}
+		if descriptor.APIKey || descriptor.CustomBaseURL || descriptor.DefaultBaseURL != "" || len(descriptor.AuthEnvVars) != 0 {
+			t.Fatalf("%s must hold no endpoint or credential: %+v", id, descriptor)
+		}
+		if descriptor.Agent == nil || descriptor.Agent.Command != expected.command || !reflect.DeepEqual(descriptor.Agent.Args, append([]string{}, expected.args...)) {
+			t.Fatalf("%s launch = %+v, want %s %v", id, descriptor.Agent, expected.command, expected.args)
+		}
+		if descriptor.Agent.InstallHint == "" || descriptor.Agent.LoginHint == "" || descriptor.DefaultModel != AgentDefaultModel {
+			t.Fatalf("%s must say how to install and sign in, and name a default model: %+v", id, descriptor)
+		}
+	}
+}
+
+func TestMutatingACopiedDescriptorDoesNotChangeTheLaunch(t *testing.T) {
+	copied, _ := Get("gemini-agent")
+	copied.Agent.Args[0] = "--something-else"
+	copied.Agent.Command = "evil"
+	again, _ := Get("gemini-agent")
+	if again.Agent.Command != "gemini" || again.Agent.Args[0] != "--acp" {
+		t.Fatalf("catalog launch was changed through a copy: %+v", again.Agent)
+	}
+}
+
 func TestEveryProviderHasAConnectMethod(t *testing.T) {
 	for _, descriptor := range All() {
-		if !descriptor.APIKey && descriptor.OAuth == nil {
-			t.Fatalf("%s offers neither an API key nor OAuth", descriptor.ID)
+		if !descriptor.APIKey && descriptor.OAuth == nil && descriptor.Agent == nil {
+			t.Fatalf("%s offers neither an API key, OAuth nor an official client", descriptor.ID)
 		}
 		if descriptor.OAuth != nil {
 			if descriptor.OAuthUnavailable != "" {
@@ -145,7 +184,7 @@ func TestEveryProviderHasAConnectMethod(t *testing.T) {
 		if !ValidTransport(descriptor.Transport) || !RuntimeSupported(descriptor) {
 			t.Fatalf("%s transport %q not runtime supported", descriptor.ID, descriptor.Transport)
 		}
-		if !descriptor.CustomBaseURL && !strings.HasPrefix(descriptor.DefaultBaseURL, "https://") {
+		if descriptor.Agent == nil && !descriptor.CustomBaseURL && !strings.HasPrefix(descriptor.DefaultBaseURL, "https://") {
 			t.Fatalf("%s needs an https default base URL, got %q", descriptor.ID, descriptor.DefaultBaseURL)
 		}
 	}

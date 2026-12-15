@@ -30,7 +30,7 @@ func ValidAPIFormat(format APIFormat) bool {
 
 func ValidTransport(transport Transport) bool {
 	switch Transport(NormalizeID(string(transport))) {
-	case TransportOpenAI, TransportOpenAICompatible, TransportAnthropic, TransportGoogle:
+	case TransportOpenAI, TransportOpenAICompatible, TransportAnthropic, TransportGoogle, TransportACPAgent:
 		return true
 	default:
 		return false

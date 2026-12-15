@@ -42,6 +42,11 @@ func (v *credentialView) status(profile config.ProviderProfile, active bool) Pro
 		row.CatalogID = descriptor.ID
 		row.Label = descriptor.Name
 	}
+	if known && descriptor.Agent != nil {
+		row.Method = MethodAgent
+		row.State, row.Detail = v.agentState(descriptor)
+		return row
+	}
 	if v.usesOAuth(profile, descriptor, known) {
 		row.Method = MethodOAuth
 		row.State, row.Detail = v.oauthState(profile)
@@ -50,6 +55,15 @@ func (v *credentialView) status(profile config.ProviderProfile, active bool) Pro
 	row.Method = MethodAPIKey
 	row.State, row.Detail = v.keyState(profile)
 	return row
+}
+
+// agentState reports whether the official client is installed. Whether it is
+// still signed in is only known by starting it, which connecting does.
+func (v *credentialView) agentState(descriptor providercatalog.Descriptor) (State, string) {
+	if _, err := v.service.options.LookPath(descriptor.Agent.Command); err != nil {
+		return StateMissing, fmt.Sprintf("o cliente oficial não foi encontrado (%s); para instalar: %s", descriptor.Agent.Command, descriptor.Agent.InstallHint)
+	}
+	return StateInstalled, "o login fica no cliente oficial"
 }
 
 func (v *credentialView) usesOAuth(profile config.ProviderProfile, descriptor providercatalog.Descriptor, known bool) bool {

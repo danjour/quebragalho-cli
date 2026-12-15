@@ -140,10 +140,28 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   texto puro, `QG_CRED_STORAGE=file`), nada é salvo. Para outro endpoint compatível com
   OpenAI: `qg providers connect custom --base-url <url> --name <perfil> [--model <modelo>]`
   (https, ou http só para localhost e redes privadas).
+- Entrar com a conta (assinatura): o qg não faz o login por você nem se apresenta como o
+  app de outra empresa. Ele conversa com o **cliente oficial que você instalou**, que
+  faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client Protocol):
+  `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent`. Antes, instale o
+  cliente e entre na sua conta nele: `claude-agent-acp` (`npm i -g
+  @agentclientprotocol/claude-agent-acp`, login pelo Claude Code), `codex-acp` (`npm i -g
+  @agentclientprotocol/codex-acp`, `codex login`) ou o Gemini CLI (`npm i -g
+  @google/gemini-cli`, que o qg inicia com `gemini --acp`). O comando é fixo no catálogo
+  e vem do seu `PATH`; um `.qg/config.json` de projeto não pode definir esse tipo de
+  provedor. O qg não guarda nenhuma credencial desse login, só confere que o cliente
+  abre e está com sessão aberta (se o cliente oferecer mais de um método de login, escolha
+  com `--auth-method <id>`). O cliente roda as próprias ferramentas na pasta do projeto,
+  fora do isolamento do qg (ler arquivos, buscar e o que mais ele fizer sem pedir
+  aprovação). O que ele pede para aprovar o qg recusa, e as ferramentas do qg não são
+  oferecidas a ele. As ferramentas que ele anuncia aparecem como raciocínio na tela. O modelo é o que
+  estiver configurado dentro do cliente. Cada empresa define as regras de uso da própria
+  assinatura; confira as do seu plano.
 - `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,
   expirado, desconectado ou erro de vínculo. `qg providers disconnect <perfil>` apaga as
   credenciais guardadas; o
-  perfil continua salvo e pode ser conectado de novo. No TUI, `/providers` mostra o
+  perfil continua salvo e pode ser conectado de novo (num cliente oficial remove o perfil
+  e não mexe no login do cliente). No TUI, `/providers` mostra o
   mesmo painel.
 
 ## No dia a dia

@@ -23,6 +23,7 @@ type providersConnectArgs struct {
 	baseURL        string
 	name           string
 	model          string
+	authMethod     string
 	help           bool
 }
 
@@ -38,8 +39,14 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 		return exitSuccess
 	}
 	descriptor, ok := providercatalog.Get(parsed.catalogID)
-	if !ok || !descriptor.APIKey {
+	if !ok || (!descriptor.APIKey && descriptor.Agent == nil) {
 		return writeExecUsageError(stderr, fmt.Sprintf("provedor %q não está no catálogo; veja `qg providers catalog`", parsed.catalogID))
+	}
+	if descriptor.Agent != nil {
+		return runProvidersConnectAgent(parsed, descriptor, stdout, stderr, deps)
+	}
+	if parsed.authMethod != "" {
+		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, gemini-agent)")
 	}
 	if parsed.apiKeyFromArgv {
 		warnAPIKeyArgv(stderr)
@@ -96,6 +103,34 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	return exitSuccess
 }
 
+// runProvidersConnectAgent connects an official client the user installed. The
+// login stays with that client: no key is asked for and none is stored.
+func runProvidersConnectAgent(parsed providersConnectArgs, descriptor providercatalog.Descriptor, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	switch {
+	case parsed.apiKeyStdin || parsed.apiKeyFromArgv:
+		return writeExecUsageError(stderr, fmt.Sprintf("%s entra pela conta do cliente oficial: não use --api-key nem --api-key-stdin", descriptor.Name))
+	case parsed.baseURL != "":
+		return writeExecUsageError(stderr, fmt.Sprintf("--base-url não vale para %s: o cliente oficial usa o endereço dele", descriptor.Name))
+	case parsed.model != "":
+		return writeExecUsageError(stderr, fmt.Sprintf("--model não vale para %s: o modelo é escolhido dentro do cliente oficial", descriptor.Name))
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	result, err := newProviderConnector(deps).ConnectAgent(ctx, providerconnect.AgentRequest{
+		CatalogID:  descriptor.ID,
+		Name:       parsed.name,
+		AuthMethod: parsed.authMethod,
+		Activate:   true,
+	})
+	if err != nil {
+		return writeProviderConnectError(stderr, err, "")
+	}
+	if _, err := fmt.Fprintf(stdout, "Cliente oficial verificado. O login continua com ele; o qg não guarda credencial.\n%s\nO cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele.\n", connectedProviderLine(result)); err != nil {
+		return exitCrash
+	}
+	return exitSuccess
+}
+
 func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	options, help, err := parseProviderNamesArgs(args, 1, "uso: qg providers disconnect <nome>")
 	if err != nil {
@@ -121,6 +156,12 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 		}
 		return exitSuccess
 	}
+	if result.Method == providerconnect.MethodAgent {
+		if _, err := fmt.Fprintf(stdout, "Perfil %s removido. O login do cliente oficial não foi tocado; para sair da conta, use o próprio cliente.\n", name); err != nil {
+			return exitCrash
+		}
+		return exitSuccess
+	}
 	if _, err := fmt.Fprintf(stdout, "Desconectado de %s: login e chave apagados. O perfil continua salvo; conecte de novo com `%s`.\n", result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID})); err != nil {
 		return exitCrash
 	}
@@ -136,14 +177,14 @@ func parseProvidersConnectArgs(args []string) (providersConnectArgs, error) {
 			return providersConnectArgs{help: true}, nil
 		case arg == "--api-key-stdin":
 			parsed.apiKeyStdin = true
-		case arg == "--api-key" || arg == "--base-url" || arg == "--name" || arg == "--model":
+		case arg == "--api-key" || arg == "--base-url" || arg == "--name" || arg == "--model" || arg == "--auth-method":
 			value, next, err := nextFlagValue(args, i, arg)
 			if err != nil {
 				return providersConnectArgs{}, err
 			}
 			parsed.setValue(arg, value)
 			i = next
-		case strings.HasPrefix(arg, "--api-key=") || strings.HasPrefix(arg, "--base-url=") || strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "--model="):
+		case strings.HasPrefix(arg, "--api-key=") || strings.HasPrefix(arg, "--base-url=") || strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "--model=") || strings.HasPrefix(arg, "--auth-method="):
 			flag, _, _ := strings.Cut(arg, "=")
 			value, err := requiredInlineFlagValue(arg, flag)
 			if err != nil {
@@ -179,6 +220,8 @@ func (a *providersConnectArgs) setValue(flag string, value string) {
 		a.name = value
 	case "--model":
 		a.model = value
+	case "--auth-method":
+		a.authMethod = value
 	}
 }
 
@@ -201,8 +244,11 @@ func oauthLinkOpener(ctx context.Context, stdout io.Writer, stderr io.Writer, de
 
 func connectedProviderLine(result providerconnect.Result) string {
 	method := "chave de API"
-	if result.Method == providerconnect.MethodOAuth {
+	switch result.Method {
+	case providerconnect.MethodOAuth:
 		method = "conta"
+	case providerconnect.MethodAgent:
+		method = "cliente oficial"
 	}
 	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, result.Model)
 	if result.Active {

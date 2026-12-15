@@ -234,6 +234,11 @@ func TestOAuthLoginCandidates(t *testing.T) {
 			want:    []string{"galho-env", "qg"},
 		},
 		{
+			name:    "an official client holds the login, so no stored OAuth login is looked up",
+			profile: ProviderProfile{Name: "gemini", CatalogID: "gemini-agent", AuthMethod: AuthMethodAgent},
+			want:    nil,
+		},
+		{
 			name:    "empty profile yields no candidates",
 			profile: ProviderProfile{},
 			want:    nil,

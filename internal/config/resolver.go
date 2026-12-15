@@ -280,6 +280,9 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 		dst.maxTurnsSet = true
 	}
 	for _, provider := range src.Providers {
+		if _, isAgent := agentDescriptor(provider.CatalogID); isAgent || provider.normalizedProviderKind() == ProviderKindACPAgent {
+			return providerError(provider, "project config cannot define provider %s: signing in through an official client is set up per user with `qg providers connect`", strings.TrimSpace(provider.Name))
+		}
 		provider.APIKeyStored = false
 		provider.AuthMethod = ""
 		candidate, existing, found := providerMergeCandidate(*dst, provider)
@@ -606,6 +609,9 @@ func mergeProfile(base ProviderProfile, next ProviderProfile) ProviderProfile {
 	}
 	if next.AuthMethod != "" {
 		base.AuthMethod = next.AuthMethod
+	}
+	if next.AgentAuthMethod != "" {
+		base.AgentAuthMethod = next.AgentAuthMethod
 	}
 	return base
 }
@@ -1048,9 +1054,9 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		profile.Name = string(ProviderKindOpenAI)
 	}
 	switch profile.AuthMethod {
-	case "", AuthMethodAPIKey, AuthMethodOAuth:
+	case "", AuthMethodAPIKey, AuthMethodOAuth, AuthMethodAgent:
 	default:
-		return ProviderProfile{}, providerError(profile, "provider %s has unknown authMethod %q (want %q or %q)", profile.Name, profile.AuthMethod, AuthMethodAPIKey, AuthMethodOAuth)
+		return ProviderProfile{}, providerError(profile, "provider %s has unknown authMethod %q (want %q, %q or %q)", profile.Name, profile.AuthMethod, AuthMethodAPIKey, AuthMethodOAuth, AuthMethodAgent)
 	}
 	if profile.CatalogID != "" {
 		descriptor, err := providercatalog.Require(profile.CatalogID)
@@ -1066,6 +1072,12 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 		}
 		if profile.AuthMethod == AuthMethodAPIKey && !descriptor.APIKey {
 			return ProviderProfile{}, providerError(profile, "provider %q does not accept an API key (authMethod %q)", descriptor.ID, AuthMethodAPIKey)
+		}
+		if descriptor.Agent != nil {
+			profile.AuthMethod = AuthMethodAgent
+			profile.ProviderKind = ProviderKindACPAgent
+		} else if profile.AuthMethod == AuthMethodAgent {
+			return ProviderProfile{}, providerError(profile, "provider %q has no official client to sign in with (authMethod %q)", descriptor.ID, AuthMethodAgent)
 		}
 		applyCatalogDescriptor(&profile, descriptor, explicitBaseURL)
 	}
@@ -1085,6 +1097,13 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 	}
 
 	switch profile.ProviderKind {
+	case ProviderKindACPAgent:
+		if _, ok := agentDescriptor(profile.CatalogID); !ok {
+			return ProviderProfile{}, providerError(profile, "acp-agent provider %s needs the catalogID of an official client (%s)", profile.Name, strings.Join(agentCatalogIDs(), ", "))
+		}
+		// The official client holds the login; nothing else may carry one.
+		profile.BaseURL, profile.APIKey, profile.APIKeyEnv = "", "", ""
+		return profile, nil
 	case ProviderKindOpenAI:
 		if profile.BaseURL == "" || isOfficialOpenAIBaseURL(profile.BaseURL) {
 			profile.BaseURL = OpenAIBaseURL
@@ -1125,6 +1144,21 @@ func normalizeProvider(profile ProviderProfile, env map[string]string, options n
 	default:
 		return ProviderProfile{}, providerError(profile, "unknown provider kind %q for provider %s", profile.ProviderKind, profile.Name)
 	}
+}
+
+func agentDescriptor(catalogID string) (providercatalog.Descriptor, bool) {
+	descriptor, ok := providercatalog.Get(catalogID)
+	return descriptor, ok && descriptor.Agent != nil
+}
+
+func agentCatalogIDs() []string {
+	var ids []string
+	for _, descriptor := range providercatalog.All() {
+		if descriptor.Agent != nil {
+			ids = append(ids, descriptor.ID)
+		}
+	}
+	return ids
 }
 
 func validatedProviderBaseURL(profile ProviderProfile) (ProviderProfile, error) {

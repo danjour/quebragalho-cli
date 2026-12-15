@@ -226,7 +226,7 @@ func (profile ProviderProfile) OAuthLoginCandidates() []string {
 			return []string{name}
 		}
 		return nil
-	case AuthMethodAPIKey:
+	case AuthMethodAPIKey, AuthMethodAgent:
 		return nil
 	}
 	if profile.HasConfiguredCredential() {

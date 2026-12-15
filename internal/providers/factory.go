@@ -8,6 +8,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/anthropic"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/gemini"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/openai"
@@ -30,6 +31,16 @@ func New(profile config.ProviderProfile, options Options) (qgruntime.Provider, e
 		return nil, err
 	}
 	switch resolved.providerKind {
+	case config.ProviderKindACPAgent:
+		descriptor, ok := providercatalog.Get(profile.CatalogID)
+		if !ok {
+			return nil, fmt.Errorf("provider %s: %w %q", profile.Name, providercatalog.ErrUnknownProvider, profile.CatalogID)
+		}
+		spec, err := acpagent.SpecFor(descriptor, profile.AgentAuthMethod)
+		if err != nil {
+			return nil, fmt.Errorf("provider %s: %w", profile.Name, err)
+		}
+		return acpagent.New(acpagent.Options{Spec: spec})
 	case config.ProviderKindOpenAI, config.ProviderKindOpenAICompatible:
 		return openai.New(openai.Options{
 			APIKey:                profile.APIKey,
@@ -213,6 +224,11 @@ func resolveProfile(profile config.ProviderProfile, options Options) (resolvedPr
 			providerKind = config.ProviderKindForTransport(descriptor.Transport)
 		}
 		explicitProvider = providerKind != ""
+	}
+
+	if providerKind == config.ProviderKindACPAgent {
+		// The official client picks the model and owns the endpoint.
+		return resolvedProfile{providerKind: providerKind, apiModel: model}, nil
 	}
 
 	baseURL := strings.TrimSpace(profile.BaseURL)

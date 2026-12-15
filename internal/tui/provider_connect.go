@@ -98,7 +98,7 @@ func mergeSavedProviders(previous []config.ProviderProfile, snapshot providerSna
 	order := []string{}
 	for _, profile := range snapshot.profiles {
 		key := providerKey(profile.Name)
-		if state, ok := states[key]; key == "" || (ok && state != providerconnect.StateConnected) {
+		if state, ok := states[key]; key == "" || (ok && !state.Usable()) {
 			continue
 		}
 		if _, seen := connected[key]; !seen {
@@ -209,6 +209,7 @@ func (state *providerPanelState) keyFlowStep() providerPanelStep {
 	case state.option.CustomBaseURL:
 		return providerStepBaseURL
 	default:
+		// An official client has no input step: go back to the list.
 		return providerStepChoose
 	}
 }
@@ -232,6 +233,8 @@ func providerMethodLabel(method providerconnect.Method) string {
 	switch method {
 	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
+	case providerconnect.MethodAgent:
+		return "conta (cliente oficial)"
 	case providerconnect.MethodAPIKey:
 		return "chave de API"
 	default:
@@ -243,6 +246,8 @@ func providerStateLabel(state providerconnect.State) string {
 	switch state {
 	case providerconnect.StateConnected:
 		return "conectado"
+	case providerconnect.StateInstalled:
+		return "instalado (sessão não verificada)"
 	case providerconnect.StateExpired:
 		return "expirado"
 	case providerconnect.StateMissing:
@@ -402,6 +407,8 @@ func (m model) chooseProviderOption(option providerconnect.Option) (model, tea.C
 func (m model) beginProviderKeyFlow() (model, tea.Cmd) {
 	state := m.providerPanel
 	switch {
+	case state.option.Agent:
+		return m.submitProviderAgent()
 	case state.option.CustomBaseURL:
 		state.step = providerStepBaseURL
 	case state.option.APIKey:
@@ -410,6 +417,29 @@ func (m model) beginProviderKeyFlow() (model, tea.Cmd) {
 		return m.submitProviderAPIKey()
 	}
 	return m, nil
+}
+
+// submitProviderAgent connects an official client. There is nothing to type:
+// the client keeps the login, qg only checks that it is installed and signed in.
+func (m model) submitProviderAgent() (model, tea.Cmd) {
+	state := m.providerPanel
+	m.providerPanelSeq++
+	seq := m.providerPanelSeq
+	ctx, cancel := context.WithCancel(m.providerContext())
+	state.seq = seq
+	state.cancel = cancel
+	state.step = providerStepKeyWait
+	state.err = ""
+	request := providerconnect.AgentRequest{CatalogID: state.option.CatalogID, Activate: true}
+	connector := m.connector
+	return m, func() tea.Msg {
+		result, err := connector.ConnectAgent(ctx, request)
+		msg := providerConnectDoneMsg{seq: seq, method: providerconnect.MethodAgent, result: result, err: err}
+		if err == nil {
+			msg.snapshot = loadProviderSnapshot(connector)
+		}
+		return msg
+	}
 }
 
 func (m model) submitProviderAPIKey() (model, tea.Cmd) {
@@ -516,7 +546,7 @@ func (m model) useProviderRow() (model, tea.Cmd) {
 		return m, nil
 	}
 	label := providerStatusLabel(row)
-	if row.State != providerconnect.StateConnected {
+	if !row.State.Usable() {
 		state.status = label + " está " + providerStateLabel(row.State) + ". Pressione c para conectar de novo."
 		return m, nil
 	}

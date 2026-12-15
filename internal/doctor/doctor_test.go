@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -472,5 +473,27 @@ func TestRunReportsDetectedOrchestrator(t *testing.T) {
 	}
 	if strings.Contains(out, sentinel) {
 		t.Fatalf("doctor prints the value of FOO_SOCKET; only the variable name may be shown:\n%s", out)
+	}
+}
+
+func TestProviderConfigCheckForAnOfficialClient(t *testing.T) {
+	profile := config.ProviderProfile{Name: "g", CatalogID: "gemini-agent", ProviderKind: config.ProviderKindACPAgent, AuthMethod: config.AuthMethodAgent, Model: "default"}
+	defer func(previous func(string) (string, error)) { lookPath = previous }(lookPath)
+
+	lookPath = func(string) (string, error) { return "/usr/bin/gemini", nil }
+	if got := providerConfigCheck(profile); got.Status != StatusPass || !strings.Contains(got.Message, "held by") {
+		t.Fatalf("installed client = %#v, want a pass that says the client holds the login", got)
+	}
+	if got := providerModelCheck(profile); got.Status != StatusPass {
+		t.Fatalf("the client's own model must not warn as unknown: %#v", got)
+	}
+
+	lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	got := providerConfigCheck(profile)
+	if got.Status != StatusFail || !strings.Contains(got.Message, `"gemini"`) || !strings.Contains(got.Message, "npm install") {
+		t.Fatalf("missing client = %#v, want a failure with the install hint", got)
+	}
+	if strings.Contains(got.Message, "API key") {
+		t.Fatalf("an official client must never be told to set an API key: %q", got.Message)
 	}
 }

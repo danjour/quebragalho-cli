@@ -27,6 +27,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -57,6 +58,8 @@ type appDeps struct {
 	validateLoginKey             func(context.Context, string) error
 	validateEndpointKey          func(ctx context.Context, baseURL, key string) error
 	validateProviderKey          providerconnect.KeyValidator
+	probeAgent                   func(context.Context, acpagent.Options, string) (acpagent.ProbeResult, error)
+	agentLookPath                func(string) (string, error)
 	discoverProviderModels       func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error)
 	newQGAccountClient           func() (qgAccountAPI, error)
 	newQGDeviceClient            func() (qgDeviceAPI, error)
@@ -781,6 +784,21 @@ func closeMCPRuntime(stderr io.Writer, runtime mcpToolRuntime) {
 	}
 	if err := runtime.Close(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "[qg] mcp_close_error: %s\n", err)
+	}
+}
+
+// closeProvider ends a provider that owns a process (an ACP official client).
+// Providers without a Close are left alone; errors are reported, never fatal.
+func closeProvider(stderr io.Writer, provider qgruntime.Provider) {
+	if provider == nil {
+		return
+	}
+	closer, ok := provider.(interface{ Close() error })
+	if !ok {
+		return
+	}
+	if err := closer.Close(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "[qg] provider_close_error: %s\n", err)
 	}
 }
 
