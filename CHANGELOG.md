@@ -3,6 +3,12 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Próxima versão
+
+### Segurança
+
+- Provedores remotos exigem HTTPS. Se o provedor ativo usa `http://`, troque a URL por `https://` no `config.json` antes de abrir o qg. HTTP continua permitido em localhost e redes privadas. `qg providers list` e `qg doctor` avisam quando um provedor inativo foi ignorado.
+
 ## 0.0.28 — 2026-12-14
 
 ### Novidades

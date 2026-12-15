@@ -866,6 +866,30 @@ func TestProviderCredentialStateShowsOAuthLogin(t *testing.T) {
 	}
 }
 
+func TestProvidersListWarnsAboutSkippedRemoteHTTP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := `{"activeProvider":"good","providers":[
+		{"name":"good","provider_kind":"openai-compatible","base_url":"https://good.example.com/v1","model":"m"},
+		{"name":"old","provider_kind":"openai-compatible","base_url":"http://old.example.com/v1?key=private","model":"m"}]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deps := commandCenterDeps(t)
+	deps.resolveConfig = func(string, config.Overrides) (config.ResolvedConfig, error) {
+		return config.Resolve(config.ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
+	}
+	var out, warnings bytes.Buffer
+	if code := runProviders([]string{"list", "--json"}, &out, &warnings, deps); code != exitSuccess {
+		t.Fatalf("list: %d: %s", code, warnings.String())
+	}
+	if !json.Valid(out.Bytes()) || !strings.Contains(out.String(), `"good"`) || strings.Contains(out.String(), `"old"`) {
+		t.Fatalf("providers: %s", out.String())
+	}
+	if msg := warnings.String(); !strings.Contains(msg, `"old"`) || !strings.Contains(msg, "https") || strings.Contains(msg, "private") {
+		t.Fatalf("warning: %s", msg)
+	}
+}
+
 func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "oauth-tokens.json")
 	t.Setenv("QG_OAUTH_TOKENS_PATH", tokensPath)

@@ -141,6 +141,13 @@ func TestConnectivityClientStripsCredentialsOnCrossHostRedirect(t *testing.T) {
 		}
 	}
 
+	downgrade, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://api.anthropic.com/v1/other", nil)
+	downgrade.Header.Set("x-custom-token", "leak-me")
+	_ = client.CheckRedirect(downgrade, []*http.Request{orig})
+	if downgrade.Header.Get("x-custom-token") != "" {
+		t.Fatal("same-host HTTPS to HTTP redirect retained credentials")
+	}
+
 	same, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.anthropic.com/v1/other", nil)
 	same.Header.Set("x-api-key", "keep-me")
 	if err := client.CheckRedirect(same, []*http.Request{orig}); err != nil {
