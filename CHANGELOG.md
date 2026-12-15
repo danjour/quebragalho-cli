@@ -3,7 +3,21 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Próxima versão
+## Não lançado
+
+### Novidades
+
+- Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
+- Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
+- `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
+- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
+
+### Mudanças
+
+- Logins OAuth, inclusive os feitos com `qg login --oauth`, agora são renovados no próprio pedido quando vencem, também no meio de uma sessão longa; se o provedor recusar o token, o qg renova uma vez e repete o pedido.
+- `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
+- O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
+- Os logins antigos `chatgpt` e `xai` (dos presets da v0.0.27) não valem mais: o qg não usa nem renova esses tokens. O perfil aparece como desconectado; reconecte com chave de API, por exemplo `qg providers connect openai` (para o antigo `chatgpt`) ou `qg providers connect xai`.
 
 ### Segurança
 
@@ -15,10 +29,6 @@ o CLI. A versão mais nova está no topo.
 
 - Colar um texto grande no campo de mensagem mostra um item compacto, como `[texto colado: 1.200 linhas]` (ou `[texto colado: 5.000 caracteres]` para uma linha só), e o envio leva o texto inteiro. Backspace logo depois do item, ou Delete logo antes, remove a colagem toda. O item continua compacto ao voltar a mensagem com ↑ ou ao editar uma mensagem da fila.
 - O tamanho que conta como "grande" é configurável: `preferences.pasteCollapse.lines` e `preferences.pasteCollapse.chars` no `config.json`, ou as variáveis `QG_PASTE_COLLAPSE_LINES` e `QG_PASTE_COLLAPSE_CHARS`. Vale o que for atingido primeiro.
-- Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
-- Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
-- `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
-- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
 
 ### Correções
 
@@ -29,9 +39,6 @@ o CLI. A versão mais nova está no topo.
 ### Mudanças
 
 - Por padrão, uma colagem só vira item compacto a partir de 10 linhas ou 1.000 caracteres (antes eram 3 linhas na largura da tela ou 220 caracteres); textos menores entram direto no campo.
-- Logins OAuth, inclusive os feitos com `qg login --oauth`, agora são renovados no próprio pedido quando vencem, também no meio de uma sessão longa; se o provedor recusar o token, o qg renova uma vez e repete o pedido.
-- `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
-- `qg providers connect` é somente por chave de API. O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
 
 ## 0.0.27 — 2026-12-11
 

@@ -86,7 +86,7 @@ type Connector interface {
 	Options() []Option
 	ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Result, error)
 	ConnectAgent(ctx context.Context, request AgentRequest) (Result, error)
-	Disconnect(name string) error
+	Disconnect(name string) (Result, error)
 	Status() ([]ProviderStatus, error)
 	Profiles() ([]config.ProviderProfile, error)
 }

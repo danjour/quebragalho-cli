@@ -56,7 +56,7 @@ func (f *fakeConnector) ConnectAgent(ctx context.Context, request providerconnec
 	return f.connect(request.CatalogID, providerconnect.MethodAgent, profile), nil
 }
 
-func (f *fakeConnector) Disconnect(name string) error {
+func (f *fakeConnector) Disconnect(name string) (providerconnect.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.disconnected = append(f.disconnected, name)
@@ -68,7 +68,7 @@ func (f *fakeConnector) Disconnect(name string) error {
 		}
 	}
 	f.statuses = statuses
-	return nil
+	return providerconnect.Result{Name: name}, nil
 }
 
 func (f *fakeConnector) Status() ([]providerconnect.ProviderStatus, error) {

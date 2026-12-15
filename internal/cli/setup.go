@@ -10,9 +10,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
@@ -140,7 +140,7 @@ func verifySetupProvider(deps appDeps, profile config.ProviderProfile) (setupVer
 		}
 		profile.APIKey = profile.EnvAPIKey(getenv)
 	}
-	if !profileHasCredential(profile) && !providerconnect.IsLocalBaseURL(profile.BaseURL) {
+	if !profileHasCredential(profile) && !providerurl.IsLocal(profile.BaseURL) {
 		name := strings.TrimSpace(profile.Name)
 		if name == "" {
 			name = "this provider"

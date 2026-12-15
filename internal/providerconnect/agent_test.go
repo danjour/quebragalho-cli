@@ -186,7 +186,7 @@ func TestDisconnectingAnOfficialClientForgetsTheProfileOnly(t *testing.T) {
 	if _, err := service.ConnectAgent(context.Background(), AgentRequest{CatalogID: "claude-agent", Activate: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Disconnect("claude-agent"); err != nil {
+	if _, err := service.Disconnect("claude-agent"); err != nil {
 		t.Fatalf("Disconnect: %v", err)
 	}
 	if profiles := h.profiles(t); len(profiles) != 0 {

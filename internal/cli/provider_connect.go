@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -60,7 +62,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 		return writeExecUsageError(stderr, fmt.Sprintf("--base-url não vale para %s; para outro endpoint compatível com OpenAI use `qg providers connect custom --base-url <url>`", descriptor.Name))
 	}
 	if parsed.baseURL != "" {
-		if err := providerconnect.ValidateBaseURL(parsed.baseURL); err != nil {
+		if err := providerurl.Validate(parsed.baseURL); err != nil {
 			return writeExecUsageError(stderr, "--base-url: "+err.Error())
 		}
 	}
@@ -141,9 +143,8 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 		return exitSuccess
 	}
 	name := strings.TrimSpace(options.names[0])
-	connector := newProviderConnector(deps)
-	officialClient := isOfficialClientProfile(connector, name)
-	if err := connector.Disconnect(name); err != nil {
+	result, err := newProviderConnector(deps).Disconnect(name)
+	if err != nil {
 		if errors.Is(err, providerconnect.ErrNotConnected) {
 			return writeAppError(stderr, fmt.Sprintf("%s não está conectado; nada foi removido", name), exitCrash)
 		}
@@ -155,29 +156,16 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 		}
 		return exitSuccess
 	}
-	if officialClient {
+	if result.Method == providerconnect.MethodAgent {
 		if _, err := fmt.Fprintf(stdout, "Perfil %s removido. O login do cliente oficial não foi tocado; para sair da conta, use o próprio cliente.\n", name); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Desconectado de %s: login e chave apagados. O perfil continua salvo; conecte de novo com `qg providers connect`.\n", name); err != nil {
+	if _, err := fmt.Fprintf(stdout, "Desconectado de %s: login e chave apagados. O perfil continua salvo; conecte de novo com `%s`.\n", result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID})); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
-}
-
-func isOfficialClientProfile(connector providerconnect.Connector, name string) bool {
-	rows, err := connector.Status()
-	if err != nil {
-		return false
-	}
-	for _, row := range rows {
-		if strings.EqualFold(row.Name, name) {
-			return row.Method == providerconnect.MethodAgent
-		}
-	}
-	return false
 }
 
 func parseProvidersConnectArgs(args []string) (providersConnectArgs, error) {
@@ -271,7 +259,7 @@ func connectedProviderLine(result providerconnect.Result) string {
 
 func writeProviderConnectError(stderr io.Writer, err error, key string) int {
 	message := redaction.RedactString(err.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-	var baseURLErr *providerconnect.BaseURLError
+	var baseURLErr *providerurl.Error
 	switch {
 	case errors.Is(err, context.Canceled):
 		return writeAppError(stderr, "conexão cancelada; nada foi salvo", exitCrash)

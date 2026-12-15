@@ -10,6 +10,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -508,7 +509,7 @@ func (m model) applyProviderConnectDone(msg providerConnectDoneMsg) (tea.Model, 
 func (m model) failProviderConnect(method providerconnect.Method, err error) (tea.Model, tea.Cmd) {
 	state := m.providerPanel
 	text := providerConnectErrorText(err, state.key)
-	var baseURLErr *providerconnect.BaseURLError
+	var baseURLErr *providerurl.Error
 	switch {
 	case errors.Is(err, providerconnect.ErrBaseURLRequired) || errors.As(err, &baseURLErr):
 		state.step = providerStepBaseURL
@@ -580,7 +581,7 @@ func (m model) startProviderDisconnect() (model, tea.Cmd) {
 	state.status = "Desconectando " + providerStatusLabel(row) + "…"
 	connector := m.connector
 	return m, func() tea.Msg {
-		err := connector.Disconnect(row.Name)
+		_, err := connector.Disconnect(row.Name)
 		return providerDisconnectDoneMsg{seq: seq, status: row, err: err, snapshot: loadProviderSnapshot(connector)}
 	}
 }
@@ -765,7 +766,7 @@ func (m model) submitProviderInput() (model, tea.Cmd) {
 			state.err = "Informe a URL base da API do provedor."
 			return m, nil
 		}
-		if err := providerconnect.ValidateBaseURL(value); err != nil {
+		if err := providerurl.Validate(value); err != nil {
 			state.err = err.Error()
 			return m, nil
 		}

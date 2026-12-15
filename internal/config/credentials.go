@@ -69,12 +69,23 @@ func ClearProviderKeyStored(path, provider string) (cleared bool, err error) {
 }
 
 func ClearProviderInlineKey(path, provider string) (cleared bool, err error) {
+	return DisconnectProviderCredentials(path, provider, false)
+}
+
+func DisconnectProviderCredentials(path, provider string, removedLogin bool) (bool, error) {
 	return mutateProviderProfile(path, provider, func(p *ProviderProfile) bool {
-		if p.APIKey == "" && !p.APIKeyStored {
-			return false
-		}
+		changed := p.APIKey != "" || p.APIKeyStored
 		p.APIKey, p.APIKeyStored = "", false
-		return true
+		// Old login profiles inferred OAuth from the token alone. Preserve
+		// that requirement so loopback doesn't become anonymous on logout.
+		if removedLogin && p.AuthMethod == "" && !changed && p.BaseURL != "" {
+			qg, _ := providercatalog.Get(providercatalog.QGID)
+			if p.CatalogID == "" || (p.CatalogID == qg.ID && !SameBaseURL(p.BaseURL, qg.DefaultBaseURL)) {
+				p.AuthMethod = AuthMethodOAuth
+				return true
+			}
+		}
+		return changed
 	})
 }
 

@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
 	"strings"
 
@@ -39,35 +38,22 @@ func (r *Registry) ResolveConfig(name string, env map[string]string) (Config, Fl
 	if err := ValidateProviderName(name); err != nil {
 		return Config{}, "", err
 	}
-	var preset providerPreset
-	if presetsAllowed(env) {
-		preset, _ = lookupOAuthPreset(name)
-	}
 	cfg := Config{
-		ClientID:                    firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "CLIENT_ID"))), preset.ClientID),
-		ClientSecret:                firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "CLIENT_SECRET"))), preset.ClientSecret),
-		AuthorizationEndpoint:       firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "AUTHORIZE_URL"))), preset.AuthorizationEndpoint),
-		TokenEndpoint:               firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "TOKEN_URL"))), preset.TokenEndpoint),
-		DeviceAuthorizationEndpoint: firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "DEVICE_URL"))), preset.DeviceAuthorizationEndpoint),
-		IssuerURL:                   firstNonEmpty(strings.TrimSpace(envstr.Value(env, envKey(name, "ISSUER_URL"))), preset.IssuerURL),
-		Scopes:                      scopesOrPreset(envstr.Value(env, envKey(name, "SCOPES")), preset.Scopes),
-		ExtraAuthParams:             maps.Clone(preset.ExtraAuthParams),
-		Redirect:                    preset.Redirect,
+		ClientID:                    strings.TrimSpace(envstr.Value(env, envKey(name, "CLIENT_ID"))),
+		ClientSecret:                strings.TrimSpace(envstr.Value(env, envKey(name, "CLIENT_SECRET"))),
+		AuthorizationEndpoint:       strings.TrimSpace(envstr.Value(env, envKey(name, "AUTHORIZE_URL"))),
+		TokenEndpoint:               strings.TrimSpace(envstr.Value(env, envKey(name, "TOKEN_URL"))),
+		DeviceAuthorizationEndpoint: strings.TrimSpace(envstr.Value(env, envKey(name, "DEVICE_URL"))),
+		IssuerURL:                   strings.TrimSpace(envstr.Value(env, envKey(name, "ISSUER_URL"))),
+		Scopes:                      strings.Fields(envstr.Value(env, envKey(name, "SCOPES"))),
 	}
 	if cfg.ClientID == "" {
-		hint := ""
-		if _, ok := lookupOAuthPreset(name); ok {
-			hint = " (or set QG_OAUTH_ALLOW_PRESETS=1 to use the built-in preset)"
-		}
-		return Config{}, "", fmt.Errorf("oauth: provider %q is not configured; set %s (and its endpoints or an issuer)%s", name, envKey(name, "CLIENT_ID"), hint)
+		return Config{}, "", fmt.Errorf("oauth: provider %q is not configured; set %s (and its endpoints or an issuer)", name, envKey(name, "CLIENT_ID"))
 	}
 	var flow Flow
 	switch strings.ToLower(strings.TrimSpace(envstr.Value(env, envKey(name, "FLOW")))) {
 	case "":
-		flow = preset.Flow
-		if flow == "" {
-			flow = FlowLoopback
-		}
+		flow = FlowLoopback
 	case string(FlowLoopback):
 		flow = FlowLoopback
 	case string(FlowDevice):
