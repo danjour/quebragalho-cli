@@ -97,4 +97,5 @@ type Connector interface {
 	Disconnect(name string) (Result, error)
 	Status() ([]ProviderStatus, error)
 	Profiles() ([]config.ProviderProfile, error)
+	AgentAvailability() map[string]State
 }

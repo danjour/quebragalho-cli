@@ -2134,6 +2134,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyModelPickerModelsDiscovered(msg), nil
 	case providerSnapshotMsg:
 		return m.applyProviderSnapshotMsg(msg)
+	case providerInstallDoneMsg:
+		return m.applyProviderInstallDone(msg)
+	case providerLoginDoneMsg:
+		return m.applyProviderLoginDone(msg)
 	case providerConnectDoneMsg:
 		return m.applyProviderConnectDone(msg)
 	case providerDisconnectDoneMsg:

@@ -166,6 +166,10 @@ type Client struct {
 	notesMu sync.Mutex
 	notes   []string
 
+	authMu    sync.Mutex
+	authKind  string
+	authState string
+
 	done      chan struct{}
 	closeOnce sync.Once
 }
@@ -316,11 +320,53 @@ func (c *Client) handleLine(line []byte) {
 		c.handleRequest(msg)
 	case msg.Method == "session/update":
 		c.handleUpdate(msg.Params)
+	case msg.Method == "_auth/status_update":
+		c.handleLegacyAuthStatus(msg.Params)
+	case msg.Method == "auth/status_update":
+		c.handleAuthStatus(msg.Params)
 	case msg.Method != "":
 		c.noteProtocol("agent notification with unsupported method")
 	default:
 		c.noteProtocol("agent sent a message with neither method nor id")
 	}
+}
+
+func (c *Client) handleLegacyAuthStatus(params json.RawMessage) {
+	var parsed struct {
+		AuthStatus struct {
+			Kind string `json:"kind"`
+		} `json:"authStatus"`
+	}
+	if err := json.Unmarshal(params, &parsed); err != nil {
+		return
+	}
+	if parsed.AuthStatus.Kind == "" {
+		return
+	}
+	c.authMu.Lock()
+	c.authKind = parsed.AuthStatus.Kind
+	c.authMu.Unlock()
+}
+
+func (c *Client) handleAuthStatus(params json.RawMessage) {
+	var parsed struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(params, &parsed); err != nil {
+		return
+	}
+	if parsed.State == "" {
+		return
+	}
+	c.authMu.Lock()
+	c.authState = parsed.State
+	c.authMu.Unlock()
+}
+
+func (c *Client) Unauthenticated() bool {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.authKind == "none" || c.authState == "unauthenticated"
 }
 
 type updateParams struct {
@@ -516,6 +562,10 @@ func (c *Client) Authenticate(ctx context.Context, methodID string) error {
 
 // NewSession opens a conversation. cwd must be absolute.
 func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
+	c.authMu.Lock()
+	c.authKind = ""
+	c.authState = ""
+	c.authMu.Unlock()
 	var result struct {
 		SessionID string `json:"sessionId"`
 	}

@@ -138,6 +138,43 @@ func (s *Service) Options() []Option {
 	return options
 }
 
+func IsLoginRequired(err error) bool {
+	var loginErr *acpagent.LoginRequiredError
+	return errors.As(err, &loginErr)
+}
+
+func (s *Service) AgentAvailability() map[string]State {
+	states := map[string]State{}
+	descriptors := providercatalog.All()
+	configPath, err := s.options.ConfigPath()
+	var saved map[string]bool
+	if err == nil {
+		if cfg, readErr := readUserConfig(configPath); readErr == nil {
+			saved = map[string]bool{}
+			for _, profile := range namedProfiles(cfg.Providers) {
+				if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && descriptor.Agent != nil {
+					saved[descriptor.ID] = true
+				}
+			}
+		}
+	}
+	for _, descriptor := range descriptors {
+		if descriptor.Agent == nil {
+			continue
+		}
+		if _, err := s.options.LookPath(descriptor.Agent.Command); err != nil {
+			states[descriptor.ID] = StateMissing
+			continue
+		}
+		if saved != nil && saved[descriptor.ID] {
+			states[descriptor.ID] = StateConnected
+			continue
+		}
+		states[descriptor.ID] = StateInstalled
+	}
+	return states
+}
+
 // ConnectAgent connects an official client the user installed and signed in
 // to. Nothing is stored but the profile: the client keeps the login.
 func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Result, error) {

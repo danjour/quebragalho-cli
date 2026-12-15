@@ -34,6 +34,16 @@ func (f *fakeConnector) Options() []providerconnect.Option {
 	return f.options
 }
 
+func (f *fakeConnector) AgentAvailability() map[string]providerconnect.State {
+	states := map[string]providerconnect.State{}
+	for _, opt := range f.options {
+		if opt.Agent {
+			states[opt.CatalogID] = providerconnect.StateInstalled
+		}
+	}
+	return states
+}
+
 func (f *fakeConnector) connect(name string, method providerconnect.Method, profile config.ProviderProfile) providerconnect.Result {
 	f.profiles = append(f.profiles, profile)
 	f.statuses = append(f.statuses, providerconnect.ProviderStatus{Name: name, CatalogID: profile.CatalogID, Label: name, Method: method, State: providerconnect.StateConnected, Model: profile.Model})

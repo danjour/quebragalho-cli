@@ -150,7 +150,7 @@ func TestOfficialClientsAreOfferedWithoutAKeyPrompt(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(found, ",") != "claude-agent,codex-agent,gemini-agent" {
+	if strings.Join(found, ",") != "claude-agent,codex-agent,gemini-agent,grok-agent" {
 		t.Fatalf("official client options = %v", found)
 	}
 }

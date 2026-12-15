@@ -431,6 +431,9 @@ func Probe(ctx context.Context, options Options, authMethod string) (ProbeResult
 	if err != nil {
 		return ProbeResult{}, err
 	}
+	if client.Unauthenticated() {
+		return ProbeResult{}, &LoginRequiredError{Spec: options.Spec, Methods: agentMethods(init.AuthMethods)}
+	}
 	result.AuthMethod = used
 	return result, nil
 }
