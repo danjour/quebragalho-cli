@@ -118,12 +118,51 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   `_AUTHORIZE_URL` e `_TOKEN_URL` (ou `_ISSUER_URL`), só no login. O token é conferido
   em `<url>/models`, guardado criptografado por padrão e vale só para essa URL: se o perfil passar
   a apontar para outro endereço (por exemplo por um `.qg/config.json` de projeto), o qg
-  recusa usá-lo e pede novo login. Renova sozinho ao abrir o provedor (cada `qg exec`,
-  abertura do TUI), sem variáveis de ambiente, mas não no meio de uma sessão longa.
+  recusa usá-lo e pede novo login. Renova sozinho quando vence, a cada pedido (inclusive
+  no meio de uma sessão longa), sem variáveis de ambiente; se o provedor recusar o token,
+  o qg renova uma vez e repete o pedido.
   `qg logout` só mexe no perfil do Quebra Galho; `qg auth logout <perfil>` remove o login
   OAuth. `qg providers remove <perfil>` também apaga o login, e `qg providers rename
   <antigo> <novo>` leva o login para o nome novo (se já existir um login com esse nome,
   ele é mantido e o qg avisa).
+
+### Conectar outros provedores
+
+Além do Quebra Galho, o qg conecta vários provedores ao mesmo tempo por chave de API.
+Todos aparecem juntos no `/model`, e você troca de modelo e de provedor quando quiser.
+No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids estão em
+`qg providers catalog`). O provedor conectado passa a ficar ativo.
+
+- Chave de API: `qg providers connect openai` (ou `anthropic`, `google`, `openrouter`,
+  `xai`, `groq`, `deepseek`, `mistral`) pede a chave sem mostrá-la; em scripts use
+  `--api-key-stdin`. A chave é validada no provedor e guardada só no cofre de
+  credenciais, nunca no `config.json`: se o cofre não estiver disponível (ou estiver em
+  texto puro, `QG_CRED_STORAGE=file`), nada é salvo. Para outro endpoint compatível com
+  OpenAI: `qg providers connect custom --base-url <url> --name <perfil> [--model <modelo>]`
+  (https, ou http só para localhost e redes privadas).
+- Entrar com a conta (assinatura): o qg não faz o login por você nem se apresenta como o
+  app de outra empresa. Ele conversa com o **cliente oficial que você instalou**, que
+  faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client Protocol):
+  `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent`. Antes, instale o
+  cliente e entre na sua conta nele: `claude-agent-acp` (`npm i -g
+  @agentclientprotocol/claude-agent-acp`, login pelo Claude Code), `codex-acp` (`npm i -g
+  @agentclientprotocol/codex-acp`, `codex login`) ou o Gemini CLI (`npm i -g
+  @google/gemini-cli`, que o qg inicia com `gemini --acp`). O comando é fixo no catálogo
+  e vem do seu `PATH`; um `.qg/config.json` de projeto não pode definir esse tipo de
+  provedor. O qg não guarda nenhuma credencial desse login, só confere que o cliente
+  abre e está com sessão aberta (se o cliente oferecer mais de um método de login, escolha
+  com `--auth-method <id>`). O cliente roda as próprias ferramentas na pasta do projeto,
+  fora do isolamento do qg (ler arquivos, buscar e o que mais ele fizer sem pedir
+  aprovação). O que ele pede para aprovar o qg recusa, e as ferramentas do qg não são
+  oferecidas a ele. As ferramentas que ele anuncia aparecem como raciocínio na tela. O modelo é o que
+  estiver configurado dentro do cliente. Cada empresa define as regras de uso da própria
+  assinatura; confira as do seu plano.
+- `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,
+  expirado, desconectado ou erro de vínculo. `qg providers disconnect <perfil>` apaga as
+  credenciais guardadas; o
+  perfil continua salvo e pode ser conectado de novo (num cliente oficial remove o perfil
+  e não mexe no login do cliente). No TUI, `/providers` mostra o
+  mesmo painel.
 
 ## No dia a dia
 

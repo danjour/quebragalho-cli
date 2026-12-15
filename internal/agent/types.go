@@ -262,6 +262,7 @@ type Options struct {
 	Depth                  int
 	SessionTitle           string
 	ProviderName           string
+	ProviderLabel          string // Display only; never used to route a child.
 	Model                  string
 	ReasoningEffort        string
 	Cwd                    string

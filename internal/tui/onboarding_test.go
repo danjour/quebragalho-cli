@@ -514,7 +514,7 @@ func absInt(value int) int {
 	return value
 }
 
-func TestCompleteSetupExportsActiveProviderEnv(t *testing.T) {
+func TestCompleteSetupKeepsActiveProviderEnvUnchanged(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "stale-previous-provider")
 	m := newModel(context.Background(), Options{
 		Setup: SetupOptions{
@@ -543,8 +543,8 @@ func TestCompleteSetupExportsActiveProviderEnv(t *testing.T) {
 	if next.providerName == "" {
 		t.Fatal("setup completion should have set a provider name")
 	}
-	if got := os.Getenv(config.ActiveProviderEnv); got != next.providerName {
-		t.Fatalf("%s = %q after setup save, want %q (children would spawn on the stale provider)", config.ActiveProviderEnv, got, next.providerName)
+	if got := os.Getenv(config.ActiveProviderEnv); got != "stale-previous-provider" {
+		t.Fatalf("setup changed the process environment: %s = %q", config.ActiveProviderEnv, got)
 	}
 }
 

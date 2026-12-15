@@ -16,7 +16,9 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/proxydial"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -45,12 +47,17 @@ const (
 const defaultTimeout = 5 * time.Second
 
 type Options struct {
-	Profile      config.ProviderProfile
-	Connectivity bool
-	HTTPClient   *http.Client
-	Resolver     Resolver
-	Timeout      time.Duration
-	UserAgent    string
+	Profile       config.ProviderProfile
+	Connectivity  bool
+	HTTPClient    *http.Client
+	Resolver      Resolver
+	Timeout       time.Duration
+	UserAgent     string
+	OAuthResolver providerio.TokenResolver
+	// AgentProbe and LookPath check a provider that signs in through an
+	// official client; acpagent.Probe and exec.LookPath by default.
+	AgentProbe func(context.Context, acpagent.Options, string) (acpagent.ProbeResult, error)
+	LookPath   func(string) (string, error)
 }
 
 type Resolver interface {
@@ -206,13 +213,36 @@ func Probe(ctx context.Context, options Options) Result {
 		"providerKind": metadata.ProviderKind,
 	}, profile))
 
-	if credentialRequired(profile, metadata.ProviderKind) && !hasCredential(profile) {
+	if profile.UsesAgentLogin() {
+		for _, agentCheck := range agentChecks(ctx, profile, options) {
+			result.add(agentCheck)
+		}
+		return result.finalize()
+	}
+
+	oauthConfigured := false
+	if options.OAuthResolver != nil {
+		var resolveErr error
+		profile, oauthConfigured, resolveErr = profileWithOAuthCredential(ctx, profile, options.OAuthResolver, false)
+		if resolveErr != nil {
+			result.add(check("provider.auth", "Provider auth", StatusFail, CategoryAuth, "Provider OAuth credential could not be resolved: "+resolveErr.Error(), map[string]any{
+				"oauthLogin": true,
+			}, profile))
+			return result.finalize()
+		}
+	}
+	if credentialRequired(profile, metadata.ProviderKind) && !hasCredential(profile) && !oauthConfigured {
 		result.add(check("provider.auth", "Provider auth", StatusFail, CategoryAuth, fmt.Sprintf("Provider %s requires API credentials.", providerName(profile)), credentialDetails(profile), profile))
 		return result.finalize()
 	}
-	if hasCredential(profile) {
+	switch {
+	case oauthConfigured:
+		result.add(check("provider.auth", "Provider auth", StatusPass, CategoryAuth, fmt.Sprintf("Provider %s has OAuth credentials configured.", providerName(profile)), map[string]any{
+			"oauthLogin": true,
+		}, profile))
+	case hasCredential(profile):
 		result.add(check("provider.auth", "Provider auth", StatusPass, CategoryAuth, fmt.Sprintf("Provider %s has credentials configured.", providerName(profile)), credentialDetails(profile), profile))
-	} else {
+	default:
 		result.add(check("provider.auth", "Provider auth", StatusPass, CategoryAuth, fmt.Sprintf("Provider %s does not require API credentials.", providerName(profile)), credentialDetails(profile), profile))
 	}
 
@@ -221,6 +251,20 @@ func Probe(ctx context.Context, options Options) Result {
 	}
 	result.add(connectivityCheck(ctx, profile, metadata.ProviderKind, options))
 	return result.finalize()
+}
+
+func profileWithOAuthCredential(ctx context.Context, profile config.ProviderProfile, resolver providerio.TokenResolver, forceRefresh bool) (config.ProviderProfile, bool, error) {
+	header, value, ok, err := resolver(ctx, forceRefresh)
+	if err != nil || !ok {
+		return profile, false, err
+	}
+	if strings.TrimSpace(header) == "" {
+		header = "Authorization"
+	}
+	profile.AuthHeader = header
+	profile.AuthScheme = ""
+	profile.AuthHeaderValue = value
+	return profile, true, nil
 }
 
 func (result *Result) add(check Check) {
@@ -284,6 +328,26 @@ func connectivityCheck(ctx context.Context, profile config.ProviderProfile, kind
 	response, err := client.Do(request)
 	if err != nil {
 		return classifyTransportError(err, profile)
+	}
+	if response.StatusCode == http.StatusUnauthorized && options.OAuthResolver != nil {
+		_ = response.Body.Close()
+		refreshed, ok, refreshErr := profileWithOAuthCredential(requestCtx, profile, options.OAuthResolver, true)
+		if refreshErr != nil {
+			return check("provider.connectivity", "Provider connectivity", StatusFail, CategoryAuth, "Provider OAuth credential refresh failed: "+refreshErr.Error(), map[string]any{
+				"statusCode": http.StatusUnauthorized,
+			}, profile)
+		}
+		if ok {
+			profile = refreshed
+		}
+		request, _, err = healthRequest(requestCtx, profile, kind, options)
+		if err != nil {
+			return check("provider.connectivity", "Provider connectivity", StatusFail, CategoryConfig, err.Error(), nil, profile)
+		}
+		response, err = client.Do(request)
+		if err != nil {
+			return classifyTransportError(err, profile)
+		}
 	}
 	defer func(body io.ReadCloser) {
 		_ = body.Close()
@@ -440,7 +504,7 @@ func newConnectivityClient(timeout time.Duration, resolver Resolver, sensitiveHe
 			if len(via) >= maxConnectivityRedirects {
 				return fmt.Errorf("provider connectivity exceeded %d redirects", maxConnectivityRedirects)
 			}
-			if len(via) > 0 && req.URL.Host != via[0].URL.Host {
+			if len(via) > 0 && !providerurl.SameOrigin(req.URL, via[0].URL) {
 				for _, h := range sensitiveHeaders {
 					req.Header.Del(h)
 				}

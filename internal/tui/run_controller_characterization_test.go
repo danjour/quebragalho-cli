@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -339,6 +340,7 @@ func newTUIRunCharacterization(t *testing.T, provider *tuiCharacterizationProvid
 	m := newModel(context.Background(), Options{
 		Cwd:                root,
 		ProviderName:       "char-provider",
+		ProviderProfile:    config.ProviderProfile{Name: "char-provider"},
 		ModelName:          "char-model",
 		Provider:           provider,
 		Registry:           registry,

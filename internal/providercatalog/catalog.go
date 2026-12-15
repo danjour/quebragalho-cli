@@ -12,12 +12,40 @@ type Transport string
 const (
 	TransportOpenAI           Transport = "openai"
 	TransportOpenAICompatible Transport = "openai-compatible"
+	TransportAnthropic        Transport = "anthropic"
+	TransportGoogle           Transport = "google"
+	// TransportACPAgent is an official client the user installed, driven over
+	// the Agent Client Protocol. The client holds the login and makes the model
+	// calls; QG holds no credential for it.
+	TransportACPAgent Transport = "acp-agent"
 )
+
+// Agent says how to run an official client in ACP mode. Command is looked up on
+// PATH and Args are fixed: a project config cannot change what gets executed.
+type Agent struct {
+	Command string
+	Args    []string
+	// InstallHint tells the user how to get the client.
+	InstallHint string
+	// LoginHint tells the user how to sign in with the client itself.
+	LoginHint string
+}
+
+type OAuthMethod struct {
+	Preset       string
+	Transport    Transport
+	BaseURL      string
+	DefaultModel string
+	Models       []string
+}
 
 type APIFormat string
 
 const (
 	APIFormatOpenAIChatCompletions APIFormat = "chat-completions"
+	APIFormatOpenAIResponses       APIFormat = "responses"
+	APIFormatAnthropicMessages     APIFormat = "messages"
+	APIFormatGoogleGenerateContent APIFormat = "generate-content"
 )
 
 var ErrUnknownProvider = errors.New("unknown provider")
@@ -51,11 +79,18 @@ type Descriptor struct {
 	Aliases             []string
 
 	Recommended bool
+
+	APIKey           bool
+	CustomBaseURL    bool
+	OAuth            *OAuthMethod
+	OAuthUnavailable string
+	// Agent is set for account login through an official client.
+	Agent *Agent
 }
 
 func RuntimeSupported(descriptor Descriptor) bool {
 	switch descriptor.Transport {
-	case TransportOpenAI, TransportOpenAICompatible:
+	case TransportOpenAI, TransportOpenAICompatible, TransportAnthropic, TransportGoogle, TransportACPAgent:
 		return true
 	default:
 		return false
@@ -69,8 +104,37 @@ func RuntimeUnsupportedReason(descriptor Descriptor) string {
 	return "provider transport not implemented yet"
 }
 
+const anthropicOAuthUnavailable = "O login com a conta do Claude não está disponível: a Anthropic bloqueia o uso da assinatura fora dos apps dela. Use uma chave de API da Anthropic."
+
+const xaiOAuthUnavailable = "O login com a conta do xAI ainda não é suportado. Use uma chave de API da xAI."
+
 var descriptors = []Descriptor{
-	recommended(openAICompat(QGID, "Quebra Galho", "https://api.quebragalho.dev/v1", "muse-spark-1.3-contributor", []string{"QUEBRAGALHO_API_KEY"}, "quebragalho", "quebra-galho")),
+	recommended(withAPIKey(openAICompat(QGID, "Quebra Galho", "https://api.quebragalho.dev/v1", "muse-spark-1.3-contributor", []string{"QUEBRAGALHO_API_KEY"}, "quebragalho", "quebra-galho"))),
+	withAPIKey(openAI("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4.1", []string{"OPENAI_API_KEY"})),
+	withOAuthUnavailable(withAPIKey(anthropic("anthropic", "Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", []string{"ANTHROPIC_API_KEY"}, "claude")), anthropicOAuthUnavailable),
+	withAPIKey(google("google", "Google Gemini", "https://generativelanguage.googleapis.com", "gemini-2.5-pro", []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}, "gemini", "google-gemini")),
+	withAPIKey(openAICompat("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4.1", []string{"OPENROUTER_API_KEY"}, "open-router")),
+	withOAuthUnavailable(withAPIKey(openAICompat("xai", "xAI", "https://api.x.ai/v1", "grok-4", []string{"XAI_API_KEY"}, "grok", "x-ai")), xaiOAuthUnavailable),
+	withAPIKey(openAICompat("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", []string{"GROQ_API_KEY"})),
+	withAPIKey(openAICompat("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", []string{"DEEPSEEK_API_KEY"})),
+	withAPIKey(openAICompat("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", []string{"MISTRAL_API_KEY"}, "mistral-ai")),
+	customOpenAICompatible(),
+	officialAgent("claude-agent", "Claude (cliente oficial)", Agent{
+		Command:     "claude-agent-acp",
+		InstallHint: "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com o Claude Code (`claude`)",
+		LoginHint:   "abra o Claude Code (`claude`) e entre na sua conta",
+	}),
+	officialAgent("codex-agent", "Codex (cliente oficial)", Agent{
+		Command:     "codex-acp",
+		InstallHint: "npm install -g @agentclientprotocol/codex-acp, e entre na sua conta com o Codex CLI (`codex login`)",
+		LoginHint:   "rode `codex login` e entre na sua conta",
+	}),
+	officialAgent("gemini-agent", "Gemini CLI (cliente oficial)", Agent{
+		Command:     "gemini",
+		Args:        []string{"--acp"},
+		InstallHint: "npm install -g @google/gemini-cli",
+		LoginHint:   "rode `gemini` uma vez e entre na sua conta",
+	}),
 }
 
 func All() []Descriptor {
@@ -126,6 +190,81 @@ func recommended(descriptor Descriptor) Descriptor {
 	descriptor.Recommended = true
 	return descriptor
 }
+
+func withAPIKey(descriptor Descriptor) Descriptor {
+	descriptor.APIKey = true
+	return descriptor
+}
+
+func withOAuthUnavailable(descriptor Descriptor, reason string) Descriptor {
+	descriptor.OAuthUnavailable = reason
+	return descriptor
+}
+
+// officialAgent describes an account login handled entirely by the user's own
+// official client. The model is chosen inside that client.
+func officialAgent(id string, name string, agent Agent) Descriptor {
+	return Descriptor{
+		ID:              id,
+		Name:            name,
+		Transport:       TransportACPAgent,
+		DefaultModel:    AgentDefaultModel,
+		UsesAmbientAuth: true,
+		Agent:           &agent,
+	}
+}
+
+// AgentDefaultModel is the model name of an official client profile: the
+// client decides which model answers.
+const AgentDefaultModel = "default"
+
+func customOpenAICompatible() Descriptor {
+	descriptor := withAPIKey(openAICompat("custom", "Outro endpoint compatível com OpenAI", "", "", nil, "custom-openai-compatible", "outro"))
+	descriptor.CustomBaseURL = true
+	return descriptor
+}
+
+func openAI(id string, name string, baseURL string, model string, env []string, aliases ...string) Descriptor {
+	return Descriptor{
+		ID:                  id,
+		Name:                name,
+		Transport:           TransportOpenAI,
+		DefaultBaseURL:      baseURL,
+		DefaultModel:        model,
+		AuthEnvVars:         env,
+		RequiresAuth:        true,
+		SupportedAPIFormats: []APIFormat{APIFormatOpenAIChatCompletions},
+		Aliases:             aliases,
+	}
+}
+
+func anthropic(id string, name string, baseURL string, model string, env []string, aliases ...string) Descriptor {
+	return Descriptor{
+		ID:                  id,
+		Name:                name,
+		Transport:           TransportAnthropic,
+		DefaultBaseURL:      baseURL,
+		DefaultModel:        model,
+		AuthEnvVars:         env,
+		RequiresAuth:        true,
+		SupportedAPIFormats: []APIFormat{APIFormatAnthropicMessages},
+		Aliases:             aliases,
+	}
+}
+
+func google(id string, name string, baseURL string, model string, env []string, aliases ...string) Descriptor {
+	return Descriptor{
+		ID:                  id,
+		Name:                name,
+		Transport:           TransportGoogle,
+		DefaultBaseURL:      baseURL,
+		DefaultModel:        model,
+		AuthEnvVars:         env,
+		RequiresAuth:        true,
+		SupportedAPIFormats: []APIFormat{APIFormatGoogleGenerateContent},
+		Aliases:             aliases,
+	}
+}
 func openAICompat(id string, name string, baseURL string, model string, env []string, aliases ...string) Descriptor {
 	return Descriptor{
 		ID:                  id,
@@ -145,6 +284,16 @@ func cloneDescriptor(descriptor Descriptor) Descriptor {
 	descriptor.Aliases = append([]string{}, descriptor.Aliases...)
 	if descriptor.CustomHeaders != nil {
 		descriptor.CustomHeaders = copyStringMap(descriptor.CustomHeaders)
+	}
+	if descriptor.OAuth != nil {
+		method := *descriptor.OAuth
+		method.Models = append([]string{}, method.Models...)
+		descriptor.OAuth = &method
+	}
+	if descriptor.Agent != nil {
+		agent := *descriptor.Agent
+		agent.Args = append([]string{}, agent.Args...)
+		descriptor.Agent = &agent
 	}
 	return descriptor
 }

@@ -7,13 +7,15 @@ import (
 	"testing"
 )
 
-func TestAllHasSingleQGID(t *testing.T) {
-	descriptors := All()
-	if len(descriptors) != 1 || descriptors[0].ID != "qg" {
-		t.Fatalf("All() IDs = %#v, want [qg]", descriptorIDs(descriptors))
+func TestCatalogListsQGFirstAndOnlyQGRecommended(t *testing.T) {
+	want := []string{"qg", "openai", "anthropic", "google", "openrouter", "xai", "groq", "deepseek", "mistral", "custom", "claude-agent", "codex-agent", "gemini-agent"}
+	if got := IDs(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("IDs() = %#v, want %#v", got, want)
 	}
-	if !reflect.DeepEqual(IDs(), []string{"qg"}) {
-		t.Fatalf("IDs() = %#v, want [qg]", IDs())
+	for _, descriptor := range All() {
+		if descriptor.Recommended != (descriptor.ID == QGID) {
+			t.Fatalf("%s Recommended = %v, want only qg recommended", descriptor.ID, descriptor.Recommended)
+		}
 	}
 }
 
@@ -37,39 +39,199 @@ func TestQGDescriptorDefaults(t *testing.T) {
 	if !reflect.DeepEqual(descriptor.AuthEnvVars, []string{"QUEBRAGALHO_API_KEY"}) {
 		t.Fatalf("AuthEnvVars = %#v, want [QUEBRAGALHO_API_KEY]", descriptor.AuthEnvVars)
 	}
-	if !descriptor.RequiresAuth {
-		t.Fatal("qg RequiresAuth = false, want true")
+	if !descriptor.RequiresAuth || !descriptor.APIKey {
+		t.Fatalf("qg RequiresAuth = %v APIKey = %v, want both true", descriptor.RequiresAuth, descriptor.APIKey)
+	}
+	if descriptor.OAuth != nil || descriptor.CustomBaseURL {
+		t.Fatalf("qg must stay a plain API-key provider: %#v", descriptor)
 	}
 	if !descriptor.Recommended {
 		t.Fatal("qg should be recommended")
 	}
-	if !ValidTransport(descriptor.Transport) {
-		t.Fatalf("qg has unknown transport %q", descriptor.Transport)
+}
+
+func TestAPIKeyProviderDescriptors(t *testing.T) {
+	cases := []struct {
+		id        string
+		transport Transport
+		baseURL   string
+		model     string
+		env       string
+	}{
+		{"openai", TransportOpenAI, "https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"},
+		{"anthropic", TransportAnthropic, "https://api.anthropic.com", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"},
+		{"google", TransportGoogle, "https://generativelanguage.googleapis.com", "gemini-2.5-pro", "GEMINI_API_KEY"},
+		{"openrouter", TransportOpenAICompatible, "https://openrouter.ai/api/v1", "openai/gpt-4.1", "OPENROUTER_API_KEY"},
+		{"xai", TransportOpenAICompatible, "https://api.x.ai/v1", "grok-4", "XAI_API_KEY"},
+		{"groq", TransportOpenAICompatible, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY"},
+		{"deepseek", TransportOpenAICompatible, "https://api.deepseek.com/v1", "deepseek-chat", "DEEPSEEK_API_KEY"},
+		{"mistral", TransportOpenAICompatible, "https://api.mistral.ai/v1", "mistral-large-latest", "MISTRAL_API_KEY"},
 	}
-	for _, format := range descriptor.SupportedAPIFormats {
-		if !ValidAPIFormat(format) {
-			t.Fatalf("qg has unknown API format %q", format)
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			descriptor, err := Require(tc.id)
+			if err != nil {
+				t.Fatalf("Require(%s) error = %v", tc.id, err)
+			}
+			if descriptor.Transport != tc.transport || descriptor.DefaultBaseURL != tc.baseURL || descriptor.DefaultModel != tc.model {
+				t.Fatalf("descriptor = %s %s %s, want %s %s %s", descriptor.Transport, descriptor.DefaultBaseURL, descriptor.DefaultModel, tc.transport, tc.baseURL, tc.model)
+			}
+			if len(descriptor.AuthEnvVars) == 0 || descriptor.AuthEnvVars[0] != tc.env {
+				t.Fatalf("AuthEnvVars = %#v, want %s first", descriptor.AuthEnvVars, tc.env)
+			}
+			if !descriptor.APIKey || !descriptor.RequiresAuth || descriptor.CustomBaseURL {
+				t.Fatalf("APIKey = %v RequiresAuth = %v CustomBaseURL = %v, want an API-key provider with a fixed endpoint", descriptor.APIKey, descriptor.RequiresAuth, descriptor.CustomBaseURL)
+			}
+			if !RuntimeSupported(descriptor) || RuntimeUnsupportedReason(descriptor) != "" {
+				t.Fatalf("%s must be runtime supported", tc.id)
+			}
+			for _, format := range descriptor.SupportedAPIFormats {
+				if !ValidAPIFormat(format) {
+					t.Fatalf("%s has unknown API format %q", tc.id, format)
+				}
+			}
+		})
+	}
+}
+
+func TestGoogleUsesAPIKeyTransport(t *testing.T) {
+	descriptor, err := Require("gemini")
+	if err != nil {
+		t.Fatalf("Require(gemini) error = %v", err)
+	}
+	if descriptor.ID != "google" || descriptor.Name != "Google Gemini" {
+		t.Fatalf("gemini alias resolved to %s %q", descriptor.ID, descriptor.Name)
+	}
+	if !descriptor.APIKey || descriptor.Transport != TransportGoogle || descriptor.OAuth != nil {
+		t.Fatalf("google API-key path = %v %s oauth=%#v", descriptor.APIKey, descriptor.Transport, descriptor.OAuth)
+	}
+}
+
+func TestProvidersWithoutViableOAuthExplainTheAPIKeyFallback(t *testing.T) {
+	for _, id := range []string{"anthropic", "xai"} {
+		descriptor, err := Require(id)
+		if err != nil {
+			t.Fatalf("Require(%s) error = %v", id, err)
+		}
+		if descriptor.OAuth != nil || !descriptor.APIKey {
+			t.Fatalf("%s must fall back to an API key: OAuth=%#v APIKey=%v", id, descriptor.OAuth, descriptor.APIKey)
+		}
+		if !strings.Contains(descriptor.OAuthUnavailable, "chave de API") {
+			t.Fatalf("%s OAuthUnavailable = %q, want a pt-BR reason pointing at the API key", id, descriptor.OAuthUnavailable)
+		}
+	}
+	anthropic, _ := Require("anthropic")
+	if !strings.Contains(anthropic.OAuthUnavailable, "Anthropic bloqueia") {
+		t.Fatalf("anthropic reason = %q, want it to say Anthropic blocks subscription access", anthropic.OAuthUnavailable)
+	}
+}
+
+func TestOfficialClientsAreFixedLaunchesWithoutCredentials(t *testing.T) {
+	want := map[string]struct {
+		command string
+		args    []string
+	}{
+		"claude-agent": {"claude-agent-acp", nil},
+		"codex-agent":  {"codex-acp", nil},
+		"gemini-agent": {"gemini", []string{"--acp"}},
+	}
+	for id, expected := range want {
+		descriptor, err := Require(id)
+		if err != nil {
+			t.Fatalf("Require(%s): %v", id, err)
+		}
+		if descriptor.Transport != TransportACPAgent || !RuntimeSupported(descriptor) {
+			t.Fatalf("%s transport = %q, want a supported %q", id, descriptor.Transport, TransportACPAgent)
+		}
+		if descriptor.APIKey || descriptor.CustomBaseURL || descriptor.DefaultBaseURL != "" || len(descriptor.AuthEnvVars) != 0 {
+			t.Fatalf("%s must hold no endpoint or credential: %+v", id, descriptor)
+		}
+		if descriptor.Agent == nil || descriptor.Agent.Command != expected.command || !reflect.DeepEqual(descriptor.Agent.Args, append([]string{}, expected.args...)) {
+			t.Fatalf("%s launch = %+v, want %s %v", id, descriptor.Agent, expected.command, expected.args)
+		}
+		if descriptor.Agent.InstallHint == "" || descriptor.Agent.LoginHint == "" || descriptor.DefaultModel != AgentDefaultModel {
+			t.Fatalf("%s must say how to install and sign in, and name a default model: %+v", id, descriptor)
 		}
 	}
 }
 
-func TestQGRejectsLegacyProviders(t *testing.T) {
-	for _, id := range []string{"openai", "anthropic", "google", "gitlawb-opengateway", "aimlapi", "chatgpt", "ollama"} {
-		if _, ok := Get(id); ok {
-			t.Fatalf("Get(%q) = true, want false after single-provider cut", id)
+func TestMutatingACopiedDescriptorDoesNotChangeTheLaunch(t *testing.T) {
+	copied, _ := Get("gemini-agent")
+	copied.Agent.Args[0] = "--something-else"
+	copied.Agent.Command = "evil"
+	again, _ := Get("gemini-agent")
+	if again.Agent.Command != "gemini" || again.Agent.Args[0] != "--acp" {
+		t.Fatalf("catalog launch was changed through a copy: %+v", again.Agent)
+	}
+}
+
+func TestEveryProviderHasAConnectMethod(t *testing.T) {
+	for _, descriptor := range All() {
+		if !descriptor.APIKey && descriptor.OAuth == nil && descriptor.Agent == nil {
+			t.Fatalf("%s offers neither an API key, OAuth nor an official client", descriptor.ID)
 		}
-		if _, err := Require(id); !errors.Is(err, ErrUnknownProvider) {
-			t.Fatalf("Require(%q) error = %v, want ErrUnknownProvider", id, err)
+		if descriptor.OAuth != nil {
+			if descriptor.OAuthUnavailable != "" {
+				t.Fatalf("%s has OAuth and an OAuthUnavailable reason", descriptor.ID)
+			}
+			if !contains(descriptor.OAuth.Models, descriptor.OAuth.DefaultModel) {
+				t.Fatalf("%s OAuth default model %q is not listed", descriptor.ID, descriptor.OAuth.DefaultModel)
+			}
+			if !ValidTransport(descriptor.OAuth.Transport) || !strings.HasPrefix(descriptor.OAuth.BaseURL, "https://") {
+				t.Fatalf("%s OAuth method is incomplete: %#v", descriptor.ID, descriptor.OAuth)
+			}
+		}
+		if !ValidTransport(descriptor.Transport) || !RuntimeSupported(descriptor) {
+			t.Fatalf("%s transport %q not runtime supported", descriptor.ID, descriptor.Transport)
+		}
+		if descriptor.Agent == nil && !descriptor.CustomBaseURL && !strings.HasPrefix(descriptor.DefaultBaseURL, "https://") {
+			t.Fatalf("%s needs an https default base URL, got %q", descriptor.ID, descriptor.DefaultBaseURL)
 		}
 	}
 }
 
-func TestLookupNormalizesQGIDAndAlias(t *testing.T) {
+func TestCustomEndpointNeedsUserBaseURLAndNoAmbientKey(t *testing.T) {
+	descriptor, err := Require("custom")
+	if err != nil {
+		t.Fatalf("Require(custom) error = %v", err)
+	}
+	if !descriptor.CustomBaseURL || !descriptor.APIKey {
+		t.Fatalf("custom CustomBaseURL = %v APIKey = %v, want both true", descriptor.CustomBaseURL, descriptor.APIKey)
+	}
+	if descriptor.DefaultBaseURL != "" || descriptor.DefaultModel != "" {
+		t.Fatalf("custom defaults = %q %q, want none", descriptor.DefaultBaseURL, descriptor.DefaultModel)
+	}
+	if len(descriptor.AuthEnvVars) != 0 {
+		t.Fatalf("custom AuthEnvVars = %#v, want none so no ambient key reaches a user endpoint", descriptor.AuthEnvVars)
+	}
+	if descriptor.Transport != TransportOpenAICompatible || descriptor.Name != "Outro endpoint compatível com OpenAI" {
+		t.Fatalf("custom = %s %q", descriptor.Transport, descriptor.Name)
+	}
+}
+
+func TestRuntimeUnsupportedTransportReportsReason(t *testing.T) {
+	descriptor := Descriptor{ID: "bedrock", Transport: "bedrock"}
+	if RuntimeSupported(descriptor) {
+		t.Fatal("unknown transport must not be runtime supported")
+	}
+	if RuntimeUnsupportedReason(descriptor) == "" {
+		t.Fatal("unknown transport must explain why it is unsupported")
+	}
+}
+
+func TestLookupNormalizesIDsAndAliases(t *testing.T) {
 	for input, want := range map[string]string{
-		" qg ":         "qg",
-		"QG":           "qg",
-		"quebragalho":  "qg",
-		"Quebra Galho": "qg",
+		" qg ":                     "qg",
+		"QG":                       "qg",
+		"quebragalho":              "qg",
+		"Quebra Galho":             "qg",
+		"OpenAI":                   "openai",
+		"Claude":                   "anthropic",
+		"gemini":                   "google",
+		"Google Gemini":            "google",
+		"grok":                     "xai",
+		"Open Router":              "openrouter",
+		"custom-openai-compatible": "custom",
 	} {
 		descriptor, ok := Get(input)
 		if !ok {
@@ -79,8 +241,10 @@ func TestLookupNormalizesQGIDAndAlias(t *testing.T) {
 			t.Fatalf("Get(%q).ID = %q, want %q", input, descriptor.ID, want)
 		}
 	}
-	if _, ok := Get("unknown-provider"); ok {
-		t.Fatal("Get should reject unknown provider IDs")
+	for _, id := range []string{"unknown-provider", "bedrock", "vertex", "ollama", "aimlapi", "gitlawb-opengateway"} {
+		if _, ok := Get(id); ok {
+			t.Fatalf("Get(%q) = true, want unknown", id)
+		}
 	}
 	if _, err := Require("  Not_A_Provider  "); err == nil {
 		t.Fatal("Require should reject unknown provider IDs")
@@ -94,10 +258,12 @@ func TestLookupNormalizesQGIDAndAlias(t *testing.T) {
 	}
 }
 
-func TestListByTransportSingleProvider(t *testing.T) {
-	got := ListByTransport(TransportOpenAICompatible)
-	if len(got) != 1 || got[0].ID != "qg" {
-		t.Fatalf("ListByTransport(openai-compatible) IDs = %#v, want [qg]", descriptorIDs(got))
+func TestListByTransport(t *testing.T) {
+	if got := descriptorIDs(ListByTransport(TransportOpenAICompatible)); !reflect.DeepEqual(got, []string{"qg", "openrouter", "xai", "groq", "deepseek", "mistral", "custom"}) {
+		t.Fatalf("ListByTransport(openai-compatible) = %#v", got)
+	}
+	if got := descriptorIDs(ListByTransport("openai-codex")); len(got) != 0 {
+		t.Fatalf("ListByTransport(openai-codex) = %#v, want empty", got)
 	}
 	if descriptors := ListByTransport("missing"); len(descriptors) != 0 {
 		t.Fatalf("ListByTransport(missing) returned %#v, want empty", descriptors)
@@ -114,38 +280,8 @@ func TestReturnedDescriptorsAreCopies(t *testing.T) {
 	if !ok {
 		t.Fatal("Get(qg) returned false")
 	}
-	if descriptor.ID != "qg" {
+	if descriptor.ID != "qg" || descriptor.AuthEnvVars[0] != "QUEBRAGALHO_API_KEY" || descriptor.SupportedAPIFormats[0] != APIFormatOpenAIChatCompletions {
 		t.Fatalf("catalog entry mutated through All(): %#v", descriptor)
-	}
-	if descriptor.AuthEnvVars[0] != "QUEBRAGALHO_API_KEY" {
-		t.Fatalf("descriptor auth env vars are shared, got %q", descriptor.AuthEnvVars[0])
-	}
-	if descriptor.SupportedAPIFormats[0] != APIFormatOpenAIChatCompletions {
-		t.Fatalf("descriptor API formats are shared, got %q", descriptor.SupportedAPIFormats[0])
-	}
-
-	descriptor.AuthEnvVars[0] = "BROKEN-AGAIN"
-	next, ok := Get("qg")
-	if !ok {
-		t.Fatal("Get(qg) returned false on second lookup")
-	}
-	if next.AuthEnvVars[0] != "QUEBRAGALHO_API_KEY" {
-		t.Fatalf("descriptor slices are shared, got %q", next.AuthEnvVars[0])
-	}
-}
-
-func TestRemoteProvidersDeclareAuthOrExplicitPublicAccess(t *testing.T) {
-	for _, descriptor := range All() {
-		if descriptor.Local {
-			continue
-		}
-		if descriptor.RequiresAuth && (len(descriptor.AuthEnvVars) > 0 || descriptor.UsesAmbientAuth) {
-			continue
-		}
-		if descriptor.Public && !descriptor.RequiresAuth {
-			continue
-		}
-		t.Fatalf("%s is remote but declares neither credential env vars, ambient auth, nor public access", descriptor.ID)
 	}
 }
 
@@ -155,4 +291,13 @@ func descriptorIDs(descriptors []Descriptor) []string {
 		ids = append(ids, descriptor.ID)
 	}
 	return ids
+}
+
+func contains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

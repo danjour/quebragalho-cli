@@ -7,8 +7,37 @@ o CLI. A versão mais nova está no topo.
 
 ### Novidades
 
+- Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
+- Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
+- `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
+- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
+- `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
+- Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
+- Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
+
+### Mudanças
+
+- Logins OAuth, inclusive os feitos com `qg login --oauth`, agora são renovados no próprio pedido quando vencem, também no meio de uma sessão longa; se o provedor recusar o token, o qg renova uma vez e repete o pedido.
+- `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
+- O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
+- Os logins antigos `chatgpt` e `xai` (dos presets da v0.0.27) não valem mais: o qg não usa nem renova esses tokens. O perfil aparece como desconectado; reconecte com chave de API, por exemplo `qg providers connect openai` (para o antigo `chatgpt`) ou `qg providers connect xai`.
+
+### Segurança
+
+- Provedores remotos exigem HTTPS. Se o provedor ativo usa `http://`, troque a URL por `https://` no `config.json` antes de abrir o qg. HTTP continua permitido em localhost e redes privadas. `qg providers list` e `qg doctor` avisam quando um provedor inativo foi ignorado.
+
+## 0.0.28 — 2026-12-14
+
+### Novidades
+
 - Colar um texto grande no campo de mensagem mostra um item compacto, como `[texto colado: 1.200 linhas]` (ou `[texto colado: 5.000 caracteres]` para uma linha só), e o envio leva o texto inteiro. Backspace logo depois do item, ou Delete logo antes, remove a colagem toda. O item continua compacto ao voltar a mensagem com ↑ ou ao editar uma mensagem da fila.
 - O tamanho que conta como "grande" é configurável: `preferences.pasteCollapse.lines` e `preferences.pasteCollapse.chars` no `config.json`, ou as variáveis `QG_PASTE_COLLAPSE_LINES` e `QG_PASTE_COLLAPSE_CHARS`. Vale o que for atingido primeiro.
+
+### Correções
+
+- `qg models list` (texto e `--json`) passa a mostrar também os modelos que a sua conta do qg oferece e que ainda não estavam no catálogo embutido, os mesmos que já apareciam no `/model`. No `--json`, essas entradas têm os mesmos campos das outras.
+- `qg exec --input-format stream-json` começa a trabalhar assim que recebe uma mensagem completa, sem esperar a entrada padrão ser fechada. Integrações que mantêm a entrada aberta não ficam mais paradas.
+- Um provedor com endpoint próprio definido no `.qg/config.json` de um projeto não recebe mais as chaves das variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` ou `GOOGLE_API_KEY`). Nesse caso o qg para com um erro claro, sem mostrar a chave.
 
 ### Mudanças
 

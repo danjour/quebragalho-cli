@@ -2171,3 +2171,69 @@ func TestResolveReportsExplicitMaxTurns(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveRejectsRemoteHTTPProviderBaseURL(t *testing.T) {
+	path := writeConfig(t, `{
+		"activeProvider": "remote",
+		"providers": [{
+			"name": "remote",
+			"provider_kind": "openai-compatible",
+			"base_url": "http://gw.example.com/v1",
+			"apiKey": "sk-test",
+			"model": "m"
+		}]
+	}`)
+	_, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
+	if err == nil || !strings.Contains(err.Error(), "precisa usar https") {
+		t.Fatalf("Resolve remote http err = %v, want an https-only error", err)
+	}
+}
+
+func TestResolveAllowsHTTPSProviderBaseURLWithQuery(t *testing.T) {
+	const baseURL = "https://gw.example.com/openai?api-version=2025-01-01"
+	path := writeConfig(t, `{
+		"activeProvider": "gateway",
+		"providers": [{
+			"name": "gateway",
+			"provider_kind": "openai-compatible",
+			"base_url": "`+baseURL+`",
+			"apiKey": "sk-test",
+			"model": "m"
+		}]
+	}`)
+	resolved, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("Resolve HTTPS gateway with query: %v", err)
+	}
+	if resolved.Provider.BaseURL != baseURL {
+		t.Fatalf("BaseURL = %q, want %q", resolved.Provider.BaseURL, baseURL)
+	}
+}
+
+func TestResolveAllowsLocalHTTPProviderBaseURL(t *testing.T) {
+	for _, baseURL := range []string{
+		"http://localhost:11434/v1",
+		"http://127.0.0.1:11434/v1",
+		"http://[::1]:11434/v1",
+		"http://10.0.0.12/v1",
+	} {
+		path := writeConfig(t, `{
+			"activeProvider": "local",
+			"providers": [{
+				"name": "local",
+				"provider_kind": "openai-compatible",
+				"base_url": "`+baseURL+`",
+				"apiKey": "sk-test",
+				"model": "m"
+			}]
+		}`)
+		resolved, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
+		if err != nil {
+			t.Errorf("Resolve local http %q: %v", baseURL, err)
+			continue
+		}
+		if resolved.Provider.BaseURL != baseURL {
+			t.Errorf("BaseURL = %q, want %q", resolved.Provider.BaseURL, baseURL)
+		}
+	}
+}

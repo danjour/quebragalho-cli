@@ -157,7 +157,7 @@ func TestPromptBuildsTurnSessionForCurrentProvider(t *testing.T) {
 		{Type: qgruntime.StreamEventText, Content: "done"},
 		{Type: qgruntime.StreamEventDone},
 	}}
-	profile := config.ProviderProfile{Name: "chatgpt", Model: "gpt-test"}
+	profile := config.ProviderProfile{Name: "corp", Model: "gpt-test"}
 	called := false
 	m := newModel(context.Background(), Options{
 		Cwd:             t.TempDir(),
@@ -667,12 +667,6 @@ func TestProviderModelSwitchCandidatesPreserveGatewayModelIDs(t *testing.T) {
 		input    string
 		want     []string
 	}{
-		{
-			name:     "ChatGPT accepts the openai/ model-ID prefix",
-			provider: "chatgpt",
-			input:    "openai/gpt-5.6-sol",
-			want:     []string{"openai/gpt-5.6-sol", "gpt-5.6-sol"},
-		},
 		{
 			name:     "gateway keeps qualified model ID",
 			provider: "openrouter",

@@ -3,6 +3,7 @@ package oauth
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -74,6 +75,13 @@ type Config struct {
 	IssuerURL                   string
 
 	ExtraAuthParams map[string]string
+	Redirect        LoopbackRedirect
+}
+
+type LoopbackRedirect struct {
+	Host string
+	Port int
+	Path string
 }
 
 var (
@@ -86,6 +94,24 @@ var (
 	ErrSlowDown              = errors.New("oauth: slow down")
 	ErrNoBinding             = errors.New("oauth: stored login is not bound to a base URL")
 	ErrBindingMismatch       = errors.New("oauth: stored login is bound to a different base URL")
+	ErrDeprecatedLogin       = errors.New("oauth: este login usa um provedor antigo que não é mais aceito")
 )
+
+// IsDeprecatedToken recognizes the retired presets even for renamed profiles.
+func IsDeprecatedToken(b *Binding) bool {
+	if b == nil {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(b.TokenEndpoint))
+	if err != nil {
+		return false
+	}
+	switch strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".") {
+	case "auth.openai.com", "auth.x.ai":
+		return true
+	default:
+		return false
+	}
+}
 
 func trimmed(s string) string { return strings.TrimSpace(s) }

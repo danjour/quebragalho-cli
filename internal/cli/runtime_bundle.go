@@ -83,25 +83,12 @@ func (b *runtimeBundle) prepareWorkspace(options *execOptions) error {
 	return nil
 }
 
-func (b *runtimeBundle) buildRegistry(options *execOptions) error {
+func (b *runtimeBundle) buildRegistry(options *execOptions) {
 	b.registry = newCoreRegistry(b.workspaceRoot)
 	b.runner = execution.NewRunner(nil)
 	if options.allowEscalation {
 		b.registry.Register(tools.NewEscalateModelTool())
 	}
-	if !shouldRegisterExecSpecialistTools(*options) {
-		return nil
-	}
-	maxTeamSize := 0
-	if swarmCfg, cfgErr := b.deps.configView().resolveConfig(b.workspaceRoot, config.Overrides{}); cfgErr == nil {
-		maxTeamSize = swarmCfg.Swarm.MaxTeamSize
-	}
-	rt, err := registerSpecialistTools(b.registry, b.workspaceRoot, maxTeamSize)
-	if err != nil {
-		return err
-	}
-	b.specialist = rt
-	return nil
 }
 
 func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
@@ -127,8 +114,17 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
 	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
 	overrides.ProjectTrustRoot = b.trustRoot
-	resolved, err := b.deps.configView().resolveConfig(b.workspaceRoot, overrides)
+	model := options.model
+	if options.useSpec && strings.TrimSpace(options.specModel) != "" {
+		model = options.specModel
+	}
+	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, overrides, model, b.modelRegistry)
 	emitProjectProviderNotice(b.stderr, resolved.IgnoredProjectProviders)
+	if notice != "" {
+		if _, writeErr := fmt.Fprintln(b.stderr, notice); writeErr != nil {
+			return writeErr
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -246,6 +242,9 @@ func (b *runtimeBundle) shutdown() {
 	}
 	if b.specialist != nil {
 		closeSpecialistRuntime(b.stderr, b.specialist)
+	}
+	if b.provider != nil {
+		closeProvider(b.stderr, b.provider)
 	}
 	if b.worktreeLock {
 		worktree := b.deps.worktreeView()
