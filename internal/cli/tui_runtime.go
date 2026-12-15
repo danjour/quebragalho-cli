@@ -456,6 +456,7 @@ func (b *tuiRuntimeBundle) run() int {
 			return providers.DefaultTurnSessions(profile, provider, providers.Options{})
 		},
 		ProbeProviderHealth: b.deps.probeProviderHealth,
+		Connector:           newProviderConnector(b.deps),
 		UserAgent:           userAgent(),
 		PrepareRunCompletionWarning: func() {
 			b.scratchBaseline = scratchFileSnapshot(b.workspaceRoot)
