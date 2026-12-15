@@ -255,7 +255,7 @@ func TestPoolDrainKillsStraggler(t *testing.T) {
 		_, _ = pool.Run(context.Background(), WorkerSpec{Session: "a"}, &collectSink{})
 		close(runDone)
 	}()
-	testutil.WaitFor(t, "busy 1", func() bool { return pool.Busy() == 1 })
+	testutil.WaitFor(t, "worker active", func() bool { return len(pool.WorkerStats()) == 1 })
 
 	pool.Drain()
 	if atomic.LoadInt32(&straggler.killed) != 1 {

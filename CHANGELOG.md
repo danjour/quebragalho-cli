@@ -7,6 +7,24 @@ o CLI. A versão mais nova está no topo.
 
 ### Novidades
 
+- `qg --reasoning-effort <nível>` abre o TUI já com esse nível de raciocínio, só nesta sessão. Ao retomar uma sessão com `--continue` ou `--resume`, o nível da flag vale no lugar do nível salvo.
+- `qg acp` passa a oferecer o nível de raciocínio de cada sessão na opção `thought_level`, com `auto` e os níveis do modelo escolhido. O nível vale a partir do próximo turno e aceita maiúsculas e espaços, como `HIGH` ou ` Auto `.
+
+### Correções
+
+- O nível de raciocínio escolhido para um modelo do QG agora chega de fato ao modelo, e o TUI, `qg exec`, `qg acp` e `qg models list --json` aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
+- `qg models list --json` mostra em `reasoningEfforts` os níveis que cada modelo aceita, inclusive os modelos que só a sua conta oferece, e marca como de raciocínio todo modelo que aceita nível.
+- Quando o modelo não aceita o nível escolhido, o qg usa o nível padrão que o provedor informa para aquele modelo, ou o primeiro nível aceito, e avisa. Num modelo sem níveis, o nível é ignorado com aviso.
+- `-r auto` e `-r none` no `qg exec`, assim como `qg --reasoning-effort none`, deixam o nível por conta do modelo, sem aviso.
+- No TUI, o nível mostrado como atual é o que vai na mensagem enviada. Retomar uma sessão guarda o nível salvo nela, mesmo quando a lista de modelos da conta chega antes; se a conta passa a oferecer menos níveis, o TUI usa o substituto e avisa, e o nível salvo volta quando a oferta volta a incluí-lo.
+- No TUI, trocar para um modelo sem raciocínio, ou que não aceita o nível escolhido, volta o nível para automático.
+- Em `qg acp`, a lista de níveis acompanha a lista de modelos da conta: se ela não carregou ao abrir a sessão ou ficou antiga, o qg busca de novo antes de aceitar um nível e antes do turno. O turno usa o modelo e o nível que tinha no início, e um nível que o modelo deixou de aceitar é trocado pelo substituto com aviso, sem perder a escolha.
+- `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
+
+## 0.0.29 — 2026-12-15
+
+### Novidades
+
 - Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
@@ -14,8 +32,10 @@ o CLI. A versão mais nova está no topo.
 - `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
 - Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
 - Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
-- `qg --reasoning-effort <nível>` abre o TUI já com esse nível de raciocínio, só nesta sessão. Ao retomar uma sessão com `--continue` ou `--resume`, o nível da flag vale no lugar do nível salvo.
-- `qg acp` passa a oferecer o nível de raciocínio de cada sessão na opção `thought_level`, com `auto` e os níveis do modelo escolhido. O nível escolhido vai nas próximas mensagens e volta para `auto` quando o modelo novo não tem esse nível.
+
+### Correções
+
+- Uma sessão que começava no exato momento em que o daemon era desligado não continua mais rodando depois: ela é encerrada junto com as outras.
 
 ### Mudanças
 
@@ -23,22 +43,8 @@ o CLI. A versão mais nova está no topo.
 - `qg doctor` não acusa mais como inválido o modelo de outros provedores só por ele não estar no registro do Quebra Galho: modelos conhecidos do provedor passam, e os demais geram um aviso.
 - O login OAuth de endpoint próprio continua em `qg login --oauth`, com `QG_OAUTH_*` para configurar o cliente.
 - Os logins antigos `chatgpt` e `xai` (dos presets da v0.0.27) não valem mais: o qg não usa nem renova esses tokens. O perfil aparece como desconectado; reconecte com chave de API, por exemplo `qg providers connect openai` (para o antigo `chatgpt`) ou `qg providers connect xai`.
-
-### Correções
-
-- O nível de raciocínio escolhido para um modelo do QG agora é o que vai de fato na requisição, e o TUI, `qg exec`, `qg acp` e `qg models list --json` mostram e aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
-- No TUI, o nível que vai na requisição é o que a tela mostra como atual no envio. Quando a lista de modelos da API chega depois da abertura, um nível salvo na sessão ou escolhido com `/effort` que o modelo não oferece é trocado ou ignorado com um aviso. Ao trocar para um modelo sem raciocínio, o TUI não manda mais o nível do modelo anterior.
-- Retomar uma sessão não apaga mais o nível salvo nela quando a lista de modelos da API chega antes da retomada. Se a API oferece menos níveis, o TUI usa o substituto com um aviso, e o nível salvo volta quando a oferta volta a incluí-lo, em qualquer ordem entre retomada e lista de modelos.
-- Quando a API informa o nível padrão de um modelo, um nível que o modelo não oferece é trocado por esse padrão, como já acontecia com o padrão do catálogo; sem padrão na lista, continua indo para o primeiro nível oferecido. Vale para `qg exec` e o TUI.
-- `qg models list --json` marca `reasoning` em `capabilities` para todo modelo da conta que anuncia raciocínio, também por `reasoning: true` ou `supported_parameters`.
-- Em `qg acp`, trocar de modelo e de nível durante um turno não mistura mais o modelo antigo com o nível novo: o turno usa o modelo e o nível que tinha no início.
-- `qg exec -r auto` não manda mais um nível no lugar de `auto`.
-- `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
-- `qg models list --json` publica em `reasoningEfforts` os níveis que cada modelo aceita, incluindo os modelos que só a sua conta oferece, os níveis que a API informar e os modelos que anunciam raciocínio por `reasoning` ou `supported_parameters`, como `qg exec` já fazia.
-
-### Segurança
-
 - Provedores remotos exigem HTTPS. Se o provedor ativo usa `http://`, troque a URL por `https://` no `config.json` antes de abrir o qg. HTTP continua permitido em localhost e redes privadas. `qg providers list` e `qg doctor` avisam quando um provedor inativo foi ignorado.
+- Em uma pasta que você ainda não marcou como confiável, os provedores do `.qg/config.json` do projeto que definem um endereço próprio (`baseURL`) não são usados, nem o `activeProvider` do projeto que aponta para um deles: é a mesma regra que já vale para hooks, plugins e servidores MCP do projeto. O qg avisa quais provedores ignorou; para usá-los, rode `qg trust` na pasta. Projetos que só escolhem o modelo, ou um provedor seu, funcionam como antes.
 
 ## 0.0.28 — 2026-12-14
 
