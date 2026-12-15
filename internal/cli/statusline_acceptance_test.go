@@ -64,6 +64,7 @@ func TestStatusLineAcceptance_LaunchDropsProjectCommandAndWarnsInTUI(t *testing.
 			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 			t.Setenv("QG_CRED_STORAGE", "file")
 			t.Setenv("QG_PROVIDER_COMMAND", "")
+			t.Setenv("QG_PROVIDER", "")
 			t.Setenv("QG_API_KEY", "")
 			t.Setenv("ACCEPT_GATEWAY_KEY", "accept-gateway-key")
 

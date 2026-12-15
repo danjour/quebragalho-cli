@@ -228,6 +228,7 @@ func (c *runController) wireInterleave() {
 func (c *runController) wireRunIdentity() {
 	c.options.SessionID = c.model.activeSession.SessionID
 	c.options.ProviderName = c.model.providerIdentityName()
+	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
 	c.options.ReasoningEffort = string(c.model.reasoningEffort)
 	c.options.ResponseStyle = c.model.responseStyle
