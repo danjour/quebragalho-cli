@@ -178,34 +178,16 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	workspaceRoot := bundle.workspaceRoot
 	trustRoot := bundle.trustRoot
-	if err := bundle.buildRegistry(&options); err != nil {
-		return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
-	}
+	bundle.buildRegistry(&options)
 	if err := bundle.resolvePermissionMode(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
 	permissionMode := bundle.permissionMode
 	registry := bundle.registry
 	executionRunner := bundle.runner
-	specialistRuntime := bundle.specialist
 	modelRegistry := bundle.modelRegistry
 
 	overrides := config.Overrides{}
-	modelOverride := options.model
-	if options.useSpec && options.specModel != "" {
-		modelOverride = options.specModel
-	}
-	if modelOverride != "" {
-		provider, bareModel := splitModelRef(bundle.deps.configView(), workspaceRoot, modelOverride)
-		overrides.ActiveProvider = provider
-		resolvedModel, notice := resolveSelectedModel(modelRegistry, bareModel)
-		overrides.Provider.Model = resolvedModel
-		if notice != "" {
-			if _, err := fmt.Fprintln(stderr, notice); err != nil {
-				return exitCrash
-			}
-		}
-	}
 	if options.maxTurns > 0 {
 		overrides.MaxTurns = options.maxTurns
 	}
@@ -222,6 +204,13 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", err.Error())
 	}
 	resolved := bundle.resolved
+	if shouldRegisterExecSpecialistTools(options) {
+		bundle.specialist, err = registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize)
+		if err != nil {
+			return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
+		}
+	}
+	specialistRuntime := bundle.specialist
 	sessionStore := bundle.sessionStore
 	if err := bundle.buildSandbox(&options); err != nil {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "sandbox_error", err.Error())

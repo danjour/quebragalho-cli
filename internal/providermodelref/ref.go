@@ -7,7 +7,17 @@
 // on a provider that is not called "openai", stay whole.
 package providermodelref
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// ValidProviderName checks syntax only; a gateway prefix need not be configured.
+func ValidProviderName(name string) bool {
+	return providerNamePattern.MatchString(name)
+}
+
+var providerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 type Ref struct {
 	// Provider is the configured provider name, empty when the reference is a

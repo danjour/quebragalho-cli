@@ -335,7 +335,7 @@ func TestRunExecModeSeedsModelAndTurnOverrides(t *testing.T) {
 			return cwd, nil
 		},
 		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			gotModel = overrides.Provider.Model
+			gotModel = overrides.ActiveProviderModel
 			gotMaxTurns = overrides.MaxTurns
 			return config.ResolvedConfig{}, errors.New("stop before provider")
 		},
@@ -363,7 +363,7 @@ func TestRunExecExplicitModelOverridesMode(t *testing.T) {
 			return cwd, nil
 		},
 		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			gotModel = overrides.Provider.Model
+			gotModel = overrides.ActiveProviderModel
 			return config.ResolvedConfig{}, errors.New("stop before provider")
 		},
 	})
@@ -387,7 +387,7 @@ func TestRunExecModeRoutesModelThroughRegistry(t *testing.T) {
 			return cwd, nil
 		},
 		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			gotModel = overrides.Provider.Model
+			gotModel = overrides.ActiveProviderModel
 			return config.ResolvedConfig{}, errors.New("stop before provider")
 		},
 	})

@@ -4,26 +4,34 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 )
 
-// splitModelRef separates a --model value written as provider/model into the
-// configured provider it names and the bare model. A value whose first segment
-// is not a configured provider (for example openai/gpt-5.6-sol on a gateway)
-// stays whole, with an empty provider.
-//
-// Provider names are read with a best-effort resolve: a config that fails to
-// resolve here fails again, with its real error, in the resolve that follows.
-func splitModelRef(deps configDeps, workspaceRoot, raw string) (provider string, model string) {
+// Resolve the reference while loading the providers, including any supplied by
+// QG_PROVIDER_COMMAND. Only the bare model goes through the alias registry.
+func resolveConfigWithModel(deps configDeps, root string, overrides config.Overrides, raw string, registry modelregistry.Registry) (config.ResolvedConfig, string, error) {
 	raw = strings.TrimSpace(raw)
-	if !strings.Contains(raw, "/") {
-		return "", raw
+	var notice string
+	qualified := strings.Contains(raw, "/")
+	if raw != "" && !qualified {
+		raw, notice = resolveSelectedModel(registry, raw)
 	}
-	resolved, _ := deps.resolveConfig(workspaceRoot, config.Overrides{})
-	names := make([]string, 0, len(resolved.Providers))
-	for _, profile := range resolved.Providers {
-		names = append(names, profile.Name)
+	overrides.ActiveProviderModel = raw
+	resolved, err := deps.resolveConfig(root, overrides)
+	if err != nil || raw == "" || !config.HasProviderProfile(resolved.Provider) {
+		return resolved, notice, err
 	}
-	ref := providermodelref.Resolve(raw, names)
-	return ref.Provider, ref.Model
+	if qualified {
+		raw, notice = resolveSelectedModel(registry, resolved.Provider.Model)
+	}
+	if raw != resolved.Provider.Model {
+		resolved.Provider.Model = raw
+		for i := range resolved.Providers {
+			if resolved.Providers[i].Name == resolved.Provider.Name {
+				resolved.Providers[i].Model = raw
+				break
+			}
+		}
+	}
+	return resolved, notice, nil
 }

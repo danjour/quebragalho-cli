@@ -655,22 +655,12 @@ func (m model) savedProviderByName(name string) (config.ProviderProfile, bool) {
 	return config.ProviderProfile{}, false
 }
 
-// providerIdentityName is the key used to select a configured provider. The
-// kind/transport is only a display fallback; it may not identify a profile.
+// providerIdentityName is the key used to select a configured provider.
+// Only the profile's own Name identifies one: providerName is a display
+// label (it falls back to the transport kind for a nameless profile) and
+// must never be forwarded to children as if it were a provider key.
 func (m model) providerIdentityName() string {
-	if name := strings.TrimSpace(m.providerProfile.Name); name != "" {
-		return name
-	}
-	name := strings.TrimSpace(m.providerName)
-	if name == "" {
-		return ""
-	}
-	// The TUI may show the transport kind when a profile has no name. That
-	// label is not a provider key and must not be forwarded to children.
-	if kind := strings.TrimSpace(string(m.providerProfile.ProviderKind)); kind != "" && strings.EqualFold(name, kind) {
-		return ""
-	}
-	return name
+	return strings.TrimSpace(m.providerProfile.Name)
 }
 
 func (m model) persistSelectedModel(profile config.ProviderProfile) (bool, error) {

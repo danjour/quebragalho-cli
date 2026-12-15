@@ -334,6 +334,36 @@ func TestBuildArgsModelProviderFollowsTheModelThatIsChosen(t *testing.T) {
 	}
 }
 
+// A specialist that pins a bare model must not inherit the parent session's
+// provider through QG_PROVIDER: the parent runs on an override provider
+// (alpha, via --model alpha/gpt-5), the pinned model resolves against the
+// user's configured default (beta). The child args carry only the bare
+// model, and the child process env must not carry QG_PROVIDER at all.
+func TestChildEnvNeverCarriesTheParentSessionProvider(t *testing.T) {
+	t.Setenv("QG_PROVIDER", "alpha")
+	executor := Executor{NewSessionID: func() (string, error) { return "child", nil }}
+	result, err := executor.BuildArgs(BuildArgsInput{
+		Manifest:    pinnedManifest("muse-spark", ""),
+		Prompt:      "Do the thing",
+		ParentModel: "alpha/gpt-5",
+	})
+	if err != nil {
+		t.Fatalf("BuildArgs returned error: %v", err)
+	}
+	if got, _ := argValue(result.Args, "--model"); got != "muse-spark" {
+		t.Fatalf("--model = %q, want the pinned bare model without the parent provider", got)
+	}
+	for _, entry := range childEnvWithoutActiveProvider() {
+		if strings.HasPrefix(entry, "QG_PROVIDER=") {
+			t.Fatalf("child env carries %q: a pinned bare model would resolve against the parent session provider", entry)
+		}
+	}
+	// The process env itself is untouched: stripping happens only for the child.
+	if got := os.Getenv("QG_PROVIDER"); got != "alpha" {
+		t.Fatalf("QG_PROVIDER = %q, want the parent env left alone", got)
+	}
+}
+
 func TestBuildArgsWithoutAnyModelEmitsNoModelFlag(t *testing.T) {
 	executor := Executor{NewSessionID: func() (string, error) { return "child", nil }}
 	result, err := executor.BuildArgs(BuildArgsInput{Manifest: pinnedManifest("", ""), Prompt: "Do the thing"})

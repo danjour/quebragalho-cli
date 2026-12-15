@@ -27,9 +27,11 @@ func TestProviderIdentityNameIsAConfiguredNameNeverATransportLabel(t *testing.T)
 			"",
 		},
 		{
+			// Without a profile Name there is no configured identity to
+			// forward, even when options carried a display providerName.
 			"session started from options, no profile yet",
 			model{providerName: "qg"},
-			"qg",
+			"",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

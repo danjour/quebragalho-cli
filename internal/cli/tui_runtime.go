@@ -121,21 +121,20 @@ func (b *tuiRuntimeBundle) resolveWorkspace() error {
 }
 
 func (b *tuiRuntimeBundle) loadConfig() error {
-	overrides := config.Overrides{}
+	modelRegistry, _ := modelregistry.DefaultRegistry()
+	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, config.Overrides{}, b.modelFlag, modelRegistry)
 	if b.modelFlag != "" {
-		modelRegistry, _ := modelregistry.DefaultRegistry()
-		provider, bareModel := splitModelRef(b.deps.configView(), b.workspaceRoot, b.modelFlag)
-		overrides.ActiveProvider = provider
-		if entry, _, ok := modelRegistry.ResolveWithFallback(bareModel); ok && !entry.ConversationUsable() {
+		selected := resolved.Provider.Model
+		if selected == "" {
+			selected = b.modelFlag
+		}
+		if entry, _, ok := modelRegistry.ResolveWithFallback(selected); ok && !entry.ConversationUsable() {
 			return errors.New(entry.ID + " não é um modelo de conversa (tipo " + entry.Type.DisplayName() + "); escolha um modelo da lista do /model")
 		}
-		resolvedModel, notice := resolveSelectedModel(modelRegistry, bareModel)
-		overrides.ActiveProviderModel = resolvedModel
-		if notice != "" {
-			_, _ = fmt.Fprintln(b.stderr, notice)
-		}
 	}
-	resolved, err := b.deps.configView().resolveConfig(b.workspaceRoot, overrides)
+	if notice != "" {
+		_, _ = fmt.Fprintln(b.stderr, notice)
+	}
 	if b.modelFlag != "" && (errors.Is(err, config.ErrNoActiveProvider) || (err == nil && !config.HasProviderProfile(resolved.Provider))) {
 		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m")
 		b.modelFlag = ""

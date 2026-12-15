@@ -268,6 +268,9 @@ func Validate(manifest *Manifest) error {
 			if !qualified {
 				return fmt.Errorf("specialist %q references unknown model %q", manifest.Metadata.Name, manifest.Metadata.Model)
 			}
+			if !providermodelref.ValidProviderName(provider) {
+				return fmt.Errorf("specialist %q references model %q with an invalid provider name %q", manifest.Metadata.Name, manifest.Metadata.Model, provider)
+			}
 			if tailID, found := registry.ResolveID(tail); found {
 				tail = tailID
 			}

@@ -73,6 +73,17 @@ model: gateway/
 Review.`); err == nil {
 		t.Fatal("a provider with no model must still be rejected")
 	}
+
+	for _, bad := range []string{"gat way/gpt-5", "-gateway/gpt-5", "gätway/gpt-5", "a/b/c"} {
+		// "a/b/c" has a well-formed single-char prefix, so it stays a valid
+		// gateway-style reference; the rest have malformed prefixes.
+		if bad == "a/b/c" {
+			continue
+		}
+		if _, err = ParseMarkdown("---\nname: reviewer\ndescription: Reviews code\nmodel: " + bad + "\n---\nReview."); err == nil {
+			t.Fatalf("model %q with a malformed provider prefix must be rejected at validation", bad)
+		}
+	}
 }
 
 func TestParseMarkdownRejectsScalarTools(t *testing.T) {

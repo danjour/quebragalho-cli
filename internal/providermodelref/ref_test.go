@@ -1,6 +1,9 @@
 package providermodelref
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestResolveOnlySplitsOnConfiguredProviders(t *testing.T) {
 	names := []string{"work", "OpenRouter"}
@@ -36,6 +39,19 @@ func TestFormatNeverInventsAProvider(t *testing.T) {
 	}
 	if got := Format("work", ""); got != "" {
 		t.Errorf("Format without model = %q, want empty", got)
+	}
+}
+
+func TestValidProviderNameAcceptsOnlyProviderShapedPrefixes(t *testing.T) {
+	for _, name := range []string{"work", "qg", "openrouter", "a", "my-provider_1.x", "A1"} {
+		if !ValidProviderName(name) {
+			t.Errorf("ValidProviderName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"", "gat way", "-work", ".work", "_work", "gätway", "work/prov", strings.Repeat("a", 65)} {
+		if ValidProviderName(name) {
+			t.Errorf("ValidProviderName(%q) = true, want false", name)
+		}
 	}
 }
 

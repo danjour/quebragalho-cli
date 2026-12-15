@@ -3,110 +3,96 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
-func modelRefConfig(overrides config.Overrides) config.ResolvedConfig {
-	resolved := configHonoringModelOverride(overrides)
-	resolved.Providers = []config.ProviderProfile{resolved.Provider, {Name: "work"}}
-	return resolved
+func TestModelRefResolvesOnce(t *testing.T) {
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ raw, provider, model string }{
+		{"WORK/gpt-5", "work", "gpt-5"},
+		{"work/openai/gpt-5.6-sol", "work", "openai/gpt-5.6-sol"},
+		{"openai/gpt-5.6-sol", "gateway", "openai/gpt-5.6-sol"},
+		{"work/", "gateway", "work/"},
+		{"/gpt-5", "gateway", "/gpt-5"},
+		{"gpt-5", "gateway", "gpt-5"},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			calls := 0
+			deps := configDeps{resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
+				calls++
+				overrides.ActiveProvider = "gateway"
+				overrides.Providers = []config.ProviderProfile{
+					{Name: "gateway", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://gateway.example/v1", Model: "default"},
+					{Name: "work", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://work.example/v1"},
+				}
+				return config.Resolve(config.ResolveOptions{Overrides: overrides, Env: map[string]string{}})
+			}}
+			got, _, err := resolveConfigWithModel(deps, "", config.Overrides{}, tc.raw, registry)
+			if err != nil || calls != 1 || got.ActiveProvider != tc.provider || got.Provider.Name != tc.provider || got.Provider.Model != tc.model {
+				t.Fatalf("calls=%d, provider=%s/%s model=%s err=%v", calls, got.ActiveProvider, got.Provider.Name, got.Provider.Model, err)
+			}
+		})
+	}
 }
 
-func TestSplitModelRefOnlyConsultsConfigForQualifiedValues(t *testing.T) {
+func TestModelRefNeverRetriesFailedConfig(t *testing.T) {
 	calls := 0
+	failure := errors.New("provider command failed")
 	deps := configDeps{resolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {
 		calls++
-		return modelRefConfig(config.Overrides{}), nil
+		return config.ResolvedConfig{}, failure
 	}}
-
-	if provider, model := splitModelRef(deps, "", "gpt-5"); provider != "" || model != "gpt-5" || calls != 0 {
-		t.Fatalf("bare model: provider %q model %q after %d resolves, want no resolve at all", provider, model, calls)
-	}
-	if provider, model := splitModelRef(deps, "", "work/gpt-5"); provider != "work" || model != "gpt-5" {
-		t.Fatalf("work/gpt-5 = %q, %q, want provider work", provider, model)
-	}
-	// "openai" is not a configured provider here, so this is a gateway model id.
-	if provider, model := splitModelRef(deps, "", "openai/gpt-5.6-sol"); provider != "" || model != "openai/gpt-5.6-sol" {
-		t.Fatalf("openai/gpt-5.6-sol = %q, %q, want the whole id kept", provider, model)
+	_, _, err := resolveConfigWithModel(deps, "", config.Overrides{}, "work/gpt-5", modelregistry.Registry{})
+	if calls != 1 || !errors.Is(err, failure) {
+		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
 
-func TestRootModelFlagWithProviderSelectsThatProviderForTheSession(t *testing.T) {
+func TestModelRefRunsProviderCommandOnce(t *testing.T) {
 	isolateCLIUserState(t)
-	var launched []config.Overrides
-	workspace := t.TempDir()
-	var stderr bytes.Buffer
-	exitCode := runWithDeps([]string{"-m", "work/gpt-5"}, &bytes.Buffer{}, &stderr, appDeps{
-		getwd: func() (string, error) { return workspace, nil },
-		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			launched = append(launched, overrides)
-			return modelRefConfig(overrides), nil
-		},
-		runTUI: func(context.Context, tui.Options) int { return exitSuccess },
-	})
-	if exitCode != exitSuccess {
-		t.Fatalf("exitCode = %d stderr=%s", exitCode, stderr.String())
-	}
-	var applied config.Overrides
-	for _, overrides := range launched {
-		if overrides.ActiveProviderModel != "" {
-			applied = overrides
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	const profile = `{"name":"gamma","provider":"openai","model":"default","apiKey":"fixture"}`
+	command := `echo call >> "` + log + `"; echo '` + profile + `'`
+	if runtime.GOOS == "windows" {
+		command = filepath.Join(dir, "provider.cmd")
+		script := "@echo off\r\necho call >> \"" + log + "\"\r\necho " + profile + "\r\n"
+		if err := os.WriteFile(command, []byte(script), 0700); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if applied.ActiveProvider != "work" || applied.ActiveProviderModel != "gpt-5" {
-		t.Fatalf("overrides = provider %q model %q, want work / gpt-5", applied.ActiveProvider, applied.ActiveProviderModel)
-	}
-}
-
-func TestExecModelFlagWithProviderSelectsThatProvider(t *testing.T) {
-	var launched []config.Overrides
-	cwd := t.TempDir()
-	var stdout, stderr bytes.Buffer
-	exitCode := runWithDeps([]string{"exec", "--list-tools", "--model", "work/gpt-5"}, &stdout, &stderr, appDeps{
-		getwd: func() (string, error) { return cwd, nil },
-		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			launched = append(launched, overrides)
-			return modelRefConfig(overrides), nil
-		},
-	})
-	if exitCode != exitSuccess {
-		t.Fatalf("exitCode = %d stderr=%s", exitCode, stderr.String())
-	}
-	var applied config.Overrides
-	for _, overrides := range launched {
-		if overrides.Provider.Model != "" {
-			applied = overrides
+	t.Setenv("QG_PROVIDER_COMMAND", command)
+	for _, args := range [][]string{{"exec", "--list-tools", "--auto", "medium", "--model", "gamma/gpt-5"}, {"-m", "gamma/gpt-5"}} {
+		if err := os.WriteFile(log, nil, 0600); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if applied.ActiveProvider != "work" || applied.Provider.Model != "gpt-5" {
-		t.Fatalf("overrides = provider %q model %q, want work / gpt-5", applied.ActiveProvider, applied.Provider.Model)
-	}
-}
-
-func TestExecModelFlagWithAGatewayModelIDKeepsTheActiveProvider(t *testing.T) {
-	var launched []config.Overrides
-	cwd := t.TempDir()
-	var stdout, stderr bytes.Buffer
-	exitCode := runWithDeps([]string{"exec", "--list-tools", "--model", "openai/gpt-5.6-sol"}, &stdout, &stderr, appDeps{
-		getwd: func() (string, error) { return cwd, nil },
-		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
-			launched = append(launched, overrides)
-			return modelRefConfig(overrides), nil
-		},
-	})
-	if exitCode != exitSuccess {
-		t.Fatalf("exitCode = %d stderr=%s", exitCode, stderr.String())
-	}
-	var applied config.Overrides
-	for _, overrides := range launched {
-		if overrides.Provider.Model != "" {
-			applied = overrides
+		var stderr bytes.Buffer
+		var launched tui.Options
+		code := runWithDeps(args, &bytes.Buffer{}, &stderr, appDeps{
+			getwd: func() (string, error) { return dir, nil },
+			runTUI: func(_ context.Context, options tui.Options) int {
+				launched = options
+				return exitSuccess
+			},
+		})
+		data, err := os.ReadFile(log)
+		if code != exitSuccess || err != nil || strings.TrimSpace(string(data)) != "call" {
+			t.Fatalf("%v: exit=%d log=%q err=%v stderr=%s", args, code, data, err, stderr.String())
 		}
-	}
-	if applied.ActiveProvider != "" || applied.Provider.Model != "openai/gpt-5.6-sol" {
-		t.Fatalf("overrides = provider %q model %q, want no provider and the whole model id", applied.ActiveProvider, applied.Provider.Model)
+		if args[0] == "-m" && (launched.ProviderName != "gamma" || launched.ModelName != "gpt-5") {
+			t.Fatalf("TUI launched on %s/%s", launched.ProviderName, launched.ModelName)
+		}
 	}
 }
