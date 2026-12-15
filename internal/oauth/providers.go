@@ -2,10 +2,10 @@ package oauth
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 )
 
 type Flow string
@@ -15,10 +15,8 @@ const (
 	FlowDevice   Flow = "device"
 )
 
-var providerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
 func ValidateProviderName(name string) error {
-	if !providerNamePattern.MatchString(name) {
+	if !providermodelref.ValidProviderName(name) {
 		return fmt.Errorf("oauth: invalid provider name %q", name)
 	}
 	return nil

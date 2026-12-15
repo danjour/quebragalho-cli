@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -729,9 +730,28 @@ func cleanupPromptFile(promptFile string) {
 	_ = os.Remove(promptFile)
 }
 
+// childEnvWithoutActiveProvider strips QG_PROVIDER from the environment handed
+// to a specialist child. The parent session may run on an override provider
+// (qg exec --model alpha/gpt-5, or a TUI switch); a specialist that pins a
+// bare model must resolve against the user's configured default, so the
+// parent's session provider must never leak through the environment.
+func childEnvWithoutActiveProvider() []string {
+	env := os.Environ()
+	filtered := env[:0]
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(key, config.ActiveProviderEnv) {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	return filtered
+}
+
 func runChildProcess(ctx context.Context, sessionID, binaryPath string, args []string, progress func(streamjson.Event)) (ChildRunResult, error) {
 	var stderr bytes.Buffer
 	command := osexec.CommandContext(ctx, binaryPath, args...)
+	command.Env = childEnvWithoutActiveProvider()
 	hardenSpecialistChild(command)
 	command.Stderr = &stderr
 	stdout, err := command.StdoutPipe()
@@ -829,6 +849,7 @@ func launchBackgroundProcess(binaryPath string, args []string, outputFile string
 		return 0, fmt.Errorf("open specialist background output: %w", err)
 	}
 	command := osexec.Command(binaryPath, args...)
+	command.Env = childEnvWithoutActiveProvider()
 	command.Stdout = file
 	command.Stderr = file
 	command.Stdin = nil

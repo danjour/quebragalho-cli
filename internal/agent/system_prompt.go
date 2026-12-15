@@ -354,6 +354,9 @@ func truncateForSkillLine(desc string) string {
 
 func sessionRuntimeContext(options Options) string {
 	provider := strings.TrimSpace(options.ProviderName)
+	if provider == "" {
+		provider = strings.TrimSpace(options.ProviderLabel)
+	}
 	model := strings.TrimSpace(options.Model)
 	if provider == "" && model == "" {
 		return ""

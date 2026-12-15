@@ -83,6 +83,7 @@ func askUserFallbackResult(ctx context.Context, registry *tools.Registry, call T
 			Sandbox:           options.Sandbox,
 			ToolCallID:        call.ID,
 			SessionID:         options.SessionID,
+			Provider:          options.ProviderName,
 			Model:             options.Model,
 			ReasoningEffort:   options.ReasoningEffort,
 			Depth:             options.Depth,

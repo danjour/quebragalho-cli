@@ -35,8 +35,7 @@ type configDeps struct {
 }
 
 type providerDeps struct {
-	newProvider          func(config.ProviderProfile) (qgruntime.Provider, error)
-	exportActiveProvider func(providerName string)
+	newProvider func(config.ProviderProfile) (qgruntime.Provider, error)
 }
 
 type sessionDeps struct {
@@ -81,7 +80,7 @@ func (d appDeps) configView() configDeps {
 }
 
 func (d appDeps) providerView() providerDeps {
-	return providerDeps{newProvider: d.newProvider, exportActiveProvider: d.exportActiveProvider}
+	return providerDeps{newProvider: d.newProvider}
 }
 
 func (d appDeps) sessionView() sessionDeps {
@@ -362,12 +361,13 @@ func buildProviderWithView(resolved config.ResolvedConfig, deps providerDeps) (q
 	if !config.HasProviderProfile(resolved.Provider) {
 		return nil, nil
 	}
+	// Deliberately do not export the session provider into QG_PROVIDER: child
+	// processes (specialists, swarm members) inherit the process environment,
+	// and a pinned bare model must resolve against the user's configured
+	// default, never against the parent session's provider override.
 	provider, err := deps.newProvider(resolved.Provider)
 	if err != nil {
 		return nil, err
-	}
-	if deps.exportActiveProvider != nil {
-		deps.exportActiveProvider(resolved.Provider.Name)
 	}
 	return provider, nil
 }

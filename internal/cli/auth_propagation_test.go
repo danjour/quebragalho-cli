@@ -82,10 +82,13 @@ func TestFillAppDepsWrapsProbeProviderHealthWithStoredKey(t *testing.T) {
 	}
 }
 
-func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
-	t.Setenv(config.ActiveProviderEnv, "stale-from-elsewhere")
+func TestBuildProviderNeverExportsSessionProviderToEnv(t *testing.T) {
+	// The session provider must never be written into QG_PROVIDER: child
+	// processes inherit the process environment, and a specialist that pins
+	// a bare model would then resolve against the parent session's provider
+	// instead of the user's configured default.
+	t.Setenv(config.ActiveProviderEnv, "configured-default")
 	deps := appDeps{
-		exportActiveProvider: config.SetActiveProviderEnv,
 		newProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
 			return nil, nil
 		},
@@ -95,13 +98,11 @@ func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 	if _, err := buildProvider(resolved, deps); err != nil {
 		t.Fatalf("buildProvider: %v", err)
 	}
-	if got := os.Getenv(config.ActiveProviderEnv); got != "pinned" {
-		t.Fatalf("%s = %q after startup build, want %q (children would spawn on the stale provider)", config.ActiveProviderEnv, got, "pinned")
+	if got := os.Getenv(config.ActiveProviderEnv); got != "configured-default" {
+		t.Fatalf("%s = %q after startup build, want it untouched (the session provider must not leak to children)", config.ActiveProviderEnv, got)
 	}
 
-	t.Setenv(config.ActiveProviderEnv, "still-current")
 	failing := appDeps{
-		exportActiveProvider: config.SetActiveProviderEnv,
 		newProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
 			return nil, errors.New("boom")
 		},
@@ -109,14 +110,14 @@ func TestBuildProviderExportsActiveProviderEnv(t *testing.T) {
 	if _, err := buildProvider(resolved, failing); err == nil {
 		t.Fatal("expected build error")
 	}
-	if got := os.Getenv(config.ActiveProviderEnv); got != "still-current" {
+	if got := os.Getenv(config.ActiveProviderEnv); got != "configured-default" {
 		t.Fatalf("%s = %q after failed build, want it untouched", config.ActiveProviderEnv, got)
 	}
 
 	if _, err := buildProvider(config.ResolvedConfig{}, deps); err != nil {
 		t.Fatalf("buildProvider(empty): %v", err)
 	}
-	if got := os.Getenv(config.ActiveProviderEnv); got != "still-current" {
+	if got := os.Getenv(config.ActiveProviderEnv); got != "configured-default" {
 		t.Fatalf("%s = %q after profile-less build, want it untouched", config.ActiveProviderEnv, got)
 	}
 }

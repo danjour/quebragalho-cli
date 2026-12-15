@@ -92,7 +92,7 @@ func (tool *TaskTool) RunWithOptions(ctx context.Context, args map[string]any, o
 	result, err := tool.executor.Run(ctx, params, TaskRunOptions{
 		ToolCallID:            options.ToolCallID,
 		ParentSessionID:       options.SessionID,
-		ParentModel:           options.Model,
+		ParentModel:           options.ModelRef(),
 		ParentReasoningEffort: options.ReasoningEffort,
 		CurrentDepth:          options.Depth,
 		Cwd:                   options.Cwd,

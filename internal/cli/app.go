@@ -52,7 +52,6 @@ type appDeps struct {
 	resolveMCPConfig             func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error)
 	newProvider                  func(config.ProviderProfile) (qgruntime.Provider, error)
 	newProviderWithOptions       func(config.ProviderProfile, providers.Options) (qgruntime.Provider, error)
-	exportActiveProvider         func(providerName string)
 	getenv                       func(string) string
 	probeProviderHealth          func(context.Context, providerhealth.Options) providerhealth.Result
 	validateLoginKey             func(context.Context, string) error
@@ -129,11 +128,10 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 
 func defaultAppDeps() appDeps {
 	return appDeps{
-		getwd:                os.Getwd,
-		stdin:                os.Stdin,
-		userConfigPath:       config.DefaultUserConfigPath,
-		exportActiveProvider: config.SetActiveProviderEnv,
-		getenv:               os.Getenv,
+		getwd:          os.Getwd,
+		stdin:          os.Stdin,
+		userConfigPath: config.DefaultUserConfigPath,
+		getenv:         os.Getenv,
 		resolveConfig: func(workspaceRoot string, overrides config.Overrides) (config.ResolvedConfig, error) {
 			options, err := config.DefaultResolveOptions(workspaceRoot)
 			if err != nil {
