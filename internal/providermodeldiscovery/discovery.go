@@ -51,6 +51,9 @@ type Options struct {
 }
 
 func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, profile config.ProviderProfile, options Options) ([]Model, error) {
+	if config.IsLegacyOpenAILogin(profile) {
+		return nil, fmt.Errorf("login antigo desativado; reconecte com uma chave de API")
+	}
 	if provider.Agent != nil {
 		// The official client chooses the model and exposes no listing here.
 		return []Model{agentModel(provider.DefaultModel)}, nil

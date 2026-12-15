@@ -86,6 +86,9 @@ func (v *credentialView) usesOAuth(profile config.ProviderProfile, descriptor pr
 }
 
 func (v *credentialView) oauthState(profile config.ProviderProfile) (State, string) {
+	if config.IsLegacyOpenAILogin(profile) {
+		return StateMissing, "login antigo desativado; reconecte com uma chave de API: " + ReconnectCommand(profile)
+	}
 	lookup := v.token(profile.Name)
 	switch {
 	case lookup.err != nil:
