@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,6 +185,19 @@ type liveOffer struct {
 	now    time.Time
 	models []providermodeldiscovery.Model
 	err    error
+	gate   func()
+}
+
+func (o *liveOffer) hold() (entered <-chan struct{}, release func()) {
+	in := make(chan struct{})
+	out := make(chan struct{})
+	o.mu.Lock()
+	o.gate = func() {
+		close(in)
+		<-out
+	}
+	o.mu.Unlock()
+	return in, func() { close(out) }
 }
 
 func (o *liveOffer) set(models []providermodeldiscovery.Model, err error, advance time.Duration) {
@@ -194,8 +208,13 @@ func (o *liveOffer) set(models []providermodeldiscovery.Model, err error, advanc
 
 func (o *liveOffer) discover(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.models, o.err
+	models, err, gate := o.models, o.err, o.gate
+	o.gate = nil
+	o.mu.Unlock()
+	if gate != nil {
+		gate()
+	}
+	return models, err
 }
 
 func (o *liveOffer) clock() time.Time {
@@ -205,11 +224,12 @@ func (o *liveOffer) clock() time.Time {
 }
 
 type thoughtLevelSession struct {
-	t         *testing.T
-	h         *clientHarness
-	ctx       context.Context
-	id        string
-	transport *testutil.ChatTransport
+	failProvider *atomic.Bool
+	t            *testing.T
+	h            *clientHarness
+	ctx          context.Context
+	id           string
+	transport    *testutil.ChatTransport
 }
 
 func newThoughtLevelSession(t *testing.T, ctx context.Context, model string, offer *liveOffer) *thoughtLevelSession {
@@ -228,7 +248,11 @@ func newThoughtLevelSession(t *testing.T, ctx context.Context, model string, off
 	}
 	deps.DiscoverModels = offer.discover
 	deps.Now = offer.clock
+	failProvider := &atomic.Bool{}
 	deps.NewProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		if failProvider.CompareAndSwap(true, false) {
+			return nil, errors.New("provider unavailable")
+		}
 		return providers.New(profile, providers.Options{HTTPClient: &http.Client{Transport: transport}})
 	}
 	h := newHarness(t, deps)
@@ -237,8 +261,10 @@ func newThoughtLevelSession(t *testing.T, ctx context.Context, model string, off
 	if err := h.client.Call(ctx, MethodSessionNew, NewSessionParams{Cwd: t.TempDir()}, &created); err != nil {
 		t.Fatalf("session/new: %v", err)
 	}
-	return &thoughtLevelSession{t: t, h: h, ctx: ctx, id: created.SessionID, transport: transport}
+	return &thoughtLevelSession{failProvider: failProvider, t: t, h: h, ctx: ctx, id: created.SessionID, transport: transport}
 }
+
+func (s *thoughtLevelSession) failNextProvider() { s.failProvider.Store(true) }
 
 func (s *thoughtLevelSession) set(value string) ([]SessionConfigOption, error) {
 	var result SetSessionConfigOptionResult
@@ -323,4 +349,122 @@ func TestACPThoughtLevelIgnoresCaseAndSpaces(t *testing.T) {
 		}
 		assertThoughtLevel(t, options, tc.current, "auto", "low", "medium", "high", "xhigh", "max")
 	}
+}
+
+func (s *thoughtLevelSession) setModel(model string) []SessionConfigOption {
+	s.t.Helper()
+	var result SetSessionConfigOptionResult
+	if err := s.h.client.Call(s.ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: s.id, ConfigID: configIDModel, Value: model}, &result); err != nil {
+		s.t.Fatalf("set model %s: %v", model, err)
+	}
+	return result.ConfigOptions
+}
+
+func (s *thoughtLevelSession) promptAsync() <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		done <- s.h.client.Call(s.ctx, MethodSessionPrompt, PromptParams{SessionID: s.id, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{})
+	}()
+	return done
+}
+
+func (s *thoughtLevelSession) lastRequest() (any, any) {
+	s.t.Helper()
+	bodies := s.transport.Bodies()
+	if len(bodies) == 0 {
+		s.t.Fatal("no chat request")
+	}
+	body := bodies[len(bodies)-1]
+	s.t.Logf("HTTP #%d model=%v reasoning_effort=%v", len(bodies), body["model"], body["reasoning_effort"])
+	return body["model"], body["reasoning_effort"]
+}
+
+var (
+	kimiFull    = []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true}, {ID: "glm-5.2", Reasoning: true}}
+	kimiReduced = []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low", "high"}}, {ID: "glm-5.2", Reasoning: true}}
+	kimiWidened = []providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low", "high", "max"}}, {ID: "glm-5.2", Reasoning: true}}
+)
+
+func TestACPModelSwitchDuringTheTurnDiscoveryWaitsForTheNextTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max: %v", err)
+	}
+	offer.set(kimiFull, nil, 6*time.Minute)
+	entered, release := offer.hold()
+	done := s.promptAsync()
+	<-entered
+	s.setModel("glm-5.2")
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	if model, effort := s.lastRequest(); model != "kimi-k3" || effort != "max" {
+		t.Fatalf("turn in progress sent %v/%v, want kimi-k3/max captured before the switch", model, effort)
+	}
+	s.prompt("", "")
+	if model, _ := s.lastRequest(); model != "glm-5.2" {
+		t.Fatalf("next turn model = %v, want glm-5.2", model)
+	}
+}
+
+func TestACPNewerOfferIsNotOverwrittenByAnOlderDiscovery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max: %v", err)
+	}
+	offer.set([]providermodeldiscovery.Model{{ID: "kimi-k3", Reasoning: true, ReasoningEfforts: []string{"low"}}}, nil, 6*time.Minute)
+	entered, release := offer.hold()
+	done := s.promptAsync()
+	<-entered
+	offer.set(kimiWidened, nil, time.Second)
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max with the newer offer: %v", err)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	if _, effort := s.lastRequest(); effort != "max" {
+		t.Fatalf("turn sent %v, want max from the newer offer", effort)
+	}
+	s.prompt("max", "")
+}
+
+func TestACPReselectingTheSameModelKeepsThePreference(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max: %v", err)
+	}
+	offer.set(kimiReduced, nil, 6*time.Minute)
+	s.prompt("low", "using low instead")
+	options := s.setModel("kimi-k3")
+	assertThoughtLevel(t, options, "low", "auto", "low", "high")
+	offer.set(kimiWidened, nil, 6*time.Minute)
+	s.prompt("max", "")
+}
+
+func TestACPSubstitutionNoticeSurvivesATurnThatFailsToStart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, ctx, "kimi-k3", offer)
+	s.failNextProvider()
+	if _, err := s.set("max"); err != nil {
+		t.Fatalf("set max: %v", err)
+	}
+	offer.set(kimiReduced, nil, 6*time.Minute)
+	if err := <-s.promptAsync(); err == nil {
+		t.Fatal("first prompt must fail to build the provider")
+	}
+	s.prompt("low", "using low instead")
 }

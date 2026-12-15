@@ -401,8 +401,9 @@ func (a *Agent) handleSessionPrompt(ctx context.Context, params json.RawMessage)
 }
 
 func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, images []qgruntime.ImageBlock) (string, error) {
+	model, preferred := sess.turnSettings()
 	a.refreshEffortOffer(ctx, sess)
-	model, effort, effortNotice := sess.turnSettings()
+	effort, effortNotice := sess.resolveEffort(model, preferred)
 	overrides := config.Overrides{}
 	if model != "" {
 		overrides.Provider.Model = model
@@ -434,7 +435,11 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	for _, notice := range append(workspace.Notices, effortNotice) {
+	notices := workspace.Notices
+	if sess.claimEffortNotice(effortNotice) {
+		notices = append(notices, effortNotice)
+	}
+	for _, notice := range notices {
 		if text := strings.TrimSpace(redaction.RedactString(notice, redaction.Options{})); text != "" {
 			note.text("\n\n[qg warning] " + text + "\n")
 		}
@@ -1082,10 +1087,10 @@ func (s *acpSession) setModel(model string) {
 	if !found && model != "" {
 		s.models = append(s.models, SessionConfigOptionValue{Value: model, Name: model})
 	}
-	s.model = model
-	if !slices.Contains(s.efforts.levels(model), s.effort) {
+	if model != s.model && !slices.Contains(s.efforts.levels(model), s.effort) {
 		s.effort = ""
 	}
+	s.model = model
 	s.mu.Unlock()
 }
 
@@ -1105,15 +1110,26 @@ func (s *acpSession) setEffort(value string) bool {
 	return true
 }
 
-func (s *acpSession) turnSettings() (string, modelregistry.ReasoningEffort, string) {
+func (s *acpSession) turnSettings() (string, modelregistry.ReasoningEffort) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	effort, notice := s.efforts.resolve(s.model, s.effort)
+	return s.model, s.effort
+}
+
+func (s *acpSession) resolveEffort(model string, preferred modelregistry.ReasoningEffort) (modelregistry.ReasoningEffort, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.efforts.resolve(model, preferred)
+}
+
+func (s *acpSession) claimEffortNotice(notice string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if notice == s.effortNotice {
-		return s.model, effort, ""
+		return false
 	}
 	s.effortNotice = notice
-	return s.model, effort, notice
+	return notice != ""
 }
 
 func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession) {
@@ -1129,9 +1145,12 @@ func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession) {
 		return
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now.Before(s.efforts.fetchedAt) {
+		return
+	}
 	s.efforts.models = models
 	s.efforts.fetchedAt = now
-	s.mu.Unlock()
 }
 
 func (a *Agent) now() time.Time {
@@ -1156,7 +1175,8 @@ func (s *acpSession) hasModel(model string) bool {
 func (s *acpSession) configState() (string, []SessionConfigOptionValue, agent.PermissionMode, modelregistry.ReasoningEffort, []modelregistry.ReasoningEffort) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.model, append([]SessionConfigOptionValue(nil), s.models...), s.mode, s.effort, s.efforts.levels(s.model)
+	effort, _ := s.efforts.resolve(s.model, s.effort)
+	return s.model, append([]SessionConfigOptionValue(nil), s.models...), s.mode, effort, s.efforts.levels(s.model)
 }
 
 func (s *acpSession) appendHistory(rec turnRecord) {
