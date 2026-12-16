@@ -117,6 +117,8 @@ type Usage struct {
 	CachedInputTokens int
 	CacheWriteTokens  int
 	ReasoningTokens   int
+	ContextUsed       int
+	ContextWindow     int
 	Summarizer        bool
 	PermissionJudge   bool
 }

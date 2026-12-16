@@ -431,7 +431,7 @@ func (m model) modelText(args string) string {
 		Sections: []commandSection{{
 			Title: "Ativo",
 			Lines: []string{
-				"modelo: " + displayValue(m.modelName, "nenhum"),
+				"modelo: " + displayValue(m.activeModelLabel(), "nenhum"),
 				"provedor: " + displayValue(m.providerName, "nenhum"),
 				"nível: " + effortDisplayLabel(m.effortDisplay()),
 			},

@@ -46,7 +46,7 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 		return runProvidersConnectAgent(parsed, descriptor, stdout, stderr, deps)
 	}
 	if parsed.authMethod != "" {
-		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, gemini-agent)")
+		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, gemini-agent, grok-agent, antigravity-agent, devin-agent)")
 	}
 	if parsed.apiKeyFromArgv {
 		warnAPIKeyArgv(stderr)
@@ -83,6 +83,12 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	}
 	if key == "" {
 		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin")
+	}
+	switch descriptor.ID {
+	case "openai", "anthropic", "google":
+		if _, err := fmt.Fprintf(stderr, "Para usar o plano (conta) em vez de chave, use `qg providers connect codex-agent` / `claude-agent` / `gemini-agent` / `grok-agent` / `antigravity-agent` / `devin-agent` (o `/connect` no TUI também faz).\n"); err != nil {
+			return exitCrash
+		}
 	}
 	ctx, stop := signalContext()
 	defer stop()
@@ -250,7 +256,11 @@ func connectedProviderLine(result providerconnect.Result) string {
 	case providerconnect.MethodAgent:
 		method = "cliente oficial"
 	}
-	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, result.Model)
+	display := strings.TrimSpace(result.ModelName)
+	if display == "" {
+		display = result.Model
+	}
+	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, display)
 	if result.Active {
 		return line + " e agora ativo."
 	}

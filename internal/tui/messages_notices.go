@@ -94,3 +94,12 @@ func (m model) handleUsageAccountResult(msg usageAccountResult) (tea.Model, tea.
 	}
 	return m, nil
 }
+
+func (m model) handleProviderQuotasResult(msg providerQuotasResult) (tea.Model, tea.Cmd) {
+	if m.picker != nil && m.picker == msg.picker {
+		m.picker.providersLoading = false
+		m.picker.providersReady = true
+		m.picker.providerQuotas = append([]providerQuotaEntry{}, msg.entries...)
+	}
+	return m, nil
+}

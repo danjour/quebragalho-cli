@@ -187,6 +187,14 @@ func mergeUsageSnapshot(left Usage, right Usage) Usage {
 		usage.ModelID = right.ModelID
 	}
 	usage.Elapsed = max(left.Elapsed, right.Elapsed)
+	usage.ContextUsed = left.ContextUsed
+	if right.ContextUsed != 0 {
+		usage.ContextUsed = right.ContextUsed
+	}
+	usage.ContextWindow = left.ContextWindow
+	if right.ContextWindow != 0 {
+		usage.ContextWindow = right.ContextWindow
+	}
 	return usage
 }
 

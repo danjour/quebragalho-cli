@@ -3,6 +3,7 @@ package providercatalog
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"unicode"
 )
@@ -28,7 +29,15 @@ type Agent struct {
 	// InstallHint tells the user how to get the client.
 	InstallHint string
 	// LoginHint tells the user how to sign in with the client itself.
-	LoginHint string
+	LoginHint      string
+	InstallNPM     string
+	InstallUnix    string
+	InstallWindows string
+	AuthMethod     string
+	LoginCommand   string
+	LoginArgs      []string
+	UsageArgs      []string
+	UsageFormat    string
 }
 
 type OAuthMethod struct {
@@ -119,21 +128,60 @@ var descriptors = []Descriptor{
 	withAPIKey(openAICompat("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", []string{"DEEPSEEK_API_KEY"})),
 	withAPIKey(openAICompat("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", []string{"MISTRAL_API_KEY"}, "mistral-ai")),
 	customOpenAICompatible(),
-	officialAgent("claude-agent", "Claude (cliente oficial)", Agent{
-		Command:     "claude-agent-acp",
-		InstallHint: "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com o Claude Code (`claude`)",
-		LoginHint:   "abra o Claude Code (`claude`) e entre na sua conta",
+	officialAgent("claude-agent", "Claude", Agent{
+		Command:      "claude-agent-acp",
+		InstallHint:  "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com `claude-agent-acp --cli auth login`",
+		LoginHint:    "rode `claude-agent-acp --cli auth login` e entre na sua conta",
+		InstallNPM:   "@agentclientprotocol/claude-agent-acp",
+		LoginCommand: "claude-agent-acp",
+		LoginArgs:    []string{"--cli", "auth", "login"},
 	}),
-	officialAgent("codex-agent", "Codex (cliente oficial)", Agent{
+	officialAgent("codex-agent", "Codex", Agent{
 		Command:     "codex-acp",
-		InstallHint: "npm install -g @agentclientprotocol/codex-acp, e entre na sua conta com o Codex CLI (`codex login`)",
-		LoginHint:   "rode `codex login` e entre na sua conta",
+		InstallHint: "npm install -g @agentclientprotocol/codex-acp, e entre pelo /connect",
+		LoginHint:   "entre pelo /connect (abre o navegador) ou rode `qg providers connect codex-agent --auth-method chat-gpt`",
+		InstallNPM:  "@agentclientprotocol/codex-acp",
+		AuthMethod:  "chat-gpt",
 	}),
-	officialAgent("gemini-agent", "Gemini CLI (cliente oficial)", Agent{
+	officialAgent("gemini-agent", "Gemini", Agent{
 		Command:     "gemini",
 		Args:        []string{"--acp"},
 		InstallHint: "npm install -g @google/gemini-cli",
-		LoginHint:   "rode `gemini` uma vez e entre na sua conta",
+		LoginHint:   "entre pelo /connect (abre o navegador) ou rode `qg providers connect gemini-agent --auth-method oauth-personal`",
+		InstallNPM:  "@google/gemini-cli",
+		AuthMethod:  "oauth-personal",
+	}),
+	officialAgent("grok-agent", "Grok", Agent{
+		Command:        "grok",
+		Args:           []string{"agent", "stdio"},
+		InstallHint:    "curl -fsSL https://x.ai/cli/install.sh | bash, e entre na sua conta com `grok login`",
+		LoginHint:      "rode `grok login` e entre na sua conta",
+		InstallUnix:    "curl -fsSL https://x.ai/cli/install.sh | bash",
+		InstallWindows: "irm https://x.ai/cli/install.ps1 | iex",
+		LoginCommand:   "grok",
+		LoginArgs:      []string{"login"},
+	}),
+	officialAgent("antigravity-agent", "Antigravity", Agent{
+		Command:        "agy",
+		Args:           []string{"acp"},
+		InstallHint:    "instale o Antigravity e entre na sua conta com `agy login`",
+		LoginHint:      "rode `agy login` e entre na sua conta",
+		InstallUnix:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+		InstallWindows: "irm https://antigravity.google/cli/install.ps1 | iex",
+		LoginCommand:   "agy",
+		LoginArgs:      []string{"login"},
+		UsageArgs:      []string{"usage", "--json"},
+		UsageFormat:    "antigravity-json",
+	}),
+	officialAgent("devin-agent", "Devin", Agent{
+		Command:        "devin",
+		Args:           []string{"acp"},
+		InstallHint:    "instale o Devin CLI e entre na sua conta com `devin auth login`",
+		LoginHint:      "rode `devin auth login` e entre na sua conta",
+		InstallUnix:    "curl -fsSL https://cli.devin.ai/install.sh | bash",
+		InstallWindows: "irm https://cli.devin.ai/install.ps1 | iex",
+		LoginCommand:   "devin",
+		LoginArgs:      []string{"auth", "login"},
 	}),
 }
 
@@ -218,6 +266,22 @@ func officialAgent(id string, name string, agent Agent) Descriptor {
 // client decides which model answers.
 const AgentDefaultModel = "default"
 
+func (a Agent) InstallDisplay() string {
+	if a.InstallNPM != "" {
+		return "npm install -g " + a.InstallNPM
+	}
+	if runtime.GOOS == "windows" {
+		if a.InstallWindows != "" {
+			return a.InstallWindows
+		}
+	}
+	return a.InstallUnix
+}
+
+func OfficialOrder() []string {
+	return []string{"codex-agent", "claude-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
+}
+
 func customOpenAICompatible() Descriptor {
 	descriptor := withAPIKey(openAICompat("custom", "Outro endpoint compatível com OpenAI", "", "", nil, "custom-openai-compatible", "outro"))
 	descriptor.CustomBaseURL = true
@@ -293,6 +357,8 @@ func cloneDescriptor(descriptor Descriptor) Descriptor {
 	if descriptor.Agent != nil {
 		agent := *descriptor.Agent
 		agent.Args = append([]string{}, agent.Args...)
+		agent.LoginArgs = append([]string{}, agent.LoginArgs...)
+		agent.UsageArgs = append([]string{}, agent.UsageArgs...)
 		descriptor.Agent = &agent
 	}
 	return descriptor

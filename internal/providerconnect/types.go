@@ -76,6 +76,7 @@ type Result struct {
 	CatalogID string
 	Method    Method
 	Model     string
+	ModelName string
 	Active    bool
 }
 
@@ -97,4 +98,5 @@ type Connector interface {
 	Disconnect(name string) (Result, error)
 	Status() ([]ProviderStatus, error)
 	Profiles() ([]config.ProviderProfile, error)
+	AgentAvailability() map[string]State
 }

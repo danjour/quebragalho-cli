@@ -389,6 +389,7 @@ type model struct {
 	modelPickerLoadingProviderID string
 	modelPickerLoadError         string
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
+	agentCurrentModelByProvider  map[string]string
 	pendingImages                []qgruntime.ImageBlock
 	pendingImageLabels           []string
 	pendingImageTemps            []string
@@ -1450,6 +1451,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.pollTerminalAutoAttach(msg)
 	case usageAccountResult:
 		return m.handleUsageAccountResult(msg)
+	case providerQuotasResult:
+		return m.handleProviderQuotasResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
 		if m.konami.clip != nil {
@@ -2134,6 +2137,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyModelPickerModelsDiscovered(msg), nil
 	case providerSnapshotMsg:
 		return m.applyProviderSnapshotMsg(msg)
+	case providerInstallDoneMsg:
+		return m.applyProviderInstallDone(msg)
+	case providerLoginDoneMsg:
+		return m.applyProviderLoginDone(msg)
 	case providerConnectDoneMsg:
 		return m.applyProviderConnectDone(msg)
 	case providerDisconnectDoneMsg:

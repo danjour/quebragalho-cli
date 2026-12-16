@@ -27,10 +27,29 @@ func (m model) apiModel(modelID string) *qgaccount.ModelInfo {
 
 func (m model) apiContextWindow() int {
 	info := m.apiModel(m.modelName)
-	if info == nil || info.ContextLength == nil || *info.ContextLength <= 0 || *info.ContextLength > int64(^uint(0)>>1) {
-		return 0
+	if info != nil && info.ContextLength != nil && *info.ContextLength > 0 && *info.ContextLength <= int64(^uint(0)>>1) {
+		return int(*info.ContextLength)
 	}
-	return int(*info.ContextLength)
+	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, "default") {
+			if info := m.apiModel(current); info != nil && info.ContextLength != nil && *info.ContextLength > 0 && *info.ContextLength <= int64(^uint(0)>>1) {
+				return int(*info.ContextLength)
+			}
+		}
+	}
+	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+		if window := m.agentModelWindow(m.modelName); window > 0 {
+			return window
+		}
+		if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+			if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
+				if window := m.agentModelWindow(current); window > 0 {
+					return window
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func (m model) contextWindowDisplay() (int, string) {
@@ -114,6 +133,9 @@ func renderCallUsage(row transcriptRow, width int) string {
 	label := modelID
 	if rate := strings.TrimSpace(row.meta["rate"]); rate != "" {
 		label += " · " + rate
+	}
+	if row.meta["agent"] == "1" {
+		return renderSystemNote(strings.Join(wrapPlainText(label, maxInt(1, width-2)), "\n"), width)
 	}
 	return renderSystemNote(strings.Join(wrapPlainText(label+" · "+callCostText(row), maxInt(1, width-2)), "\n"), width)
 }
@@ -202,11 +224,19 @@ func sessionUsageFromEvents(events []sessions.Event) (usage.Normalized, bool, tr
 		var cost struct {
 			Amount   string `json:"cost_exact"`
 			Currency string `json:"cost_currency"`
+			Agent    bool   `json:"agent"`
 		}
 		_ = json.Unmarshal(event.Payload, &cost)
 		normalized, _, err := usage.Normalize(eventUsage)
 		if err == nil {
-			return normalized, true, transcriptRow{kind: rowSystem, tool: "model-usage", meta: map[string]string{"model": modelID, "amount": cost.Amount, "currency": cost.Currency}}, compactedAfterMain
+			if cost.Agent {
+				normalized.IsAgent = true
+			}
+			meta := map[string]string{"model": modelID, "amount": cost.Amount, "currency": cost.Currency}
+			if cost.Agent {
+				meta["agent"] = "1"
+			}
+			return normalized, true, transcriptRow{kind: rowSystem, tool: "model-usage", meta: meta}, compactedAfterMain
 		}
 	}
 	return usage.Normalized{}, false, transcriptRow{}, compactedAfterMain
@@ -216,13 +246,42 @@ func (m model) statusEffort() string {
 	if m.reasoningEffort != "" {
 		return effortDisplayLabel(string(m.reasoningEffort))
 	}
+	effective := strings.TrimSpace(m.modelName)
+	if strings.EqualFold(effective, "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
+			effective = current
+		}
+	}
+	suffix := " (API)"
+	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+		suffix = ""
+	}
 	for _, candidate := range m.discoveredModelsForActiveProvider() {
-		if candidate.Source != "live" || !strings.EqualFold(candidate.ID, m.modelName) {
+		if candidate.Source != "live" || !strings.EqualFold(candidate.ID, effective) {
 			continue
 		}
-		effort := modelregistry.ReasoningEffort(strings.TrimSpace(candidate.DefaultReasoningEffort))
+		raw := strings.TrimSpace(candidate.DefaultReasoningEffort)
+		if strings.EqualFold(raw, "default") {
+			return effortDisplayLabel("auto") + suffix
+		}
+		effort := modelregistry.ReasoningEffort(raw)
 		if effort != "" && modelregistry.ValidReasoningEffort(effort) {
-			return effortDisplayLabel(string(effort)) + " (API)"
+			return effortDisplayLabel(string(effort)) + suffix
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+		for _, candidate := range m.discoveredModelsForActiveProvider() {
+			if candidate.Source != "live" {
+				continue
+			}
+			raw := strings.TrimSpace(candidate.DefaultReasoningEffort)
+			if strings.EqualFold(raw, "default") {
+				return effortDisplayLabel("auto") + suffix
+			}
+			effort := modelregistry.ReasoningEffort(raw)
+			if effort != "" && modelregistry.ValidReasoningEffort(effort) {
+				return effortDisplayLabel(string(effort)) + suffix
+			}
 		}
 	}
 	return "n/d"

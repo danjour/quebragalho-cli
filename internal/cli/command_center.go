@@ -416,7 +416,7 @@ func providerMethodLabel(method string) string {
 	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
 	case providerconnect.MethodAgent:
-		return "conta (cliente oficial)"
+		return "conta"
 	}
 	return "chave de API"
 }
@@ -816,7 +816,8 @@ com /model. A chave é validada no provedor, nunca aparece na tela e só é
 guardada no cofre de credenciais: se o cofre não estiver disponível, nada é
 salvo. Provedores com URL própria também exigem --base-url.
 Para entrar com a conta (assinatura), o qg usa o cliente oficial que você
-instalou, sem se passar por ele: claude-agent, codex-agent e gemini-agent
+instalou, sem se passar por ele: claude-agent, codex-agent, gemini-agent,
+grok-agent, antigravity-agent e devin-agent
 rodam o cliente em modo ACP, que faz o login e as chamadas por conta própria.
 O qg não guarda credencial desse login; ele só confere que o cliente está
 instalado e com sessão aberta. O cliente roda as próprias ferramentas na pasta

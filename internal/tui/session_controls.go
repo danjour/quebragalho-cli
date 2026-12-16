@@ -173,7 +173,26 @@ func (m model) availableReasoningEfforts() []modelregistry.ReasoningEffort {
 }
 
 func (m model) discoveredReasoningEfforts() ([]modelregistry.ReasoningEffort, bool) {
-	return reasoningEffortsFromModels(m.discoveredModelsForActiveProvider(), m.modelName)
+	models := m.discoveredModelsForActiveProvider()
+	if efforts, found := reasoningEffortsFromModels(models, m.modelName); found {
+		return efforts, true
+	}
+	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, "default") {
+			if efforts, found := reasoningEffortsFromModels(models, current); found {
+				return efforts, true
+			}
+		}
+		for _, discovered := range models {
+			if len(discovered.ReasoningEfforts) == 0 {
+				continue
+			}
+			if efforts, found := reasoningEffortsFromModels(models, discovered.ID); found && len(efforts) > 0 {
+				return efforts, true
+			}
+		}
+	}
+	return nil, false
 }
 
 func reasoningEffortsFromModels(models []providermodeldiscovery.Model, modelName string) ([]modelregistry.ReasoningEffort, bool) {
@@ -924,6 +943,9 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 	normalized, runtimeUsage, err := usage.Normalize(event)
 	if err != nil {
 		return m, []transcriptRow{{kind: rowError, text: "usage: " + err.Error()}}
+	}
+	if receipt.meta != nil && receipt.meta["agent"] == "1" {
+		normalized.IsAgent = true
 	}
 	if event.ModelID != "" {
 		modelID = event.ModelID
