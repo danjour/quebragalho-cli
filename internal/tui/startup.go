@@ -114,7 +114,7 @@ func (m model) emptyStateRows() int {
 	if height <= 0 {
 		height = defaultStartupHeight
 	}
-	rows := height - emptyStateChromeRows
+	rows := height - emptyStateChromeRows - m.titleBarExtraRows(chatWidth(m.width))
 	if m.composerIdleHint() != "" {
 		rows--
 	}
@@ -129,7 +129,7 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 	notices := m.startupNoticeLines(width)
 	available := normalizedStartupHeight(m.height) - 5
 	if m.titleBarInTranscriptBody() {
-		available -= 2
+		available -= m.titleBarRows(width)
 	}
 	gap := maxInt(0, (available-len(lines))/2)
 	if body := m.overlayBodyHeight(width); 2*gap+len(lines) > body {
@@ -402,6 +402,13 @@ func middleTruncate(value string, limit int) string {
 }
 
 func joinHeaderLine(left string, right string, width int) string {
+	if right == "" {
+		gap := width - lipgloss.Width(left)
+		if gap <= 0 {
+			return left
+		}
+		return left + strings.Repeat(" ", gap)
+	}
 	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 {
 		return left + "  " + right
@@ -530,26 +537,54 @@ func ansiSequenceEnd(value string, start int) int {
 		return index
 	}
 
-	switch value[index] {
+	return ansiPayloadEnd(value, index+1, value[index])
+}
+
+func ansiPayloadEnd(value string, index int, introducer byte) int {
+	switch introducer {
 	case '[':
-		for index++; index < len(value); index++ {
+		for ; index < len(value); index++ {
 			if value[index] >= 0x40 && value[index] <= 0x7e {
 				return index + 1
 			}
 		}
 		return len(value)
-	case ']':
-		for index++; index < len(value); index++ {
-			if value[index] == '\a' {
+	case ']', 'P', 'X', '^', '_': // OSC, DCS, SOS, PM, APC
+		for index < len(value) {
+			// Only OSC accepts BEL instead of a string terminator.
+			if introducer == ']' && value[index] == '\a' {
 				return index + 1
 			}
-			if value[index] == '\x1b' && index+1 < len(value) && value[index+1] == '\\' {
+			if strings.HasPrefix(value[index:], "\x1b\\") || strings.HasPrefix(value[index:], "\u009c") {
 				return index + 2
 			}
+			if value[index] == 0x9c {
+				return index + 1
+			}
+			if value[index] >= 0x80 {
+				_, size := utf8.DecodeRuneInString(value[index:])
+				if size <= 0 {
+					size = 1
+				}
+				index += size
+				continue
+			}
+			index++
 		}
 		return len(value)
 	default:
-		return minInt(start+2, len(value))
+		if introducer < 0x20 || introducer > 0x2f {
+			return index
+		}
+		for ; index < len(value); index++ {
+			if value[index] < 0x20 || value[index] > 0x2f {
+				break
+			}
+		}
+		if index < len(value) && value[index] >= 0x30 && value[index] <= 0x7e {
+			return index + 1
+		}
+		return index
 	}
 }
 

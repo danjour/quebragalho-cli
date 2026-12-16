@@ -7,13 +7,22 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
+
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
 func characterizationRenderModel(t *testing.T, altScreen bool) model {
 	t.Helper()
 	characterizationHermetic(t)
+	oldProfile := lipgloss.Writer.Profile
+	lipgloss.Writer.Profile = colorprofile.TrueColor
+	t.Cleanup(func() {
+		lipgloss.Writer.Profile = oldProfile
+	})
 	m := newModel(context.Background(), Options{Cwd: "workspace", ProviderName: "char-provider", ModelName: "char-model"})
+	m.noColor = false
 	m.width = 72
 	m.height = 16
 	m.altScreen = altScreen

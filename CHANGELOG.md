@@ -8,6 +8,9 @@ o CLI. A versão mais nova está no topo.
 ### Novidades
 
 - Papéis de modelo (roles): escolha o modelo de novas delegações com `qg roles set task <modelo|provedor/modelo>` ou `/roles` no TUI (também em `/config`). A escolha vale para `Task` e `swarm_spawn`, exceto quando o especialista fixa o próprio modelo. Retomar uma Task mantém o provedor e o modelo originais. A preferência fica em `modelRoles` na raiz do `config.json` do usuário, para que versões anteriores não a apaguem ao salvar outras opções.
+- `qg --yolo` e `qg exec --yolo` são atalhos para `--dangerously-skip-permissions`: abrem a TUI ou executam uma vez sem pedir confirmação, com acesso total ao computador e sem isolamento. No `qg exec`, a forma curta continua recusada com `--plan`, como a longa.
+- A aba do terminal passa a exibir `✦ qg` junto com a pasta atual e o título da sessão, mudando o indicador quando o agente está trabalhando ou aguardando sua resposta. Com `TEA_TRACE` ativo, a aba mostra apenas o indicador e `qg`, sem a pasta nem o título da sessão.
+- A barra superior do TUI exibe agora uma mini versão em pixel-art verde-limão do mascote junto com `quebragalho qg` ao lado da branch e do PR (com fallback compacto `✦ qg` em terminais estreitos, baixos ou sem cor), mantendo a identidade visível durante toda a conversa e também fora de repositórios Git.
 
 ## 0.0.30 — 2026-12-16
 

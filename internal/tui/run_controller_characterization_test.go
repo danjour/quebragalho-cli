@@ -78,6 +78,7 @@ func (log *characterizationLog) text(t *testing.T) string {
 
 func characterizationHermetic(t *testing.T) {
 	t.Helper()
+	t.Setenv("NO_COLOR", "")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

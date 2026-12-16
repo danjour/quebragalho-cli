@@ -55,6 +55,19 @@ var brandMascotWidth = len(brandMascotArt[0])
 
 const brandMascotCellRows = (len(brandMascotArt) + 1) / 2
 
+var brandMiniMascotArt = [...]string{
+	".L.L......",
+	"LLgLgLLl..",
+	"GLKLLKLLl.",
+	"GGLLLLLKSy",
+	".GLLLLLKKy",
+	"..GGGLLyy.",
+}
+
+var brandMiniMascotWidth = len(brandMiniMascotArt[0])
+
+const brandMiniMascotCellRows = (len(brandMiniMascotArt) + 1) / 2
+
 type brandWordmark struct {
 	pixels          [][]bool
 	width, cellRows int
@@ -118,6 +131,10 @@ func (w *brandWordmark) rows() []string {
 
 var brandMascotLines = sync.OnceValue(func() []string {
 	return renderBrandPixels(brandMascotArt[:])
+})
+
+var brandMiniMascotLines = sync.OnceValue(func() []string {
+	return renderBrandPixels(brandMiniMascotArt[:])
 })
 
 func renderBrandPixels(art []string) []string {

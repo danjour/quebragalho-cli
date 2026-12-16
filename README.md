@@ -273,9 +273,9 @@ e confira as mudanças antes de incorporá-las ao seu projeto.
   e o ambiente isolado do Windows. `qg doctor` confere se o isolamento está ativo.
 - Use `/permissions` para entender o que a sessão pode fazer.
 - Para permitir escrita em outra pasta, use `--add-dir <pasta>` ou `/add-dir <pasta>`.
-- `--dangerously-skip-permissions` ativa o modo inseguro, dispensa aprovações e
-  pode desativar proteções do ambiente. O nome antigo, `--skip-permissions-unsafe`,
-  continua funcionando como alias.
+- `--yolo` é um atalho para `--dangerously-skip-permissions` na TUI e no `qg exec`.
+  O modo inseguro dispensa aprovações e pode desativar proteções do ambiente.
+  O nome antigo, `--skip-permissions-unsafe`, continua funcionando.
 - Não inclua chaves de API em mensagens, capturas de tela ou arquivos do projeto.
 
 As conversas ficam salvas localmente. O conteúdo necessário para responder ao

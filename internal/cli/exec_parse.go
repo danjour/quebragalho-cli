@@ -16,6 +16,7 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 		return options, false, execUsageError{"Prompt required. Use `qg exec \"prompt\"` or `qg exec --file prompt.txt`."}
 	}
 
+	var unsafeFlag string
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
 		switch {
@@ -34,7 +35,8 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 				return options, false, err
 			}
 			options.permissionMode = value
-		case arg == "--dangerously-skip-permissions" || arg == "--skip-permissions-unsafe":
+		case isUnsafePermissionsFlag(arg):
+			unsafeFlag = arg
 			options.skipPermissionsUnsafe = true
 		case arg == "--permission-judge":
 			options.permissionJudge = true
@@ -479,7 +481,7 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 		return options, false, execUsageError{"Use either --plan or --use-spec, not both."}
 	}
 	if planMode && options.skipPermissionsUnsafe {
-		return options, false, execUsageError{"Use either --plan or --dangerously-skip-permissions, not both."}
+		return options, false, execUsageError{fmt.Sprintf("Use either --plan or %s, not both.", unsafeFlag)}
 	}
 	if planMode && options.worktree {
 		return options, false, execUsageError{"--plan cannot be combined with --worktree."}
