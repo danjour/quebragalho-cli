@@ -125,24 +125,38 @@ func canonicalEffortInput(input string) string {
 	}
 }
 
-func (m model) loadPanelEffort() model {
+func (m model) savedEffortPreference() (modelregistry.ReasoningEffort, bool) {
 	if m.userConfigPath == "" {
-		return m
+		return "", false
 	}
 	data, err := os.ReadFile(m.userConfigPath)
 	if err != nil {
-		return m
+		return "", false
 	}
 	var cfg config.FileConfig
 	if json.Unmarshal(data, &cfg) != nil {
+		return "", false
+	}
+	raw, ok := cfg.Preferences.ReasoningEfforts[m.effortPreferenceKey()]
+	if !ok {
+		return "", false
+	}
+	if raw == "auto" {
+		return "", true
+	}
+	effort := modelregistry.ReasoningEffort(raw)
+	if !modelregistry.ValidReasoningEffort(effort) {
+		return "", false
+	}
+	return effort, true
+}
+
+func (m model) loadPanelEffort() model {
+	saved, ok := m.savedEffortPreference()
+	if !ok {
 		return m
 	}
-	effort := modelregistry.ReasoningEffort(cfg.Preferences.ReasoningEfforts[m.effortPreferenceKey()])
-	if effort == "auto" {
-		m.reasoningEffort = ""
-	} else if modelregistry.ValidReasoningEffort(effort) {
-		m.reasoningEffort = effort
-	}
+	m.reasoningEffort = saved
 	return m
 }
 

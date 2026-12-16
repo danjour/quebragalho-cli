@@ -477,6 +477,10 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	}
 	var resetEffort bool
 	m, resetEffort = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
+	if _, ok := m.savedEffortPreference(); ok {
+		m = m.loadPanelEffort()
+		resetEffort = false
+	}
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
@@ -586,6 +590,10 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	}
 	var resetEffort bool
 	m, resetEffort = m.reconcileEffortForModelSwitch(efforts, known)
+	if _, ok := m.savedEffortPreference(); ok {
+		m = m.loadPanelEffort()
+		resetEffort = false
+	}
 	summary := modelID + " · " + m.providerName
 	if resetEffort {
 		summary += " · nível automático (redefinido)"
