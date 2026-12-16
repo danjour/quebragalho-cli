@@ -43,21 +43,22 @@ type transcriptDedupState struct {
 }
 
 type transcriptRow struct {
-	kind       rowKind
-	id         string
-	text       string
-	tool       string
-	status     tools.Status
-	detail     string
-	hint       string
-	arg        string
-	meta       map[string]string
-	runID      int
-	permission *agent.PermissionEvent
-	askUser    *agent.AskUserRequest
-	expanded   bool
-	dedupState *transcriptDedupState
-	dedupToken uint64
+	kind          rowKind
+	startupNotice bool
+	id            string
+	text          string
+	tool          string
+	status        tools.Status
+	detail        string
+	hint          string
+	arg           string
+	meta          map[string]string
+	runID         int
+	permission    *agent.PermissionEvent
+	askUser       *agent.AskUserRequest
+	expanded      bool
+	dedupState    *transcriptDedupState
+	dedupToken    uint64
 
 	changedFiles    []string
 	changeSummaries []execution.Change
@@ -155,6 +156,10 @@ func reduceTranscript(rows []transcriptRow, action transcriptAction) []transcrip
 
 func appendRow(rows []transcriptRow, kind rowKind, text string) []transcriptRow {
 	return appendTranscriptRow(rows, transcriptRow{kind: kind, text: text})
+}
+
+func appendStartupNoticeRow(rows []transcriptRow, text string) []transcriptRow {
+	return appendTranscriptRow(rows, transcriptRow{kind: rowSystem, text: text, startupNotice: true})
 }
 
 func appendTranscriptRow(rows []transcriptRow, row transcriptRow) []transcriptRow {

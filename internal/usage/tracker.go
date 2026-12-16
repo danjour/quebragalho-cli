@@ -15,6 +15,9 @@ type Normalized struct {
 	OutputTokens      int
 	ReasoningTokens   int
 	TotalTokens       int
+	ContextUsed       int
+	ContextWindow     int
+	IsAgent           bool
 }
 
 type RecordInput struct {
@@ -210,6 +213,14 @@ func Normalize(usage qgruntime.Usage) (Normalized, qgruntime.Usage, error) {
 	if err != nil {
 		return Normalized{}, qgruntime.Usage{}, err
 	}
+	contextUsed, err := nonNegative(usage.ContextUsed, "contextUsed")
+	if err != nil {
+		return Normalized{}, qgruntime.Usage{}, err
+	}
+	contextWindow, err := nonNegative(usage.ContextWindow, "contextWindow")
+	if err != nil {
+		return Normalized{}, qgruntime.Usage{}, err
+	}
 	normalized := Normalized{
 		InputTokens:       inputTokens,
 		CachedInputTokens: cachedInputTokens,
@@ -217,6 +228,8 @@ func Normalize(usage qgruntime.Usage) (Normalized, qgruntime.Usage, error) {
 		OutputTokens:      outputTokens,
 		ReasoningTokens:   reasoningTokens,
 		TotalTokens:       saturatingAdd(inputTokens, outputTokens),
+		ContextUsed:       contextUsed,
+		ContextWindow:     contextWindow,
 	}
 	return normalized, qgruntime.Usage{
 		InputTokens:       inputTokens,
@@ -226,6 +239,8 @@ func Normalize(usage qgruntime.Usage) (Normalized, qgruntime.Usage, error) {
 		OutputTokens:      outputTokens,
 		CompletionTokens:  outputTokens,
 		ReasoningTokens:   reasoningTokens,
+		ContextUsed:       contextUsed,
+		ContextWindow:     contextWindow,
 	}, nil
 }
 

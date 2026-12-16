@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,20 +23,22 @@ import (
 )
 
 type Model struct {
-	APIModel               *qgaccount.ModelInfo
-	ID                     string
-	Description            string
-	ContextWindow          int
-	ToolCall               bool
-	Reasoning              bool
-	ReasoningEfforts       []string
-	DefaultReasoningEffort string
-	InputModalities        []string
-	OutputModalities       []string
-	InputCost              float64
-	OutputCost             float64
-	Tags                   []string
-	Source                 string
+	APIModel                    *qgaccount.ModelInfo
+	ID                          string
+	Name                        string
+	Description                 string
+	ContextWindow               int
+	ToolCall                    bool
+	Reasoning                   bool
+	ReasoningEfforts            []string
+	ReasoningEffortDescriptions map[string]string
+	DefaultReasoningEffort      string
+	InputModalities             []string
+	OutputModalities            []string
+	InputCost                   float64
+	OutputCost                  float64
+	Tags                        []string
+	Source                      string
 }
 
 const (
@@ -465,10 +468,7 @@ func parseModelsResponse(body []byte) ([]Model, error) {
 		)
 		toolCall := item.ToolCall || item.ToolCallCamel || item.Tools ||
 			discoveryContainsFold(item.SupportedParameters, "tools")
-		reasoning := item.Reasoning ||
-			discoveryContainsFold(item.SupportedParameters, "reasoning") ||
-			discoveryContainsFold(item.SupportedParameters, "reasoning_effort") ||
-			discoveryContainsFold(item.SupportedParameters, "include_reasoning")
+		reasoning := qgaccount.ModelInfo{Reasoning: item.Reasoning, SupportedParameters: item.SupportedParameters}.SupportsReasoning()
 		efforts := reasoningEfforts(item)
 		var inputModalities []string
 		var info *qgaccount.ModelInfo
@@ -477,7 +477,7 @@ func parseModelsResponse(body []byte) ([]Model, error) {
 			decoded.ID = id
 			info = decoded
 			inputModalities = append([]string{}, decoded.InputModalities...)
-			reasoning = reasoning || decoded.Capabilities.Reasoning
+			reasoning = reasoning || decoded.SupportsReasoning()
 			toolCall = toolCall || decoded.Capabilities.Tools
 		}
 		models = append(models, Model{
@@ -512,6 +512,35 @@ func SupportsVision(registry modelregistry.Registry, modelID string, models []Mo
 	return modelregistry.SupportsVision(registry, modelID)
 }
 
+func EffortModel(registry modelregistry.Registry, profile config.ProviderProfile, modelID string, models []Model) (modelregistry.EffortModel, bool) {
+	provider := modelregistry.ProviderOpenAICompatible
+	if strings.TrimSpace(profile.CatalogID) == providercatalog.QGID || config.IsQGEndpoint(profile.BaseURL) {
+		provider = modelregistry.ProviderQG
+	}
+	effort, known := registry.EffortModel(modelID, provider)
+	target := strings.TrimSpace(modelID)
+	for _, model := range models {
+		id := strings.TrimSpace(model.ID)
+		if strings.EqualFold(id, target) || strings.EqualFold(id, effort.ID) {
+			reasoning := model.Reasoning || (model.APIModel != nil && model.APIModel.SupportsReasoning())
+			effort = effort.WithAPI(reasoning, model.ReasoningEfforts)
+			if fallback := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(model.DefaultReasoningEffort))); fallback != "" {
+				effort.Default = fallback
+			}
+			return effort, true
+		}
+	}
+	return effort, known
+}
+
+func ResolveReasoningEffort(registry modelregistry.Registry, profile config.ProviderProfile, modelID string, models []Model, requested modelregistry.ReasoningEffort) (modelregistry.EffortModel, modelregistry.ReasoningEffort) {
+	effort, known := EffortModel(registry, profile, modelID, models)
+	if !known && len(effort.Offered()) == 0 {
+		return effort, requested
+	}
+	return effort, effort.Effective(requested)
+}
+
 func VisionEvidence(model Model) modelregistry.VisionEvidence {
 	evidence := modelregistry.VisionEvidence{
 		InputModalities: append([]string{}, model.InputModalities...),
@@ -530,6 +559,9 @@ func VisionEvidence(model Model) modelregistry.VisionEvidence {
 }
 
 func reasoningEfforts(item modelsResponseItem) []string {
+	if item.ReasoningEfforts == nil && item.SupportedReasoning == nil {
+		return nil
+	}
 	efforts := append([]string{}, item.ReasoningEfforts...)
 	for _, level := range item.SupportedReasoning {
 		efforts = append(efforts, level.Effort)
@@ -556,7 +588,7 @@ func modelsFromCatalog(models []providermodelcatalog.Model) []Model {
 			ContextWindow:          model.ContextWindow,
 			ToolCall:               model.ToolCall,
 			Reasoning:              model.Reasoning,
-			ReasoningEfforts:       append([]string{}, model.ReasoningEfforts...),
+			ReasoningEfforts:       slices.Clone(model.ReasoningEfforts),
 			DefaultReasoningEffort: model.DefaultReasoningEffort,
 			InputModalities:        append([]string{}, model.InputModalities...),
 			OutputModalities:       append([]string{}, model.OutputModalities...),

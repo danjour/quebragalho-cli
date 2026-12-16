@@ -37,6 +37,8 @@ func (m model) providerPanelOverlay(width int) string {
 		lines, footer = m.providerManageLines(inner)
 	case providerStepChoose:
 		lines, footer = state.chooseLines(inner)
+	case providerStepInstallConfirm:
+		lines, footer = state.installConfirmLines(inner)
 	case providerStepBaseURL, providerStepKey, providerStepModel:
 		lines, footer = state.inputLines(inner)
 	case providerStepKeyWait:
@@ -96,7 +98,7 @@ func providerOptionMethods(option providerconnect.Option) string {
 		parts = append(parts, "chave de API")
 	}
 	if option.Agent {
-		parts = append(parts, "conta (cliente oficial)")
+		parts = append(parts, "conta")
 	}
 	if option.CustomBaseURL {
 		parts = append(parts, "URL própria")
@@ -134,7 +136,17 @@ func (state *providerPanelState) chooseLines(inner int) ([]string, string) {
 			if option.Recommended {
 				badge = "recomendado"
 			}
-			lines = append(lines, renderProviderPanelRow(inner, index == state.choice, option.Name, badge, providerOptionMethods(option)))
+			right := providerOptionMethods(option)
+			if option.Agent {
+				st := providerconnect.StateMissing
+				if state.agentStates != nil {
+					if s, ok := state.agentStates[option.CatalogID]; ok {
+						st = s
+					}
+				}
+				right = agentStateLabel(st)
+			}
+			lines = append(lines, renderProviderPanelRow(inner, index == state.choice, option.Name, badge, right))
 		}
 		if more := len(options) - (start + visible); more > 0 {
 			lines = append(lines, qgTheme.faint.Render("  ↓ mais "+strconv.Itoa(more)))
@@ -149,6 +161,17 @@ func (state *providerPanelState) chooseLines(inner int) ([]string, string) {
 		footer = "↑/↓ mover · Enter escolher · digite para buscar · Esc voltar"
 	}
 	return lines, footer
+}
+
+func (state *providerPanelState) installConfirmLines(inner int) ([]string, string) {
+	lines := []string{
+		qgTheme.ink.Bold(true).Render("Instalar " + state.installOption.Name + "?"),
+	}
+	lines = append(lines, providerWrappedLines("Vai rodar no terminal:", inner, qgTheme.faint)...)
+	lines = append(lines, providerWrappedLines(state.installCommand, inner, qgTheme.ink)...)
+	lines = append(lines, "")
+	lines = append(lines, providerWrappedLines("A saída aparece no terminal. Sem sudo.", inner, qgTheme.faint)...)
+	return lines, "Enter instalar · Esc voltar"
 }
 
 func providerInputTail(value string, width int) string {

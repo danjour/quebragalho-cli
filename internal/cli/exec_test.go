@@ -837,44 +837,29 @@ func TestRunExecReasoningEffortNoticeForNonReasoningModel(t *testing.T) {
 	}
 }
 
-func TestReasoningEffortNoticeCoercesUnsupportedEffort(t *testing.T) {
-	registry, err := modelregistry.DefaultRegistry()
-	if err != nil {
-		t.Fatalf("DefaultRegistry: %v", err)
-	}
-	notice := reasoningEffortNotice(registry, "deepseek-v4-pro", "xhigh")
-	if !strings.Contains(notice, "not supported") || !strings.Contains(notice, "low") {
-		t.Fatalf("expected coercion notice to first supported tier low, got %q", notice)
-	}
-	if got := reasoningEffortNotice(registry, "deepseek-v4-pro", "high"); got != "" {
-		t.Fatalf("expected no notice for a supported effort, got %q", got)
-	}
-	if got := reasoningEffortNotice(registry, "jev-1.13", "high"); !strings.Contains(got, "does not support") {
-		t.Fatalf("expected unsupported-model notice, got %q", got)
-	}
-}
-
-func TestForwardedReasoningEffortGating(t *testing.T) {
+func TestResolveExecReasoningEffortGatingAndNotices(t *testing.T) {
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
 	cases := []struct {
-		name      string
-		model     string
-		requested string
-		want      string
+		name       string
+		model      string
+		requested  string
+		want       string
+		wantNotice string
 	}{
-		{"empty request", "deepseek-v4-pro", "", ""},
-		{"supported reasoning model", "deepseek-v4-pro", "high", "high"},
-		{"unsupported effort coerced to first tier", "deepseek-v4-pro", "xhigh", "low"},
-		{"known non-reasoning model suppressed", "jev-1.13", "high", ""},
-		{"unknown model forwards as-is", "custom-endpoint-model", "high", "high"},
+		{"empty request", "deepseek-v4-pro", "", "", ""},
+		{"supported reasoning model", "deepseek-v4-pro", "high", "high", ""},
+		{"unsupported effort coerced to first tier", "deepseek-v4-pro", "xhigh", "low", "not supported"},
+		{"known non-reasoning model suppressed", "jev-1.13", "high", "", "does not support"},
+		{"unknown model forwards as-is", "custom-endpoint-model", "high", "high", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := forwardedReasoningEffort(registry, tc.model, tc.requested); got != tc.want {
-				t.Fatalf("forwardedReasoningEffort(%q, %q) = %q, want %q", tc.model, tc.requested, got, tc.want)
+			got, notice := resolveExecReasoningEffort(context.Background(), registry, config.ProviderProfile{CatalogID: "qg", Model: tc.model}, tc.requested, &execModelDiscovery{loaded: true})
+			if got != tc.want || !strings.Contains(notice, tc.wantNotice) || (tc.wantNotice == "" && notice != "") {
+				t.Fatalf("resolveExecReasoningEffort(%q, %q) = %q, %q; want %q, notice %q", tc.model, tc.requested, got, notice, tc.want, tc.wantNotice)
 			}
 		})
 	}

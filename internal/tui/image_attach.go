@@ -108,7 +108,7 @@ func (m model) modelSupportsVisionTUI() bool {
 
 func (m model) attachClipboardImage(data []byte, mediaType string) (model, tea.Cmd) {
 	if !m.modelSupportsVisionTUI() {
-		name := displayValue(m.modelName, "o modelo atual")
+		name := displayValue(m.displayModelID(m.modelName), "o modelo atual")
 		return m.appendImageNotice("O modelo " + name + " não suporta imagens; imagem da área de transferência recusada."), nil
 	}
 	if len(data) > imageinput.MaxImageBytes {
@@ -236,7 +236,7 @@ func (m model) handleImageCommand(arg string) (model, tea.Cmd) {
 	}
 
 	if !m.modelSupportsVisionTUI() {
-		name := displayValue(m.modelName, "o modelo atual")
+		name := displayValue(m.displayModelID(m.modelName), "o modelo atual")
 		return m.appendImageNotice("O modelo " + name + " não suporta imagens; anexo recusado."), nil
 	}
 
@@ -339,7 +339,7 @@ func extractVideoFramesCmd(ctx context.Context, path, cwd, ffmpegPath, ffprobePa
 
 func (m model) handleVideoAttach(path string) (model, tea.Cmd) {
 	if !m.modelSupportsVisionTUI() {
-		return m.appendImageNotice("O modelo " + displayValue(m.modelName, "o modelo atual") + " não suporta imagens; anexo de vídeo recusado."), nil
+		return m.appendImageNotice("O modelo " + displayValue(m.displayModelID(m.modelName), "o modelo atual") + " não suporta imagens; anexo de vídeo recusado."), nil
 	}
 	label := filepath.Base(path)
 	if media.IsVideoPath(path) {
@@ -594,7 +594,7 @@ func (m model) visionDropWarning() string {
 		return ""
 	}
 	return fmt.Sprintf("⚠ %d imagem(ns) na fila serão descartadas — %s não tem suporte a visão.",
-		len(m.pendingImages), displayValue(m.modelName, "o modelo atual"))
+		len(m.pendingImages), displayValue(m.displayModelID(m.modelName), "o modelo atual"))
 }
 
 func renderAttachmentChips(imageLabels []string, docs []pendingDocument, videos []pendingVideoInfo) string {

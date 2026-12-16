@@ -89,6 +89,10 @@ func sanitizeWindowTitleText(raw string) string {
 			i = ansiSequenceEnd(raw, i)
 			continue
 		}
+		if raw[i] >= 0x80 && raw[i] <= 0x9f {
+			i = ansiPayloadEnd(raw, i+1, raw[i]-0x40)
+			continue
+		}
 		r, size := utf8.DecodeRuneInString(raw[i:])
 		if r == utf8.RuneError && size == 1 {
 			i++

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
@@ -13,7 +15,12 @@ func titleEffort(t *testing.T, modelID string) string {
 		{Type: qgruntime.StreamEventText, Content: "Some Title"},
 		{Type: qgruntime.StreamEventDone},
 	}}
-	if _, err := generateSessionTitle(context.Background(), provider, modelID, "User: fix login bug"); err != nil {
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer, _ := registry.EffortModel(modelID, modelregistry.ProviderQG)
+	if _, err := generateSessionTitle(context.Background(), provider, offer.Offered(), "User: fix login bug"); err != nil {
 		t.Fatal(err)
 	}
 	if len(provider.requests) != 1 {
@@ -27,8 +34,8 @@ func TestSessionTitleEffortFollowsModelSupport(t *testing.T) {
 		model string
 		want  string
 	}{
-		{"muse-spark-1.3-contributor", ""},
-		{"muse-spark", ""},
+		{"muse-spark-1.3-contributor", "low"},
+		{"muse-spark", "low"},
 		{"deepseek-v4.1-flash", "low"},
 		{"glm-5.2", "minimal"},
 		{"gpt-6-luna", "minimal"},
@@ -79,5 +86,34 @@ func TestAutoTitleStopsAfterTwoFailures(t *testing.T) {
 	}
 	if _, cmd := m.maybeAutoTitleActiveSession(); cmd != nil {
 		t.Fatal("exhausted title attempts must stay exhausted")
+	}
+}
+
+func TestSessionTitleEffortFollowsTheProfileOffer(t *testing.T) {
+	cases := []struct {
+		name    string
+		profile config.ProviderProfile
+		want    string
+	}{
+		{"qg profile sends the cheapest offered level", config.ProviderProfile{Name: "qg", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible, Model: "kimi-k3"}, "low"},
+		{"local profile with a qg id sends no level", config.ProviderProfile{Name: "local", ProviderKind: config.ProviderKindOpenAICompatible, Model: "kimi-k3"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := testSessionStore(t)
+			session := createAutoTitledSession(t, store, "fix login", "done")
+			provider := titleProvider("Some Title")
+			m := newModel(context.Background(), Options{SessionStore: store, Provider: provider})
+			m.providerProfile = tc.profile
+			m.modelName = tc.profile.Model
+			m.activeSession = session
+			execCmd(m.generateSessionTitleCmd(session.SessionID, "User: fix login"))
+			if len(provider.requests) != 1 {
+				t.Fatalf("requests = %d, want 1", len(provider.requests))
+			}
+			if got := provider.requests[0].ReasoningEffort; got != tc.want {
+				t.Errorf("title ReasoningEffort = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

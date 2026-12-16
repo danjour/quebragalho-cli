@@ -51,6 +51,7 @@ func TestMouseClickSelectsThenAppliesCommandSuggestionRow(t *testing.T) {
 func TestMouseClickSelectsThenAppliesPickerRow(t *testing.T) {
 	m := mouseTestModel()
 	m.modelName = "gpt-5.6-luna"
+	m.providerProfile.CatalogID = "qg"
 	m.picker = &commandPicker{
 		kind:  pickerEffort,
 		title: "select reasoning effort",

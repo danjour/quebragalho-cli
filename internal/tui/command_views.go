@@ -431,7 +431,7 @@ func (m model) modelText(args string) string {
 		Sections: []commandSection{{
 			Title: "Ativo",
 			Lines: []string{
-				"modelo: " + displayValue(m.modelName, "nenhum"),
+				"modelo: " + displayValue(m.activeModelLabel(), "nenhum"),
 				"provedor: " + displayValue(m.providerName, "nenhum"),
 				"nível: " + effortDisplayLabel(m.effortDisplay()),
 			},
@@ -475,7 +475,7 @@ func (m model) contextText() string {
 				Fields: []commandField{
 					{Key: "cwd", Value: displayValue(m.cwd, "desconhecido")},
 					{Key: "provedor", Value: displayValue(m.providerName, "nenhum")},
-					{Key: "modelo", Value: displayValue(m.modelName, "nenhum")},
+					{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
 					{Key: "nível", Value: m.effortDisplay()},
 					{Key: "estilo", Value: displayValue(m.responseStyle, defaultResponseStyle)},
 					{Key: "uso", Value: m.usageSummaryText()},

@@ -8,7 +8,7 @@ import (
 )
 
 func (m model) modelAppliedNotice() string {
-	return "Modelo: " + displayValue(m.modelName, "nenhum") + " · " + displayValue(m.providerName, "provedor padrão") + " · nível " + effortDisplayLabel(m.effortDisplay())
+	return "Modelo: " + displayValue(m.activeModelLabel(), "nenhum") + " · " + displayValue(m.providerName, "provedor padrão") + " · nível " + effortDisplayLabel(m.effortDisplay())
 }
 
 func (m model) modelAppliedNoticeFor(persistErr error) (string, transientNoticeTone) {

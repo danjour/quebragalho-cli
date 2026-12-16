@@ -244,6 +244,11 @@ func contextWindowForModel(modelID string, apiModel string) int {
 			return model.ContextLimits.ContextWindow
 		}
 	}
+	for _, candidate := range []string{modelID, apiModel} {
+		if model, ok := registry.Resolve(candidate); ok {
+			return model.ContextLimits.ContextWindow
+		}
+	}
 	return 0
 }
 
