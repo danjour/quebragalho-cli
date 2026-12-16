@@ -70,21 +70,7 @@ func (m model) usageWindowMatchesActive() bool {
 		return true
 	}
 	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
-		receipt := strings.TrimSpace(m.lastUsageReceipt.meta["model"])
-		if receipt == "" {
-			return true
-		}
-		if strings.EqualFold(receipt, strings.TrimSpace(m.modelName)) {
-			return true
-		}
-		if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
-			if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
-				if strings.EqualFold(receipt, current) {
-					return true
-				}
-			}
-			return true
-		}
+		return true
 	}
 	return false
 }

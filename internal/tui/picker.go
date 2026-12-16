@@ -494,6 +494,7 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 					}
 				}
 				efforts := []string{}
+				effortDescs := map[string]string{}
 				defEffort := ""
 				if thought != nil {
 					defEffort = strings.TrimSpace(thought.CurrentValue)
@@ -503,6 +504,9 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 							continue
 						}
 						efforts = append(efforts, strings.ToLower(value))
+						if desc := strings.TrimSpace(candidate.Description); desc != "" {
+							effortDescs[strings.ToLower(value)] = desc
+						}
 					}
 				}
 				converted := make([]providermodeldiscovery.Model, 0, len(models))
@@ -513,7 +517,7 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 					if strings.EqualFold(strings.TrimSpace(found.ID), "default") {
 						continue
 					}
-					converted = append(converted, providermodeldiscovery.Model{ID: strings.TrimSpace(found.ID), Name: strings.TrimSpace(found.Name), Description: strings.TrimSpace(found.Description), Source: "live", ReasoningEfforts: efforts, DefaultReasoningEffort: defEffort})
+					converted = append(converted, providermodeldiscovery.Model{ID: strings.TrimSpace(found.ID), Name: strings.TrimSpace(found.Name), Description: strings.TrimSpace(found.Description), Source: "live", ReasoningEfforts: efforts, ReasoningEffortDescriptions: effortDescs, DefaultReasoningEffort: defEffort})
 				}
 				if len(converted) == 0 {
 					return modelPickerModelsDiscoveredMsg{profile: key, err: errNoAgentModels}
@@ -1131,13 +1135,15 @@ func (m *model) selectPickerValue(value string) {
 
 func (m model) newEffortPicker() *commandPicker {
 	efforts := m.panelReasoningEfforts()
+	descs := m.effortDescriptionsFor(m.modelName)
 	items := []pickerItem{{Label: "auto", Value: "auto"}}
 	selected := 0
 	if m.reasoningEffort == "" {
 		selected = 0
 	}
 	for _, effort := range efforts {
-		items = append(items, pickerItem{Label: string(effort), Value: string(effort)})
+		key := strings.ToLower(strings.TrimSpace(string(effort)))
+		items = append(items, pickerItem{Label: string(effort), Value: string(effort), Detail: descs[key]})
 		if m.reasoningEffort != "" && effort == m.reasoningEffort {
 			selected = len(items) - 1
 		}
@@ -1148,9 +1154,11 @@ func (m model) newEffortPicker() *commandPicker {
 func (m model) newEffortPickerFor(modelID string, preselect string, resume *commandPicker) *commandPicker {
 	efforts := m.panelReasoningEffortsFor(modelID)
 	ordered := orderAcceptedEfforts(efforts)
+	descs := m.effortDescriptionsFor(modelID)
 	items := []pickerItem{{Label: effortDisplayLabel("auto"), Value: "auto"}}
 	for _, effort := range ordered {
-		items = append(items, pickerItem{Label: effortDisplayLabel(string(effort)), Value: string(effort)})
+		key := strings.ToLower(strings.TrimSpace(string(effort)))
+		items = append(items, pickerItem{Label: effortDisplayLabel(string(effort)), Value: string(effort), Detail: descs[key]})
 	}
 	selected := 0
 	for index, item := range items {
@@ -1159,6 +1167,41 @@ func (m model) newEffortPickerFor(modelID string, preselect string, resume *comm
 		}
 	}
 	return &commandPicker{kind: pickerEffort, title: "Nível", items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
+}
+
+func (m model) effortDescriptionsFor(modelID string) map[string]string {
+	models := m.discoveredModelsForActiveProvider()
+	for _, id := range []string{modelID} {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		for _, discovered := range models {
+			if !strings.EqualFold(strings.TrimSpace(discovered.ID), strings.TrimSpace(id)) {
+				continue
+			}
+			if len(discovered.ReasoningEffortDescriptions) > 0 {
+				return discovered.ReasoningEffortDescriptions
+			}
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(modelID), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
+			for _, discovered := range models {
+				if !strings.EqualFold(strings.TrimSpace(discovered.ID), current) {
+					continue
+				}
+				if len(discovered.ReasoningEffortDescriptions) > 0 {
+					return discovered.ReasoningEffortDescriptions
+				}
+			}
+		}
+	}
+	for _, discovered := range models {
+		if len(discovered.ReasoningEffortDescriptions) > 0 {
+			return discovered.ReasoningEffortDescriptions
+		}
+	}
+	return nil
 }
 
 func (m model) newStylePicker() *commandPicker {

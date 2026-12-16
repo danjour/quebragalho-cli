@@ -17,6 +17,7 @@ type Normalized struct {
 	TotalTokens       int
 	ContextUsed       int
 	ContextWindow     int
+	IsAgent           bool
 }
 
 type RecordInput struct {

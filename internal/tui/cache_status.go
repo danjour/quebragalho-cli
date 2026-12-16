@@ -373,6 +373,9 @@ func formatCacheLastCall(u usage.Normalized, amount, currency string) string {
 		line += fmt.Sprintf(" (%d%%)", cacheHitPercent(float64(u.CachedInputTokens)/float64(u.InputTokens)))
 	}
 	line += " · saída: " + formatCacheCount(u.OutputTokens)
+	if u.IsAgent {
+		return line
+	}
 	if cost := cacheLastCallCost(amount, currency); cost != "" {
 		line += " · " + cost
 	} else {

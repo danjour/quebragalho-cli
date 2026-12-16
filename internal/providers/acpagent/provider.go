@@ -301,9 +301,9 @@ func (p *Provider) usageSnapshot(client *acpclient.Client, session string, first
 			modelID = want
 		}
 	}
-	providerID := strings.TrimSpace(p.options.Spec.ProviderID)
+	providerID := strings.TrimSpace(p.options.ProviderID)
 	if providerID == "" {
-		providerID = strings.TrimSpace(p.options.Spec.Name)
+		providerID = strings.TrimSpace(p.options.Name)
 	}
 	if ctxInfo.Size > 0 {
 		clientID := ""

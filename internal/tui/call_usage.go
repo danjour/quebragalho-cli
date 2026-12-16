@@ -134,6 +134,9 @@ func renderCallUsage(row transcriptRow, width int) string {
 	if rate := strings.TrimSpace(row.meta["rate"]); rate != "" {
 		label += " · " + rate
 	}
+	if row.meta["agent"] == "1" {
+		return renderSystemNote(strings.Join(wrapPlainText(label, maxInt(1, width-2)), "\n"), width)
+	}
 	return renderSystemNote(strings.Join(wrapPlainText(label+" · "+callCostText(row), maxInt(1, width-2)), "\n"), width)
 }
 
@@ -221,11 +224,19 @@ func sessionUsageFromEvents(events []sessions.Event) (usage.Normalized, bool, tr
 		var cost struct {
 			Amount   string `json:"cost_exact"`
 			Currency string `json:"cost_currency"`
+			Agent    bool   `json:"agent"`
 		}
 		_ = json.Unmarshal(event.Payload, &cost)
 		normalized, _, err := usage.Normalize(eventUsage)
 		if err == nil {
-			return normalized, true, transcriptRow{kind: rowSystem, tool: "model-usage", meta: map[string]string{"model": modelID, "amount": cost.Amount, "currency": cost.Currency}}, compactedAfterMain
+			if cost.Agent {
+				normalized.IsAgent = true
+			}
+			meta := map[string]string{"model": modelID, "amount": cost.Amount, "currency": cost.Currency}
+			if cost.Agent {
+				meta["agent"] = "1"
+			}
+			return normalized, true, transcriptRow{kind: rowSystem, tool: "model-usage", meta: meta}, compactedAfterMain
 		}
 	}
 	return usage.Normalized{}, false, transcriptRow{}, compactedAfterMain

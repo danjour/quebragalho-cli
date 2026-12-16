@@ -1,10 +1,15 @@
 package acpagent
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
 var agentWindowCache = struct {
@@ -12,29 +17,99 @@ var agentWindowCache = struct {
 	windows map[string]int
 }{windows: map[string]int{}}
 
+var agentWindowLoadOnce sync.Once
+
 func agentWindowKey(providerID, modelID string) string {
 	return strings.ToLower(strings.TrimSpace(providerID)) + "\x00" + strings.ToLower(strings.TrimSpace(modelID))
+}
+
+func agentWindowFilePath() string {
+	dataHome, err := userdirs.DataHome(userdirs.MapEnvironment(nil), userdirs.DataModeXDGUnvalidated)
+	if err != nil || strings.TrimSpace(dataHome) == "" {
+		return ""
+	}
+	return filepath.Join(dataHome, "qg", "agent-context-windows.json")
+}
+
+func ensureAgentWindowCacheLoaded() {
+	agentWindowLoadOnce.Do(func() {
+		path := agentWindowFilePath()
+		if path == "" {
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		var stored map[string]int
+		if err := json.Unmarshal(data, &stored); err != nil {
+			return
+		}
+		if len(stored) == 0 {
+			return
+		}
+		agentWindowCache.Lock()
+		defer agentWindowCache.Unlock()
+		for key, window := range stored {
+			if window <= 0 || strings.TrimSpace(key) == "" {
+				continue
+			}
+			if _, ok := agentWindowCache.windows[key]; !ok {
+				agentWindowCache.windows[key] = window
+			}
+		}
+	})
+}
+
+func persistAgentWindowCacheLocked() {
+	path := agentWindowFilePath()
+	if path == "" {
+		return
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	data, err := json.Marshal(agentWindowCache.windows)
+	if err != nil {
+		return
+	}
+	_ = fsutil.WriteFileAtomically(path, data, 0o600)
 }
 
 func RememberAgentWindow(providerID, clientID, canonicalID string, window int) {
 	if window <= 0 {
 		return
 	}
+	ensureAgentWindowCacheLoaded()
 	agentWindowCache.Lock()
 	defer agentWindowCache.Unlock()
+	changed := false
 	for _, id := range []string{clientID, canonicalID} {
 		if strings.TrimSpace(id) == "" {
 			continue
 		}
-		agentWindowCache.windows[agentWindowKey(providerID, id)] = window
+		key := agentWindowKey(providerID, id)
+		if existing, ok := agentWindowCache.windows[key]; !ok || existing != window {
+			agentWindowCache.windows[key] = window
+			changed = true
+		}
 		stripped := stripModelKey(id)
 		if stripped != "" && stripped != strings.ToLower(strings.TrimSpace(id)) {
-			agentWindowCache.windows[agentWindowKey(providerID, stripped)] = window
+			strippedKey := agentWindowKey(providerID, stripped)
+			if existing, ok := agentWindowCache.windows[strippedKey]; !ok || existing != window {
+				agentWindowCache.windows[strippedKey] = window
+				changed = true
+			}
 		}
+	}
+	if changed {
+		persistAgentWindowCacheLocked()
 	}
 }
 
 func LookupAgentWindow(providerID, modelID string) (int, bool) {
+	ensureAgentWindowCacheLoaded()
 	agentWindowCache.Lock()
 	defer agentWindowCache.Unlock()
 	if window, ok := agentWindowCache.windows[agentWindowKey(providerID, modelID)]; ok && window > 0 {
@@ -106,7 +181,7 @@ func fuzzyRegistryWindow(registry modelregistry.Registry, clientID, canonicalID 
 			if want == "" {
 				continue
 			}
-			if stripped == want || strings.Contains(stripped, want) {
+			if stripped == want {
 				if entry.ContextLimits.ContextWindow > 0 {
 					return entry.ContextLimits.ContextWindow
 				}

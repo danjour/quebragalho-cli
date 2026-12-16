@@ -104,8 +104,10 @@ func effortLadderHint(value string) string {
 		return "tarefas longas e difíceis"
 	case "max":
 		return "mais lento e mais caro"
+	case "ultra":
+		return "raciocínio máximo e delega partes da tarefa sozinho"
 	case "persistent":
-		return "mantém o esforço entre turnos"
+		return "continua trabalhando em tarefas longas"
 	default:
 		return ""
 	}
@@ -372,6 +374,13 @@ func (m model) modelPaletteOverlay(width int) string {
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 
+func (m model) ladderHint(item pickerItem) string {
+	if hint := effortLadderHint(item.Value); strings.TrimSpace(hint) != "" {
+		return hint
+	}
+	return strings.TrimSpace(item.Detail)
+}
+
 func (m model) effortLadderOverlay(width int) string {
 	p := m.picker
 	overlayWidth := paletteFrameWidth(width, effortLadderMaxWidth)
@@ -387,7 +396,7 @@ func (m model) effortLadderOverlay(width int) string {
 	current := m.ladderCurrentLevel(levels)
 	showHints := true
 	for index, item := range p.items {
-		hintWidth := lipgloss.Width(effortLadderHint(item.Value))
+		hintWidth := lipgloss.Width(m.ladderHint(item))
 		need := 2 + 13 + 1 + 5 + 2 + hintWidth
 		rowCurrent := index == 0 && current == "auto" ||
 			index > 0 && strings.ToLower(strings.TrimSpace(item.Value)) == current
@@ -411,7 +420,7 @@ func (m model) effortLadderOverlay(width int) string {
 	content = append(content, renderLadderRow(inner, autoSelected, "automático", 0, effortLadderHint("auto"), current == "auto", showHints)...)
 	for rank, item := range levels {
 		selected := p.selected == rank+1
-		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), effortLadderHint(item.Value), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
+		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), m.ladderHint(item), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
 	}
 	content = append(content, paletteHints(inner,
 		[]string{"↑/↓", "Enter", "s", "Esc"},

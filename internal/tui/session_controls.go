@@ -944,6 +944,9 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 	if err != nil {
 		return m, []transcriptRow{{kind: rowError, text: "usage: " + err.Error()}}
 	}
+	if receipt.meta != nil && receipt.meta["agent"] == "1" {
+		normalized.IsAgent = true
+	}
 	if event.ModelID != "" {
 		modelID = event.ModelID
 	}
