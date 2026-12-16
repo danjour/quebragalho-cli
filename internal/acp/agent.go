@@ -85,6 +85,9 @@ type acpSession struct {
 	workspace    *Workspace
 	workspaceKey string
 
+	provider    qgruntime.Provider
+	providerKey string
+
 	mu             sync.Mutex
 	mode           agent.PermissionMode
 	model          string
@@ -417,7 +420,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider)
 	effort, effortNotice := catalog.resolve(resolved.Provider.Model, preferred)
-	provider, err := a.deps.NewProvider(resolved.Provider)
+	provider, err := a.providerForTurn(sess, resolved.Provider)
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
 	}
@@ -1037,6 +1040,29 @@ func (a *Agent) refreshSessionHistory(sess *acpSession, requireHistoryLog bool) 
 	return history, messages, warning, err
 }
 
+func (a *Agent) providerForTurn(sess *acpSession, profile config.ProviderProfile) (qgruntime.Provider, error) {
+	data, err := json.Marshal(profile)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256(data))
+	if sess.provider != nil && sess.providerKey == key {
+		return sess.provider, nil
+	}
+	provider, err := a.deps.NewProvider(profile)
+	if err != nil {
+		return nil, err
+	}
+	if sess.provider != nil {
+		if closer, ok := sess.provider.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+	}
+	sess.provider = provider
+	sess.providerKey = key
+	return provider, nil
+}
+
 func (a *Agent) workspaceForTurn(ctx context.Context, sess *acpSession, resolved config.ResolvedConfig, mode agent.PermissionMode) (*Workspace, bool, error) {
 	resolveTrust := a.deps.ResolveTrust
 	if resolveTrust == nil {
@@ -1079,6 +1105,13 @@ func (a *Agent) Close() {
 			_ = sess.workspace.Close()
 			sess.workspace = nil
 			sess.workspaceKey = ""
+		}
+		if sess.provider != nil {
+			if closer, ok := sess.provider.(interface{ Close() error }); ok {
+				_ = closer.Close()
+			}
+			sess.provider = nil
+			sess.providerKey = ""
 		}
 		sess.turnMu.Unlock()
 	}

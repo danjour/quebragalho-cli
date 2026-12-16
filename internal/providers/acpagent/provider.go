@@ -121,11 +121,13 @@ func (e *LoginRequiredError) Error() string {
 type Provider struct {
 	options Options
 
-	mu     sync.Mutex
-	client *acpclient.Client
-	init   acpclient.InitializeResult
-	active int
-	idle   *time.Timer
+	mu       sync.Mutex
+	client   *acpclient.Client
+	init     acpclient.InitializeResult
+	active   int
+	idle     *time.Timer
+	cleanups sync.WaitGroup
+	closed   bool
 }
 
 var _ qgruntime.Provider = (*Provider)(nil)
@@ -146,12 +148,14 @@ func New(options Options) (*Provider, error) {
 // Close ends the client process.
 func (p *Provider) Close() error {
 	p.mu.Lock()
+	p.closed = true
 	client := p.client
 	p.client = nil
 	if p.idle != nil {
 		p.idle.Stop()
 	}
 	p.mu.Unlock()
+	p.cleanups.Wait()
 	if client != nil {
 		return client.Close()
 	}
@@ -173,9 +177,6 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 
 	events := make(chan qgruntime.StreamEvent, 64)
 	go func() {
-		defer close(events)
-		defer p.release()
-
 		queue := newEventQueue()
 		forwarded := make(chan struct{})
 		go func() {
@@ -207,13 +208,6 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		}
 		queue.close()
 		<-forwarded
-		if init.CanCloseSessions() {
-			// Every request is a fresh session, so free it rather than let the
-			// client keep a copy of the whole history per turn.
-			closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = client.CloseSession(closeCtx, session)
-			cancel()
-		}
 
 		switch {
 		case ctx.Err() != nil:
@@ -222,6 +216,25 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: p.describe(err)})
 		default:
 			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: finishReason(stop)})
+		}
+		close(events)
+		p.mu.Lock()
+		cleanup := !p.closed
+		if cleanup {
+			p.cleanups.Add(1)
+		}
+		p.mu.Unlock()
+		if cleanup && init.CanCloseSessions() {
+			// Every request is a fresh session, so free it rather than let the
+			// client keep a copy of the whole history per turn.
+			closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = client.CloseSession(closeCtx, session)
+			cancel()
+		}
+		client.ForgetSession(session)
+		p.release()
+		if cleanup {
+			p.cleanups.Done()
 		}
 	}()
 	return events, nil
@@ -338,6 +351,9 @@ func (p *Provider) usageSnapshot(client *acpclient.Client, session string, first
 func (p *Provider) acquire(ctx context.Context) (*acpclient.Client, acpclient.InitializeResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return nil, acpclient.InitializeResult{}, errors.New("acpagent: provider is closed")
+	}
 	if p.client != nil {
 		select {
 		case <-p.client.Done():
@@ -432,6 +448,9 @@ func (p *Provider) applyProfileModel(ctx context.Context, client *acpclient.Clie
 	options := client.SessionConfigOptions(session)
 	choice := acpclient.ModelConfigOption(options)
 	if choice == nil {
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(choice.CurrentValue), want) {
 		return
 	}
 	for _, candidate := range choice.Options {
