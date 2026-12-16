@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -183,6 +184,9 @@ func completionContexts(root completionNode) []completionContext {
 	var visit func(completionNode, []string)
 	visit = func(node completionNode, paths []string) {
 		candidates := append([]string{}, node.flags...)
+		if slices.Contains(node.flags, unsafePermissionsFlag) {
+			candidates = append(candidates, yoloFlag)
+		}
 		transitions := map[string]string{}
 		for _, child := range node.children {
 			candidates = append(candidates, child.names...)

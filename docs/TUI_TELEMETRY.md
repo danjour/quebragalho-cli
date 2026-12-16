@@ -29,7 +29,7 @@ A opção local `auto` omite `reasoning_effort` na requisição. O booleano `cap
 
 ## Permissões
 
-`--dangerously-skip-permissions` é o nome oficial para iniciar a TUI ou `exec` em modo unsafe. `--skip-permissions-unsafe` permanece como alias compatível. Ambos mantêm as mesmas restrições, incluindo incompatibilidade com `--plan`.
+`qg --yolo` abre a TUI no mesmo modo inseguro que `qg --dangerously-skip-permissions`. O atalho também funciona no `qg exec`. O nome antigo `--skip-permissions-unsafe` continua válido. Nenhuma das três formas pode ser combinada com `--plan`.
 
 ## Statusline customizável
 

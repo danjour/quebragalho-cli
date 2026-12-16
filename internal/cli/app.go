@@ -271,6 +271,11 @@ func defaultUserPluginsDir() string {
 	return ""
 }
 
+const (
+	unsafePermissionsFlag = "--dangerously-skip-permissions"
+	yoloFlag              = "--yolo"
+)
+
 func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) (exitCode int) {
 	if len(args) > 0 {
 		switch args[0] {
@@ -305,6 +310,10 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, allowEscalation, "", false)
 	}
 
+	// Expand only the dispatch token, never a prompt or another flag's value.
+	if args[0] == yoloFlag {
+		args = append([]string{unsafePermissionsFlag}, args[1:]...)
+	}
 	forwardsRootFlags := false
 	switch args[0] {
 	case "--dangerously-skip-permissions", "--skip-permissions-unsafe", "-p", "--prompt", "exec":
@@ -919,7 +928,7 @@ Opções:
                                  mais forte (escalate_model)
       --no-browser               Mostra o link de login inicial sem abrir
                                  o navegador (ou defina QG_NO_BROWSER=1)
-      --dangerously-skip-permissions
+      --dangerously-skip-permissions, --yolo
                                  Abre o shell interativo sem confirmação;
                                  os comandos rodam sem isolamento e com
                                  acesso total ao computador (ativa !)
@@ -1332,7 +1341,7 @@ Opções:
       --depth <number>               Profundidade do aninhamento do especialista
       --session-title <text>         Define o título da sessão criada
       --init-session-id <id>         Cria sessão de execução com este id
-      --dangerously-skip-permissions
+      --dangerously-skip-permissions, --yolo
                                      Libera ferramentas sem confirmação;
                                      comandos rodam sem isolamento e com
                                      acesso total ao computador

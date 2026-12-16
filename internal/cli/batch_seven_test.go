@@ -1,17 +1,14 @@
 package cli
 
 import (
-	"bytes"
-	"context"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 	"strings"
 	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 )
 
 func TestBatchSevenPermissionFlagNames(t *testing.T) {
-	for _, flag := range []string{"--dangerously-skip-permissions", "--skip-permissions-unsafe"} {
+	for _, flag := range []string{"--dangerously-skip-permissions", "--skip-permissions-unsafe", "--yolo"} {
 		t.Run(flag, func(t *testing.T) {
 			opts, _, err := parseExecArgs([]string{flag, "-p", "test"})
 			if err != nil || !opts.skipPermissionsUnsafe {
@@ -21,22 +18,16 @@ func TestBatchSevenPermissionFlagNames(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "--dangerously-skip-permissions") {
 				t.Fatalf("plan conflict: %v", err)
 			}
-			var stdout, stderr bytes.Buffer
-			launched := false
-			code := runWithDeps([]string{flag}, &stdout, &stderr, appDeps{
-				getwd:         func() (string, error) { return t.TempDir(), nil },
-				resolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) { return usableResolvedConfig(3), nil },
-				runTUI: func(_ context.Context, o tui.Options) int {
-					launched = true
-					if o.PermissionMode != agent.PermissionModeUnsafe {
-						t.Errorf("mode=%s", o.PermissionMode)
-					}
-					return 0
-				},
-			})
-			if code != 0 || !launched {
-				t.Fatalf("launch %s code=%d %s", flag, code, stderr.String())
+			if got := captureTUIOptions(t, flag).PermissionMode; got != agent.PermissionModeUnsafe {
+				t.Errorf("%s: mode = %s, want unsafe", flag, got)
 			}
 		})
+	}
+}
+
+func TestExecYoloAfterDoubleDashIsPromptText(t *testing.T) {
+	opts, _, err := parseExecArgs([]string{"--", "--yolo"})
+	if err != nil || opts.skipPermissionsUnsafe || strings.Join(opts.promptParts, " ") != "--yolo" {
+		t.Fatalf("prompt = %q, unsafe = %t, err = %v", opts.promptParts, opts.skipPermissionsUnsafe, err)
 	}
 }

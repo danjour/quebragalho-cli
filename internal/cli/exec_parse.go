@@ -33,7 +33,7 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 				return options, false, err
 			}
 			options.permissionMode = value
-		case arg == "--dangerously-skip-permissions" || arg == "--skip-permissions-unsafe":
+		case arg == unsafePermissionsFlag || arg == "--skip-permissions-unsafe" || arg == yoloFlag:
 			options.skipPermissionsUnsafe = true
 		case arg == "--permission-judge":
 			options.permissionJudge = true
