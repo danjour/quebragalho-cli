@@ -11,6 +11,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 )
@@ -49,12 +50,52 @@ func widthTier(width int) layoutTier {
 }
 
 func (m model) titleBar(width int) string {
-	line := startupHeaderLine(width, []headerCandidate{
-		{left: m.titleWorkspaceSegment()},
-		{left: m.titleWorkspaceSegmentShort()},
-		{left: m.titleBranchSegment()},
-	})
-	return line + "\n" + qgTheme.line.Render(strings.Repeat("─", width))
+	brandFull := m.titleBrandFull()
+	brandPill := m.titleBrandPill()
+	brandCompact := m.titleBrandCompact()
+	workspace := m.titleWorkspaceSegment()
+
+	var candidates []headerCandidate
+	if workspace == "" {
+		candidates = []headerCandidate{
+			{left: brandFull},
+			{left: brandPill},
+			{left: brandCompact},
+		}
+	} else {
+		workspaceShort := m.titleWorkspaceSegmentShort()
+		candidates = []headerCandidate{
+			{left: brandFull, right: workspace},
+			{left: brandPill, right: workspace},
+			{left: brandPill, right: workspaceShort},
+			{left: brandCompact, right: workspaceShort},
+			{left: brandCompact, right: m.titleBranchSegment()},
+		}
+	}
+	line := startupHeaderLine(width, candidates)
+	return line + "\n" + qgTheme.line.Render(strings.Repeat("─", maxInt(0, width)))
+}
+
+func (m model) titleBrandBadgeVisible() bool {
+	return !m.noColor && lipgloss.Writer.Profile > colorprofile.Ascii
+}
+
+func (m model) titleBrandPill() string {
+	if !m.titleBrandBadgeVisible() {
+		return m.titleBrandCompact()
+	}
+	return qgTheme.badge.Render(" " + brandTitleGlyph + " " + brandTitleName + " ")
+}
+
+func (m model) titleBrandFull() string {
+	if !m.titleBrandBadgeVisible() {
+		return m.titleBrandCompact() + " " + qgTheme.faint.Render("·") + " " + qgTheme.muted.Render(brandTitleFullName)
+	}
+	return m.titleBrandPill() + " " + qgTheme.muted.Render(brandTitleFullName)
+}
+
+func (m model) titleBrandCompact() string {
+	return qgTheme.accent.Render(brandTitleGlyph) + " " + qgTheme.ink.Bold(true).Render(brandTitleName)
 }
 
 func (m model) titleWorkspaceSegment() string {

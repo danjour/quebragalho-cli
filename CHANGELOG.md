@@ -3,6 +3,13 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Novidades
+
+- A aba do terminal passa a exibir `✦ qg` junto com a pasta atual e o título da sessão, mudando o indicador quando o agente está trabalhando ou aguardando sua resposta.
+- A barra superior do TUI exibe agora o badge `✦ qg` (e `quebragalho` quando há espaço) ao lado da branch e do PR, mantendo a identidade visível durante toda a conversa e também fora de repositórios Git.
+
 ## 0.0.29 — 2026-12-15
 
 ### Novidades

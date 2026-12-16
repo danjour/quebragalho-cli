@@ -317,6 +317,13 @@ func middleTruncate(value string, limit int) string {
 }
 
 func joinHeaderLine(left string, right string, width int) string {
+	if right == "" {
+		gap := width - lipgloss.Width(left)
+		if gap <= 0 {
+			return left
+		}
+		return left + strings.Repeat(" ", gap)
+	}
 	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 {
 		return left + "  " + right
