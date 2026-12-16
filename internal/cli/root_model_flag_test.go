@@ -37,6 +37,7 @@ func TestRootModelFlagReachesTheInteractiveTUI(t *testing.T) {
 		{"ask, inline", []string{"--model=" + rootFlagModel}, agent.PermissionModeAsk},
 		{"unsafe, flag first", []string{"-m", rootFlagModel, "--dangerously-skip-permissions"}, agent.PermissionModeUnsafe},
 		{"unsafe, flag last", []string{"--dangerously-skip-permissions", "--model=" + rootFlagModel}, agent.PermissionModeUnsafe},
+		{"yolo with root flags", []string{"--no-browser", "-m", rootFlagModel, "--yolo"}, agent.PermissionModeUnsafe},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			options := captureTUIOptions(t, testCase.args...)

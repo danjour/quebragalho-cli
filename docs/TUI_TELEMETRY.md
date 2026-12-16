@@ -38,7 +38,7 @@ Fora do QG valem só os passos 1 e 2. O nível escolhido é o que vai em `reason
 
 ## Permissões
 
-`--dangerously-skip-permissions` é o nome oficial para iniciar a TUI ou `exec` em modo unsafe. `--skip-permissions-unsafe` permanece como alias compatível. Ambos mantêm as mesmas restrições, incluindo incompatibilidade com `--plan`.
+`qg --yolo` abre a TUI no mesmo modo inseguro que `qg --dangerously-skip-permissions`. O atalho também funciona no `qg exec`. O nome antigo `--skip-permissions-unsafe` continua válido. Nenhuma das três formas pode ser combinada com `--plan`.
 
 ## Statusline customizável
 
