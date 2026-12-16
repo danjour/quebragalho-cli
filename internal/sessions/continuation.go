@@ -134,6 +134,26 @@ func CheckContinuationFreshness(events []Event, snap *ContinuationSnapshot) (boo
 
 const interruptedToolResultNotice = "interrupted: run halted before the tool result was recorded"
 
+func ConfirmedContinuationPrefix(messages []qgruntime.Message) []qgruntime.Message {
+	answered := map[string]bool{}
+	for _, message := range messages {
+		if message.Role == qgruntime.MessageRoleTool && message.ToolCallID != "" {
+			answered[message.ToolCallID] = true
+		}
+	}
+	for index, message := range messages {
+		if message.Role != qgruntime.MessageRoleAssistant {
+			continue
+		}
+		for _, call := range message.ToolCalls {
+			if call.ID != "" && !answered[call.ID] {
+				return append([]qgruntime.Message(nil), messages[:index]...)
+			}
+		}
+	}
+	return messages
+}
+
 func RepairOrphanToolCalls(messages []qgruntime.Message) []qgruntime.Message {
 	answered := map[string]bool{}
 	for _, message := range messages {

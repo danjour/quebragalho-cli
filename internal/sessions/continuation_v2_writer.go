@@ -20,12 +20,18 @@ const (
 )
 
 type continuationV2WriteState struct {
-	generation string
-	messages   []qgruntime.Message
-	eventSeq   int
-	baseBytes  int64
-	deltaBytes int64
-	deltaLines int
+	generation  string
+	messages    []qgruntime.Message
+	eventSeq    int
+	baseBytes   int64
+	deltaBytes  int64
+	deltaLines  int
+	modelID     string
+	provider    string
+	effort      string
+	goalKey     string
+	runID       int64
+	loadedTools []string
 }
 
 func (backend *continuationStoreBackend) writeContinuationV2Locked(snap ContinuationSnapshot, forceCheckpoint bool) error {
@@ -77,15 +83,33 @@ func (backend *continuationStoreBackend) writeContinuationV2Locked(snap Continua
 	if !matches {
 		return backend.writeContinuationV2CheckpointLocked(snap)
 	}
+	if len(snap.Messages) == persisted && snap.EventSeq == state.eventSeq && continuationV2SameWriteMetadata(state, snap) {
+		if state.deltaLines > 0 {
+			if _, err := os.Stat(backend.store.continuationV2DeltasPath(snap.SessionID, state.generation)); err != nil {
+				return backend.writeContinuationV2CheckpointLocked(snap)
+			}
+		}
+		return nil
+	}
 	if err := backend.store.appendContinuationV2Delta(snap.SessionID, state.generation, line); err != nil {
 		delete(backend.states, snap.SessionID)
 		return err
 	}
 	state.messages = append(state.messages, deltaMessages...)
 	state.eventSeq = snap.EventSeq
+	state.modelID = snap.ModelID
+	state.provider = snap.Provider
+	state.effort = snap.ReasoningEffort
+	state.goalKey = snap.GoalKey
+	state.runID = snap.RunID
+	state.loadedTools = append([]string(nil), snap.LoadedTools...)
 	state.deltaBytes += int64(len(line))
 	state.deltaLines++
 	return nil
+}
+
+func continuationV2SameWriteMetadata(state *continuationV2WriteState, snap ContinuationSnapshot) bool {
+	return state.modelID == snap.ModelID && state.provider == snap.Provider && state.effort == snap.ReasoningEffort && state.goalKey == snap.GoalKey && state.runID == snap.RunID && continuationV2StringSlicesEqual(state.loadedTools, snap.LoadedTools)
 }
 
 func continuationV2MetadataFromSnapshot(snap ContinuationSnapshot, generation string) continuationV2Metadata {
@@ -146,10 +170,16 @@ func (backend *continuationStoreBackend) writeContinuationV2CheckpointLocked(sna
 		return fmt.Errorf("write qg continuation v2 manifest: %w", err)
 	}
 	backend.states[snap.SessionID] = &continuationV2WriteState{
-		generation: generation,
-		messages:   messages,
-		eventSeq:   snap.EventSeq,
-		baseBytes:  int64(len(baseData)),
+		generation:  generation,
+		messages:    messages,
+		eventSeq:    snap.EventSeq,
+		baseBytes:   int64(len(baseData)),
+		modelID:     snap.ModelID,
+		provider:    snap.Provider,
+		effort:      snap.ReasoningEffort,
+		goalKey:     snap.GoalKey,
+		runID:       snap.RunID,
+		loadedTools: append([]string(nil), snap.LoadedTools...),
 	}
 	backend.store.cleanContinuationV2Generations(snap.SessionID, generation)
 	return nil
@@ -181,7 +211,13 @@ func (store *Store) continuationV2CommitMatches(sessionID, generation string) (b
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return false, nil
 	}
-	return validContinuationV2Manifest(sessionID, manifest) && manifest.Generation == generation, nil
+	if !validContinuationV2Manifest(sessionID, manifest) || manifest.Generation != generation {
+		return false, nil
+	}
+	if _, err := os.Stat(store.continuationV2BasePath(sessionID, generation)); err != nil {
+		return false, nil
+	}
+	return true, nil
 }
 
 func (store *Store) appendContinuationV2Delta(sessionID, generation string, line []byte) error {

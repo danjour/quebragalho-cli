@@ -600,7 +600,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	result, err := agent.Run(runCtx, agentPrompt, provider, agentOptions)
 	finalizeContinuation := func() {
 		if persistContinuation {
-			sessionRecorder.saveContinuation(currentModel, resolved.Provider.Name, forwardEffort, result.Messages, result.LoadedDeferredTools)
+			sessionRecorder.saveContinuationFinal(currentModel, resolved.Provider.Name, forwardEffort, result.Messages, result.LoadedDeferredTools)
 		} else {
 			sessionRecorder.invalidateContinuation()
 		}
