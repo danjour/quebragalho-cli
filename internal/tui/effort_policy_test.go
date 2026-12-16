@@ -449,3 +449,23 @@ func TestPickerRestoresOnlyOnSwitch(t *testing.T) {
 		})
 	}
 }
+
+func TestChoosePickerAnnouncesEffortSubstitution(t *testing.T) {
+	for _, panel := range []bool{false, true} {
+		h := effortHarness{t: t, transport: &testutil.ChatTransport{}}
+		m := discoverEfforts(h.boot(effortPolicyProfile("kimi-k3"), "high"), liveEffortModel("kimi-k3", "high", "max"), liveEffortModel("glm-5.2", "low"))
+		m.userConfigPath = t.TempDir() + "/config.json"
+		if _, err := config.SetReasoningEffort(m.userConfigPath, "qg/glm-5.2", "max"); err != nil {
+			t.Fatal(err)
+		}
+		m.picker = &commandPicker{kind: pickerModel, panel: panel, items: []pickerItem{{Value: "glm-5.2"}}}
+		next, _ := m.choosePicker()
+		m = next.(model)
+		current := m.currentEffort()
+		notice := strings.Contains(transcriptText(m.transcript), "usando baixo")
+		t.Logf("panel=%t model=%s current=%q pref=%q notice=%t", panel, m.modelName, current, m.reasoningEffort, notice)
+		if m.modelName != "glm-5.2" || current != "low" || m.reasoningEffort != "max" || !notice {
+			t.Errorf("panel=%t: expected glm-5.2 to announce low and retain max", panel)
+		}
+	}
+}

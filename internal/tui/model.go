@@ -3662,6 +3662,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 			cmd = m.activeProviderDiscoveryCmd()
 		}
 		if m.providerName != previousProvider || m.modelName != previousModel {
+			m = m.announceEffortSubstitution()
 			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
 			return m.showTransientNoticeInline(notice, tone), cmd
 		}
