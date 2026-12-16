@@ -99,6 +99,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if delegation := specialistDelegationContext(options); delegation != "" {
 		sections = append(sections, delegation)
 	}
+	if rolesCtx := modelRolesContext(options); rolesCtx != "" {
+		sections = append(sections, rolesCtx)
+	}
 	detected := DetectOrchestrators(options.Skills, nil)
 	if orc := OrchestratorsContext(detected); orc != "" {
 		sections = append(sections, orc)
@@ -278,6 +281,27 @@ func specialistDelegationContext(options Options) string {
 		}
 	}
 	b.WriteString("</specialists>")
+	return b.String()
+}
+
+func modelRolesContext(options Options) string {
+	if options.Depth > 0 {
+		return ""
+	}
+	taskModel := config.PreferencesConfig{Roles: options.ModelRoles}.RoleModel(config.RoleTask)
+	if taskModel == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<model_roles>\n")
+	b.WriteString("Model roles are supported in this CLI, and the \"task\" role is currently active with model `")
+	b.WriteString(taskModel)
+	b.WriteString("`.\n")
+	b.WriteString("When you delegate tasks via the Task tool or swarm_spawn, QG automatically selects this \"task\" role model (`")
+	b.WriteString(taskModel)
+	b.WriteString("`) unless a specialist manifest explicitly pins its own model. ")
+	b.WriteString("Prefer delegating suitable focused or parallel subtasks so the active \"task\" role model is used for tasks.\n")
+	b.WriteString("</model_roles>")
 	return b.String()
 }
 

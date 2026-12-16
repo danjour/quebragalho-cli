@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -33,6 +34,7 @@ type RunOptions struct {
 	SessionID                  string
 	Provider                   string
 	Model                      string
+	ModelRoles                 map[string]string
 	ReasoningEffort            string
 	Depth                      int
 	Cwd                        string
@@ -50,6 +52,10 @@ type RunOptions struct {
 // provider is unknown, so the child falls back to its own default provider.
 func (options RunOptions) ModelRef() string {
 	return providermodelref.Format(options.Provider, options.Model)
+}
+
+func (options RunOptions) RoleModel(role string) string {
+	return config.PreferencesConfig{Roles: options.ModelRoles}.RoleModel(role)
 }
 
 type sandboxAwareTool interface {

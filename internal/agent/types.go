@@ -264,6 +264,7 @@ type Options struct {
 	ProviderName           string
 	ProviderLabel          string // Display only; never used to route a child.
 	Model                  string
+	ModelRoles             map[string]string
 	ReasoningEffort        string
 	Cwd                    string
 	SystemPrompt           string

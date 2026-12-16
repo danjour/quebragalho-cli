@@ -17,13 +17,13 @@ func TestPasteCollapseLimitsDefaultAndClamp(t *testing.T) {
 func TestPasteCollapseEnvOverridesFileConfig(t *testing.T) {
 	cfg := &FileConfig{}
 	mergeConfig(cfg, FileConfig{Preferences: PreferencesConfig{PasteCollapse: PasteCollapse{Lines: 25, Chars: 4000}}})
-	applyEnv(cfg, map[string]string{PasteCollapseLinesEnv: "40", PasteCollapseCharsEnv: "garbage"})
+	applyEnv(cfg, map[string]string{PasteCollapseLinesEnv: "40", PasteCollapseCharsEnv: "garbage"}, false)
 
 	if got := cfg.Preferences.PasteCollapse; got.Lines != 40 || got.Chars != 4000 {
 		t.Fatalf("paste collapse = %+v, want env lines 40 and file chars 4000", got)
 	}
 
-	applyEnv(cfg, map[string]string{PasteCollapseLinesEnv: "0", PasteCollapseCharsEnv: "-5"})
+	applyEnv(cfg, map[string]string{PasteCollapseLinesEnv: "0", PasteCollapseCharsEnv: "-5"}, false)
 	if got := cfg.Preferences.PasteCollapse; got.Lines != 40 || got.Chars != 4000 {
 		t.Fatalf("non-positive env clobbered paste collapse to %+v", got)
 	}

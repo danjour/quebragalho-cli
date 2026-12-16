@@ -567,3 +567,35 @@ func SetReasoningEffort(path, key, effort string) (FileConfig, error) {
 		return nil
 	})
 }
+
+func SetRoleModel(path, role, model string) (FileConfig, error) {
+	normalizedRole := NormalizeRoleName(role)
+	if !IsValidRole(normalizedRole) {
+		return FileConfig{}, fmt.Errorf("unknown role %q (valid roles: %s)", role, strings.Join(KnownRoleNames(), ", "))
+	}
+	normalizedModel := strings.TrimSpace(model)
+	if err := ValidateRoleModelRef(normalizedModel); err != nil {
+		return FileConfig{}, err
+	}
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		if err := ValidateModelRoles(cfg.Preferences.Roles); err != nil {
+			return err
+		}
+		roles := NormalizeModelRoles(cfg.Preferences.Roles)
+		if normalizedModel == "" {
+			delete(roles, normalizedRole)
+			if len(roles) == 0 {
+				cfg.Preferences.Roles = nil
+			} else {
+				cfg.Preferences.Roles = roles
+			}
+			return nil
+		}
+		if roles == nil {
+			roles = map[string]string{}
+		}
+		roles[normalizedRole] = normalizedModel
+		cfg.Preferences.Roles = roles
+		return nil
+	})
+}

@@ -93,10 +93,19 @@ func TestTaskToolRunsResumeSpecialist(t *testing.T) {
 	var gotArgs []string
 	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
 	if _, err := store.Create(sessions.CreateInput{
-		SessionID:   "child_task",
-		SessionKind: sessions.SessionKindChild,
-		Tag:         SessionTagSpecialist,
-		AgentName:   "worker",
+		SessionID: "parent_session",
+	}); err != nil {
+		t.Fatalf("Create parent session returned error: %v", err)
+	}
+	if _, err := store.Create(sessions.CreateInput{
+		SessionID:       "child_task",
+		SessionKind:     sessions.SessionKindChild,
+		Tag:             SessionTagSpecialist,
+		AgentName:       "worker",
+		ParentSessionID: "parent_session",
+		ModelID:         "orig-model",
+		Provider:        "openai",
+		ProviderName:    "alpha",
 	}); err != nil {
 		t.Fatalf("Create resume session returned error: %v", err)
 	}
@@ -119,13 +128,20 @@ func TestTaskToolRunsResumeSpecialist(t *testing.T) {
 	result := NewTaskTool(executor).RunWithOptions(context.Background(), map[string]any{
 		"prompt": "follow up",
 		"resume": "child_task",
-	}, tools.RunOptions{Depth: 2})
+	}, tools.RunOptions{
+		Depth:      2,
+		SessionID:  "parent_session",
+		Model:      "parent-model",
+		ModelRoles: map[string]string{"task": "beta/role-model"},
+	})
 
 	if result.Status != tools.StatusOK {
 		t.Fatalf("Task status = %s, output=%s", result.Status, result.Output)
 	}
 	for _, want := range [][]string{
 		{"exec", "--resume", "child_task"},
+		{"--model", "alpha/orig-model"},
+		{"--calling-session-id", "parent_session"},
 		{"--enabled-tools", "read_file"},
 		{"--depth", "3"},
 		{"--tag", "specialist"},
@@ -133,6 +149,10 @@ func TestTaskToolRunsResumeSpecialist(t *testing.T) {
 		if !containsSequence(gotArgs, want) {
 			t.Fatalf("resume args missing %v: %#v", want, gotArgs)
 		}
+	}
+	if containsSequence(gotArgs, []string{"--model", "beta/role-model"}) ||
+		containsSequence(gotArgs, []string{"--model", "parent-model"}) {
+		t.Fatalf("resume must keep the original route, not the current role/parent model: %#v", gotArgs)
 	}
 }
 

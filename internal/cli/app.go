@@ -438,6 +438,8 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runConfig(args[1:], stdout, stderr, deps)
 	case "models":
 		return runModels(args[1:], stdout, stderr, deps)
+	case "roles", "role":
+		return runRoles(args[1:], stdout, stderr, deps)
 	case "balance":
 		return runBalance(args[1:], stdout, stderr, deps)
 	case "key", "whoami":
@@ -741,7 +743,7 @@ func (r *agentToolRuntime) specialistInfos() []agent.SpecialistInfo {
 	return r.specialists
 }
 
-func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, maxTeamSize int) (*agentToolRuntime, error) {
+func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, maxTeamSize int, deps appDeps) (*agentToolRuntime, error) {
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
 		return nil, err
@@ -752,9 +754,10 @@ func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, max
 		return nil, err
 	}
 	sw, err := swarm.New(swarm.Options{
-		BaseDir:     filepath.Join(workspaceRoot, ".qg", "swarm"),
-		Launcher:    swarm.NewSpecialistLauncher(executor),
-		MaxTeamSize: maxTeamSize,
+		BaseDir:       filepath.Join(workspaceRoot, ".qg", "swarm"),
+		Launcher:      swarm.NewSpecialistLauncher(executor),
+		MaxTeamSize:   maxTeamSize,
+		ValidateModel: deps.validateHandoffModel,
 	})
 	if err != nil {
 		runtime.Close()

@@ -25,6 +25,10 @@ type Options struct {
 	MaxTeamSize int
 	Definitions []Definition
 	Context     context.Context
+	// ValidateModel, when set, checks that a handoff successor can run with
+	// its effective model in cwd. It runs before the source member is
+	// stopped; a non-nil error aborts the handoff and leaves the source alive.
+	ValidateModel func(cwd, model string) error
 }
 
 type Policy struct {
@@ -38,6 +42,7 @@ type Swarm struct {
 	mailbox            *Mailbox
 	launcher           MemberLauncher
 	maxTeamSize        int
+	validateModel      func(cwd, model string) error
 	handoffStopTimeout time.Duration
 
 	baseCtx context.Context
@@ -150,6 +155,7 @@ func New(opts Options) (*Swarm, error) {
 		mailbox:            mb,
 		launcher:           opts.Launcher,
 		maxTeamSize:        maxTeam,
+		validateModel:      opts.ValidateModel,
 		handoffStopTimeout: defaultHandoffStopTimeout,
 		baseCtx:            ctx,
 		cancel:             cancel,

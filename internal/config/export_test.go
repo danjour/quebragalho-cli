@@ -23,7 +23,7 @@ func ValidateFile(path string) (FileConfig, []Issue) {
 		return FileConfig{}, []Issue{{Message: fmt.Sprintf("invalid config JSON %s: %v", path, err)}}
 	}
 
-	issues := validateSemantics(cfg)
+	issues := validateSemantics(cfg, data)
 	issues = append(issues, unknownFieldIssues(data)...)
 	return cfg, issues
 }

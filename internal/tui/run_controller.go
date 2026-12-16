@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
@@ -162,7 +163,7 @@ func (c *runController) buildAgentOptions() {
 
 func (c *runController) initSessionPersistence() {
 	c.runSessionID = c.model.activeSession.SessionID
-	c.runGoalKey = goalKeyForSession(c.model.activeSession)
+	c.runGoalKey = c.model.continuationKey(c.model.activeSession)
 	c.continuationEligible = !c.runOptions.specDraft && c.runOptions.registry == nil &&
 		c.runOptions.systemPrompt == "" && c.runOptions.transientSystemPrompt == "" &&
 		c.runOptions.permissionMode == "" && !c.runOptions.goalContinuation &&
@@ -231,6 +232,7 @@ func (c *runController) wireRunIdentity() {
 	c.options.ProviderName = c.model.providerIdentityName()
 	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
+	c.options.ModelRoles = config.CloneModelRoles(c.model.modelRoles)
 	c.options.ResponseStyle = c.model.responseStyle
 	c.options.Cwd = c.model.cwd
 	c.options.Images = c.images

@@ -47,6 +47,10 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		if err != nil {
 			return ResolvedConfig{}, err
 		}
+		if err := ValidateModelRoles(fileConfig.Preferences.Roles); err != nil {
+			return ResolvedConfig{}, fmt.Errorf("invalid model roles in %s: %w", options.UserConfigPath, err)
+		}
+		cfg.Preferences.Roles = NormalizeModelRoles(fileConfig.Preferences.Roles)
 		mergeConfig(&cfg, fileConfig)
 	}
 	projectStatusLineCommandIgnored := false
@@ -67,10 +71,14 @@ func Resolve(options ResolveOptions) (ResolvedConfig, error) {
 		}
 	}
 
-	applyEnv(&cfg, options.Env)
+	applyEnv(&cfg, options.Env, options.Overrides.Specialist)
 
 	if options.ProviderCommand != "" {
-		commandConfig, err := LoadProviderCommand(options.ProviderCommand)
+		var env []string
+		if options.Overrides.Specialist {
+			env = SpecialistEnv()
+		}
+		commandConfig, err := loadProviderCommand(options.ProviderCommand, env)
 		if err != nil {
 			return ResolvedConfig{}, err
 		}
@@ -658,10 +666,25 @@ const ActiveProviderEnv = "QG_PROVIDER"
 
 const MaxTurnsEnv = "QG_MAX_TURNS"
 
-func applyEnv(cfg *FileConfig, env map[string]string) {
-	activeProvider := strings.TrimSpace(envstr.Value(env, ActiveProviderEnv))
-	if activeProvider != "" {
-		cfg.ActiveProvider = activeProvider
+// SpecialistEnv makes a bare model use the configured default provider, not
+// the parent's session override. Use it for both preflight and launch.
+func SpecialistEnv() []string {
+	env := os.Environ()
+	filtered := env[:0]
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(key, ActiveProviderEnv) {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
+
+func applyEnv(cfg *FileConfig, env map[string]string, specialist bool) {
+	if !specialist {
+		if active := strings.TrimSpace(envstr.Value(env, ActiveProviderEnv)); active != "" {
+			cfg.ActiveProvider = active
+		}
 	}
 	if maxTurns := strings.TrimSpace(envstr.Value(env, MaxTurnsEnv)); maxTurns != "" {
 		if n, err := strconv.Atoi(maxTurns); err == nil && n > 0 {

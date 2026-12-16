@@ -210,6 +210,8 @@ func btwCommandUnavailable(command parsedCommand) bool {
 		return true
 	case commandModel:
 		return arg != "list" && arg != "ls"
+	case commandRoles:
+		return arg != "list" && arg != "ls"
 	case commandProvider:
 		return arg != "status"
 	case commandAutoCompact:
