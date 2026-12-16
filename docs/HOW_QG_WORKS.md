@@ -310,7 +310,7 @@ Conceptually, one requested tool goes through these phases:
 6. **Render and persist** — the result is surfaced to the TUI, stream-JSON
    writer, or ACP client. TUI and exec record rich tool/session events for
    resume/history; ACP persists conversational messages and completed tool-call
-   starts/results for load replay. Live streaming details and permission
+   starts/results for load replay, and token usage. Live streaming details and permission
    exchanges remain client notifications rather than durable history.
 
 Tool success and failure are both informative context. A successful `read_file`
@@ -712,8 +712,14 @@ Sessions live locally under QG's data directory. A session directory contains:
   spec/sub-agent fields, timestamps, and event count.
 - `events.jsonl` — append-only event log with messages, tool calls/results,
   permissions, usage, checkpoints, forks, compaction, and specs. TUI and exec use
-  the richer event stream; ACP currently records conversational message history
-  while streaming tool and permission updates to the client.
+  the richer event stream; ACP records messages, tool calls/results, and usage.
+
+ACP resumes from a full continuation snapshot when it fits the model context,
+including after `session/load`. Otherwise it uses the text conversation history.
+A next-step announcement without a tool call triggers a bounded retry. If the
+turn remains incomplete, `session/prompt` returns `max_turn_requests`; send
+another prompt to continue. Set `preferences.acpCompletionGate` to `false`
+to disable this check for ACP.
 
 ```mermaid
 flowchart LR

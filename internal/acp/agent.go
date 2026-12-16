@@ -22,6 +22,8 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -451,7 +453,31 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 	queue(messageEvent("user", userText))
 
+	models, _ := modelregistry.DefaultRegistry()
+	windowFor := func(id string) int {
+		if entry, ok := models.Resolve(id); ok && entry.ContextLimits.ContextWindow > 0 {
+			return entry.ContextLimits.ContextWindow
+		}
+		for _, m := range catalog.models {
+			if strings.EqualFold(m.ID, id) && m.ContextWindow > 0 {
+				return m.ContextWindow
+			}
+		}
+		if descriptor, ok := providercatalog.Get(resolved.Provider.CatalogID); ok && descriptor.Agent != nil {
+			return modelregistry.AgentContextWindow(acpagent.ResolveAgentWindow(descriptor.ID, id, ""))
+		}
+		return modelregistry.AgentContextWindow(0)
+	}
+	gate := resolved.Preferences.ACPCompletionGate
 	opts := agent.Options{
+		RequireCompletionSignal: gate == nil || *gate,
+		ContextWindow:           windowFor(resolved.Provider.Model),
+		ContextWindowFor:        windowFor,
+		AutoCompactLimit:        resolved.Preferences.AutoCompactLimit,
+		Summarizer:              providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider),
+		OnUsage: func(u agent.Usage) {
+			queue(sessions.AppendEventInput{Type: sessions.EventUsage, Payload: sessions.UsagePayload(u)})
+		},
 		Cwd:             sess.cwd,
 		HumanPrompt:     userText,
 		SessionID:       sess.id,
@@ -484,7 +510,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		},
 	}
 
-	agentPrompt := buildPrompt(sess.snapshotHistory(), userText)
+	agentPrompt, baseSeq := a.prepareContinuation(sess, userText, &opts)
 	result, runErr := a.deps.RunAgent(ctx, agentPrompt, provider, opts)
 	if result.FinalAnswer != "" {
 		queue(messageEvent("assistant", result.FinalAnswer))
@@ -493,7 +519,13 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	if stopErr != nil {
 		return "", RPCError(codeInternalError, stopErr.Error())
 	}
-	persistenceErr := a.persistTurn(sess.id, pendingEvents)
+	if reason == StopMaxTurnRequests && result.IncompleteReason != "" {
+		note.text("\n\n[qg] " + result.IncompleteReason + "\n")
+	}
+	events, persistenceErr := a.persistTurn(sess.id, pendingEvents)
+	if persistenceErr == nil && opts.OnStepMessages != nil && len(events) > 0 && events[0].Sequence == baseSeq+1 {
+		a.saveContinuation(&opts, events[len(events)-1].Sequence, result.Messages, result.LoadedDeferredTools)
+	}
 	sess.appendHistory(turnRecord{user: userText, assistant: result.FinalAnswer})
 	a.warnPersistence(
 		note,
@@ -514,6 +546,9 @@ func stopReasonFor(result agent.Result, err error) (string, error) {
 			return StopCancelled, nil
 		}
 		return "", err
+	}
+	if result.Incomplete {
+		return StopMaxTurnRequests, nil
 	}
 	if result.FinishReason == "length" {
 		return StopMaxTokens, nil
@@ -753,18 +788,14 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 	}}
 }
 
-func (a *Agent) persistTurn(sessionID string, inputs []sessions.AppendEventInput) error {
-	if len(inputs) == 0 {
-		return nil
-	}
+func (a *Agent) persistTurn(sessionID string, inputs []sessions.AppendEventInput) ([]sessions.Event, error) {
 	if a.deps.PersistEvents != nil {
-		return a.deps.PersistEvents(sessionID, inputs)
+		return nil, a.deps.PersistEvents(sessionID, inputs)
 	}
 	if a.deps.Store == nil {
-		return nil
+		return nil, nil
 	}
-	_, err := a.deps.Store.AppendEvents(sessionID, inputs)
-	return err
+	return a.deps.Store.AppendEvents(sessionID, inputs)
 }
 
 func messageEvent(role, content string) sessions.AppendEventInput {

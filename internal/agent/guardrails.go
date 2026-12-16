@@ -48,12 +48,18 @@ func endsWithContinuationCue(text string) bool {
 			break
 		}
 	}
-	if !strings.HasSuffix(last, ":") {
-		return false
-	}
 	clause := last
 	if idx := strings.LastIndex(last, ". "); idx >= 0 {
 		clause = strings.TrimSpace(last[idx+2:])
+	}
+	pt := strings.TrimRight(clause, ".:…!")
+	for _, cue := range []string{"vou escrever", "escrevendo agora", "agora escrevo", "agora vou"} {
+		if pt == cue || strings.HasPrefix(pt, cue+" ") {
+			return true
+		}
+	}
+	if !strings.HasSuffix(last, ":") {
+		return false
 	}
 	if strings.HasPrefix(clause, "let me know") { // sign-off, not a mid-step action
 		return false

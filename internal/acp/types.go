@@ -164,10 +164,11 @@ type PromptParams struct {
 }
 
 const (
-	StopEndTurn   = "end_turn"
-	StopMaxTokens = "max_tokens"
-	StopRefusal   = "refusal"
-	StopCancelled = "cancelled"
+	StopMaxTurnRequests = "max_turn_requests"
+	StopEndTurn         = "end_turn"
+	StopMaxTokens       = "max_tokens"
+	StopRefusal         = "refusal"
+	StopCancelled       = "cancelled"
 )
 
 type PromptResult struct {
