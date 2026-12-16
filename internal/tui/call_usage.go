@@ -243,8 +243,8 @@ func sessionUsageFromEvents(events []sessions.Event) (usage.Normalized, bool, tr
 }
 
 func (m model) statusEffort() string {
-	if m.reasoningEffort != "" {
-		return effortDisplayLabel(string(m.reasoningEffort))
+	if current := m.currentEffort(); current != "" {
+		return effortDisplayLabel(string(current))
 	}
 	effective := strings.TrimSpace(m.modelName)
 	if strings.EqualFold(effective, "default") {

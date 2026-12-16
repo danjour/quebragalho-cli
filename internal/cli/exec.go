@@ -305,14 +305,12 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if options.useSpec && options.specReasoningEffort != "" {
 		runReasoningEffort = options.specReasoningEffort
 	}
-	if runReasoningEffort != "" {
-		if notice := reasoningEffortNotice(modelRegistry, resolved.Provider.Model, runReasoningEffort); notice != "" {
-			if _, err := fmt.Fprintln(stderr, notice); err != nil {
-				return exitCrash
-			}
+	forwardEffort, effortNotice := resolveExecReasoningEffort(context.Background(), modelRegistry, resolved.Provider, runReasoningEffort, modelDiscovery)
+	if effortNotice != "" {
+		if _, err := fmt.Fprintln(stderr, effortNotice); err != nil {
+			return exitCrash
 		}
 	}
-	forwardEffort := forwardedReasoningEffort(modelRegistry, resolved.Provider.Model, runReasoningEffort)
 	if err := bundle.buildProvider(); err != nil {
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", err.Error())
 	}
@@ -1080,40 +1078,20 @@ func discoveredCatalogModels(ctx context.Context, profile config.ProviderProfile
 	return models
 }
 
-func forwardedReasoningEffort(registry modelregistry.Registry, modelID string, requested string) string {
-	requested = strings.TrimSpace(requested)
-	if requested == "" {
-		return ""
+func resolveExecReasoningEffort(ctx context.Context, registry modelregistry.Registry, profile config.ProviderProfile, requested string, discovery *execModelDiscovery) (string, string) {
+	want := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(requested)))
+	if want == "" || want == "auto" || want == modelregistry.ReasoningEffortNone {
+		return "", ""
 	}
-	entry, ok := registry.Get(strings.TrimSpace(modelID))
-	if !ok {
-		return requested
+	model, effective := providermodeldiscovery.ResolveReasoningEffort(registry, profile, profile.Model, discovery.get(ctx), want)
+	switch effective {
+	case modelregistry.ReasoningEffortNone:
+		return "", fmt.Sprintf("%s does not support reasoning effort; ignoring --reasoning-effort %s", model.ID, requested)
+	case want:
+		return string(want), ""
+	default:
+		return string(effective), fmt.Sprintf("reasoning effort %q is not supported by %s; using %s instead", requested, model.ID, effective)
 	}
-	effective := modelregistry.EffectiveReasoningEffort(entry, modelregistry.ReasoningEffort(strings.ToLower(requested)))
-	if effective == modelregistry.ReasoningEffortNone {
-		return ""
-	}
-	return string(effective)
-}
-
-func reasoningEffortNotice(registry modelregistry.Registry, modelID string, requested string) string {
-	trimmed := strings.TrimSpace(modelID)
-	if trimmed == "" {
-		return ""
-	}
-	entry, ok := registry.Get(trimmed)
-	if !ok {
-		return ""
-	}
-	want := modelregistry.ReasoningEffort(strings.TrimSpace(strings.ToLower(requested)))
-	effective := modelregistry.EffectiveReasoningEffort(entry, want)
-	if effective == modelregistry.ReasoningEffortNone {
-		return fmt.Sprintf("%s does not support reasoning effort; ignoring --reasoning-effort %s", entry.ID, requested)
-	}
-	if want != "" && effective != want {
-		return fmt.Sprintf("reasoning effort %q is not supported by %s; using %s instead", requested, entry.ID, effective)
-	}
-	return ""
 }
 
 func resolveExecRunMetadata(profile config.ProviderProfile) (execRunMetadata, error) {

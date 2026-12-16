@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
@@ -25,35 +26,19 @@ type usageAccountResult struct {
 }
 
 func (m model) panelReasoningEfforts() []modelregistry.ReasoningEffort {
-	efforts := m.availableReasoningEfforts()
-	if len(efforts) == 0 && m.providerProfile.CatalogID == "qg" {
-		if info := m.apiModel(m.modelName); info != nil && info.Capabilities.Reasoning {
-			return []modelregistry.ReasoningEffort{"low", "medium", "high", "xhigh", "max"}
-		}
-	}
-	return efforts
+	return m.panelReasoningEffortsFor(m.modelName)
 }
 
 func (m model) panelReasoningEffortsFor(modelID string) []modelregistry.ReasoningEffort {
-	if id := strings.TrimSpace(modelID); id == "" || strings.EqualFold(id, strings.TrimSpace(m.modelName)) {
-		return m.panelReasoningEfforts()
+	return m.effortModel(modelID).Offered()
+}
+
+func (m model) effortModel(modelID string) modelregistry.EffortModel {
+	if strings.TrimSpace(modelID) == "" {
+		return modelregistry.EffortModel{}
 	}
-	if efforts, found := reasoningEffortsFromModels(m.discoveredModelsForActiveProvider(), modelID); found && len(efforts) > 0 {
-		return efforts
-	}
-	if registry, err := modelregistry.DefaultRegistry(); err == nil {
-		if efforts := registry.ReasoningEfforts(modelID); len(efforts) > 0 {
-			return efforts
-		}
-	}
-	if m.providerProfile.CatalogID == "qg" {
-		for _, candidate := range m.discoveredModelsForActiveProvider() {
-			if strings.EqualFold(strings.TrimSpace(candidate.ID), strings.TrimSpace(modelID)) && candidate.Reasoning {
-				return []modelregistry.ReasoningEffort{"low", "medium", "high", "xhigh", "max"}
-			}
-		}
-	}
-	return nil
+	effort, _ := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, m.effortModelID(modelID), m.discoveredModelsForActiveProvider())
+	return effort
 }
 
 func (m model) effortPreferenceKey() string { return m.providerName + "/" + m.modelName }
@@ -141,7 +126,7 @@ func (m model) savedEffortPreference() (modelregistry.ReasoningEffort, bool) {
 	if !ok {
 		return "", false
 	}
-	if raw == "auto" {
+	if raw == "auto" || raw == string(modelregistry.ReasoningEffortNone) {
 		return "", true
 	}
 	effort := modelregistry.ReasoningEffort(raw)
@@ -179,7 +164,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 		if info.AcceptsBonus {
 			bonus = "sim"
 		}
-		caps := fmt.Sprintf("tools %t · vision %t · reasoning %t", info.Capabilities.Tools, info.Capabilities.Vision, info.Capabilities.Reasoning)
+		caps := fmt.Sprintf("tools %t · vision %t · reasoning %t", info.Capabilities.Tools, info.Capabilities.Vision, info.SupportsReasoning())
 		price := "BRL não informado"
 		if info.PricingBRL.Currency == "BRL" {
 			money := func(value string) string {
@@ -196,7 +181,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 			PriceOut:     formatPalettePriceBRL(info.PricingBRL.Output),
 			HasTools:     info.Capabilities.Tools,
 			HasVision:    info.Capabilities.Vision,
-			HasReasoning: info.Capabilities.Reasoning,
+			HasReasoning: info.SupportsReasoning(),
 			HasBonus:     info.AcceptsBonus,
 			Favorite:     m.favoriteModels[info.ID],
 		})
@@ -437,7 +422,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		if p.effort != "" {
 			m, _ = m.handleEffortCommand(p.effort)
 		} else {
-			m = m.loadPanelEffort()
+			m = m.announceEffortSubstitution()
 		}
 	} else if target := strings.TrimSpace(p.effortModel); target != "" && (!strings.EqualFold(target, strings.TrimSpace(m.modelName)) || (p.effortOwner != "" && !m.isActiveProfileName(p.effortOwner))) {
 		var switched bool
@@ -461,7 +446,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		}
 	}
 	if persist && m.userConfigPath != "" && err == nil {
-		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortDisplay())
+		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference())
 	}
 	m.picker = nil
 	m.clearModelPickerLoadState()
@@ -506,7 +491,7 @@ func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool
 	if strings.TrimSpace(effort) != "" {
 		m, _ = m.handleEffortCommand(effort)
 	} else {
-		m = m.loadPanelEffort()
+		m = m.announceEffortSubstitution()
 	}
 	if persist && m.userConfigPath != "" && err == nil {
 		saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name)

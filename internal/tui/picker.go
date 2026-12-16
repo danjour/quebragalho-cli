@@ -1004,6 +1004,7 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 		}
 		m.agentCurrentModelByProvider[msg.profile] = strings.TrimSpace(msg.currentModel)
 	}
+	m = m.announceEffortSubstitution()
 	if m.picker != nil && m.picker.kind == pickerModel {
 		selected, _ := m.picker.current()
 		query := m.picker.query
@@ -1159,16 +1160,14 @@ func (m *model) selectPickerValue(value string) {
 
 func (m model) newEffortPicker() *commandPicker {
 	efforts := m.panelReasoningEfforts()
+	current := m.currentEffort()
 	descs := m.effortDescriptionsFor(m.modelName)
 	items := []pickerItem{{Label: "auto", Value: "auto"}}
 	selected := 0
-	if m.reasoningEffort == "" {
-		selected = 0
-	}
 	for _, effort := range efforts {
 		key := strings.ToLower(strings.TrimSpace(string(effort)))
 		items = append(items, pickerItem{Label: string(effort), Value: string(effort), Detail: descs[key]})
-		if m.reasoningEffort != "" && effort == m.reasoningEffort {
+		if effort == current {
 			selected = len(items) - 1
 		}
 	}

@@ -56,7 +56,7 @@ func TestBatchFourStatusShowsLatestCallIncludingZero(t *testing.T) {
 func TestBatchFourEffortUnknownAndAPIDefault(t *testing.T) {
 	m := batchThreeLiveModel(t)
 	assertContains(t, plainRender(t, m.statusLine(120)), "n/d")
-	assertContains(t, plainRender(t, m.effortText()), "não informa")
+	assertContains(t, plainRender(t, m.effortText()), "baixo, médio, alto, muito alto, máximo")
 	live := m.modelPickerLiveByProvider["qg"]
 	live[0].ReasoningEfforts = []string{"low", "high"}
 	live[0].DefaultReasoningEffort = "low"

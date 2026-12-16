@@ -37,31 +37,3 @@ func (registry Registry) ResolveWithFallback(input string) (ModelEntry, string, 
 	}
 	return model, "", true
 }
-
-func EffectiveReasoningEffort(model ModelEntry, requested ReasoningEffort) ReasoningEffort {
-	efforts := effectiveReasoningEfforts(model)
-	if requested != "" {
-		for _, effort := range efforts {
-			if effort == requested {
-				return requested
-			}
-		}
-	}
-	if model.DefaultReasoningEffort != "" {
-		return model.DefaultReasoningEffort
-	}
-	if len(efforts) > 0 {
-		return efforts[0]
-	}
-	return ReasoningEffortNone
-}
-
-func effectiveReasoningEfforts(model ModelEntry) []ReasoningEffort {
-	if len(model.ReasoningEfforts) > 0 {
-		return model.ReasoningEfforts
-	}
-	if efforts := reasoningEffortsForModelName(model.ID); len(efforts) > 0 {
-		return efforts
-	}
-	return reasoningEffortsForModelName(model.APIModel)
-}
