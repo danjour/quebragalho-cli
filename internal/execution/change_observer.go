@@ -43,38 +43,63 @@ type fileFingerprint struct {
 }
 
 type ChangeObserver struct {
-	root   string
-	before map[string]fileFingerprint
-	valid  bool
+	root       string
+	before     map[string]fileFingerprint
+	valid      bool
+	partial    bool
+	beforeLast string
 }
 
 func NewChangeObserver(root string) *ChangeObserver {
 	root = filepath.Clean(strings.TrimSpace(root))
-	before, ok := snapshotWorkspace(root)
-	return &ChangeObserver{root: root, before: before, valid: ok}
+	before, ok, last := snapshotWorkspace(root)
+	valid := before != nil
+	return &ChangeObserver{root: root, before: before, valid: valid, partial: valid && !ok, beforeLast: last}
 }
 
 func (observer *ChangeObserver) Changes() []Change {
 	if observer == nil || !observer.valid {
 		return nil
 	}
-	after, ok := snapshotWorkspace(observer.root)
-	if !ok {
+	after, ok, afterLast := snapshotWorkspace(observer.root)
+	if after == nil {
 		return nil
+	}
+	partial := observer.partial || !ok
+	cutoff := ""
+	if partial {
+		candidates := []string{}
+		if observer.partial && observer.beforeLast != "" {
+			candidates = append(candidates, observer.beforeLast)
+		}
+		if !ok && afterLast != "" {
+			candidates = append(candidates, afterLast)
+		}
+		for _, c := range candidates {
+			if cutoff == "" || walkPathLess(c, cutoff) {
+				cutoff = c
+			}
+		}
 	}
 	changes := make([]Change, 0)
 	for path, current := range after {
 		previous, existed := observer.before[path]
 		if !existed {
+			if partial && cutoff != "" && walkPathLess(cutoff, path) {
+				continue
+			}
 			changes = append(changes, changeFromFingerprint(path, ChangeCreated, current))
 			continue
 		}
-		if previous != current {
+		if !fingerprintsEqual(previous, current) {
 			changes = append(changes, changeFromFingerprint(path, ChangeModified, current))
 		}
 	}
 	for path, previous := range observer.before {
 		if _, exists := after[path]; !exists {
+			if partial && cutoff != "" && walkPathLess(cutoff, path) {
+				continue
+			}
 			changes = append(changes, changeFromFingerprint(path, ChangeDeleted, previous))
 		}
 	}
@@ -82,13 +107,15 @@ func (observer *ChangeObserver) Changes() []Change {
 	return changes
 }
 
-func snapshotWorkspace(root string) (map[string]fileFingerprint, bool) {
+func snapshotWorkspace(root string) (map[string]fileFingerprint, bool, string) {
 	if root == "" || root == "." {
-		return nil, false
+		return nil, false, ""
 	}
 	files := make(map[string]fileFingerprint)
 	hashedBytes := int64(0)
+	hashBuffer := make([]byte, 32*1024)
 	ok := true
+	lastPath := ""
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -100,12 +127,17 @@ func snapshotWorkspace(root string) (map[string]fileFingerprint, bool) {
 		if err != nil || relative == "." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			return nil
 		}
+		if len(files) >= maxObservedFiles {
+			ok = false
+			return fs.SkipAll
+		}
 		if entry.IsDir() {
 			if protectedObservationDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			if generatedObservationDirectory(entry.Name()) {
 				files[filepath.ToSlash(relative)+"/"] = generatedTreeFingerprint(path)
+				lastPath = filepath.ToSlash(relative)
 				return filepath.SkipDir
 			}
 			return nil
@@ -113,29 +145,26 @@ func snapshotWorkspace(root string) (map[string]fileFingerprint, bool) {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		if len(files) >= maxObservedFiles {
-			ok = false
-			return fs.SkipAll
-		}
 		info, err := entry.Info()
 		if err != nil {
 			return nil
 		}
 		fingerprint := fileFingerprint{Mode: info.Mode(), Size: info.Size(), ModTime: info.ModTime().UnixNano()}
 		if info.Size() <= maxHashedFileBytes && hashedBytes+info.Size() <= maxTotalHashedBytes {
-			if digest, err := hashObservedFile(path); err == nil {
+			if digest, err := hashObservedFile(path, hashBuffer); err == nil {
 				fingerprint.Digest = digest
 				fingerprint.Hashed = true
 				hashedBytes += info.Size()
 			}
 		}
 		files[filepath.ToSlash(relative)] = fingerprint
+		lastPath = filepath.ToSlash(relative)
 		return nil
 	})
 	if err != nil {
-		return nil, false
+		return nil, false, ""
 	}
-	return files, ok
+	return files, ok, lastPath
 }
 
 func protectedObservationDirectory(name string) bool {
@@ -189,14 +218,52 @@ func changeFromFingerprint(path string, kind ChangeKind, fingerprint fileFingerp
 	return Change{Path: path, Kind: kind, Aggregated: fingerprint.Aggregated, Count: fingerprint.Count}
 }
 
-func hashObservedFile(path string) ([sha256.Size]byte, error) {
+type observedFileReader struct {
+	file *os.File
+}
+
+func (reader observedFileReader) Read(p []byte) (int, error) {
+	return reader.file.Read(p)
+}
+
+func walkPathLess(a, b string) bool {
+	a = strings.TrimSuffix(strings.TrimSpace(a), "/")
+	b = strings.TrimSuffix(strings.TrimSpace(b), "/")
+	if a == b {
+		return false
+	}
+	partsA := strings.Split(a, "/")
+	partsB := strings.Split(b, "/")
+	n := len(partsA)
+	if len(partsB) < n {
+		n = len(partsB)
+	}
+	for i := 0; i < n; i++ {
+		if partsA[i] != partsB[i] {
+			return partsA[i] < partsB[i]
+		}
+	}
+	return len(partsA) < len(partsB)
+}
+
+func fingerprintsEqual(a, b fileFingerprint) bool {
+	if a.Mode != b.Mode || a.Size != b.Size || a.ModTime != b.ModTime || a.Aggregated != b.Aggregated || a.Count != b.Count {
+		return false
+	}
+	if a.Hashed && b.Hashed {
+		return a.Digest == b.Digest
+	}
+	return true
+}
+
+func hashObservedFile(path string, buffer []byte) ([sha256.Size]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
+	if _, err := io.CopyBuffer(hash, observedFileReader{file: file}, buffer); err != nil {
 		return [sha256.Size]byte{}, err
 	}
 	var digest [sha256.Size]byte
