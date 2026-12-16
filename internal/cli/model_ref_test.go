@@ -12,6 +12,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 )
 
@@ -44,6 +45,48 @@ func TestModelRefResolvesOnce(t *testing.T) {
 				t.Fatalf("calls=%d, provider=%s/%s model=%s err=%v", calls, got.ActiveProvider, got.Provider.Name, got.Provider.Model, err)
 			}
 		})
+	}
+}
+
+func TestHandoffChecksTheSuccessorNotTheParent(t *testing.T) {
+	isolateCLIUserState(t)
+	clearProviderEnv(t)
+	t.Setenv(config.ActiveProviderEnv, "parent")
+	dir := t.TempDir()
+	path, err := config.DefaultUserConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const data = `{"activeProvider":"worker","providers":[
+		{"name":"parent","provider":"openai-compatible","model":"parent-model","baseURL":"http://localhost:11434/v1"},
+		{"name":"worker","provider":"openai-compatible","model":"default","baseURL":"http://localhost:11434/v1"},
+		{"name":"disconnected","provider":"openai","model":"default"}]}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	buildErr := errors.New("cannot build runtime")
+	var selected string
+	deps := fillAppDeps(appDeps{newProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		selected = profile.Name + "/" + profile.Model
+		if profile.Model == "incompatible" {
+			return nil, buildErr
+		}
+		return echoExecProvider{}, nil
+	}})
+	if err := deps.validateHandoffModel(dir, "bare"); err != nil || selected != "worker/bare" {
+		t.Fatalf("inherited parent override: selected = %q, err = %v", selected, err)
+	}
+	if err := deps.validateHandoffModel(dir, "parent/incompatible"); !errors.Is(err, buildErr) {
+		t.Fatalf("expected provider construction failure, got %v", err)
+	}
+	if err := deps.validateHandoffModel(dir, "disconnected/model"); err == nil || !strings.Contains(err.Error(), "disconnected") {
+		t.Fatalf("accepted disconnected role provider: %v", err)
+	}
+	if got := os.Getenv(config.ActiveProviderEnv); got != "parent" {
+		t.Fatalf("changed parent provider to %q", got)
 	}
 }
 

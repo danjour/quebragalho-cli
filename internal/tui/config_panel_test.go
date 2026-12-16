@@ -56,8 +56,8 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 	if title := strings.TrimSpace(m.picker.title); title != "Configurações" {
 		t.Fatalf("panel title wrong: %q", title)
 	}
-	if len(m.picker.items) != 16 {
-		t.Fatalf("expected 16 config rows, got %d", len(m.picker.items))
+	if len(m.picker.items) != 17 {
+		t.Fatalf("expected 17 config rows, got %d", len(m.picker.items))
 	}
 	wantGroups := []string{"MODELO", "EXECUÇÃO", "VOZ", "APARÊNCIA", "CONEXÕES"}
 	seen := map[string]bool{}

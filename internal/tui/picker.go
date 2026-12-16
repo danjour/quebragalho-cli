@@ -33,6 +33,8 @@ const (
 	pickerUsage
 	pickerConfig
 	pickerStyle
+	pickerRole
+	pickerRoleModel
 )
 
 type pickerItem struct {
@@ -1005,7 +1007,7 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 		m.agentCurrentModelByProvider[msg.profile] = strings.TrimSpace(msg.currentModel)
 	}
 	m = m.announceEffortSubstitution()
-	if m.picker != nil && m.picker.kind == pickerModel {
+	if m.picker != nil && (m.picker.kind == pickerModel || m.picker.kind == pickerRoleModel) {
 		selected, _ := m.picker.current()
 		query := m.picker.query
 		effort := m.picker.effort
@@ -1053,6 +1055,9 @@ func (m model) toggleModelFavorite() model {
 }
 
 func (m model) rebuiltModelPicker() *commandPicker {
+	if m.picker != nil && m.picker.kind == pickerRoleModel {
+		return m.newRoleModelPicker(m.pendingRoleName)
+	}
 	if m.picker != nil && m.picker.panel {
 		return m.currentModelPicker()
 	}

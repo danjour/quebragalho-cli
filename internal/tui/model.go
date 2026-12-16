@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -385,6 +386,8 @@ type model struct {
 	recapIdleArmed               bool
 	recapIdleRunID               int
 	idleRecap                    string
+	modelRoles                   map[string]string
+	pendingRoleName              string
 	compactionModel              string
 	autoCompactLimit             int
 	pasteCollapse                config.PasteCollapse
@@ -758,16 +761,33 @@ type turnContinuation struct {
 	runID       int64
 }
 
-func goalKeyForSession(session sessions.Metadata) string {
-	if session.Goal == nil {
-		return ""
+// The snapshot's GoalKey guards the frozen system prompt. Include roles in
+// that same key so a late turn or an exact resume cannot restore stale routing.
+func (m model) continuationKey(session sessions.Metadata) string {
+	var key string
+	if session.Goal != nil {
+		key = session.Goal.Objective + "\x00" + string(session.Goal.Status)
 	}
-	return session.Goal.Objective + "\x00" + string(session.Goal.Status)
+	if len(m.modelRoles) != 0 {
+		roles, _ := json.Marshal(m.modelRoles)
+		key += "\x00roles:" + string(roles)
+	}
+	return key
 }
 
 func (m model) rebuiltContinuation() (model, turnContinuation, bool) {
 	if m.sessionStore == nil || m.activeSession.SessionID == "" {
 		return m, turnContinuation{}, false
+	}
+	if c := m.continuation; c.sessionID == m.activeSession.SessionID && len(c.messages) > 0 && c.goalKey != m.continuationKey(m.activeSession) {
+		// A changed prompt is not an interrupted turn. Keep the history,
+		// including images and tool state, but let the agent seed a new system message.
+		if c.messages[0].Role == qgruntime.MessageRoleSystem {
+			c.messages = c.messages[1:]
+		}
+		c.goalKey = m.continuationKey(m.activeSession)
+		m.continuation = c
+		return m, c, len(c.messages) > 0
 	}
 	events, err := m.resumeEvents(m.activeSession.SessionID)
 	if err != nil || len(events) == 0 {
@@ -780,7 +800,7 @@ func (m model) rebuiltContinuation() (model, turnContinuation, bool) {
 	m.continuation = turnContinuation{
 		sessionID: m.activeSession.SessionID,
 		modelID:   m.modelName,
-		goalKey:   goalKeyForSession(m.activeSession),
+		goalKey:   m.continuationKey(m.activeSession),
 		messages:  msgs,
 	}
 	m.reconstructedResume = true
@@ -797,7 +817,7 @@ func (m model) validContinuation() (turnContinuation, bool) {
 	if c.sessionID == "" || c.sessionID != m.activeSession.SessionID {
 		return turnContinuation{}, false
 	}
-	if c.goalKey != goalKeyForSession(m.activeSession) {
+	if c.goalKey != m.continuationKey(m.activeSession) {
 		return turnContinuation{}, false
 	}
 	return c, true
@@ -915,6 +935,7 @@ func newModel(ctx context.Context, options Options) model {
 		providerProfile:             options.ProviderProfile,
 		favoriteModels:              favoriteModelSet(options.FavoriteModels),
 		recentModels:                normalizeRecentModelEntries(options.RecentModels),
+		modelRoles:                  config.CloneModelRoles(options.ModelRoles),
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
 		pasteCollapse:               options.PasteCollapse,
@@ -1658,6 +1679,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.picker != nil {
 				if m.picker.kind == pickerModel {
 					m.clearModelPickerLoadState()
+				}
+				if m.picker.kind == pickerRoleModel {
+					m.pendingRoleName = ""
 				}
 				if m.picker.kind == pickerSTTDownload {
 					m.dictation.voiceAfterSetup = false
@@ -3703,6 +3727,10 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 	case pickerConfig:
 		m.picker = picker
 		return m.chooseConfigRow(item)
+	case pickerRole:
+		return m.openRoleModelPicker(item.Value)
+	case pickerRoleModel:
+		return m.chooseRoleModelItem(item)
 	case pickerTheme:
 		text := ""
 		m, text = m.handleThemeCommand(item.Value)
@@ -4073,6 +4101,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchConnectCommand(command)
 	case commandModel:
 		return m.dispatchModelCommand(command)
+	case commandRoles:
+		return m.dispatchRolesCommand(command)
 	case commandSTTModel:
 		return m.dispatchSTTModelCommand(command)
 	case commandVoice:

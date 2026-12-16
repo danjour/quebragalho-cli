@@ -13,6 +13,7 @@ import (
 const (
 	configRowProvider    = "provedor"
 	configRowModel       = "modelo"
+	configRowRoles       = "roles"
 	configRowEffort      = "nivel"
 	configRowAutoCompact = "autocompact"
 	configRowPermission  = "permissao"
@@ -41,6 +42,7 @@ func (m model) newConfigPicker() *commandPicker {
 	items := []pickerItem{
 		{Group: "MODELO", Label: "Provedor", Value: configRowProvider, Meta: displayValue(m.providerName, "nenhum")},
 		{Group: "MODELO", Label: "Modelo", Value: configRowModel, Meta: displayValue(m.displayModelID(m.modelName), "nenhum")},
+		{Group: "MODELO", Label: "Papéis de modelo (roles)", Value: configRowRoles, Meta: m.configRolesValue()},
 		{Group: "MODELO", Label: "Nível de raciocínio", Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
 		{Group: "MODELO", Label: "Resumir conversa a partir de", Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
 		{Group: "EXECUÇÃO", Label: "Modo de permissão", Value: configRowPermission, Meta: permissionLabel, Detail: "Shift+Tab alterna"},
@@ -191,6 +193,8 @@ func (m model) openConfigRowTarget(item pickerItem) (tea.Model, tea.Cmd) {
 	switch strings.TrimSpace(item.Value) {
 	case configRowProvider, configRowModel:
 		target = parsedCommand{kind: commandModel, name: "/model"}
+	case configRowRoles:
+		target = parsedCommand{kind: commandRoles, name: "/roles"}
 	case configRowEffort:
 		target = parsedCommand{kind: commandEffort, name: "/effort"}
 	case configRowAutoCompact:

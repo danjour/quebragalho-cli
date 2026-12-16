@@ -82,6 +82,57 @@ func TestPreflightRejectsSideSessions(t *testing.T) {
 	}
 }
 
+func TestSpecialistResumeRequiresOriginalParentAndRoute(t *testing.T) {
+	isolateCLIUserState(t)
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir()})
+	cwd := t.TempDir()
+	if _, err := store.Create(sessions.CreateInput{SessionID: "parent", Cwd: cwd}); err != nil {
+		t.Fatal(err)
+	}
+	profile := execResolvedConfig()
+	deps := appDeps{
+		getwd:           func() (string, error) { return cwd, nil },
+		newSessionStore: func() *sessions.Store { return store },
+		resolveConfig:   func(string, config.Overrides) (config.ResolvedConfig, error) { return profile, nil },
+		newProvider:     func(config.ProviderProfile) (qgruntime.Provider, error) { return echoExecProvider{}, nil },
+	}
+	run := func(args ...string) (int, string) {
+		var stdout, stderr bytes.Buffer
+		code := runWithDeps(append([]string{"exec"}, args...), &stdout, &stderr, deps)
+		return code, stderr.String()
+	}
+	if code, msg := run("--init-session-id", "child", "--tag", "specialist", "--calling-session-id", "parent", "original"); code != exitSuccess {
+		t.Fatalf("create child: %d %s", code, msg)
+	}
+	resume := func(parent string) (int, string) {
+		return run("--resume", "child", "--tag", "specialist", "--calling-session-id", parent, "--model", "echo/echo-model", "continue")
+	}
+	if code, msg := resume("another"); code == exitSuccess || !strings.Contains(msg, "not resumable") {
+		t.Fatalf("wrong parent: %d %s", code, msg)
+	}
+	profile.Provider.Name = "fallback"
+	if code, msg := resume("parent"); code == exitSuccess || !strings.Contains(msg, "unavailable") {
+		t.Fatalf("removed profile: %d %s", code, msg)
+	}
+	profile = execResolvedConfig()
+	if code, msg := resume("parent"); code != exitSuccess {
+		t.Fatalf("resume on original profile: %d %s", code, msg)
+	}
+	snap, err := store.ReadContinuation("child")
+	if err != nil || snap == nil || snap.Provider != "echo" || snap.ModelID != "echo-model" {
+		t.Fatalf("missing original route after resume: err = %v", err)
+	}
+	var history []string
+	for _, message := range snap.Messages {
+		if message.Role == qgruntime.MessageRoleUser {
+			history = append(history, message.Content)
+		}
+	}
+	if len(history) != 2 || !strings.Contains(history[0], "original") || !strings.Contains(history[1], "continue") {
+		t.Fatalf("resumed history = %q", history)
+	}
+}
+
 func TestExecResumeSmallSessionReplaysHistoryAndPreservesCachePrefix(t *testing.T) {
 	h := newOrqHarness(t, nil)
 	noteFile := filepath.Join(h.workdir, "notas.txt")

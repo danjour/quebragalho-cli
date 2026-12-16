@@ -313,6 +313,8 @@ func TestRunExecPersistsCallingSessionChildMetadata(t *testing.T) {
 		t.Fatal("expected child session metadata")
 	}
 	if child.SessionKind != sessions.SessionKindChild ||
+		child.ProviderName != "echo" ||
+		child.Provider != string(config.ProviderKindOpenAICompatible) ||
 		child.ParentSessionID != parent.SessionID ||
 		child.RootSessionID != parent.SessionID ||
 		child.AgentName != "worker" ||

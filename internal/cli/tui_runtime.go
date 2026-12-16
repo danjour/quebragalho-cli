@@ -265,7 +265,7 @@ func (b *tuiRuntimeBundle) buildRunnerAndSandbox() error {
 }
 
 func (b *tuiRuntimeBundle) registerSpecialists() error {
-	specialistRuntime, err := registerSpecialistTools(b.registry, b.workspaceRoot, b.resolved.Swarm.MaxTeamSize)
+	specialistRuntime, err := registerSpecialistTools(b.registry, b.workspaceRoot, b.resolved.Swarm.MaxTeamSize, b.deps)
 	if err != nil {
 		return errors.New("failed to initialize specialist tools: " + err.Error())
 	}
@@ -428,6 +428,7 @@ func (b *tuiRuntimeBundle) run() int {
 		RecentModels:          b.resolved.Preferences.RecentModels,
 		RecapsEnabled:         b.resolved.Preferences.RecapsEnabled(),
 		LocalControl:          b.resolved.LocalControl,
+		ModelRoles:            config.CloneModelRoles(b.resolved.Preferences.Roles),
 		CompactionModel:       b.resolved.Preferences.CompactionModel,
 		AutoCompactLimit:      b.resolved.Preferences.AutoCompactLimit,
 		PasteCollapse:         b.resolved.Preferences.PasteCollapse,

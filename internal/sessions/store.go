@@ -100,6 +100,7 @@ type Metadata struct {
 	Cwd                 string      `json:"cwd,omitempty"`
 	ModelID             string      `json:"modelId,omitempty"`
 	Provider            string      `json:"provider,omitempty"`
+	ProviderName        string      `json:"providerName,omitempty"` // Configured profile, not the transport in Provider.
 	Tag                 string      `json:"tag,omitempty"`
 	Depth               int         `json:"depth,omitempty"`
 	ParentSessionID     string      `json:"parentSessionId,omitempty"`
@@ -133,6 +134,7 @@ type CreateInput struct {
 	Cwd                 string
 	ModelID             string
 	Provider            string
+	ProviderName        string
 	Tag                 string
 	Depth               int
 	ParentSessionID     string
@@ -274,6 +276,7 @@ func (store *Store) Create(input CreateInput) (Metadata, error) {
 		Cwd:                 strings.TrimSpace(input.Cwd),
 		ModelID:             strings.TrimSpace(input.ModelID),
 		Provider:            strings.TrimSpace(input.Provider),
+		ProviderName:        strings.TrimSpace(input.ProviderName),
 		Tag:                 strings.TrimSpace(input.Tag),
 		Depth:               input.Depth,
 		ParentSessionID:     strings.TrimSpace(input.ParentSessionID),

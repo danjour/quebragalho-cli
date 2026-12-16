@@ -15,7 +15,11 @@ import (
 const providerCommandTimeout = 5 * time.Second
 
 func LoadProviderCommand(command string) (FileConfig, error) {
-	stdout, stderr, err := runProviderCommand(command, providerCommandTimeout)
+	return loadProviderCommand(command, nil)
+}
+
+func loadProviderCommand(command string, env []string) (FileConfig, error) {
+	stdout, stderr, err := runProviderCommand(command, providerCommandTimeout, env)
 	if err != nil {
 		if errors.Is(err, errProviderCommandTimeout) {
 			return FileConfig{}, fmt.Errorf("provider command timed out after %s: %w%s", providerCommandTimeout, err, commandOutput(stderr))
@@ -71,8 +75,9 @@ func awaitWithGrace(done <-chan error, grace time.Duration) bool {
 	}
 }
 
-func runProviderCommand(command string, timeout time.Duration) ([]byte, []byte, error) {
+func runProviderCommand(command string, timeout time.Duration, env []string) ([]byte, []byte, error) {
 	cmd := shellCommand(command)
+	cmd.Env = env
 	cmd.WaitDelay = time.Second
 
 	stdout := &syncBuffer{}

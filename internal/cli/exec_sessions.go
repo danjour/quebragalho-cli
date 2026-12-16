@@ -83,7 +83,7 @@ func preflightExecSessionWithStore(options execOptions, store *sessions.Store) e
 		if session == nil {
 			return execUsageError{"QG session not found: " + options.resume}
 		}
-		if !sessions.IsResumableKind(session.SessionKind) {
+		if !session.CanResumeExec(options.tag, options.callingSessionID) {
 			return execUsageError{"QG session is not resumable: " + options.resume}
 		}
 	case options.resumeLatest:
@@ -148,7 +148,7 @@ func (recorder *execSessionRecorder) saveContinuation(modelID, provider, effort 
 	if recorder.err != nil || recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return
 	}
-	if !sessions.IsResumableKind(recorder.prepared.Session.SessionKind) || len(messages) == 0 {
+	if len(messages) == 0 {
 		return
 	}
 	repaired := sessions.RepairOrphanToolCalls(messages)

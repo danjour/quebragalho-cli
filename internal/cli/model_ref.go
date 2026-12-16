@@ -1,11 +1,42 @@
 package cli
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 )
+
+// Validate the successor with the child's configuration before stopping a
+// working member. Building a provider checks local readiness without a prompt.
+func (deps appDeps) validateHandoffModel(cwd, model string) error {
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil {
+		return err
+	}
+	resolved, _, err := resolveConfigWithModel(deps.configView(), cwd, config.Overrides{Specialist: true}, model, registry)
+	if err != nil {
+		return err
+	}
+	if !config.HasProviderProfile(resolved.Provider) || resolved.ProviderSynthesizedFromModelOverride {
+		return config.ErrNoActiveProvider
+	}
+	profile := resolved.Provider
+	health := deps.probeProviderHealth(context.Background(), providerhealth.Options{Profile: profile})
+	if health.Status == providerhealth.StatusFail {
+		return fmt.Errorf("handoff provider %q: %s", profile.Name, health.PrimaryCheck().Message)
+	}
+	provider, err := deps.newProvider(profile)
+	if err != nil {
+		return fmt.Errorf("handoff provider %q: %w", profile.Name, err)
+	}
+	closeProvider(io.Discard, provider)
+	return nil
+}
 
 // Resolve the reference while loading the providers, including any supplied by
 // QG_PROVIDER_COMMAND. Only the bare model goes through the alias registry.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -44,7 +45,11 @@ func (s *Swarm) hasActiveSwarm() bool {
 }
 
 func policyFrom(options tools.RunOptions) Policy {
-	return Policy{Model: options.ModelRef(), PermissionMode: options.PermissionMode}
+	model := options.RoleModel(config.RoleTask)
+	if model == "" {
+		model = options.ModelRef()
+	}
+	return Policy{Model: model, PermissionMode: options.PermissionMode}
 }
 
 func swarmStr(args map[string]any, key string) string {

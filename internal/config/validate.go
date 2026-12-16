@@ -17,12 +17,12 @@ func ValidateBytes(data []byte) (FileConfig, []Issue) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return FileConfig{}, []Issue{{Message: fmt.Errorf("invalid config JSON: %w", err).Error()}}
 	}
-	issues := validateSemantics(cfg)
+	issues := validateSemantics(cfg, data)
 	issues = append(issues, unknownFieldIssues(data)...)
 	return cfg, issues
 }
 
-func validateSemantics(cfg FileConfig) []Issue {
+func validateSemantics(cfg FileConfig, data []byte) []Issue {
 	var issues []Issue
 	var warnings []string
 	options := normalizeOptions{defaultModels: true, warnings: &warnings}
@@ -37,6 +37,16 @@ func validateSemantics(cfg FileConfig) []Issue {
 	}
 	if err := validateSTTConfig(cfg.STT); err != nil {
 		issues = append(issues, Issue{FieldPath: "stt", Message: err.Error()})
+	}
+	if err := ValidateModelRoles(cfg.Preferences.Roles); err != nil {
+		field := "preferences.roles"
+		var raw struct {
+			ModelRoles json.RawMessage `json:"modelRoles"`
+		}
+		if json.Unmarshal(data, &raw) == nil && raw.ModelRoles != nil {
+			field = "modelRoles"
+		}
+		issues = append(issues, Issue{FieldPath: field, Message: err.Error()})
 	}
 	return issues
 }

@@ -60,6 +60,7 @@ func collectUnknownFields(t reflect.Type, raw json.RawMessage, path string, allo
 }
 
 var legacyJSONAliases = map[string][]string{
+	"config.FileConfig": {"modelRoles"},
 	"config.ProviderProfile": {
 		"providerKind", "catalog_id", "base_url", "api_key", "api_key_env",
 		"api_key_stored", "api_format", "auth_header", "auth_scheme",

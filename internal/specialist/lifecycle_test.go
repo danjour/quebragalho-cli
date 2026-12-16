@@ -64,6 +64,8 @@ func TestRegisteredSpecialistToolsLifecycle(t *testing.T) {
 				ParentSessionID: parent.SessionID,
 				AgentName:       "worker",
 				TaskID:          "child_task",
+				ModelID:         "orig-model",
+				ProviderName:    "alpha",
 			}); err != nil {
 				return 0, err
 			}
@@ -189,6 +191,8 @@ func TestRegisteredSpecialistToolsLifecycle(t *testing.T) {
 	}
 	for _, want := range [][]string{
 		{"exec", "--resume", "child_task"},
+		{"--model", "alpha/orig-model"},
+		{"--calling-session-id", parent.SessionID},
 		{"--output-format", "stream-json"},
 		{"--enabled-tools", "read_file"},
 		{"--depth", "2"},

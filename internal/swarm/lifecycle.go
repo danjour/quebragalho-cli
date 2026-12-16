@@ -192,6 +192,18 @@ func (s *Swarm) Handoff(pol Policy, teamName, taskID, toAgentType, note string) 
 	if task.Team != team {
 		return "", fmt.Errorf("swarm: task %s belongs to team %s, not %s", taskID, task.Team, team)
 	}
+	// Validate the successor's effective model (definition model, or the
+	// policy model inherited from the session/role) before claiming the
+	// handoff or stopping the source, so a provider failure leaves the
+	// source alive with nothing scheduled. No lock is held here: Get,
+	// Lookup and cwdFor above have all released theirs.
+	cwd := s.cwdFor(taskID)
+	if s.validateModel != nil {
+		model := resolveModel(pol, def)
+		if err := s.validateModel(cwd, model); err != nil {
+			return "", fmt.Errorf("swarm: validate handoff successor model %q: %w", model, err)
+		}
+	}
 	task, err = s.coord.BeginHandoff(taskID)
 	if err != nil {
 		return "", err
@@ -218,7 +230,6 @@ func (s *Swarm) Handoff(pol Policy, teamName, taskID, toAgentType, note string) 
 			return "", fmt.Errorf("swarm: deliver handoff note: %w", mbErr)
 		}
 	}
-	cwd := s.cwdFor(taskID)
 	run.stop()
 	if s.team(team).removeQueuedTask(taskID) {
 		run.finish()
