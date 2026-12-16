@@ -421,9 +421,15 @@ func (m model) effortLadderOverlay(width int) string {
 			break
 		}
 	}
-	rangeLine := modelName + " não tem níveis ajustáveis"
+	shownModel := modelName
+	if owner := strings.TrimSpace(m.picker.effortOwner); owner != "" {
+		shownModel = m.displayModelForProfile(owner, modelName)
+	} else {
+		shownModel = m.displayModelID(modelName)
+	}
+	rangeLine := shownModel + " não tem níveis ajustáveis"
 	if len(levels) > 0 {
-		rangeLine = modelName + " aceita de " + effortDisplayLabel(levels[0].Value) + " a " + effortDisplayLabel(levels[len(levels)-1].Value)
+		rangeLine = shownModel + " aceita de " + effortDisplayLabel(levels[0].Value) + " a " + effortDisplayLabel(levels[len(levels)-1].Value)
 	}
 	content := []string{
 		fillPaletteLine(qgTheme.accent.Bold(true).Render("Nível"), inner, transparentSurface),

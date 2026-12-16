@@ -426,7 +426,7 @@ func (m model) providerStatusText(snapshot providerSnapshot) string {
 		for _, status := range snapshot.statuses {
 			line := "• " + providerStatusLabel(status) + " — " + providerMethodLabel(status.Method) + " · " + providerStateLabel(status.State)
 			if model := strings.TrimSpace(status.Model); model != "" {
-				line += " · " + model
+				line += " · " + m.displayModelForProfile(status.Name, model)
 			}
 			if m.isActiveProfileName(status.Name) && !m.activeProviderDisconnected {
 				line += " · ativo"
@@ -733,7 +733,7 @@ func (m model) activateConnectedProvider(result providerconnect.Result, label st
 
 func (m model) connectedModelDisplay(result providerconnect.Result) string {
 	if name := strings.TrimSpace(result.ModelName); name != "" && strings.EqualFold(strings.TrimSpace(result.Model), strings.TrimSpace(m.modelName)) {
-		return name
+		return m.displayModelID(name)
 	}
 	return m.activeModelLabel()
 }

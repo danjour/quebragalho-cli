@@ -453,35 +453,35 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) {
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
-		return m, "modelo " + targetModelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + targetModelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	target, ok := m.resolveActiveModelSwitchTarget(registry, targetModelID)
 	if !ok {
-		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if target.entry != nil && !target.entry.ConversationUsable() {
-		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if !config.HasProviderProfile(m.providerProfile) {
-		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.modelName, "atual"), false
+		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if m.newProvider == nil {
-		return m, "provedor não pode ser reconstruído nesta sessão, mantido " + displayValue(m.modelName, "atual"), false
+		return m, "provedor não pode ser reconstruído nesta sessão, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	nextProfile := m.switchableActiveProfile()
 	nextProfile.Model = target.modelID
 	nextProfile = m.profileWithCredential(nextProfile)
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	nextProvider, err := m.newProvider(nextProfile)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	m, err = m.applySwitchedProvider(nextProfile, metadata, nextProvider, target.modelID)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
@@ -680,9 +680,9 @@ func (m model) resumeEvents(sessionID string) ([]sessions.Event, error) {
 }
 
 func (m model) formatResumeSummary(session sessions.Metadata, eventCount int) string {
-	modelLine := "modelo: " + displayValue(m.modelName, "nenhum")
+	modelLine := "modelo: " + displayValue(m.displayModelID(m.modelName), "nenhum")
 	if recorded := strings.TrimSpace(session.ModelID); recorded != "" && !strings.EqualFold(recorded, m.modelName) {
-		modelLine += "  (registrado: " + recorded + ")"
+		modelLine += "  (registrado: " + m.displayModelID(recorded) + ")"
 	}
 	providerLine := "provedor: " + displayValue(m.providerName, "nenhum")
 	if recorded := strings.TrimSpace(session.Provider); recorded != "" && !strings.EqualFold(recorded, m.providerName) {

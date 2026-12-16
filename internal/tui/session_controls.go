@@ -79,7 +79,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	}
 	if !reasoningEffortAllowed(efforts, requested) {
 		return m, m.effortStatusCard(m.effortDisplay(),
-			fmt.Sprintf("Nível de raciocínio %q não suportado por %s.", effortDisplayLabel(string(requested)), displayValue(m.modelName, "o modelo ativo")))
+			fmt.Sprintf("Nível de raciocínio %q não suportado por %s.", effortDisplayLabel(string(requested)), displayValue(m.displayModelID(m.modelName), "o modelo ativo")))
 	}
 
 	m.reasoningEffort = requested
@@ -97,7 +97,7 @@ func (m model) effortStatusCard(value string, detail string) string {
 	}
 	fields := []commandField{
 		{Key: "nível ativo", Value: effortDisplayLabel(active)},
-		{Key: "modelo", Value: displayValue(m.modelName, "nenhum")},
+		{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
 	}
 	return renderCommandCardTranscript(commandCard{
 		Title:   "Nível",
@@ -116,7 +116,7 @@ func (m model) effortText() string {
 		{Key: "preferência local", Value: m.effortDisplay()},
 		{Key: "auto", Value: "não envia reasoning_effort; default do servidor não confirmado"},
 		{Key: "nível ativo", Value: effortDisplayLabel(m.effortDisplay())},
-		{Key: "modelo", Value: displayValue(m.modelName, "nenhum")},
+		{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
 	}
 	actions := []string{"use /effort <valor> para trocar", "/effort auto para limpar"}
 	if len(efforts) == 0 {

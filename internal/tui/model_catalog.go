@@ -39,7 +39,7 @@ func (m model) modelListText() string {
 		{
 			Title: "Ativo",
 			Lines: []string{
-				"Modelo ativo: " + displayValue(m.modelName, "nenhum"),
+				"Modelo ativo: " + displayValue(m.displayModelID(m.modelName), "nenhum"),
 				"provedor: " + displayValue(m.providerName, "nenhum"),
 				"nível: " + effortDisplayLabel(m.effortDisplay()),
 			},
