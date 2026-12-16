@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -95,18 +96,18 @@ type acpSession struct {
 const effortOfferMaxAge = 5 * time.Minute
 
 type effortCatalog struct {
-	profile   config.ProviderProfile
-	models    []providermodeldiscovery.Model
-	fetchedAt time.Time
-	discover  func(context.Context) ([]providermodeldiscovery.Model, error)
+	profile     config.ProviderProfile
+	models      []providermodeldiscovery.Model
+	attemptedAt time.Time
 }
 
-func (catalog effortCatalog) stale(now time.Time) bool {
-	return catalog.discover != nil && (len(catalog.models) == 0 || now.Sub(catalog.fetchedAt) > effortOfferMaxAge)
+func (catalog effortCatalog) matches(profile config.ProviderProfile) bool {
+	profile.Model = catalog.profile.Model
+	return reflect.DeepEqual(catalog.profile, profile)
 }
 
 func (catalog effortCatalog) resolve(model string, preferred modelregistry.ReasoningEffort) (modelregistry.ReasoningEffort, string) {
-	if preferred == "" {
+	if preferred == "" || preferred == modelregistry.ReasoningEffortNone {
 		return "", ""
 	}
 	registry, err := modelregistry.DefaultRegistry()
@@ -402,8 +403,6 @@ func (a *Agent) handleSessionPrompt(ctx context.Context, params json.RawMessage)
 
 func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, images []qgruntime.ImageBlock) (string, error) {
 	model, preferred := sess.turnSettings()
-	a.refreshEffortOffer(ctx, sess)
-	effort, effortNotice := sess.resolveEffort(model, preferred)
 	overrides := config.Overrides{}
 	if model != "" {
 		overrides.Provider.Model = model
@@ -412,6 +411,8 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	if err != nil {
 		return "", RPCError(codeInternalError, "config: "+err.Error())
 	}
+	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider)
+	effort, effortNotice := catalog.resolve(resolved.Provider.Model, preferred)
 	provider, err := a.deps.NewProvider(resolved.Provider)
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
@@ -588,7 +589,7 @@ func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessag
 	switch p.ConfigID {
 	case configIDModel:
 		model := strings.TrimSpace(p.Value)
-		if err := a.updateModel(sess, model, sess.restrictModels); err != nil {
+		if err := a.updateModel(ctx, sess, model, sess.restrictModels); err != nil {
 			return nil, err
 		}
 	case configIDMode:
@@ -605,7 +606,7 @@ func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessag
 			return nil, RPCError(codeInvalidParams, "unknown mode: "+p.Value)
 		}
 	case configIDThoughtLevel:
-		a.refreshEffortOffer(ctx, sess)
+		a.refreshEffortOffer(ctx, sess, nil)
 		if !sess.setEffort(strings.TrimSpace(p.Value)) {
 			return nil, RPCError(codeInvalidParams, "thought level not offered for this model: "+p.Value)
 		}
@@ -615,7 +616,7 @@ func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessag
 	return SetSessionConfigOptionResult{ConfigOptions: a.configOptions(sess)}, nil
 }
 
-func (a *Agent) handleQGSetModel(_ context.Context, params json.RawMessage) (any, error) {
+func (a *Agent) handleQGSetModel(ctx context.Context, params json.RawMessage) (any, error) {
 	var p QGSetModelParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, RPCError(codeInvalidParams, "invalid _qg/set_model params")
@@ -625,13 +626,13 @@ func (a *Agent) handleQGSetModel(_ context.Context, params json.RawMessage) (any
 		return nil, RPCError(codeInvalidParams, "unknown session: "+p.SessionID)
 	}
 	model := strings.TrimSpace(p.Model)
-	if err := a.updateModel(sess, model, false); err != nil {
+	if err := a.updateModel(ctx, sess, model, false); err != nil {
 		return nil, err
 	}
 	return QGSetModelResult{Model: model}, nil
 }
 
-func (a *Agent) updateModel(sess *acpSession, model string, restrictModels bool) error {
+func (a *Agent) updateModel(ctx context.Context, sess *acpSession, model string, restrictModels bool) error {
 	sess.modelMu.Lock()
 	defer sess.modelMu.Unlock()
 	if restrictModels && !sess.hasModel(model) {
@@ -640,6 +641,7 @@ func (a *Agent) updateModel(sess *acpSession, model string, restrictModels bool)
 	if _, err := a.deps.Store.UpdateModel(sess.id, model); err != nil {
 		return RPCError(codeInternalError, "save model selection: "+err.Error())
 	}
+	a.refreshEffortOffer(ctx, sess, nil)
 	sess.setModel(model)
 	return nil
 }
@@ -671,11 +673,6 @@ func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []
 		return "", nil, false, effortCatalog{}, err
 	}
 	efforts := effortCatalog{profile: resolved.Provider}
-	if a.deps.DiscoverModels != nil {
-		efforts.discover = func(ctx context.Context) ([]providermodeldiscovery.Model, error) {
-			return a.deps.DiscoverModels(ctx, resolved.Provider)
-		}
-	}
 	selected := strings.TrimSpace(resolved.Provider.Model)
 	options := make([]SessionConfigOptionValue, 0, 8)
 	seen := make(map[string]bool)
@@ -691,13 +688,13 @@ func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []
 	descriptor, knownProvider := providercatalog.Get(resolved.Provider.CatalogID)
 	restrictModels := knownProvider && descriptor.ID == providercatalog.QGID
 	if a.deps.DiscoverModels != nil {
+		efforts.attemptedAt = a.now()
 		discovered, discoverErr := a.deps.DiscoverModels(ctx, resolved.Provider)
 		if ctx.Err() != nil {
 			return "", nil, false, effortCatalog{}, ctx.Err()
 		}
 		if discoverErr == nil && len(discovered) > 0 {
 			efforts.models = discovered
-			efforts.fetchedAt = a.now()
 			for _, model := range discovered {
 				add(model.ID, model.Description)
 			}
@@ -1116,12 +1113,6 @@ func (s *acpSession) turnSettings() (string, modelregistry.ReasoningEffort) {
 	return s.model, s.effort
 }
 
-func (s *acpSession) resolveEffort(model string, preferred modelregistry.ReasoningEffort) (modelregistry.ReasoningEffort, string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.efforts.resolve(model, preferred)
-}
-
 func (s *acpSession) claimEffortNotice(notice string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1132,25 +1123,33 @@ func (s *acpSession) claimEffortNotice(notice string) bool {
 	return notice != ""
 }
 
-func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession) {
+func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession, profile *config.ProviderProfile) effortCatalog {
 	now := a.now()
 	s.mu.Lock()
+	changed := profile != nil && !s.efforts.matches(*profile)
+	if changed {
+		s.efforts = effortCatalog{profile: *profile}
+	}
 	catalog := s.efforts
 	s.mu.Unlock()
-	if !catalog.stale(now) {
-		return
+	if a.deps.DiscoverModels == nil || (!changed && now.Sub(catalog.attemptedAt) < effortOfferMaxAge) {
+		return catalog
 	}
-	models, err := catalog.discover(ctx)
-	if err != nil || len(models) == 0 {
-		return
+	models, err := a.deps.DiscoverModels(ctx, catalog.profile)
+	catalog.attemptedAt = now
+	if err == nil && len(models) > 0 {
+		catalog.models = models
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if now.Before(s.efforts.fetchedAt) {
-		return
+	if !s.efforts.matches(catalog.profile) {
+		return catalog
 	}
-	s.efforts.models = models
-	s.efforts.fetchedAt = now
+	if now.Before(s.efforts.attemptedAt) {
+		return s.efforts
+	}
+	s.efforts = catalog
+	return catalog
 }
 
 func (a *Agent) now() time.Time {

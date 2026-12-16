@@ -18,7 +18,8 @@ o CLI. A versão mais nova está no topo.
 - `-r auto` e `-r none` no `qg exec`, assim como `qg --reasoning-effort none`, deixam o nível por conta do modelo, sem aviso.
 - No TUI, o nível mostrado como atual é o que vai na mensagem enviada. Retomar uma sessão guarda o nível salvo nela, mesmo quando a lista de modelos da conta chega antes; se a conta passa a oferecer menos níveis, o TUI usa o substituto e avisa, e o nível salvo volta quando a oferta volta a incluí-lo.
 - No TUI, trocar para um modelo sem raciocínio, ou que não aceita o nível escolhido, volta o nível para automático.
-- Em `qg acp`, a lista de níveis acompanha a lista de modelos da conta: se ela não carregou ao abrir a sessão ou ficou antiga, o qg busca de novo antes de aceitar um nível e antes do turno. O turno usa o modelo e o nível que tinha no início, e um nível que o modelo deixou de aceitar é trocado pelo substituto com aviso, sem perder a escolha.
+- No TUI, escolher de novo o mesmo modelo mantém o nível da sessão. O nível fica fixo desde o envio da mensagem, mesmo enquanto as ferramentas carregam.
+- Em `qg acp`, cada turno usa os níveis do provedor que vai responder. Ao trocar de provedor, o qg consulta a nova conta. Se a consulta falhar, mantém a última lista dessa conta e espera cinco minutos antes de tentar de novo. Se o modelo deixar de aceitar o nível escolhido, o qg avisa e usa um substituto sem apagar a escolha.
 - `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
 - Na aba Provedores do `/usage`, os nomes vindos em inglês agora aparecem em português: "Fable weekly" vira "Fable", "Gemini Models" vira "Modelos Gemini" e "Claude and GPT models" vira "Modelos Claude e GPT".
 - Na aba Provedores do `/usage`, a linha "Créditos: 0" do Codex some quando o saldo é zero e volta quando há saldo.

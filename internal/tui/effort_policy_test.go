@@ -392,3 +392,60 @@ func BenchmarkEffortResolution(b *testing.B) {
 		}
 	})
 }
+
+func TestSavedNoneOmitsEffort(t *testing.T) {
+	h := effortHarness{t: t, transport: &testutil.ChatTransport{}}
+	m := h.boot(effortPolicyProfile("kimi-k3"), "")
+	m.userConfigPath = t.TempDir() + "/config.json"
+	if _, err := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), "none"); err != nil {
+		t.Fatal(err)
+	}
+	h.turn(m.loadPanelEffort(), "")
+}
+
+func TestControllerFreezesEffort(t *testing.T) {
+	h := effortHarness{t: t, transport: &testutil.ChatTransport{}}
+	m := discoverEfforts(h.boot(effortPolicyProfile("kimi-k3"), "max"), liveEffortModel("kimi-k3", "low", "max"))
+	c := newRunController(m, 1, t.Context(), "freeze", nil, tuiAgentRunOptions{})
+	m.modelPickerLiveByProvider["qg"] = []providermodeldiscovery.Model{liveEffortModel("kimi-k3", "low")}
+	c.execute()
+	got, present := sentReasoningEffort(t, h.transport, "freeze")
+	t.Logf("reasoning_effort=%v present=%v", got, present)
+	if got != "max" {
+		t.Fatal("turn changed effort after submission")
+	}
+}
+
+func TestGatewayWithoutCatalogOffersQGLevels(t *testing.T) {
+	h := effortHarness{t: t, transport: &testutil.ChatTransport{}}
+	p := effortPolicyProfile("live-only")
+	p.Name, p.CatalogID = "custom", ""
+	m := h.boot(p, "max")
+	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{"custom": {{ID: p.Model, Reasoning: true}}}
+	if got := m.currentEffort(); got != "max" {
+		t.Fatalf("gateway effort = %q", got)
+	}
+}
+
+func TestPickerRestoresOnlyOnSwitch(t *testing.T) {
+	for _, target := range []string{"kimi-k3", "glm-5.2"} {
+		t.Run(target, func(t *testing.T) {
+			h := effortHarness{t: t, transport: &testutil.ChatTransport{}}
+			m := discoverEfforts(h.boot(effortPolicyProfile("kimi-k3"), "high"), liveEffortModel("kimi-k3", "high", "max"), liveEffortModel("glm-5.2", "low"))
+			m.userConfigPath = t.TempDir() + "/config.json"
+			if _, err := config.SetReasoningEffort(m.userConfigPath, "qg/"+target, "max"); err != nil {
+				t.Fatal(err)
+			}
+			m, detail, switched, err := m.applyModelEffortSwitch("qg", target, "", false)
+			if err != nil || !switched {
+				t.Fatalf("switch: %s %v", detail, err)
+			}
+			if target == "kimi-k3" && m.currentEffort() != "high" {
+				t.Fatalf("session effort replaced by %q", m.currentEffort())
+			}
+			if target == "glm-5.2" && !strings.Contains(transcriptText(m.transcript), "usando baixo") {
+				t.Fatalf("missing substitution notice for %q", m.reasoningEffort)
+			}
+		})
+	}
+}

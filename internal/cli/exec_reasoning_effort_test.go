@@ -30,6 +30,7 @@ func TestRunExecSendsTheReasoningEffortThePolicyOffers(t *testing.T) {
 		want       string
 		wantNotice string
 	}{
+		{"alias empty live offer", qg, "muse-spark", `{"data":[{"id":"muse-spark-1.3-contributor","reasoning_efforts":[]}]}`, []string{"-r", "high"}, "", "does not support reasoning effort"},
 		{"low", qg, "kimi-k3", effortTestModels, []string{"-r", "low"}, "low", ""},
 		{"max with -r", qg, "kimi-k3", effortTestModels, []string{"-r", "max"}, "max", ""},
 		{"max with --reasoning-effort value", qg, "kimi-k3", effortTestModels, []string{"--reasoning-effort", "max"}, "max", ""},
@@ -61,6 +62,7 @@ func TestRunExecSendsTheReasoningEffortThePolicyOffers(t *testing.T) {
 			}
 			for _, body := range bodies {
 				got, present := body["reasoning_effort"]
+				t.Logf("reasoning_effort=%v present=%v", got, present)
 				if tc.want == "" && present {
 					t.Fatalf("reasoning_effort = %v, want the field omitted", got)
 				}

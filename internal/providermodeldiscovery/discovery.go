@@ -514,13 +514,14 @@ func SupportsVision(registry modelregistry.Registry, modelID string, models []Mo
 
 func EffortModel(registry modelregistry.Registry, profile config.ProviderProfile, modelID string, models []Model) (modelregistry.EffortModel, bool) {
 	provider := modelregistry.ProviderOpenAICompatible
-	if strings.TrimSpace(profile.CatalogID) == providercatalog.QGID {
+	if strings.TrimSpace(profile.CatalogID) == providercatalog.QGID || config.IsQGEndpoint(profile.BaseURL) {
 		provider = modelregistry.ProviderQG
 	}
 	effort, known := registry.EffortModel(modelID, provider)
 	target := strings.TrimSpace(modelID)
 	for _, model := range models {
-		if strings.EqualFold(strings.TrimSpace(model.ID), target) {
+		id := strings.TrimSpace(model.ID)
+		if strings.EqualFold(id, target) || strings.EqualFold(id, effort.ID) {
 			reasoning := model.Reasoning || (model.APIModel != nil && model.APIModel.SupportsReasoning())
 			effort = effort.WithAPI(reasoning, model.ReasoningEfforts)
 			if fallback := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(model.DefaultReasoningEffort))); fallback != "" {

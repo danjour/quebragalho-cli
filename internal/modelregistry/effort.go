@@ -69,6 +69,9 @@ func (model EffortModel) Offered() []ReasoningEffort {
 }
 
 func (model EffortModel) Effective(requested ReasoningEffort) ReasoningEffort {
+	if requested == ReasoningEffortNone {
+		return requested
+	}
 	offered := model.Offered()
 	switch {
 	case len(offered) == 0:

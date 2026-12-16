@@ -282,9 +282,10 @@ func (profile ProviderProfile) IsQGProfile() bool {
 
 func (profile ProviderProfile) usesQGGatewayBaseURL() bool {
 	baseURL := strings.TrimSpace(profile.BaseURL)
-	if baseURL == "" {
-		return true
-	}
+	return baseURL == "" || IsQGEndpoint(baseURL)
+}
+
+func IsQGEndpoint(baseURL string) bool {
 	descriptor, ok := providercatalog.Get(providercatalog.QGID)
 	return ok && SameBaseURL(baseURL, descriptor.DefaultBaseURL)
 }

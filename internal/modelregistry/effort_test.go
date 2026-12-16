@@ -65,6 +65,9 @@ func TestEffectiveReasoningEffortFollowsOfferedLevels(t *testing.T) {
 		t.Fatalf("jev-1.13 high = %q, want none", got)
 	}
 	declaredDefault := EffortModel{ID: "custom", Provider: ProviderQG, Declared: []ReasoningEffort{ReasoningEffortLow, ReasoningEffortHigh}, Default: ReasoningEffortHigh}
+	if got := declaredDefault.Effective(ReasoningEffortNone); got != ReasoningEffortNone {
+		t.Fatalf("none replaced by %q", got)
+	}
 	if got := declaredDefault.Effective(ReasoningEffortMax); got != ReasoningEffortHigh {
 		t.Fatalf("declared default = %q, want high", got)
 	}

@@ -186,6 +186,8 @@ type liveOffer struct {
 	models []providermodeldiscovery.Model
 	err    error
 	gate   func()
+	host   string
+	urls   []string
 }
 
 func (o *liveOffer) hold() (entered <-chan struct{}, release func()) {
@@ -206,8 +208,9 @@ func (o *liveOffer) set(models []providermodeldiscovery.Model, err error, advanc
 	o.models, o.err, o.now = models, err, o.now.Add(advance)
 }
 
-func (o *liveOffer) discover(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+func (o *liveOffer) discover(_ context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 	o.mu.Lock()
+	o.urls = append(o.urls, profile.BaseURL)
 	models, err, gate := o.models, o.err, o.gate
 	o.gate = nil
 	o.mu.Unlock()
@@ -241,9 +244,11 @@ func newThoughtLevelSession(t *testing.T, ctx context.Context, model string, off
 		if o.Provider.Model != "" {
 			selected = o.Provider.Model
 		}
+		offer.mu.Lock()
+		defer offer.mu.Unlock()
 		return config.ResolvedConfig{Provider: config.ProviderProfile{
 			Name: "qg", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible,
-			BaseURL: "http://qg.test/v1", APIKey: "sk-test", Model: selected,
+			BaseURL: "http://" + offer.host + "qg.test/v1", APIKey: "sk-test", Model: selected,
 		}, MaxTurns: 1}, nil
 	}
 	deps.DiscoverModels = offer.discover
@@ -310,6 +315,10 @@ func TestACPThoughtLevelFollowsDiscoveryThatArrivesAfterTheSessionOpens(t *testi
 	offer := &liveOffer{err: errors.New("models endpoint unavailable")}
 	s := newThoughtLevelSession(t, ctx, "live-reasoner", offer)
 	offer.set([]providermodeldiscovery.Model{{ID: "live-reasoner", Reasoning: true}}, nil, 0)
+	if _, err := s.set("high"); err == nil {
+		t.Fatal("retried failed discovery before expiry")
+	}
+	offer.set([]providermodeldiscovery.Model{{ID: "live-reasoner", Reasoning: true}}, nil, 6*time.Minute)
 	options, err := s.set("high")
 	t.Logf("set high after late discovery: err=%v", err)
 	if err != nil {
@@ -467,4 +476,48 @@ func TestACPSubstitutionNoticeSurvivesATurnThatFailsToStart(t *testing.T) {
 		t.Fatal("first prompt must fail to build the provider")
 	}
 	s.prompt("low", "using low instead")
+}
+
+func TestACPProviderChangeRefreshesOffer(t *testing.T) {
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, t.Context(), "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatal(err)
+	}
+	offer.mu.Lock()
+	offer.host, offer.models = "new.", kimiReduced
+	offer.mu.Unlock()
+	s.prompt("low", "using low instead")
+	offer.mu.Lock()
+	defer offer.mu.Unlock()
+	if len(offer.urls) != 2 || offer.urls[1] != "http://new.qg.test/v1" {
+		t.Fatalf("discovery endpoints: %v", offer.urls)
+	}
+}
+
+func TestACPModelSwitchRefreshesOffer(t *testing.T) {
+	offer := &liveOffer{models: kimiFull}
+	s := newThoughtLevelSession(t, t.Context(), "kimi-k3", offer)
+	if _, err := s.set("max"); err != nil {
+		t.Fatal(err)
+	}
+	offer.set([]providermodeldiscovery.Model{{ID: "glm-5.2", ReasoningEfforts: []string{"low", "max"}}}, nil, 6*time.Minute)
+	s.setModel("glm-5.2")
+	s.prompt("max", "")
+}
+
+func TestACPFailedRefreshKeepsOfferForWindow(t *testing.T) {
+	offer := &liveOffer{models: kimiReduced}
+	s := newThoughtLevelSession(t, t.Context(), "kimi-k3", offer)
+	offer.set(nil, errors.New("offline"), 6*time.Minute)
+	for range 2 {
+		if _, err := s.set("max"); err == nil {
+			t.Fatal("lost last good offer")
+		}
+	}
+	offer.mu.Lock()
+	defer offer.mu.Unlock()
+	if len(offer.urls) != 2 {
+		t.Fatalf("discovery attempts = %d, want 2", len(offer.urls))
+	}
 }

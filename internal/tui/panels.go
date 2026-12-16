@@ -126,7 +126,7 @@ func (m model) savedEffortPreference() (modelregistry.ReasoningEffort, bool) {
 	if !ok {
 		return "", false
 	}
-	if raw == "auto" {
+	if raw == "auto" || raw == string(modelregistry.ReasoningEffortNone) {
 		return "", true
 	}
 	effort := modelregistry.ReasoningEffort(raw)
@@ -422,7 +422,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		if p.effort != "" {
 			m, _ = m.handleEffortCommand(p.effort)
 		} else {
-			m = m.loadPanelEffort()
+			m = m.announceEffortSubstitution()
 		}
 	} else if target := strings.TrimSpace(p.effortModel); target != "" && (!strings.EqualFold(target, strings.TrimSpace(m.modelName)) || (p.effortOwner != "" && !m.isActiveProfileName(p.effortOwner))) {
 		var switched bool
@@ -491,7 +491,7 @@ func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool
 	if strings.TrimSpace(effort) != "" {
 		m, _ = m.handleEffortCommand(effort)
 	} else {
-		m = m.loadPanelEffort()
+		m = m.announceEffortSubstitution()
 	}
 	if persist && m.userConfigPath != "" && err == nil {
 		saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name)
