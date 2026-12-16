@@ -105,9 +105,9 @@ func effortLadderHint(value string) string {
 	case "max":
 		return "mais lento e mais caro"
 	case "ultra":
-		return "raciocínio máximo e delega partes da tarefa sozinho"
+		return "máximo e divide a tarefa sozinho"
 	case "persistent":
-		return "continua trabalhando em tarefas longas"
+		return "continua em tarefas longas"
 	default:
 		return ""
 	}
@@ -396,10 +396,18 @@ func (m model) effortLadderOverlay(width int) string {
 	current := m.ladderCurrentLevel(levels)
 	showHints := true
 	for index, item := range p.items {
-		hintWidth := lipgloss.Width(m.ladderHint(item))
-		need := 2 + 13 + 1 + 5 + 2 + hintWidth
+		space := inner - (2 + 13 + 1 + 5 + 2)
 		rowCurrent := index == 0 && current == "auto" ||
 			index > 0 && strings.ToLower(strings.TrimSpace(item.Value)) == current
+		if rowCurrent {
+			space -= 1 + lipgloss.Width("atual")
+		}
+		if space < 12 {
+			showHints = false
+			break
+		}
+		hint := truncateDisplayWidth(m.ladderHint(item), space)
+		need := 2 + 13 + 1 + 5 + 2 + lipgloss.Width(hint)
 		if rowCurrent {
 			need += 1 + lipgloss.Width("atual")
 		}
@@ -456,7 +464,11 @@ func renderLadderRow(inner int, selected bool, name string, filled int, hint str
 	}
 	hintText := ""
 	if showHints {
-		hintText = truncateDisplayWidth(hint, maxInt(0, inner-lipgloss.Width(base)-2-lipgloss.Width(current)-1))
+		space := inner - (2 + 13 + 1 + 5 + 2)
+		if isCurrent {
+			space -= 1 + lipgloss.Width("atual")
+		}
+		hintText = truncateDisplayWidth(hint, maxInt(0, space))
 	}
 	line := base
 	if hintText != "" {

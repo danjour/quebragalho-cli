@@ -529,14 +529,15 @@ func (m model) fetchPanelAccount() tea.Cmd {
 
 func (m model) usagePanelOverlay(width int) string {
 	tabs := "[Sessão]   Conta   Provedores"
-	if m.picker.usageTab == 1 {
+	switch m.picker.usageTab {
+	case 1:
 		tabs = "Sessão   [Conta]   Provedores"
-	}
-	if m.picker.usageTab == 2 {
+	case 2:
 		tabs = "Sessão   Conta   [Provedores]"
 	}
 	lines := []string{tabs, ""}
-	if m.picker.usageTab == 0 {
+	switch m.picker.usageTab {
+	case 0:
 		if cache := m.cacheSessionLines(); len(cache) > 0 {
 			lines = append(lines, cache...)
 			lines = append(lines, "")
@@ -562,7 +563,7 @@ func (m model) usagePanelOverlay(width int) string {
 		} else {
 			lines = append(lines, "Janela: não informado pela API")
 		}
-	} else if m.picker.usageTab == 1 {
+	case 1:
 		if result := m.picker.account; result == nil {
 			lines = append(lines, "Consultando conta…")
 		} else {
@@ -585,7 +586,7 @@ func (m model) usagePanelOverlay(width int) string {
 				}
 			}
 		}
-	} else {
+	default:
 		lines = append(lines, m.providerQuotasLines()...)
 	}
 	lines = append(lines, "", "←/→ ou Tab alternar · Esc fechar")

@@ -335,6 +335,9 @@ func (m model) providerQuotasLines() []string {
 	}
 	lines := []string{}
 	for _, e := range p.providerQuotas {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
 		if e.Loading {
 			lines = append(lines, e.Name+": carregando…")
 			continue
@@ -369,7 +372,7 @@ func (m model) providerQuotasLines() []string {
 			for _, meter := range pool.Meters {
 				labels = append(labels, quotaMeterLabel(meter))
 			}
-			if title != "" && !(len(pool.Meters) == 1 && len(labels) == 1 && labels[0] == title) {
+			if title != "" && (len(pool.Meters) != 1 || len(labels) != 1 || labels[0] != title) {
 				lines = append(lines, "  "+title)
 			}
 			if len(pool.Meters) == 0 {
