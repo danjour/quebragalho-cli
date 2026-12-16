@@ -12,6 +12,7 @@ import (
 const (
 	DefaultMaxFiles = 2000
 	DefaultMaxDepth = 6
+	DefaultMaxDirs  = 2000
 )
 
 var errStopWalk = errors.New("workspace index scan stopped")
@@ -19,6 +20,7 @@ var errStopWalk = errors.New("workspace index scan stopped")
 type Options struct {
 	MaxFiles            int
 	MaxDepth            int
+	MaxDirs             int
 	MaxBytesPerFileName int
 }
 
