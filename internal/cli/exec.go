@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
@@ -292,7 +293,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		if entry, known := modelRegistry.Resolve(resolved.Provider.Model); known {
 			vision = entry.Supports(modelregistry.ModelCapabilityVision)
 		} else {
-			vision = providermodeldiscovery.SupportsVision(modelRegistry, resolved.Provider.Model, modelDiscovery.get(context.Background()))
+			vision = providermodeldiscovery.SupportsVision(modelRegistry, resolved.Provider.Model, modelDiscovery.ensure(context.Background()))
 		}
 		if !vision {
 			if _, err := fmt.Fprintf(stderr, "Model %s does not support image input; ignoring %d image(s).\n", resolved.Provider.Model, len(images)); err != nil {
@@ -448,7 +449,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		model:        currentModel,
 	}
 	if options.outputFormat == execOutputStreamJSON {
-		writer.pricing = startExecPricing(context.Background(), resolved.Provider)
+		writer.pricing = startExecPricing(context.Background(), resolved.Provider, modelDiscovery)
 	}
 	writer.runStart(workspaceRoot, runMetadata, permissionMode)
 	if writer.err != nil {
@@ -1021,17 +1022,41 @@ func modelContextWindow(registry modelregistry.Registry, modelID string) int {
 }
 
 type execModelDiscovery struct {
+	mu      sync.Mutex
 	profile config.ProviderProfile
 	models  []providermodeldiscovery.Model
 	loaded  bool
 }
 
-func (discovery *execModelDiscovery) get(ctx context.Context) []providermodeldiscovery.Model {
-	if !discovery.loaded {
-		discovery.models = discoveredCatalogModels(ctx, discovery.profile)
-		discovery.loaded = true
+func (discovery *execModelDiscovery) ensure(ctx context.Context) []providermodeldiscovery.Model {
+	discovery.mu.Lock()
+	defer discovery.mu.Unlock()
+	if discovery.loaded {
+		return discovery.models
 	}
+	discovery.models = discoveredCatalogModels(ctx, discovery.profile)
+	discovery.loaded = true
 	return discovery.models
+}
+
+func (discovery *execModelDiscovery) get(ctx context.Context) []providermodeldiscovery.Model {
+	return discovery.ensure(ctx)
+}
+
+func execReasoningNeedsCatalog(registry modelregistry.Registry, profile config.ProviderProfile, modelID string, requested modelregistry.ReasoningEffort) bool {
+	effort, known := providermodeldiscovery.EffortModel(registry, profile, modelID, nil)
+	if !known {
+		return true
+	}
+	if len(effort.Declared) == 0 {
+		return true
+	}
+	for _, level := range effort.Declared {
+		if level == requested {
+			return false
+		}
+	}
+	return true
 }
 
 func resolveAgentContextWindow(ctx context.Context, registry modelregistry.Registry, profile config.ProviderProfile, discovery *execModelDiscovery) int {
@@ -1083,7 +1108,11 @@ func resolveExecReasoningEffort(ctx context.Context, registry modelregistry.Regi
 	if want == "" || want == "auto" || want == modelregistry.ReasoningEffortNone {
 		return "", ""
 	}
-	model, effective := providermodeldiscovery.ResolveReasoningEffort(registry, profile, profile.Model, discovery.get(ctx), want)
+	models := []providermodeldiscovery.Model(nil)
+	if execReasoningNeedsCatalog(registry, profile, profile.Model, want) {
+		models = discovery.ensure(ctx)
+	}
+	model, effective := providermodeldiscovery.ResolveReasoningEffort(registry, profile, profile.Model, models, want)
 	switch effective {
 	case modelregistry.ReasoningEffortNone:
 		return "", fmt.Sprintf("%s does not support reasoning effort; ignoring --reasoning-effort %s", model.ID, requested)

@@ -20,7 +20,7 @@ type execPricing struct {
 	registry *modelregistry.Registry
 }
 
-func startExecPricing(ctx context.Context, profile config.ProviderProfile) *execPricing {
+func startExecPricing(ctx context.Context, profile config.ProviderProfile, discovery *execModelDiscovery) *execPricing {
 	if strings.TrimSpace(profile.CatalogID) != providercatalog.QGID {
 		return nil
 	}
@@ -34,10 +34,18 @@ func startExecPricing(ctx context.Context, profile config.ProviderProfile) *exec
 	}
 	go func() {
 		defer close(pricing.done)
-		dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		models, err := providermodeldiscovery.DiscoverCatalog(dctx, descriptor, discoveryCredentialProfile(profile), providermodeldiscovery.Options{})
-		if err != nil {
+		models := []providermodeldiscovery.Model(nil)
+		if discovery != nil {
+			models = discovery.ensure(ctx)
+		} else {
+			dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			fetched, err := providermodeldiscovery.DiscoverCatalog(dctx, descriptor, discoveryCredentialProfile(profile), providermodeldiscovery.Options{})
+			if err == nil {
+				models = fetched
+			}
+		}
+		if len(models) == 0 {
 			return
 		}
 		for _, model := range models {

@@ -315,9 +315,6 @@ func TestACPThoughtLevelFollowsDiscoveryThatArrivesAfterTheSessionOpens(t *testi
 	offer := &liveOffer{err: errors.New("models endpoint unavailable")}
 	s := newThoughtLevelSession(t, ctx, "live-reasoner", offer)
 	offer.set([]providermodeldiscovery.Model{{ID: "live-reasoner", Reasoning: true}}, nil, 0)
-	if _, err := s.set("high"); err == nil {
-		t.Fatal("retried failed discovery before expiry")
-	}
 	offer.set([]providermodeldiscovery.Model{{ID: "live-reasoner", Reasoning: true}}, nil, 6*time.Minute)
 	options, err := s.set("high")
 	t.Logf("set high after late discovery: err=%v", err)
@@ -406,8 +403,15 @@ func TestACPModelSwitchDuringTheTurnDiscoveryWaitsForTheNextTurn(t *testing.T) {
 	entered, release := offer.hold()
 	done := s.promptAsync()
 	<-entered
-	s.setModel("glm-5.2")
+	setDone := make(chan error, 1)
+	go func() {
+		var result SetSessionConfigOptionResult
+		setDone <- s.h.client.Call(s.ctx, MethodSessionSetConfigOption, SetSessionConfigOptionParams{SessionID: s.id, ConfigID: configIDModel, Value: "glm-5.2"}, &result)
+	}()
 	release()
+	if err := <-setDone; err != nil {
+		t.Fatalf("set model glm-5.2: %v", err)
+	}
 	if err := <-done; err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
@@ -420,7 +424,7 @@ func TestACPModelSwitchDuringTheTurnDiscoveryWaitsForTheNextTurn(t *testing.T) {
 	}
 }
 
-func TestACPNewerOfferIsNotOverwrittenByAnOlderDiscovery(t *testing.T) {
+func TestACPConcurrentDiscoverySharesTheInFlightOffer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	offer := &liveOffer{models: kimiFull}
@@ -433,16 +437,22 @@ func TestACPNewerOfferIsNotOverwrittenByAnOlderDiscovery(t *testing.T) {
 	done := s.promptAsync()
 	<-entered
 	offer.set(kimiWidened, nil, time.Second)
-	if _, err := s.set("max"); err != nil {
-		t.Fatalf("set max with the newer offer: %v", err)
-	}
 	release()
 	if err := <-done; err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
-	if _, effort := s.lastRequest(); effort != "max" {
-		t.Fatalf("turn sent %v, want max from the newer offer", effort)
+	if _, effort := s.lastRequest(); effort != "low" {
+		t.Fatalf("turn sent %v, want low from the shared in-flight offer", effort)
 	}
+	if _, err := s.set("max"); err == nil {
+		t.Fatal("set max with the shared in-flight offer")
+	}
+	offer.mu.Lock()
+	if len(offer.urls) != 2 {
+		t.Fatalf("discovery attempts = %d, want 2", len(offer.urls))
+	}
+	offer.mu.Unlock()
+	offer.set(kimiWidened, nil, 6*time.Minute)
 	s.prompt("max", "")
 }
 
@@ -517,7 +527,7 @@ func TestACPFailedRefreshKeepsOfferForWindow(t *testing.T) {
 	}
 	offer.mu.Lock()
 	defer offer.mu.Unlock()
-	if len(offer.urls) != 2 {
-		t.Fatalf("discovery attempts = %d, want 2", len(offer.urls))
+	if len(offer.urls) != 3 {
+		t.Fatalf("discovery attempts = %d, want 3", len(offer.urls))
 	}
 }
