@@ -3,28 +3,41 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.30 — 2026-12-16
 
 ### Novidades
 
+- Entre com o seu plano pelos clientes oficiais. O `/connect` mostra primeiro o Codex, o Claude, o Gemini CLI, o Grok, o Antigravity e o Devin, cada um com o estado: não instalado, instalado ou conectado. Para um cliente que falta, o qg mostra o comando oficial de instalação e só roda com a sua confirmação, sem `sudo`; se falhar, mostra o comando para você rodar. O login é o do próprio cliente e só acontece quando ele pede.
+- Novos clientes oficiais: `qg providers connect grok-agent`, `antigravity-agent` e `devin-agent`.
+- Com um cliente oficial, o `/model` lista os modelos que ele oferece, com os nomes que o próprio cliente usa, e o `/effort` mostra os níveis de raciocínio dele.
+- Os clientes oficiais também mostram a velocidade em tokens por segundo. A janela de contexto que o cliente informa fica guardada para cada modelo e passa a valer no medidor de contexto e na compactação automática. Chamadas pelo plano não mostram custo por chamada.
+- Nova aba Provedores no `/usage`: os limites do plano de cada cliente oficial conectado, em barras, com o horário em que se renovam. A consulta não envia nenhuma mensagem ao modelo, e o cliente que não informa limites diz isso.
+- No `/model`, os modelos do Devin mostram se são grátis ou quanto custam por 1M tokens (entrada, saída e cache).
 - `qg --reasoning-effort <nível>` abre o TUI já com esse nível de raciocínio, só nesta sessão. Ao retomar uma sessão com `--continue` ou `--resume`, o nível da flag vale no lugar do nível salvo.
 - `qg acp` passa a oferecer o nível de raciocínio de cada sessão na opção `thought_level`, com `auto` e os níveis do modelo escolhido. O nível vale a partir do próximo turno e aceita maiúsculas e espaços, como `HIGH` ou ` Auto `.
 
 ### Correções
 
+- `/connect` e `/providers` no TUI voltam a funcionar: antes respondiam que o gerenciamento de provedores não estava disponível na sessão.
 - O nível de raciocínio escolhido para um modelo do QG agora chega de fato ao modelo, e o TUI, `qg exec`, `qg acp` e `qg models list --json` aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
 - `qg models list --json` mostra em `reasoningEfforts` os níveis que cada modelo aceita, inclusive os modelos que só a sua conta oferece, e marca como de raciocínio todo modelo que aceita nível.
 - Quando o modelo não aceita o nível escolhido, o qg usa o nível padrão que o provedor informa para aquele modelo, ou o primeiro nível aceito, e avisa. Num modelo sem níveis, o nível é ignorado com aviso.
 - `-r auto` e `-r none` no `qg exec`, assim como `qg --reasoning-effort none`, deixam o nível por conta do modelo, sem aviso.
 - No TUI, o nível mostrado como atual é o que vai na mensagem enviada. Retomar uma sessão guarda o nível salvo nela, mesmo quando a lista de modelos da conta chega antes; se a conta passa a oferecer menos níveis, o TUI usa o substituto e avisa, e o nível salvo volta quando a oferta volta a incluí-lo.
 - No TUI, trocar para um modelo sem raciocínio, ou que não aceita o nível escolhido, volta o nível para automático.
+- No TUI, trocar de provedor ou de modelo pelo `/model` aplica o nível de raciocínio que você salvou para aquele modelo; antes ficava o nível anterior ou o automático.
 - No TUI, escolher de novo o mesmo modelo mantém o nível da sessão. O nível fica fixo desde o envio da mensagem, mesmo enquanto as ferramentas carregam.
 - Em `qg acp`, cada turno usa os níveis do provedor que vai responder. Ao trocar de provedor, o qg consulta a nova conta. Se a consulta falhar, mantém a última lista dessa conta e espera cinco minutos antes de tentar de novo. Se o modelo deixar de aceitar o nível escolhido, o qg avisa e usa um substituto sem apagar a escolha.
 - `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
+- Abrir o qg com `--dangerously-skip-permissions`, ou com outro aviso na partida, não esconde mais a tela de boas-vindas: o aviso aparece logo acima da linha de atalhos.
 - Na aba Provedores do `/usage`, os nomes vindos em inglês agora aparecem em português: "Fable weekly" vira "Fable", "Gemini Models" vira "Modelos Gemini" e "Claude and GPT models" vira "Modelos Claude e GPT".
 - Na aba Provedores do `/usage`, a linha "Créditos: 0" do Codex some quando o saldo é zero e volta quando há saldo.
 - Quando o raciocínio chega pronto, de uma vez (como no Devin), a linha mostra "Pensamento" em vez de "Pensou por 0.0s".
-- No `/model`, os modelos do Devin mostram se são grátis ou quanto custam por 1M tokens (entrada, saída e cache).
+
+### Mudanças
+
+- Os modelos do Devin aparecem sem o nível no nome, por exemplo `swe-2-1` em vez de `swe-2-1-medium`. O nível usado é o que você escolhe no qg.
+- `qg providers connect openai`, `anthropic` e `google` lembram que dá para entrar com o plano pelo cliente oficial.
 
 ## 0.0.29 — 2026-12-15
 
@@ -33,7 +46,7 @@ o CLI. A versão mais nova está no topo.
 - Conecte vários provedores ao mesmo tempo e troque de modelo quando quiser: `qg providers connect <provedor>` no terminal ou `/connect` no TUI. Os modelos de todos os provedores conectados aparecem juntos no `/model`, e `/providers` mostra os provedores conectados.
 - Chave de API para OpenAI, Anthropic, Google, OpenRouter, xAI, Groq, DeepSeek, Mistral e qualquer endpoint compatível com OpenAI (`qg providers connect custom --base-url <url>`): a chave é pedida sem aparecer na tela, validada no provedor e guardada só no cofre de credenciais. Se o cofre não estiver disponível, nada é salvo.
 - `qg providers list` mostra o estado de cada provedor (conectado, expirado, desconectado ou erro de vínculo), e `qg providers disconnect <perfil>` apaga as credenciais guardadas mantendo o perfil.
-- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent`, `gemini-agent`, `grok-agent`, `antigravity-agent` ou `devin-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
+- Login com a conta pelo cliente oficial que você instalou: `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent` (também em `/connect`). O cliente faz o login e as chamadas por conta própria, pelo protocolo ACP; o qg não guarda credencial, não imita o cliente e só confere que ele abre e está com sessão aberta. O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele. `qg doctor` e `qg providers check --connectivity` conferem o cliente.
 - `-m` e `qg exec --model` aceitam `provedor/modelo` (por exemplo `-m work/gpt-5`) e usam esse provedor só naquela execução. O mesmo vale para `model:` no cabeçalho de um especialista e para o modelo de um membro de swarm.
 - Subagentes, especialistas e membros de swarm que herdam o modelo da sessão começam no provedor da sessão, mesmo depois de trocar de provedor no `/model`. Um modelo fixado sem provedor continua valendo no provedor padrão, nunca no da sessão.
 - Trocar de modelo ou de provedor no `/model` (ou em `/providers`) vale para aquela sessão: duas sessões podem usar provedores diferentes ao mesmo tempo, e o provedor padrão das sessões novas deixa de mudar a cada escolha. Ele só muda ao conectar um provedor ou com `qg providers use`; o modelo escolhido continua salvo no perfil do provedor.
