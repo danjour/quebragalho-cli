@@ -38,6 +38,8 @@ type Agent struct {
 	LoginArgs      []string
 	UsageArgs      []string
 	UsageFormat    string
+	ModelsArgs     []string
+	ModelsFormat   string
 }
 
 type OAuthMethod struct {
@@ -176,6 +178,8 @@ var descriptors = []Descriptor{
 	officialAgent("devin-agent", "Devin", Agent{
 		Command:        "devin",
 		Args:           []string{"acp"},
+		ModelsArgs:     []string{"models", "list", "--format", "json", "--process-model", "in-process"},
+		ModelsFormat:   "devin-models-json",
 		InstallHint:    "instale o Devin CLI e entre na sua conta com `devin auth login`",
 		LoginHint:      "rode `devin auth login` e entre na sua conta",
 		InstallUnix:    "curl -fsSL https://cli.devin.ai/install.sh | bash",
@@ -359,6 +363,7 @@ func cloneDescriptor(descriptor Descriptor) Descriptor {
 		agent.Args = append([]string{}, agent.Args...)
 		agent.LoginArgs = append([]string{}, agent.LoginArgs...)
 		agent.UsageArgs = append([]string{}, agent.UsageArgs...)
+		agent.ModelsArgs = append([]string{}, agent.ModelsArgs...)
 		descriptor.Agent = &agent
 	}
 	return descriptor

@@ -49,6 +49,7 @@ type pickerItem struct {
 	Window        int
 	PriceIn       string
 	PriceOut      string
+	PriceCache    string
 	HasTools      bool
 	HasVision     bool
 	HasReasoning  bool
@@ -215,7 +216,13 @@ func (m model) newModelPicker() *commandPicker {
 		if strings.EqualFold(strings.TrimSpace(pair.Model), "default") && m.isAgentProviderName(pair.Provider) {
 			continue
 		}
-		recent = append(recent, m.modelPickerRecentItem(registry, pair.Provider, pair.Model))
+		item := m.modelPickerRecentItem(registry, pair.Provider, pair.Model)
+		if profile, ok := m.savedProviderByName(pair.Provider); ok {
+			if descriptor, ok := m.descriptorForProfile(profile); ok {
+				m.applyDevinPriceToItem(descriptor, &item)
+			}
+		}
+		recent = append(recent, item)
 	}
 	catalog := []pickerItem{}
 	for _, source := range m.modelPickerProviders() {
@@ -381,6 +388,7 @@ func (m model) savedProviderModelPickerItems(source modelPickerSource, activeMod
 		}
 		item.Group = group
 		item.OwnerProvider = owner
+		m.applyDevinPriceToItem(descriptor, &item)
 		out = append(out, item)
 	}
 	return out
@@ -421,7 +429,11 @@ func (m model) openModelPicker() (model, tea.Cmd) {
 	}
 	m.picker = picker
 	m.clearModelPickerLoadState()
-	return m, m.modelPickerDiscoveryCmds()
+	devinCmd := m.devinModelPricesCmd()
+	if devinCmd != nil {
+		m.devinPricesLoading = true
+	}
+	return m, tea.Batch(m.modelPickerDiscoveryCmds(), devinCmd)
 }
 
 func (m model) currentModelPicker() *commandPicker {

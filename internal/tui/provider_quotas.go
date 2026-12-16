@@ -221,7 +221,19 @@ func quotaPoolTitle(pool providerquota.Pool) string {
 	if strings.EqualFold(strings.TrimSpace(pool.ID), "credits") {
 		return "Créditos"
 	}
-	return stripControls(strings.TrimSpace(pool.Label), false)
+	label := stripControls(strings.TrimSpace(pool.Label), false)
+	if strings.EqualFold(strings.TrimSpace(label), "Gemini Models") {
+		return "Modelos Gemini"
+	}
+	if strings.EqualFold(strings.TrimSpace(label), "Claude and GPT models") {
+		return "Modelos Claude e GPT"
+	}
+	if trimmed := strings.TrimSpace(label); len(trimmed) > 7 && strings.EqualFold(trimmed[len(trimmed)-7:], " weekly") {
+		if base := strings.TrimSpace(trimmed[:len(trimmed)-7]); base != "" {
+			return base
+		}
+	}
+	return label
 }
 
 func quotaWeekday(t time.Time) string {
@@ -372,16 +384,17 @@ func (m model) providerQuotasLines() []string {
 			for _, meter := range pool.Meters {
 				labels = append(labels, quotaMeterLabel(meter))
 			}
-			if title != "" && (len(pool.Meters) != 1 || len(labels) != 1 || labels[0] != title) {
-				lines = append(lines, "  "+title)
-			}
+			poolLines := []string{}
 			if len(pool.Meters) == 0 {
+				if title != "" {
+					lines = append(lines, "  "+title)
+				}
 				continue
 			}
 			for i, meter := range pool.Meters {
 				label := labels[i]
 				if meter.Disabled {
-					lines = append(lines, "  "+qgTheme.muted.Render(label+": não se aplica agora"))
+					poolLines = append(poolLines, "  "+qgTheme.muted.Render(label+": não se aplica agora"))
 					continue
 				}
 				if meter.UsedPercent != nil {
@@ -392,27 +405,46 @@ func (m model) providerQuotasLines() []string {
 					if reset := quotaResetText(meter.ResetsAt); reset != "" {
 						suffix += " · " + reset
 					}
-					lines = append(lines, "  "+label+" "+bar+" "+suffix)
+					poolLines = append(poolLines, "  "+label+" "+bar+" "+suffix)
 					continue
 				}
-				value := ""
+				display := ""
+				balance := 0.0
+				hasBalance := false
 				if meter.Remaining != nil {
-					value = quotaFloatText(*meter.Remaining)
+					display = quotaFloatText(*meter.Remaining)
+					balance = *meter.Remaining
+					hasBalance = true
 				} else if meter.Used != nil {
-					value = quotaFloatText(*meter.Used)
+					display = quotaFloatText(*meter.Used)
+					balance = *meter.Used
+					hasBalance = true
 				} else if meter.Limit != nil {
-					value = quotaFloatText(*meter.Limit)
+					display = quotaFloatText(*meter.Limit)
+					balance = *meter.Limit
+					hasBalance = true
+				}
+				value := display
+				if hasBalance && balance == 0 && strings.EqualFold(strings.TrimSpace(pool.ID), "credits") {
+					continue
 				}
 				if value == "" {
 					if strings.TrimSpace(meter.Status) != "" {
-						lines = append(lines, "  "+label+": "+stripControls(strings.TrimSpace(meter.Status), false))
+						poolLines = append(poolLines, "  "+label+": "+stripControls(strings.TrimSpace(meter.Status), false))
 					} else {
-						lines = append(lines, "  "+label+": sem dados")
+						poolLines = append(poolLines, "  "+label+": sem dados")
 					}
 					continue
 				}
-				lines = append(lines, "  "+label+": "+value)
+				poolLines = append(poolLines, "  "+label+": "+value)
 			}
+			if len(poolLines) == 0 {
+				continue
+			}
+			if title != "" && (len(pool.Meters) != 1 || len(labels) != 1 || labels[0] != title) {
+				lines = append(lines, "  "+title)
+			}
+			lines = append(lines, poolLines...)
 		}
 	}
 	return lines

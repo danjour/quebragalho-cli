@@ -285,6 +285,11 @@ func renderPaletteDetail(inner int, item pickerItem, selected bool) []string {
 	right := ""
 	if strings.TrimSpace(item.PriceOut) != "" {
 		right = surface(qgTheme.faint).Render("saída " + strings.TrimSpace(item.PriceOut))
+		if strings.TrimSpace(item.PriceCache) != "" {
+			right = right + surface(qgTheme.faint).Render(" · cache "+strings.TrimSpace(item.PriceCache))
+		}
+	} else if strings.TrimSpace(item.PriceCache) != "" {
+		right = surface(qgTheme.faint).Render("cache " + strings.TrimSpace(item.PriceCache))
 	}
 	if len(caps) == 0 && right == "" {
 		return nil

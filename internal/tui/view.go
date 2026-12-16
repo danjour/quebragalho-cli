@@ -980,7 +980,16 @@ func (m model) modelPickerOverlay(width int) string {
 	if item, ok := m.picker.current(); ok {
 		if detail := modelPickerItemDetail(item); detail != "" {
 			lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-			lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(detail), innerWidth, transparentSurface))
+			value := strings.TrimSpace(item.Value)
+			label := strings.TrimSpace(item.Label)
+			meta := strings.TrimSpace(item.Meta)
+			both := value != "" && value != label && meta != ""
+			if !both || lipgloss.Width(searchPrefix+qgTheme.faint.Render(detail)) <= innerWidth {
+				lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(detail), innerWidth, transparentSurface))
+			} else {
+				lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(value), innerWidth, transparentSurface))
+				lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(meta), innerWidth, transparentSurface))
+			}
 		}
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
