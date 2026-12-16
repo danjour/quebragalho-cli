@@ -31,8 +31,8 @@ func TestBatchOneLayoutFitsRequiredWidths(t *testing.T) {
 							}
 						}
 					}
-					if len(strings.Split(title, "\n")) != 2 {
-						t.Fatalf("header must keep two lines: %q", title)
+					if got, want := len(strings.Split(title, "\n")), m.titleBarRows(width); got != want {
+						t.Fatalf("header lines = %d, want %d: %q", got, want, title)
 					}
 					assertNotContains(t, title, "ollama-cloud")
 					assertNotContains(t, title, "model-")

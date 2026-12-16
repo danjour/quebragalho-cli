@@ -1,6 +1,6 @@
 render alt-screen alt_screen_flag=true
-render alt-screen bytes=1369 lines=16
-render alt-screen line=00 value="\ue0a0 main                                                                  "
+render alt-screen bytes=1371 lines=16
+render alt-screen line=00 value=" ✦ qg  quebragalho                                                \ue0a0 main"
 render alt-screen line=01 value="────────────────────────────────────────────────────────────────────────"
 render alt-screen line=02 value=""
 render alt-screen line=03 value="▌  inspect the workspace"
@@ -17,8 +17,8 @@ render alt-screen line=13 value="│ ❯  descreva uma tarefa para o qg…      
 render alt-screen line=14 value="╰──────────────────────────────────────────────────────────────────────╯"
 render alt-screen line=15 value="  ● automático · n/d │ \ue0a0 main │ workspace                        cache —"
 render inline alt_screen_flag=false
-render inline bytes=1296 lines=15
-render inline line=00 value="\ue0a0 main                                                                  "
+render inline bytes=1298 lines=15
+render inline line=00 value=" ✦ qg  quebragalho                                                \ue0a0 main"
 render inline line=01 value="────────────────────────────────────────────────────────────────────────"
 render inline line=02 value=""
 render inline line=03 value="▌  inspect the workspace"
