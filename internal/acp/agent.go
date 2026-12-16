@@ -35,6 +35,7 @@ type Deps struct {
 	NewProvider          func(profile config.ProviderProfile) (qgruntime.Provider, error)
 	RunAgent             func(ctx context.Context, prompt string, provider qgruntime.Provider, opts agent.Options) (agent.Result, error)
 	BuildWorkspace       func(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode) (*Workspace, error)
+	ResolveTrust         func(trustRoot string) (bool, bool)
 	ResolveWorkspaceRoot func(cwd string) (string, error)
 	PersistEvents        func(sessionID string, inputs []sessions.AppendEventInput) error
 	Store                *sessions.Store
@@ -80,6 +81,9 @@ type acpSession struct {
 
 	turnMu  sync.Mutex
 	modelMu sync.Mutex
+
+	workspace    *Workspace
+	workspaceKey string
 
 	mu             sync.Mutex
 	mode           agent.PermissionMode
@@ -418,25 +422,20 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
 	}
 	mode := sess.currentMode()
-	workspace, err := a.deps.BuildWorkspace(ctx, sess.cwd, resolved, mode)
+	workspace, isNewWorkspace, err := a.workspaceForTurn(ctx, sess, resolved, mode)
 	if err != nil {
 		return "", RPCError(codeInternalError, "workspace: "+err.Error())
 	}
 	if workspace == nil || workspace.Registry == nil {
-		if workspace != nil {
-			_ = workspace.Close()
-		}
 		return "", RPCError(codeInternalError, "workspace: missing tool registry")
 	}
-	defer func() {
-		if err := workspace.Close(); err != nil {
-			log.Printf("acp: close workspace: %v", err)
-		}
-	}()
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	notices := workspace.Notices
+	notices := []string{}
+	if isNewWorkspace {
+		notices = workspace.Notices
+	}
 	if sess.claimEffortNotice(effortNotice) {
 		notices = append(notices, effortNotice)
 	}
@@ -1036,6 +1035,53 @@ func (a *Agent) refreshSessionHistory(sess *acpSession, requireHistoryLog bool) 
 		sess.setHistory(history)
 	}
 	return history, messages, warning, err
+}
+
+func (a *Agent) workspaceForTurn(ctx context.Context, sess *acpSession, resolved config.ResolvedConfig, mode agent.PermissionMode) (*Workspace, bool, error) {
+	resolveTrust := a.deps.ResolveTrust
+	if resolveTrust == nil {
+		resolveTrust = func(string) (bool, bool) { return false, false }
+	}
+	excludeProject, trustCheckErrored := resolveTrust(sess.cwd)
+	resolvedBytes, _ := json.Marshal(resolved)
+	key := sess.cwd + "\x00" + string(mode) + "\x00" + resolved.Provider.Name + "\x00" + resolved.Provider.Model + "\x00" + resolved.Provider.BaseURL + "\x00" + fmt.Sprintf("%t/%t", excludeProject, trustCheckErrored) + "\x00" + string(resolvedBytes)
+	if sess.workspace != nil && sess.workspaceKey == key {
+		return sess.workspace, false, nil
+	}
+	workspace, err := a.deps.BuildWorkspace(ctx, sess.cwd, resolved, mode)
+	if err != nil {
+		return nil, false, err
+	}
+	if workspace == nil || workspace.Registry == nil {
+		if workspace != nil {
+			_ = workspace.Close()
+		}
+		return nil, false, fmt.Errorf("missing tool registry")
+	}
+	if sess.workspace != nil {
+		_ = sess.workspace.Close()
+	}
+	sess.workspace = workspace
+	sess.workspaceKey = key
+	return workspace, true, nil
+}
+
+func (a *Agent) Close() {
+	a.mu.Lock()
+	sessions := make([]*acpSession, 0, len(a.sessions))
+	for _, sess := range a.sessions {
+		sessions = append(sessions, sess)
+	}
+	a.mu.Unlock()
+	for _, sess := range sessions {
+		sess.turnMu.Lock()
+		if sess.workspace != nil {
+			_ = sess.workspace.Close()
+			sess.workspace = nil
+			sess.workspaceKey = ""
+		}
+		sess.turnMu.Unlock()
+	}
 }
 
 func (a *Agent) session(id string) *acpSession {

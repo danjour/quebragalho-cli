@@ -173,3 +173,18 @@ func (startup *optionalMCPStartup) ReconnectServer(ctx context.Context, serverNa
 	}
 	return runtime.Reconnect(ctx, serverName)
 }
+
+func (startup *optionalMCPStartup) RefreshPendingTools(ctx context.Context) (bool, error) {
+	if startup == nil {
+		return false, nil
+	}
+	startup.mu.Lock()
+	runtime := startup.runtime
+	startup.mu.Unlock()
+	if refresher, ok := runtime.(interface {
+		RefreshPendingTools(context.Context) (bool, error)
+	}); ok && refresher != nil {
+		return refresher.RefreshPendingTools(ctx)
+	}
+	return false, nil
+}

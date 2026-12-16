@@ -403,7 +403,7 @@ func registerMCPToolsForWorkspaceWithView(ctx context.Context, workspaceRoot str
 	return registerMCPToolsForWorkspaceWithOptionsView(ctx, workspaceRoot, registry, deps, autonomy, trustRoot, options)
 }
 
-func registerMCPToolsForWorkspaceWithOptionsView(ctx context.Context, workspaceRoot string, registry *tools.Registry, deps mcpDeps, autonomy mcp.PermissionAutonomy, trustRoot string, options mcp.RegisterOptions) (mcpToolRuntime, trustSkip, error) {
+func prepareMCPRegistration(workspaceRoot string, deps mcpDeps, trustRoot string) (config.MCPConfig, trustSkip, *mcp.PermissionStore, error) {
 	excludeProject, trustCheckErrored := resolveTrust(trustRoot)
 	skip := trustSkip{
 		excludedProjectConfig: excludeProject && projectMCPConfigExists(workspaceRoot),
@@ -411,14 +411,25 @@ func registerMCPToolsForWorkspaceWithOptionsView(ctx context.Context, workspaceR
 	}
 	cfg, err := deps.resolveMCPConfig(workspaceRoot, excludeProject)
 	if err != nil {
+		return config.MCPConfig{}, skip, nil, err
+	}
+	if len(cfg.Servers) == 0 {
+		return cfg, skip, nil, nil
+	}
+	store, err := deps.newMCPStore()
+	if err != nil {
+		return cfg, skip, nil, err
+	}
+	return cfg, skip, store, nil
+}
+
+func registerMCPToolsForWorkspaceWithOptionsView(ctx context.Context, workspaceRoot string, registry *tools.Registry, deps mcpDeps, autonomy mcp.PermissionAutonomy, trustRoot string, options mcp.RegisterOptions) (mcpToolRuntime, trustSkip, error) {
+	cfg, skip, store, err := prepareMCPRegistration(workspaceRoot, deps, trustRoot)
+	if err != nil {
 		return nil, skip, err
 	}
 	if len(cfg.Servers) == 0 {
 		return noopMCPRuntime{}, skip, nil
-	}
-	store, err := deps.newMCPStore()
-	if err != nil {
-		return nil, skip, err
 	}
 	options.PermissionStore = store
 	options.Autonomy = autonomy
@@ -508,4 +519,57 @@ func registerExecMCPServersWithView(ctx context.Context, registry *tools.Registr
 		_, _ = fmt.Fprintf(stderr, "[qg] aviso: o servidor MCP %q desta execução não conectou: %s; a execução segue sem as ferramentas dele\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
 	}
 	return runtime, unused, nil
+}
+
+type splitMCPRegistration struct {
+	Critical mcpToolRuntime
+	Optional *optionalMCPStartup
+	Skip     trustSkip
+	Store    *mcp.PermissionStore
+}
+
+func registerSplitMCPToolsForWorkspaceWithOptionsView(
+	ctx context.Context,
+	workspaceRoot string,
+	registry *tools.Registry,
+	deps mcpDeps,
+	autonomy mcp.PermissionAutonomy,
+	trustRoot string,
+	options mcp.RegisterOptions,
+	registerMCPTools func(context.Context, *tools.Registry, config.MCPConfig, mcp.RegisterOptions) (mcpToolRuntime, error),
+	onOptionalReady func(),
+	startOptional bool,
+) (splitMCPRegistration, error) {
+	cfg, skip, store, err := prepareMCPRegistration(workspaceRoot, deps, trustRoot)
+	if err != nil {
+		return splitMCPRegistration{Skip: skip}, err
+	}
+	if len(cfg.Servers) == 0 {
+		return splitMCPRegistration{Skip: skip, Critical: noopMCPRuntime{}}, nil
+	}
+	options.PermissionStore = store
+	options.Autonomy = autonomy
+	options.WorkspaceRoot = workspaceRoot
+	options.ProjectRoot = workspaceRoot
+
+	criticalConfig, optionalConfig := splitMCPStartupConfig(cfg)
+	result := splitMCPRegistration{Skip: skip, Store: store}
+
+	if len(criticalConfig.Servers) > 0 {
+		runtime, err := registerMCPTools(ctx, registry, criticalConfig, options)
+		if err != nil {
+			if runtime != nil {
+				_ = runtime.Close()
+			}
+			return result, err
+		}
+		result.Critical = runtime
+	} else {
+		result.Critical = noopMCPRuntime{}
+	}
+
+	if startOptional && len(optionalConfig.Servers) > 0 {
+		result.Optional = startOptionalMCP(ctx, registry, optionalConfig, options, registerMCPTools, onOptionalReady)
+	}
+	return result, nil
 }
