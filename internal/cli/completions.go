@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -21,7 +20,7 @@ type completionContext struct {
 }
 
 var completionRoot = completionNode{
-	flags: []string{"-h", "--help", "-v", "--version", "-p", "--prompt", "-c", "--continue", "--resume", "--add-dir", "--allow-escalation", "--no-browser", "--theme", "-m", "--model", "--dangerously-skip-permissions", "--skip-permissions-unsafe"},
+	flags: []string{"-h", "--help", "-v", "--version", "-p", "--prompt", "-c", "--continue", "--resume", "--add-dir", "--allow-escalation", "--no-browser", "--theme", "-m", "--model", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--yolo"},
 	children: []completionNode{
 		{names: []string{"exec"}, flags: []string{
 			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model", "--api-key-stdin",
@@ -31,7 +30,7 @@ var completionRoot = completionNode{
 			"--reasoning-effort", "-C", "--cwd", "-w", "--worktree", "--worktree-dir", "-i",
 			"--input-format", "-o", "--output-format", "--prompt", "--resume", "--fork",
 			"--calling-session-id", "--calling-tool-use-id", "--tag", "--depth", "--session-title",
-			"--init-session-id", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--allow-escalation", "--self-correct",
+			"--init-session-id", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--yolo", "--allow-escalation", "--self-correct",
 			"--notify", "--no-notify", "--no-completion-gate", "--permission-judge",
 		}},
 		{
@@ -184,9 +183,6 @@ func completionContexts(root completionNode) []completionContext {
 	var visit func(completionNode, []string)
 	visit = func(node completionNode, paths []string) {
 		candidates := append([]string{}, node.flags...)
-		if slices.Contains(node.flags, unsafePermissionsFlag) {
-			candidates = append(candidates, yoloFlag)
-		}
 		transitions := map[string]string{}
 		for _, child := range node.children {
 			candidates = append(candidates, child.names...)

@@ -271,10 +271,9 @@ func defaultUserPluginsDir() string {
 	return ""
 }
 
-const (
-	unsafePermissionsFlag = "--dangerously-skip-permissions"
-	yoloFlag              = "--yolo"
-)
+func isUnsafePermissionsFlag(arg string) bool {
+	return arg == "--dangerously-skip-permissions" || arg == "--skip-permissions-unsafe" || arg == "--yolo"
+}
 
 func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) (exitCode int) {
 	if len(args) > 0 {
@@ -310,33 +309,25 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, allowEscalation, "", false)
 	}
 
-	// Expand only the dispatch token, never a prompt or another flag's value.
-	if args[0] == yoloFlag {
-		args = append([]string{unsafePermissionsFlag}, args[1:]...)
-	}
-	forwardsRootFlags := false
-	switch args[0] {
-	case "--dangerously-skip-permissions", "--skip-permissions-unsafe", "-p", "--prompt", "exec":
-		forwardsRootFlags = true
-	}
+	unsafeTUI := isUnsafePermissionsFlag(args[0])
+	forwardsRootFlags := unsafeTUI || args[0] == "-p" || args[0] == "--prompt" || args[0] == "exec"
 	if len(addDirs) > 0 && !forwardsRootFlags {
 		return writeAppError(stderr, "--add-dir is only supported for the interactive TUI and exec", 1)
 	}
 	if allowEscalation && !forwardsRootFlags {
 		return writeAppError(stderr, "--allow-escalation is only supported for the interactive TUI and exec", 1)
 	}
-	if root.noBrowser && args[0] != "--dangerously-skip-permissions" && args[0] != "--skip-permissions-unsafe" {
+	if root.noBrowser && !unsafeTUI {
 		return writeAppError(stderr, "--no-browser serve só para o TUI interativo (veja `qg login --help` para a flag de login)", 1)
 	}
 	if root.model != "" && !acceptsRootModelFlag(args[0]) {
 		return writeAppError(stderr, "--model na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -m <modelo>`", 1)
 	}
-	if (root.continueSet || root.resumeSet) && args[0] != "--dangerously-skip-permissions" && args[0] != "--skip-permissions-unsafe" {
+	if (root.continueSet || root.resumeSet) && !unsafeTUI {
 		return writeAppError(stderr, "--continue e --resume servem só para o TUI interativo (sem subcomando); para execuções únicas use `qg exec --resume`", 1)
 	}
 
-	switch args[0] {
-	case "--dangerously-skip-permissions", "--skip-permissions-unsafe":
+	if unsafeTUI {
 		more, rest, err := splitLeadingRootFlags(args[1:])
 		if err != nil {
 			return writeAppError(stderr, err.Error(), 1)
@@ -370,7 +361,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		for _, arg := range rest {
 			if arg == "--add-dir" || strings.HasPrefix(arg, "--add-dir=") {
-				return writeAppError(stderr, "--add-dir must come before any other arguments (it may precede or follow --dangerously-skip-permissions)", 1)
+				return writeAppError(stderr, fmt.Sprintf("--add-dir must come before any other arguments (it may precede or follow %s)", args[0]), 1)
 			}
 		}
 		if (mergedResume.continueSet && mergedResume.continueID == "") || (mergedResume.resumeSet && mergedResume.resumeID == "") {
@@ -385,7 +376,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		for _, arg := range rest {
 			if strings.TrimSpace(arg) != "" {
-				return writeAppError(stderr, "--dangerously-skip-permissions launches the interactive TUI and takes no prompt or subcommand; for a one-shot unsafe run use `qg exec --dangerously-skip-permissions -p \"...\"`", 1)
+				return writeAppError(stderr, fmt.Sprintf("%[1]s launches the interactive TUI and takes no prompt or subcommand; for a one-shot unsafe run use `qg exec %[1]s -p \"...\"`", args[0]), 1)
 			}
 		}
 		if mergedResume.continueSet || mergedResume.resumeSet {
@@ -396,6 +387,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, allowEscalation || skipAllowEscalation, sessionID, picker)
 		}
 		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, allowEscalation || skipAllowEscalation, "", false)
+	}
+
+	switch args[0] {
 	case "-h", "--help", "help":
 		if err := writeHelp(stdout); err != nil {
 			return 1
@@ -928,11 +922,12 @@ Opções:
                                  mais forte (escalate_model)
       --no-browser               Mostra o link de login inicial sem abrir
                                  o navegador (ou defina QG_NO_BROWSER=1)
-      --dangerously-skip-permissions, --yolo
+      --dangerously-skip-permissions
                                  Abre o shell interativo sem confirmação;
                                  os comandos rodam sem isolamento e com
                                  acesso total ao computador (ativa !)
       --skip-permissions-unsafe  Alias de --dangerously-skip-permissions
+      --yolo                     Alias de --dangerously-skip-permissions
 `)
 	return err
 }
@@ -1173,8 +1168,10 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 
 func isRootSubcommand(token string) bool {
 	switch token {
-	case "-h", "--help", "-v", "--version", "-p", "--prompt",
-		"--dangerously-skip-permissions", "--skip-permissions-unsafe":
+	case "-h", "--help", "-v", "--version", "-p", "--prompt":
+		return true
+	}
+	if isUnsafePermissionsFlag(token) {
 		return true
 	}
 	for _, child := range completionRoot.children {
@@ -1189,10 +1186,10 @@ func isRootSubcommand(token string) bool {
 
 func acceptsRootModelFlag(next string) bool {
 	switch next {
-	case "--dangerously-skip-permissions", "--skip-permissions-unsafe", "-h", "--help", "help":
+	case "-h", "--help", "help":
 		return true
 	}
-	return false
+	return isUnsafePermissionsFlag(next)
 }
 
 func splitLeadingAllowEscalationFlag(args []string) (bool, []string, error) {
@@ -1341,11 +1338,12 @@ Opções:
       --depth <number>               Profundidade do aninhamento do especialista
       --session-title <text>         Define o título da sessão criada
       --init-session-id <id>         Cria sessão de execução com este id
-      --dangerously-skip-permissions, --yolo
+      --dangerously-skip-permissions
                                      Libera ferramentas sem confirmação;
                                      comandos rodam sem isolamento e com
                                      acesso total ao computador
       --skip-permissions-unsafe      Alias de --dangerously-skip-permissions
+      --yolo                         Alias de --dangerously-skip-permissions
       --allow-escalation             Permite escalar para um modelo
                                      mais forte (escalate_model)
       --self-correct                 Executa o loop de verificar e corrigir
