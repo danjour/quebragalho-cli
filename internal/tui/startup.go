@@ -452,26 +452,31 @@ func ansiSequenceEnd(value string, start int) int {
 		return index
 	}
 
-	switch value[index] {
+	return ansiPayloadEnd(value, index+1, value[index])
+}
+
+func ansiPayloadEnd(value string, index int, introducer byte) int {
+	switch introducer {
 	case '[':
-		for index++; index < len(value); index++ {
+		for ; index < len(value); index++ {
 			if value[index] >= 0x40 && value[index] <= 0x7e {
 				return index + 1
 			}
 		}
 		return len(value)
-	case ']':
-		for index++; index < len(value); index++ {
-			if value[index] == '\a' {
+	case ']', 'P', 'X', '^', '_': // OSC, DCS, SOS, PM, APC
+		for ; index < len(value); index++ {
+			// Only OSC accepts BEL instead of a string terminator.
+			if introducer == ']' && value[index] == '\a' {
 				return index + 1
 			}
-			if value[index] == '\x1b' && index+1 < len(value) && value[index+1] == '\\' {
+			if strings.HasPrefix(value[index:], "\x1b\\") || strings.HasPrefix(value[index:], "\u009c") {
 				return index + 2
 			}
 		}
 		return len(value)
 	default:
-		return minInt(start+2, len(value))
+		return index
 	}
 }
 

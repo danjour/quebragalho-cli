@@ -17,6 +17,7 @@ import (
 )
 
 func TestWindowTitleIdleAndContext(t *testing.T) {
+	t.Setenv("TEA_TRACE", "")
 	t.Run("workspace only", func(t *testing.T) {
 		m := newModel(context.Background(), Options{Cwd: "/workspace/meu-projeto"})
 		if got, want := m.View().WindowTitle, "✦ qg · meu-projeto"; got != want {
@@ -77,7 +78,23 @@ func TestWindowTitleIdleAndContext(t *testing.T) {
 	})
 }
 
+func TestWindowTitleOmitsContextDuringTrace(t *testing.T) {
+	t.Setenv("TEA_TRACE", filepath.Join(t.TempDir(), "tea.log"))
+	m := newModel(context.Background(), Options{Cwd: "/workspace/privado"})
+	m.pendingSessionTitle = "primeira mensagem"
+	if got := m.View().WindowTitle; got != "✦ qg" {
+		t.Fatalf("pending session during trace: %q", got)
+	}
+	m.activeSession.Title = "sessão privada"
+	m.pending = true
+	m.reducedMotion = true
+	if got := m.View().WindowTitle; got != "● qg" {
+		t.Fatalf("active session during trace: %q", got)
+	}
+}
+
 func TestWindowTitleActivityStates(t *testing.T) {
+	t.Setenv("TEA_TRACE", "")
 	t.Run("busy animates on stride and holds steady mid-stride", func(t *testing.T) {
 		m := model{cwd: "/workspace/qg", pending: true, spinnerPhase: 0}
 		frame0 := m.windowTitle()
@@ -136,6 +153,7 @@ func TestWindowTitleActivityStates(t *testing.T) {
 }
 
 func TestWindowTitleSanitizesEscapesAndControls(t *testing.T) {
+	t.Setenv("TEA_TRACE", "")
 	m := model{
 		cwd: "/workspace/proj\x1b]2;evil\x07name",
 	}
@@ -152,7 +170,28 @@ func TestWindowTitleSanitizesEscapesAndControls(t *testing.T) {
 	}
 }
 
+func TestSanitizeWindowTitleText(t *testing.T) {
+	for _, tc := range []struct{ name, control string }{
+		{"bidi", "\u202e\u202c\u2066\u2069"},
+		{"zero width", "\u200b\u200c\u200d\ufeff"},
+		{"CSI", "\x1b[31m"},
+		{"OSC", "\x1b]2;spoof\a"},
+		{"DCS", "\x1bP1;2qhidden\amore\x1b\\"},
+		{"SOS", "\x1bXhidden\x1b\\"},
+		{"PM", "\x1b^hidden\x1b\\"},
+		{"APC", "\x1b_hidden\x1b\\"},
+		{"C1", "\u0090hidden\u009c\u0098hidden\u009c\u009b31m\u009d2;spoof\u009c"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sanitizeWindowTitleText("ação" + tc.control + " útil"); got != "ação útil" {
+				t.Fatalf("sanitized title = %q", got)
+			}
+		})
+	}
+}
+
 func TestWindowTitleTruncatesCleanly(t *testing.T) {
+	t.Setenv("TEA_TRACE", "")
 	m := model{cwd: "/workspace/meu-projeto"}
 	m.activeSession.Title = strings.Repeat("palavra ", 20)
 
@@ -317,6 +356,7 @@ func TestTitleBarNoColorAvoidsPillPadding(t *testing.T) {
 }
 
 func TestWindowTitleEmitsAndClearsOSC2InProgram(t *testing.T) {
+	t.Setenv("TEA_TRACE", "")
 	m := newModel(context.Background(), Options{Cwd: "/workspace/meu-projeto", AltScreen: true})
 	m.gitBranch = "main"
 	terminal := &syncTerminal{}

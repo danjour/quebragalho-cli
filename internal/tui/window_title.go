@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -22,6 +23,10 @@ var windowTitleBusyGlyphs = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴"
 
 func (m model) windowTitle() string {
 	prefix := m.windowTitleGlyph() + " " + brandTitleName
+	// Bubble Tea logs terminal output, including OSC 2, when tracing.
+	if os.Getenv("TEA_TRACE") != "" {
+		return prefix
+	}
 	session := m.windowTitleSession()
 	workspace := windowTitleWorkspace(m.cwd)
 
@@ -81,12 +86,7 @@ func sanitizeWindowTitleText(raw string) string {
 	b.Grow(len(raw))
 	for i := 0; i < len(raw); {
 		if raw[i] == '\x1b' {
-			end := ansiSequenceEnd(raw, i)
-			if end <= i {
-				i++
-			} else {
-				i = end
-			}
+			i = ansiSequenceEnd(raw, i)
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(raw[i:])
@@ -98,7 +98,10 @@ func sanitizeWindowTitleText(raw string) string {
 		switch {
 		case r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == ' ':
 			b.WriteByte(' ')
-		case unicode.IsControl(r):
+		case r >= '\u0080' && r <= '\u009f':
+			// C1 controls have an equivalent two-byte ESC form.
+			i = ansiPayloadEnd(raw, i, byte(r-0x40))
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
 			continue
 		default:
 			b.WriteRune(r)
