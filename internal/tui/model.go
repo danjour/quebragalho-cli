@@ -30,6 +30,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -390,6 +391,9 @@ type model struct {
 	modelPickerLoadError         string
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
 	agentCurrentModelByProvider  map[string]string
+	devinModelPrices             map[string]acpagent.DevinModelPrice
+	devinPricesLoading           bool
+	devinPricesLoaded            bool
 	pendingImages                []qgruntime.ImageBlock
 	pendingImageLabels           []string
 	pendingImageTemps            []string
@@ -2135,6 +2139,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applySetupBrowserOpened(msg), nil
 	case modelPickerModelsDiscoveredMsg:
 		return m.applyModelPickerModelsDiscovered(msg), nil
+	case devinModelPricesMsg:
+		return m.applyDevinModelPrices(msg), nil
 	case providerSnapshotMsg:
 		return m.applyProviderSnapshotMsg(msg)
 	case providerInstallDoneMsg:

@@ -3,6 +3,13 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+- Na aba Provedores do `/usage`, os nomes vindos em inglês agora aparecem em português: "Fable weekly" vira "Fable", "Gemini Models" vira "Modelos Gemini" e "Claude and GPT models" vira "Modelos Claude e GPT".
+- Na aba Provedores do `/usage`, a linha "Créditos: 0" do Codex some quando o saldo é zero e volta quando há saldo.
+- Quando o raciocínio chega pronto, de uma vez (como no Devin), a linha mostra "Pensamento" em vez de "Pensou por 0.0s".
+- No `/model`, os modelos do Devin mostram se são grátis ou quanto custam por 1M tokens (entrada, saída e cache).
+
 ## 0.0.29 — 2026-12-15
 
 ### Novidades

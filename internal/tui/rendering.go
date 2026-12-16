@@ -565,7 +565,7 @@ func reasoningHeaderParts(_ string, expanded bool, running bool, elapsed time.Du
 		icon = "▾"
 	}
 	label := "Pensamento"
-	if elapsed > 0 {
+	if elapsed >= 100*time.Millisecond {
 		label = fmt.Sprintf("Pensou por %s", formatElapsedSeconds(elapsed))
 	}
 	return icon, label
