@@ -984,16 +984,13 @@ func newModel(ctx context.Context, options Options) model {
 		m = m.loadPanelEffort()
 	}
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	if warning := strings.TrimSpace(options.SandboxWarning); warning != "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	if m.permissionMode == agent.PermissionModeUnsafe {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendSystem,
-			text: "Aviso: modo sem confirmação ativo — os comandos rodam sem isolamento e com acesso total ao computador.",
-		})
+		m.transcript = appendStartupNoticeRow(m.transcript, "Aviso: modo sem confirmação ativo — os comandos rodam sem isolamento e com acesso total ao computador.")
 	}
 	if unknown := unknownStatusLineFields(m.statuslineCfg); len(unknown) > 0 {
 		quoted := make([]string, 0, len(unknown))
@@ -1004,10 +1001,7 @@ func newModel(ctx context.Context, options Options) model {
 		if len(unknown) > 1 {
 			noun = "campos desconhecidos"
 		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendSystem,
-			text: fmt.Sprintf("statusline: %s %s ignorado", noun, strings.Join(quoted, ", ")),
-		})
+		m.transcript = appendStartupNoticeRow(m.transcript, fmt.Sprintf("statusline: %s %s ignorado", noun, strings.Join(quoted, ", ")))
 	}
 	if m.themeMode != themeSystem {
 		applyTheme(m.themeMode, true)
@@ -1031,7 +1025,7 @@ func newModel(ctx context.Context, options Options) model {
 	}
 	m.refreshMCPViewState()
 	for _, warning := range keyBindingWarnings {
-		m = m.appendSystemNotice(warning)
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	return m
 }
@@ -2198,7 +2192,7 @@ func (m model) View() tea.View {
 
 func (m model) transcriptEmpty() bool {
 	for _, row := range m.transcript {
-		if row.kind != rowWelcome {
+		if row.kind != rowWelcome && !row.startupNotice {
 			return false
 		}
 	}
