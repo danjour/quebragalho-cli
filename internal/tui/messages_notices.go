@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 	"time"
@@ -99,7 +101,32 @@ func (m model) handleProviderQuotasResult(msg providerQuotasResult) (tea.Model, 
 	if m.picker != nil && m.picker == msg.picker {
 		m.picker.providersLoading = false
 		m.picker.providersReady = true
-		m.picker.providerQuotas = append([]providerQuotaEntry{}, msg.entries...)
+		if len(msg.entries) > 0 {
+			m.picker.providerQuotas = append([]providerQuotaEntry{}, msg.entries...)
+		}
+	}
+	return m, nil
+}
+
+func (m model) handleProviderQuotaEntryResult(msg providerQuotaEntryResult) (tea.Model, tea.Cmd) {
+	if m.picker != nil && m.picker == msg.picker {
+		for i := range m.picker.providerQuotas {
+			if strings.EqualFold(strings.TrimSpace(m.picker.providerQuotas[i].CatalogID), strings.TrimSpace(msg.entry.CatalogID)) {
+				m.picker.providerQuotas[i] = msg.entry
+				break
+			}
+		}
+		ready := true
+		for _, entry := range m.picker.providerQuotas {
+			if entry.Loading {
+				ready = false
+				break
+			}
+		}
+		m.picker.providersReady = ready
+		if ready {
+			m.picker.providersLoading = false
+		}
 	}
 	return m, nil
 }

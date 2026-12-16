@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,6 +29,11 @@ type providerQuotaEntry struct {
 type providerQuotasResult struct {
 	picker  *commandPicker
 	entries []providerQuotaEntry
+}
+
+type providerQuotaEntryResult struct {
+	picker *commandPicker
+	entry  providerQuotaEntry
 }
 
 type officialClientRef struct {
@@ -88,70 +92,68 @@ func (m model) fetchProviderQuotasCmd() tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
 	}
-	return func() tea.Msg {
-		entries := make([]providerQuotaEntry, len(refs))
-		var wg sync.WaitGroup
-		for i, ref := range refs {
-			wg.Add(1)
-			go func(i int, ref officialClientRef) {
-				defer wg.Done()
-				entry := providerQuotaEntry{CatalogID: ref.Descriptor.ID, Name: ref.Descriptor.Name}
-				agent := ref.Descriptor.Agent
-				if agent != nil && len(agent.UsageArgs) > 0 && strings.TrimSpace(agent.UsageFormat) != "" {
-					spec, err := acpagent.SpecFor(ref.Descriptor, ref.Profile.AgentAuthMethod)
-					if err != nil {
-						entry.NoInfo = true
-						entries[i] = entry
-						return
-					}
-					ctx, cancel := context.WithTimeout(parent, 8*time.Second)
-					defer cancel()
-					snap, err := acpagent.QuotaFromCommand(ctx, acpagent.Options{Spec: spec}, append([]string{}, agent.UsageArgs...), strings.TrimSpace(agent.UsageFormat))
-					if err != nil {
-						entry.NoInfo = true
-					} else {
-						c := snap
-						entry.Snapshot = &c
-					}
-					entries[i] = entry
-					return
-				}
-				spec, err := acpagent.SpecFor(ref.Descriptor, ref.Profile.AgentAuthMethod)
-				if err != nil {
-					entry.NoInfo = true
-					entries[i] = entry
-					return
-				}
-				ctx, cancel := context.WithTimeout(parent, 8*time.Second)
-				defer cancel()
-				snap, err := acpagent.QuotaFromACP(ctx, acpagent.Options{Spec: spec, Model: strings.TrimSpace(ref.Profile.Model)})
-				if err != nil {
-					if errors.Is(err, acpagent.ErrQuotaUnsupported) {
-						entry.NoInfo = true
-					} else {
-						var loginErr *acpagent.LoginRequiredError
-						if errors.As(err, &loginErr) {
-							entry.NoInfo = true
-						} else {
-							msg := stripControls(strings.TrimSpace(err.Error()), false)
-							if strings.Contains(msg, "-32601") {
-								entry.NoInfo = true
-							} else {
-								entry.Err = truncateRunes(msg, 140)
-							}
-						}
-					}
-					entries[i] = entry
-					return
-				}
-				c := snap
-				entry.Snapshot = &c
-				entries[i] = entry
-			}(i, ref)
-		}
-		wg.Wait()
-		return providerQuotasResult{picker: p, entries: entries}
+	if len(refs) == 0 {
+		return func() tea.Msg { return providerQuotasResult{picker: p} }
 	}
+	cmds := make([]tea.Cmd, 0, len(refs))
+	for _, ref := range refs {
+		ref := ref
+		cmds = append(cmds, func() tea.Msg {
+			return providerQuotaEntryResult{picker: p, entry: fetchProviderQuotaEntry(parent, ref)}
+		})
+	}
+	return tea.Batch(cmds...)
+}
+
+func fetchProviderQuotaEntry(parent context.Context, ref officialClientRef) (entry providerQuotaEntry) {
+	entry = providerQuotaEntry{CatalogID: ref.Descriptor.ID, Name: ref.Descriptor.Name}
+	agent := ref.Descriptor.Agent
+	if agent != nil && len(agent.UsageArgs) > 0 && strings.TrimSpace(agent.UsageFormat) != "" {
+		spec, err := acpagent.SpecFor(ref.Descriptor, ref.Profile.AgentAuthMethod)
+		if err != nil {
+			entry.NoInfo = true
+			return entry
+		}
+		ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+		defer cancel()
+		snap, err := acpagent.QuotaFromCommand(ctx, acpagent.Options{Spec: spec}, append([]string{}, agent.UsageArgs...), strings.TrimSpace(agent.UsageFormat))
+		if err != nil {
+			entry.NoInfo = true
+		} else {
+			c := snap
+			entry.Snapshot = &c
+		}
+		return entry
+	}
+	spec, err := acpagent.SpecFor(ref.Descriptor, ref.Profile.AgentAuthMethod)
+	if err != nil {
+		entry.NoInfo = true
+		return entry
+	}
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	defer cancel()
+	snap, err := acpagent.QuotaFromACP(ctx, acpagent.Options{Spec: spec, Model: strings.TrimSpace(ref.Profile.Model)})
+	if err != nil {
+		if errors.Is(err, acpagent.ErrQuotaUnsupported) {
+			entry.NoInfo = true
+		} else {
+			var loginErr *acpagent.LoginRequiredError
+			if errors.As(err, &loginErr) {
+				entry.NoInfo = true
+			} else {
+				msg := stripControls(strings.TrimSpace(err.Error()), false)
+				if strings.Contains(msg, "-32601") {
+					entry.NoInfo = true
+				} else {
+					entry.Err = truncateRunes(msg, 140)
+				}
+			}
+		}
+		return entry
+	}
+	c := snap
+	entry.Snapshot = &c
+	return entry
 }
 
 func quotaWindowLabel(window string) string {
@@ -332,17 +334,10 @@ func (m model) providerQuotasLines() []string {
 	if p == nil {
 		return []string{"Consultando provedores…"}
 	}
-	if !p.providersReady {
-		lines := []string{}
-		for _, e := range p.providerQuotas {
-			lines = append(lines, e.Name+": carregando…")
-		}
-		if len(lines) == 0 {
+	if len(p.providerQuotas) == 0 {
+		if !p.providersReady {
 			return []string{"Consultando provedores…"}
 		}
-		return lines
-	}
-	if len(p.providerQuotas) == 0 {
 		return []string{"Nenhum cliente oficial conectado."}
 	}
 	lines := []string{}
@@ -351,7 +346,7 @@ func (m model) providerQuotasLines() []string {
 			lines = append(lines, "")
 		}
 		if e.Loading {
-			lines = append(lines, e.Name+": carregando…")
+			lines = append(lines, e.Name+": consultando…")
 			continue
 		}
 		if e.NoInfo {

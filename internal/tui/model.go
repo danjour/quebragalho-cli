@@ -392,10 +392,13 @@ type model struct {
 	modelPickerLoadingProviderID string
 	modelPickerLoadError         string
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
+	modelPickerDiscoveryAt       map[string]time.Time
+	modelPickerDiscoveryLoading  map[string]bool
 	agentCurrentModelByProvider  map[string]string
 	devinModelPrices             map[string]acpagent.DevinModelPrice
 	devinPricesLoading           bool
 	devinPricesLoaded            bool
+	devinPricesLoadedAt          time.Time
 	pendingImages                []qgruntime.ImageBlock
 	pendingImageLabels           []string
 	pendingImageTemps            []string
@@ -976,6 +979,8 @@ func newModel(ctx context.Context, options Options) model {
 		notifier:                    notifier,
 		altScreen:                   options.AltScreen,
 		liveUsageCounts:             map[int]int{},
+		modelPickerDiscoveryAt:      map[string]time.Time{},
+		modelPickerDiscoveryLoading: map[string]bool{},
 		swarmSessionMap:             map[string]string{},
 		setup:                       newSetupState(options.Setup),
 		setupSave:                   options.Setup.Save,
@@ -1458,6 +1463,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleUsageAccountResult(msg)
 	case providerQuotasResult:
 		return m.handleProviderQuotasResult(msg)
+	case providerQuotaEntryResult:
+		return m.handleProviderQuotaEntryResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
 		if m.konami.clip != nil {

@@ -61,11 +61,11 @@ func convertQuotaSnapshot(snapshot acpclient.QuotaSnapshot) providerquota.Snapsh
 	return out
 }
 
-func closeQuotaSession(client *acpclient.Client, init acpclient.InitializeResult, session string) {
+func closeQuotaSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult, session string) {
 	if strings.TrimSpace(session) == "" || !init.CanCloseSessions() {
 		return
 	}
-	closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	closeCtx, closeCancel := context.WithTimeout(ctx, 2*time.Second)
 	defer closeCancel()
 	_ = client.CloseSession(closeCtx, session)
 }
@@ -96,19 +96,19 @@ func QuotaFromACP(ctx context.Context, options Options) (providerquota.Snapshot,
 		return providerquota.Snapshot{}, err
 	}
 	if client.Unauthenticated() {
-		closeQuotaSession(client, init, session)
+		closeQuotaSession(ctx, client, init, session)
 		return providerquota.Snapshot{}, &LoginRequiredError{Spec: options.Spec, Methods: agentMethods(init.AuthMethods)}
 	}
 	snapshot, err := client.QuotaStatus(ctx)
 	if err != nil {
-		closeQuotaSession(client, init, session)
+		closeQuotaSession(ctx, client, init, session)
 		var rpc *acpclient.Error
 		if errors.As(err, &rpc) && rpc.Code == -32601 {
 			return providerquota.Snapshot{}, ErrQuotaUnsupported
 		}
 		return providerquota.Snapshot{}, err
 	}
-	closeQuotaSession(client, init, session)
+	closeQuotaSession(ctx, client, init, session)
 	return convertQuotaSnapshot(snapshot), nil
 }
 

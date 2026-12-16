@@ -608,6 +608,8 @@ func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadat
 	// The replaced provider may own an agent process; end it instead of
 	// leaking one official client per switch.
 	closeModelProvider(m.provider)
+	m.invalidateModelPickerDiscovery(nextProfile.Name, displayValue(nextProfile.Name, string(metadata.ProviderKind)), nextProfile.CatalogID)
+	m.invalidateDevinModelPrices()
 	m.activeProviderDisconnected = false
 	m.providerProfile = nextProfile
 	m.provider = nextProvider

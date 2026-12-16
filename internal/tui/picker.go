@@ -22,6 +22,8 @@ type pickerKind int
 
 var errNoAgentModels = errors.New("the client exposed no models")
 
+const modelPickerDiscoveryTTL = 5 * time.Minute
+
 const (
 	pickerModel pickerKind = iota
 	pickerEffort
@@ -462,17 +464,61 @@ func (m model) modelPickerDiscoveryCmds() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+func (m model) modelPickerDiscoveryFresh(key string) bool {
+	key = strings.TrimSpace(key)
+	if key == "" || len(m.modelPickerLiveByProvider[key]) == 0 {
+		return false
+	}
+	at, ok := m.modelPickerDiscoveryAt[key]
+	if !ok {
+		return true
+	}
+	return !at.IsZero() && time.Since(at) < modelPickerDiscoveryTTL
+}
+
+func (m *model) invalidateModelPickerDiscovery(keys ...string) {
+	if m.modelPickerDiscoveryAt == nil {
+		m.modelPickerDiscoveryAt = map[string]time.Time{}
+	}
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		m.modelPickerDiscoveryAt[key] = time.Time{}
+		delete(m.modelPickerDiscoveryLoading, key)
+	}
+}
+
+func (m *model) invalidateDevinModelPrices() {
+	m.devinPricesLoading = false
+	m.devinPricesLoaded = false
+	m.devinPricesLoadedAt = time.Time{}
+	m.devinModelPrices = nil
+}
+
 func (m model) activeProviderDiscoveryCmd() tea.Cmd {
-	if !config.HasProviderProfile(m.providerProfile) || len(m.discoveredModelsForActiveProvider()) > 0 {
+	if !config.HasProviderProfile(m.providerProfile) {
 		return nil
 	}
 	return m.modelPickerProfileDiscoveryCmd(m.providerProfile, m.activeProfileKey())
 }
 
-func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, key string) tea.Cmd {
+func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, key string) (cmd tea.Cmd) {
 	key = strings.TrimSpace(key)
-	if key == "" {
+	if key == "" || m.modelPickerDiscoveryFresh(key) {
 		return nil
+	}
+	if m.modelPickerDiscoveryLoading != nil {
+		if m.modelPickerDiscoveryLoading[key] {
+			return nil
+		}
+		m.modelPickerDiscoveryLoading[key] = true
+		defer func() {
+			if cmd == nil {
+				delete(m.modelPickerDiscoveryLoading, key)
+			}
+		}()
 	}
 	discover := m.discoverProviderModels
 	discoveryProfile := profile
@@ -991,12 +1037,17 @@ func profileMatchesProviderBaseURL(profile config.ProviderProfile, provider prov
 func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredMsg) model {
 	m.modelPickerLoading = false
 	m.modelPickerLoadingProviderID = ""
+	delete(m.modelPickerDiscoveryLoading, strings.TrimSpace(msg.profile))
 	if msg.err != nil || len(msg.models) == 0 {
 		return m
 	}
 	if m.modelPickerLiveByProvider == nil {
 		m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{}
 	}
+	if m.modelPickerDiscoveryAt == nil {
+		m.modelPickerDiscoveryAt = map[string]time.Time{}
+	}
+	m.modelPickerDiscoveryAt[strings.TrimSpace(msg.profile)] = time.Now()
 	m.modelPickerLiveByProvider[msg.profile] = append([]providermodeldiscovery.Model{}, msg.models...)
 	if strings.TrimSpace(msg.currentModel) != "" {
 		if m.agentCurrentModelByProvider == nil {

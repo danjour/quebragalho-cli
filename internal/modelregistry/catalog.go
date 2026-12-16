@@ -3,6 +3,7 @@ package modelregistry
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 const DefaultModelID = "muse-spark-1.3-contributor"
@@ -26,8 +27,15 @@ type ListOptions struct {
 	Capability        ModelCapability
 }
 
+var defaultRegistryOnce sync.Once
+var defaultRegistry Registry
+var defaultRegistryErr error
+
 func DefaultRegistry() (Registry, error) {
-	return NewRegistry(DefaultModelEntries())
+	defaultRegistryOnce.Do(func() {
+		defaultRegistry, defaultRegistryErr = NewRegistry(DefaultModelEntries())
+	})
+	return defaultRegistry, defaultRegistryErr
 }
 
 func DefaultModelEntries() []ModelEntry {
