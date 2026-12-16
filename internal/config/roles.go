@@ -88,6 +88,9 @@ func NormalizeModelRoles(roles map[string]string) map[string]string {
 		if role == "" || model == "" {
 			continue
 		}
+		if _, duplicate := normalized[role]; duplicate {
+			return nil
+		}
 		normalized[role] = model
 	}
 	if len(normalized) == 0 {
@@ -109,6 +112,7 @@ func ValidateModelRoles(roles map[string]string) error {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	seen := make(map[string]string, len(keys))
 	for _, rawRole := range keys {
 		role := NormalizeRoleName(rawRole)
 		if role == "" {
@@ -117,6 +121,10 @@ func ValidateModelRoles(roles map[string]string) error {
 		if !IsValidRole(role) {
 			return fmt.Errorf("unknown role %q (valid roles: %s)", rawRole, strings.Join(KnownRoleNames(), ", "))
 		}
+		if previous, duplicate := seen[role]; duplicate {
+			return fmt.Errorf("duplicate role %q: keys %q and %q", role, previous, rawRole)
+		}
+		seen[role] = rawRole
 		if err := ValidateRoleModelRef(roles[rawRole]); err != nil {
 			return fmt.Errorf("role %q: %w", role, err)
 		}

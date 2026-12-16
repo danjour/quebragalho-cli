@@ -205,7 +205,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	resolved := bundle.resolved
 	if shouldRegisterExecSpecialistTools(options) {
-		bundle.specialist, err = registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize)
+		bundle.specialist, err = registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize, deps)
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
 		}
@@ -387,6 +387,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			Cwd:              workspaceRoot,
 			ModelID:          resolved.Provider.Model,
 			Provider:         runMetadata.Provider,
+			ProviderName:     resolved.Provider.Name,
 			Tag:              options.tag,
 			Depth:            options.depth,
 			CallingSessionID: options.callingSessionID,
@@ -572,7 +573,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	agentPrompt := prompt
 	persistContinuation := preparedSession.Store != nil &&
 		preparedSession.Session.SessionID != "" &&
-		sessions.IsResumableKind(preparedSession.Session.SessionKind)
+		preparedSession.Session.CanResumeExec(options.tag, options.callingSessionID)
 	switch preparedSession.Mode {
 	case sessions.ModeFork:
 		agentPrompt = sessions.FormatExecPrompt(prompt, preparedSession)

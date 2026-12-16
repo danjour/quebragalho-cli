@@ -80,6 +80,13 @@ func (m model) openRoleModelPicker(roleName string) (model, tea.Cmd) {
 		})
 		return m, nil
 	}
+	m.pendingRoleName = role.Name
+	m.picker = m.newRoleModelPicker(role.Name)
+	m.selectPickerValue(m.roleModel(role.Name))
+	return m, m.modelPickerDiscoveryCmds()
+}
+
+func (m model) newRoleModelPicker(roleName string) *commandPicker {
 	items := []pickerItem{
 		{
 			Group:  "PADRÃO",
@@ -103,7 +110,7 @@ func (m model) openRoleModelPicker(roleName string) (model, tea.Cmd) {
 			Meta:  meta,
 		})
 	}
-	if current := m.roleModel(role.Name); current != "" {
+	if current := m.roleModel(roleName); current != "" {
 		appendCandidate("ATIVO NA ROLE", current, "ativo")
 	}
 	if basePicker := m.newModelPicker(); basePicker != nil {
@@ -152,33 +159,23 @@ func (m model) openRoleModelPicker(roleName string) (model, tea.Cmd) {
 		owner := m.configuredProviderName(recent.Provider)
 		appendCandidate("RECENTES", providermodelref.Format(owner, recent.Model), recent.Provider)
 	}
-	m.pendingRoleName = role.Name
-	m.picker = &commandPicker{
+	return &commandPicker{
 		kind:     pickerRoleModel,
-		title:    fmt.Sprintf("Modelo para role %q", role.Name),
+		title:    fmt.Sprintf("Modelo para role %q", roleName),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
-	if current := m.roleModel(role.Name); current != "" {
-		m.selectPickerValue(current)
-	}
-	return m, nil
 }
 
 func (m model) chooseRoleModelItem(item pickerItem) (tea.Model, tea.Cmd) {
 	roleName := strings.TrimSpace(m.pendingRoleName)
 	m.pendingRoleName = ""
-	if roleName == "" {
-		roleName = config.RoleTask
-	}
 	targetModel := strings.TrimSpace(item.Value)
 	if targetModel == roleModelUnsetValue {
 		targetModel = ""
 	}
-	var text string
-	var persistErr error
-	m, text, _, persistErr = m.applyRoleModel(roleName, targetModel)
-	if persistErr != nil {
+	m, text, changed, _ := m.applyRoleModel(roleName, targetModel)
+	if !changed {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
 	}
@@ -249,36 +246,15 @@ func (m model) applyRoleModel(role, modelID string) (model, string, bool, error)
 	if err := config.ValidateRoleModelRef(normalizedModel); err != nil {
 		return m, fmt.Sprintf("Referência de modelo inválida: %s.", err), false, nil
 	}
-	nextRoles := config.CloneModelRoles(m.modelRoles)
+	saved, err := config.SetRoleModel(m.userConfigPath, normalizedRole, normalizedModel)
+	if err != nil {
+		return m, fmt.Sprintf("Falha ao salvar a role %q: %v", normalizedRole, err), false, err
+	}
+	m.modelRoles = saved.Preferences.Roles
 	if normalizedModel == "" {
-		delete(nextRoles, normalizedRole)
-		if len(nextRoles) == 0 {
-			nextRoles = nil
-		}
-	} else {
-		if nextRoles == nil {
-			nextRoles = map[string]string{}
-		}
-		nextRoles[normalizedRole] = normalizedModel
+		return m, fmt.Sprintf("Role %q desativada (tasks usarão o modelo da sessão).", normalizedRole), true, nil
 	}
-	m.modelRoles = nextRoles
-
-	var persistErr error
-	if strings.TrimSpace(m.userConfigPath) != "" {
-		_, persistErr = config.SetRoleModel(m.userConfigPath, normalizedRole, normalizedModel)
-	}
-	if normalizedModel == "" {
-		msg := fmt.Sprintf("Role %q desativada (tasks usarão o modelo da sessão).", normalizedRole)
-		if persistErr != nil {
-			msg += " Falha ao salvar: " + persistErr.Error()
-		}
-		return m, msg, true, persistErr
-	}
-	msg := fmt.Sprintf("Role %q ativa com modelo %q.", normalizedRole, normalizedModel)
-	if persistErr != nil {
-		msg += " Falha ao salvar: " + persistErr.Error()
-	}
-	return m, msg, true, persistErr
+	return m, fmt.Sprintf("Role %q ativa com modelo %q.", normalizedRole, normalizedModel), true, nil
 }
 
 func (m model) formatRolesStatus() string {

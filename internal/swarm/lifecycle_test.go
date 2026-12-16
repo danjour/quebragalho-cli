@@ -499,6 +499,164 @@ func TestHandoffFailsClosedWithoutLocalTaskRun(t *testing.T) {
 	}
 }
 
+func TestHandoffValidationFailureLeavesSourceAliveAndSchedulesNothing(t *testing.T) {
+	gate := make(chan struct{})
+	l := newLauncher(okFor)
+	l.gate = gate
+	validateErr := errors.New("swarm test: successor provider unavailable")
+	var (
+		mu         sync.Mutex
+		calls      int
+		gotCwd     string
+		gotModel   string
+		sourceSeen bool
+	)
+	var sw *Swarm
+	var origID string
+	var err error
+	sw, err = New(Options{
+		BaseDir:     t.TempDir(),
+		Launcher:    l,
+		MaxTeamSize: 2,
+		ValidateModel: func(cwd, model string) error {
+			// The callback must run without the coordinator lock held:
+			// this lookup would deadlock if Handoff held it.
+			_, seen := sw.Coordinator().Get(origID)
+			mu.Lock()
+			defer mu.Unlock()
+			calls++
+			gotCwd, gotModel, sourceSeen = cwd, model, seen
+			return validateErr
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(sw.Close)
+
+	pol := Policy{Model: "beta/gpt-5-mini"}
+	origID, err = sw.Spawn(pol, "team", "teammate", "original task", "/w")
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	testutil.WaitFor(t, "original running", func() bool {
+		task, ok := sw.Coordinator().Get(origID)
+		return ok && task.Status == StatusRunning
+	})
+
+	if _, err := sw.Handoff(pol, "team", origID, "subagent", "continue safely"); !errors.Is(err, validateErr) {
+		t.Fatalf("Handoff error = %v, want wrapped validation error", err)
+	}
+	mu.Lock()
+	gotCalls, cwd, model, seen := calls, gotCwd, gotModel, sourceSeen
+	mu.Unlock()
+	if gotCalls != 1 || cwd != "/w" || model != "beta/gpt-5-mini" || !seen {
+		t.Fatalf("validate calls=%d cwd=%q model=%q sourceSeen=%v, want 1 /w beta/gpt-5-mini true", gotCalls, cwd, model, seen)
+	}
+	task, _ := sw.Coordinator().Get(origID)
+	if task.Status != StatusRunning {
+		t.Fatalf("source status = %s, want running after rejected validation", task.Status)
+	}
+	if got := len(sw.Coordinator().List()); got != 1 {
+		t.Fatalf("tasks after rejected validation = %d, want only the source", got)
+	}
+	if got := len(l.recorded()); got != 1 {
+		t.Fatalf("launches after rejected validation = %d, want only the source launch", got)
+	}
+
+	close(gate)
+	testutil.WaitFor(t, "source completes on its own", func() bool {
+		task, ok := sw.Coordinator().Get(origID)
+		return ok && task.Status == StatusDone && task.Result == "ok:original task"
+	})
+}
+
+func TestHandoffValidatesEffectiveSuccessorModel(t *testing.T) {
+	tests := []struct {
+		name        string
+		toAgentType string
+		wantModel   string
+		definitions []Definition
+	}{
+		{name: "inherited policy model", toAgentType: "subagent", wantModel: "beta/gpt-5-mini"},
+		{
+			name:        "definition model overrides policy",
+			toAgentType: "pinned",
+			wantModel:   "gamma/pinned",
+			definitions: []Definition{{AgentType: "pinned", Model: "gamma/pinned"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := make(chan struct{})
+			l := newLauncher(okFor)
+			l.gate = gate
+			var (
+				mu       sync.Mutex
+				calls    int
+				gotCwd   string
+				gotModel string
+			)
+			sw, err := New(Options{
+				BaseDir:     t.TempDir(),
+				Launcher:    l,
+				MaxTeamSize: 2,
+				Definitions: tc.definitions,
+				ValidateModel: func(cwd, model string) error {
+					mu.Lock()
+					defer mu.Unlock()
+					calls++
+					gotCwd, gotModel = cwd, model
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			t.Cleanup(sw.Close)
+
+			pol := Policy{Model: "beta/gpt-5-mini"}
+			origID, err := sw.Spawn(pol, "team", "teammate", "original task", "/w")
+			if err != nil {
+				t.Fatalf("Spawn: %v", err)
+			}
+			testutil.WaitFor(t, "original running", func() bool {
+				task, ok := sw.Coordinator().Get(origID)
+				return ok && task.Status == StatusRunning
+			})
+
+			newID, err := sw.Handoff(pol, "team", origID, tc.toAgentType, "continue safely")
+			if err != nil {
+				t.Fatalf("Handoff: %v", err)
+			}
+			mu.Lock()
+			gotCalls, cwd, model := calls, gotCwd, gotModel
+			mu.Unlock()
+			if gotCalls != 1 || cwd != "/w" || model != tc.wantModel {
+				t.Fatalf("validate calls=%d cwd=%q model=%q, want 1 /w %q", gotCalls, cwd, model, tc.wantModel)
+			}
+			orig, _ := sw.Coordinator().Get(origID)
+			if orig.Status != StatusHandedOff {
+				t.Fatalf("original status = %s, want handed-off", orig.Status)
+			}
+
+			close(gate)
+			testutil.WaitFor(t, "successor spec launched with effective model", func() bool {
+				for _, s := range l.recorded() {
+					if s.ID == newID {
+						return s.Model == tc.wantModel
+					}
+				}
+				return false
+			})
+			testutil.WaitFor(t, "successor done", func() bool {
+				task, ok := sw.Coordinator().Get(newID)
+				return ok && task.Status == StatusDone
+			})
+		})
+	}
+}
+
 func TestHandoffSuccessorCollisionDoesNotStopSource(t *testing.T) {
 	gate := make(chan struct{})
 	l := newLauncher(okFor)

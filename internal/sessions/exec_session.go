@@ -35,6 +35,7 @@ type PrepareExecOptions struct {
 	Cwd              string
 	ModelID          string
 	Provider         string
+	ProviderName     string
 	Tag              string
 	Depth            int
 	CallingSessionID string
@@ -51,6 +52,33 @@ type PreparedExec struct {
 	Session       Metadata
 	ContextEvents []Event
 	Store         *Store
+}
+
+// Child sessions stay out of the ordinary resume picker. Only a specialist
+// resuming its own parent's task can request their history.
+func (m *Metadata) CanResumeExec(tag, parentID string) bool {
+	return IsResumableKind(m.SessionKind) ||
+		(m.SessionKind == SessionKindChild && m.Tag == "specialist" && tag == m.Tag &&
+			m.ParentSessionID != "" && parentID == m.ParentSessionID)
+}
+
+// SpecialistRoute never interprets the transport (e.g. openai) as a profile.
+// Older metadata can only be disambiguated by a saved continuation.
+func (store *Store) SpecialistRoute(session Metadata) (provider, model string, err error) {
+	provider, model = session.ProviderName, session.ModelID
+	if provider == "" {
+		snap, err := store.ReadContinuation(session.SessionID)
+		if err != nil {
+			return "", "", fmt.Errorf("read original specialist route: %w", err)
+		}
+		if snap != nil {
+			provider, model = strings.TrimSpace(snap.Provider), strings.TrimSpace(snap.ModelID)
+		}
+	}
+	if provider == "" || model == "" {
+		return "", "", fmt.Errorf("cannot determine original provider and model for specialist session %q", session.SessionID)
+	}
+	return provider, model, nil
 }
 
 func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
@@ -109,8 +137,19 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 		if session == nil {
 			return PreparedExec{}, ExecError{"QG session not found: " + sessionID}
 		}
-		if !IsResumableKind(session.SessionKind) {
+		if !session.CanResumeExec(options.Tag, options.CallingSessionID) {
 			return PreparedExec{}, ExecError{"QG session is not resumable: " + sessionID}
+		}
+		if session.SessionKind == SessionKindChild {
+			provider, model, err := store.SpecialistRoute(*session)
+			if err != nil {
+				return PreparedExec{}, err
+			}
+			// A deleted profile can turn "profile/model" into a gateway ID on
+			// the default provider. Check the actual route before reading history.
+			if !strings.EqualFold(provider, options.ProviderName) || model != options.ModelID {
+				return PreparedExec{}, ExecError{"Original specialist provider or model unavailable: " + sessionID}
+			}
 		}
 		contextEvents, err := readExecContextEvents(store, session.SessionID)
 		if err != nil {
@@ -120,13 +159,14 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 	}
 
 	createInput := CreateInput{
-		SessionID: options.SessionID,
-		Title:     options.Title,
-		Cwd:       options.Cwd,
-		ModelID:   options.ModelID,
-		Provider:  options.Provider,
-		Tag:       options.Tag,
-		Depth:     options.Depth,
+		SessionID:    options.SessionID,
+		Title:        options.Title,
+		Cwd:          options.Cwd,
+		ModelID:      options.ModelID,
+		Provider:     options.Provider,
+		ProviderName: options.ProviderName,
+		Tag:          options.Tag,
+		Depth:        options.Depth,
 	}
 	if strings.TrimSpace(options.CallingSessionID) != "" {
 		parentSessionID := strings.TrimSpace(options.CallingSessionID)

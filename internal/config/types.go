@@ -133,12 +133,17 @@ func (p PreferencesConfig) RoleModel(role string) string {
 	if target == "" {
 		return ""
 	}
+	var value string
+	found := false
 	for key, model := range p.Roles {
 		if NormalizeRoleName(key) == target {
-			return strings.TrimSpace(model)
+			if found {
+				return ""
+			}
+			value, found = strings.TrimSpace(model), true
 		}
 	}
-	return ""
+	return value
 }
 
 type RecentModelEntry struct {
@@ -327,6 +332,7 @@ func (cfg FileConfig) MarshalJSON() ([]byte, error) {
 		Tools               ToolsConfig         `json:"tools,omitempty"`
 		Swarm               SwarmConfig         `json:"swarm,omitempty"`
 		Preferences         PreferencesConfig   `json:"preferences,omitempty"`
+		ModelRoles          map[string]string   `json:"modelRoles,omitempty"`
 		KeyBindings         KeyBindingsConfig   `json:"keybindings,omitempty"`
 		LocalControl        *LocalControlConfig `json:"localControl,omitempty"`
 		STT                 *STTConfig          `json:"stt,omitempty"`
@@ -343,9 +349,12 @@ func (cfg FileConfig) MarshalJSON() ([]byte, error) {
 		Tools:               cfg.Tools,
 		Swarm:               cfg.Swarm,
 		Preferences:         cfg.Preferences,
+		ModelRoles:          cfg.Preferences.Roles,
 		KeyBindings:         cfg.KeyBindings,
 		CrossSessionInbound: cfg.CrossSessionInbound,
 	}
+	// Older writers preserve unknown top-level fields, but drop new preferences.
+	raw.Preferences.Roles = nil
 	if !cfg.LocalControl.Empty() {
 		raw.LocalControl = &cfg.LocalControl
 	}
@@ -394,6 +403,7 @@ type ResolveOptions struct {
 }
 
 type Overrides struct {
+	Specialist          bool // Resolve as a child process without the parent's QG_PROVIDER.
 	ProjectTrustRoot    string
 	ActiveProvider      string
 	ActiveProviderModel string
@@ -480,6 +490,7 @@ func (cfg *FileConfig) UnmarshalJSON(data []byte) error {
 		Tools               ToolsConfig                `json:"tools"`
 		Swarm               SwarmConfig                `json:"swarm"`
 		Preferences         PreferencesConfig          `json:"preferences"`
+		ModelRoles          map[string]string          `json:"modelRoles"`
 		KeyBindings         KeyBindingsConfig          `json:"keybindings"`
 		LocalControl        LocalControlConfig         `json:"localControl"`
 		STT                 STTConfig                  `json:"stt"`
@@ -517,6 +528,12 @@ func (cfg *FileConfig) UnmarshalJSON(data []byte) error {
 	cfg.Tools = raw.Tools
 	cfg.Swarm = raw.Swarm
 	cfg.Preferences = raw.Preferences
+	if raw.ModelRoles != nil {
+		if raw.Preferences.Roles != nil {
+			return fmt.Errorf("define model roles in either modelRoles or preferences.roles, not both")
+		}
+		cfg.Preferences.Roles = raw.ModelRoles
+	}
 	cfg.KeyBindings = raw.KeyBindings
 	cfg.LocalControl = raw.LocalControl
 	cfg.STT = raw.STT

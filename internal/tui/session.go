@@ -333,8 +333,8 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		}
 	default:
 		fresh, _ := sessions.CheckContinuationFreshness(rawUsageEvents, snap)
-		goalMatch := snap.GoalKey == goalKeyForSession(*session)
-		switch sessions.DecideResumeVerdict(snap, nil, fresh, goalMatch) {
+		promptMatch := snap.GoalKey == m.continuationKey(*session)
+		switch sessions.DecideResumeVerdict(snap, nil, fresh, promptMatch) {
 		case sessions.ContExact:
 			m = m.loadExactSnapshot(session, snap, keepModel, &resumeWarnings)
 		default:
@@ -441,7 +441,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 	m.continuation = turnContinuation{
 		sessionID:   session.SessionID,
 		modelID:     effectiveModel,
-		goalKey:     goalKeyForSession(*session),
+		goalKey:     m.continuationKey(*session),
 		messages:    filtered,
 		loadedTools: append([]string(nil), snap.LoadedTools...),
 		runID:       snap.RunID,
@@ -581,14 +581,14 @@ func (m model) rewriteSnapshotFromEvents() model {
 	m.continuation = turnContinuation{
 		sessionID:   m.activeSession.SessionID,
 		modelID:     m.modelName,
-		goalKey:     goalKeyForSession(m.activeSession),
+		goalKey:     m.continuationKey(m.activeSession),
 		messages:    msgs,
 		loadedTools: loaded,
 	}
 	snap := sessions.ContinuationSnapshot{
 		SessionID: m.activeSession.SessionID, ModelID: m.modelName,
 		Provider: m.providerName, ReasoningEffort: string(m.reasoningEffort),
-		GoalKey: goalKeyForSession(m.activeSession), EventSeq: m.activeSession.EventCount,
+		GoalKey: m.continuationKey(m.activeSession), EventSeq: m.activeSession.EventCount,
 		Messages: msgs, LoadedTools: loaded,
 	}
 	m.persistSnapshot(snap)
@@ -611,7 +611,7 @@ func (m model) setReconstructedContinuation(events []sessions.Event, notice stri
 		m.continuation = turnContinuation{
 			sessionID: m.activeSession.SessionID,
 			modelID:   m.modelName,
-			goalKey:   goalKeyForSession(m.activeSession),
+			goalKey:   m.continuationKey(m.activeSession),
 			messages:  msgs,
 		}
 	}

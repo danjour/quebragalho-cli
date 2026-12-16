@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 )
 
 func TestBuildArgsCreatesFreshSpecialistExecInvocation(t *testing.T) {
@@ -168,7 +170,7 @@ func TestBuildArgsPropagatesPermissionModeOnlyForPlanAndSpecDraft(t *testing.T) 
 	}
 
 	resume, err := executor.BuildResumeArgs(BuildResumeArgsInput{
-		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "ask",
+		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "ask", ResumeModel: "alpha/gpt-5",
 	})
 	if err != nil {
 		t.Fatalf("BuildResumeArgs(ask): %v", err)
@@ -177,7 +179,7 @@ func TestBuildArgsPropagatesPermissionModeOnlyForPlanAndSpecDraft(t *testing.T) 
 		t.Fatalf("resume ask must not emit --permission-mode, got %v", resume.Args)
 	}
 	planResume, err := executor.BuildResumeArgs(BuildResumeArgsInput{
-		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "plan",
+		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "plan", ResumeModel: "alpha/gpt-5",
 	})
 	if err != nil {
 		t.Fatalf("BuildResumeArgs(plan): %v", err)
@@ -241,7 +243,7 @@ func TestBuildResumeArgsAutonomyHonorsPermissionMode(t *testing.T) {
 	executor := Executor{}
 	manifest := Manifest{Metadata: Metadata{Name: "reviewer"}, ResolvedTools: []string{"read_file"}}
 	res, err := executor.BuildResumeArgs(BuildResumeArgsInput{
-		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "auto",
+		SessionID: "child_session", Prompt: "p", Manifest: manifest, PermissionMode: "auto", ResumeModel: "alpha/gpt-5",
 	})
 	if err != nil {
 		t.Fatalf("BuildResumeArgs: %v", err)
@@ -353,7 +355,7 @@ func TestChildEnvNeverCarriesTheParentSessionProvider(t *testing.T) {
 	if got, _ := argValue(result.Args, "--model"); got != "muse-spark" {
 		t.Fatalf("--model = %q, want the pinned bare model without the parent provider", got)
 	}
-	for _, entry := range childEnvWithoutActiveProvider() {
+	for _, entry := range config.SpecialistEnv() {
 		if strings.HasPrefix(entry, "QG_PROVIDER=") {
 			t.Fatalf("child env carries %q: a pinned bare model would resolve against the parent session provider", entry)
 		}
@@ -429,9 +431,11 @@ func TestBuildArgsWritesLargePromptFile(t *testing.T) {
 
 func TestBuildResumeArgsUsesExistingSession(t *testing.T) {
 	result, err := (Executor{}).BuildResumeArgs(BuildResumeArgsInput{
-		SessionID:    "child_session",
-		Prompt:       "Follow up",
-		CurrentDepth: 2,
+		SessionID:       "child_session",
+		Prompt:          "Follow up",
+		CurrentDepth:    2,
+		ResumeModel:     "alpha/gpt-5",
+		ParentSessionID: "parent_session",
 	})
 	if err != nil {
 		t.Fatalf("BuildResumeArgs returned error: %v", err)
@@ -443,6 +447,8 @@ func TestBuildResumeArgsUsesExistingSession(t *testing.T) {
 	if !containsSequence(result.Args, []string{"--auto", "low"}) ||
 		!containsSequence(result.Args, []string{"--output-format", "stream-json"}) ||
 		!containsSequence(result.Args, []string{"--depth", "3"}) ||
+		!containsSequence(result.Args, []string{"--model", "alpha/gpt-5"}) ||
+		!containsSequence(result.Args, []string{"--calling-session-id", "parent_session"}) ||
 		!containsSequence(result.Args, []string{"--tag", "specialist"}) {
 		t.Fatalf("resume args missing required flags: %#v", result.Args)
 	}

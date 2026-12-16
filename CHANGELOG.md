@@ -7,7 +7,7 @@ o CLI. A versão mais nova está no topo.
 
 ### Novidades
 
-- Papéis de modelo (roles): defina um modelo dedicado para a role `task` via `qg roles set task <modelo|provedor/modelo>` ou `/roles` no TUI (também acessível em `/config`). Quando ativa, a role é anunciada no contexto do modelo principal e aplicada automaticamente nas delegações via `Task` e `swarm_spawn` (salvo quando um especialista fixa seu próprio modelo).
+- Papéis de modelo (roles): escolha o modelo de novas delegações com `qg roles set task <modelo|provedor/modelo>` ou `/roles` no TUI (também em `/config`). A escolha vale para `Task` e `swarm_spawn`, exceto quando o especialista fixa o próprio modelo. Retomar uma Task mantém o provedor e o modelo originais. A preferência fica em `modelRoles` na raiz do `config.json` do usuário, para que versões anteriores não a apaguem ao salvar outras opções.
 
 ## 0.0.29 — 2026-12-15
 

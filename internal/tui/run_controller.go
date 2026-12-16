@@ -162,7 +162,7 @@ func (c *runController) buildAgentOptions() {
 
 func (c *runController) initSessionPersistence() {
 	c.runSessionID = c.model.activeSession.SessionID
-	c.runGoalKey = goalKeyForSession(c.model.activeSession)
+	c.runGoalKey = c.model.continuationKey(c.model.activeSession)
 	c.continuationEligible = !c.runOptions.specDraft && c.runOptions.registry == nil &&
 		c.runOptions.systemPrompt == "" && c.runOptions.transientSystemPrompt == "" &&
 		c.runOptions.permissionMode == "" && !c.runOptions.goalContinuation &&

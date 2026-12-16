@@ -70,15 +70,14 @@ type BuildArgsInput struct {
 }
 
 type BuildResumeArgsInput struct {
-	SessionID             string
-	Prompt                string
-	CurrentDepth          int
-	Manifest              Manifest
-	Cwd                   string
-	TaskRoleModel         string
-	ParentModel           string
-	ParentReasoningEffort string
-	PermissionMode        string
+	SessionID       string
+	Prompt          string
+	CurrentDepth    int
+	Manifest        Manifest
+	Cwd             string
+	ResumeModel     string
+	ParentSessionID string
+	PermissionMode  string
 }
 
 type BuildArgsResult struct {
@@ -280,9 +279,16 @@ func (executor Executor) BuildResumeArgs(input BuildResumeArgsInput) (BuildArgsR
 	if err != nil {
 		return BuildArgsResult{}, err
 	}
+	resumeModel := strings.TrimSpace(input.ResumeModel)
+	if resumeModel == "" {
+		return BuildArgsResult{}, fmt.Errorf("resume model is required")
+	}
 	args := []string{"exec", "--resume", sessionID}
 	args = append(args, promptArgs...)
-	args = appendModelArgs(args, input.Manifest, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
+	args = append(args, "--model", resumeModel)
+	if effort := strings.TrimSpace(input.Manifest.Metadata.ReasoningEffort); effort != "" {
+		args = append(args, "--reasoning-effort", effort)
+	}
 	args = append(args, "--auto", specialistAutonomy(input.PermissionMode), "--output-format", "stream-json")
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
@@ -296,6 +302,9 @@ func (executor Executor) BuildResumeArgs(input BuildResumeArgsInput) (BuildArgsR
 	}
 	args = append(args, "--enabled-tools", strings.Join(toolAllowlist, ","))
 	args = append(args, "--depth", strconv.Itoa(input.CurrentDepth+1), "--tag", sessionTagSpecialist)
+	if parentSessionID := strings.TrimSpace(input.ParentSessionID); parentSessionID != "" {
+		args = append(args, "--calling-session-id", parentSessionID)
+	}
 	if cwd := strings.TrimSpace(input.Cwd); cwd != "" {
 		args = append(args, "--cwd", cwd)
 	}
@@ -342,7 +351,7 @@ func (executor Executor) freshManifest(params TaskParameters) (Manifest, error) 
 }
 
 func (executor Executor) runResume(ctx context.Context, params TaskParameters, options TaskRunOptions) (ExecResult, error) {
-	session, err := executor.resumeSession(params.Resume)
+	store, session, err := executor.resumeSession(params.Resume)
 	if err != nil {
 		return ExecResult{}, err
 	}
@@ -353,20 +362,23 @@ func (executor Executor) runResume(ctx context.Context, params TaskParameters, o
 	if requestedName := strings.TrimSpace(params.Name); requestedName != "" && requestedName != specialistName {
 		return ExecResult{}, fmt.Errorf("resume session %q belongs to specialist %q, not %q", session.SessionID, specialistName, requestedName)
 	}
+	routeProvider, routeModel, err := store.SpecialistRoute(*session)
+	if err != nil {
+		return ExecResult{}, fmt.Errorf("resume specialist session %q: %w", session.SessionID, err)
+	}
 	manifest, err := executor.loadManifest(specialistName)
 	if err != nil {
 		return ExecResult{}, err
 	}
 	built, err := executor.BuildResumeArgs(BuildResumeArgsInput{
-		SessionID:             params.Resume,
-		Prompt:                params.Prompt,
-		CurrentDepth:          options.CurrentDepth,
-		Manifest:              manifest,
-		Cwd:                   options.Cwd,
-		TaskRoleModel:         options.TaskRoleModel,
-		ParentModel:           options.ParentModel,
-		ParentReasoningEffort: options.ParentReasoningEffort,
-		PermissionMode:        options.PermissionMode,
+		SessionID:       params.Resume,
+		Prompt:          params.Prompt,
+		CurrentDepth:    options.CurrentDepth,
+		Manifest:        manifest,
+		Cwd:             options.Cwd,
+		ResumeModel:     routeProvider + "/" + routeModel,
+		ParentSessionID: options.ParentSessionID,
+		PermissionMode:  options.PermissionMode,
 	})
 	if err != nil {
 		return ExecResult{}, err
@@ -496,13 +508,13 @@ Use TaskStop with task_id "%s" to stop it.`,
 	}, nil
 }
 
-func (executor Executor) resumeSession(sessionID string) (*sessions.Metadata, error) {
+func (executor Executor) resumeSession(sessionID string) (*sessions.Store, *sessions.Metadata, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		return nil, fmt.Errorf("resume session id is required")
+		return nil, nil, fmt.Errorf("resume session id is required")
 	}
 	if !sessions.ValidSessionID(sessionID) {
-		return nil, fmt.Errorf("invalid resume session id %q", sessionID)
+		return nil, nil, fmt.Errorf("invalid resume session id %q", sessionID)
 	}
 	store := executor.SessionStore
 	if store == nil {
@@ -510,15 +522,15 @@ func (executor Executor) resumeSession(sessionID string) (*sessions.Metadata, er
 	}
 	session, err := store.Get(sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if session == nil {
-		return nil, fmt.Errorf("resume session not found: %s", sessionID)
+		return nil, nil, fmt.Errorf("resume session not found: %s", sessionID)
 	}
 	if session.SessionKind != sessions.SessionKindChild || strings.TrimSpace(session.Tag) != sessionTagSpecialist {
-		return nil, fmt.Errorf("resume session %q is not a specialist child session", sessionID)
+		return nil, nil, fmt.Errorf("resume session %q is not a specialist child session", sessionID)
 	}
-	return session, nil
+	return store, session, nil
 }
 
 func (executor Executor) runBuiltArgs(ctx context.Context, built BuildArgsResult, manifest Manifest, params TaskParameters, options TaskRunOptions, mode string, progress func(streamjson.Event)) (ExecResult, error) {
@@ -740,28 +752,10 @@ func cleanupPromptFile(promptFile string) {
 	_ = os.Remove(promptFile)
 }
 
-// childEnvWithoutActiveProvider strips QG_PROVIDER from the environment handed
-// to a specialist child. The parent session may run on an override provider
-// (qg exec --model alpha/gpt-5, or a TUI switch); a specialist that pins a
-// bare model must resolve against the user's configured default, so the
-// parent's session provider must never leak through the environment.
-func childEnvWithoutActiveProvider() []string {
-	env := os.Environ()
-	filtered := env[:0]
-	for _, entry := range env {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(key, config.ActiveProviderEnv) {
-			continue
-		}
-		filtered = append(filtered, entry)
-	}
-	return filtered
-}
-
 func runChildProcess(ctx context.Context, sessionID, binaryPath string, args []string, progress func(streamjson.Event)) (ChildRunResult, error) {
 	var stderr bytes.Buffer
 	command := osexec.CommandContext(ctx, binaryPath, args...)
-	command.Env = childEnvWithoutActiveProvider()
+	command.Env = config.SpecialistEnv()
 	hardenSpecialistChild(command)
 	command.Stderr = &stderr
 	stdout, err := command.StdoutPipe()
@@ -859,7 +853,7 @@ func launchBackgroundProcess(binaryPath string, args []string, outputFile string
 		return 0, fmt.Errorf("open specialist background output: %w", err)
 	}
 	command := osexec.Command(binaryPath, args...)
-	command.Env = childEnvWithoutActiveProvider()
+	command.Env = config.SpecialistEnv()
 	command.Stdout = file
 	command.Stderr = file
 	command.Stdin = nil

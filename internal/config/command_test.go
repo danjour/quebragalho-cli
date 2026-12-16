@@ -114,7 +114,7 @@ func TestLoadProviderCommandTerminatesBackgroundChild(t *testing.T) {
 		BackgroundPidFile:      pidFile,
 	})
 
-	_, _, err := runProviderCommand(command, providerCommandTestBudget)
+	_, _, err := runProviderCommand(command, providerCommandTestBudget, nil)
 	if err == nil {
 		t.Fatal("runProviderCommand() error = nil, want error from WaitDelay-bounded wait")
 	}
@@ -133,7 +133,7 @@ func TestLoadProviderCommandTerminatesBackgroundChildOnFailure(t *testing.T) {
 		BackgroundPidFile:      pidFile,
 	})
 
-	_, _, err := runProviderCommand(command, providerCommandTestBudget)
+	_, _, err := runProviderCommand(command, providerCommandTestBudget, nil)
 	if errors.Is(err, errProviderCommandTimeout) {
 		t.Fatalf("error = %v, want the shell's exit status rather than a timeout", err)
 	}
@@ -364,7 +364,7 @@ func TestRunProviderCommandBoundsTotalDuration(t *testing.T) {
 
 	const budget = 2 * time.Second
 	start := time.Now()
-	_, _, err := runProviderCommand(command, budget)
+	_, _, err := runProviderCommand(command, budget, nil)
 	elapsed := time.Since(start)
 
 	if !errors.Is(err, errProviderCommandTimeout) {
@@ -436,7 +436,7 @@ func TestAwaitWithGraceGivesUp(t *testing.T) {
 func TestRunProviderCommandCountsProcessStartAgainstTheDeadline(t *testing.T) {
 	command := writeCommand(t, commandScript{Stdout: `{"name":"cmd","provider":"openai","apiKey":"sk-x","model":"m"}`})
 
-	_, _, err := runProviderCommand(command, time.Nanosecond)
+	_, _, err := runProviderCommand(command, time.Nanosecond, nil)
 	if !errors.Is(err, errProviderCommandTimeout) {
 		t.Fatalf("error = %v, want the timeout sentinel", err)
 	}

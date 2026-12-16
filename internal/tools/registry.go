@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -54,19 +55,7 @@ func (options RunOptions) ModelRef() string {
 }
 
 func (options RunOptions) RoleModel(role string) string {
-	if len(options.ModelRoles) == 0 {
-		return ""
-	}
-	target := strings.ToLower(strings.TrimSpace(role))
-	if target == "" {
-		return ""
-	}
-	for key, model := range options.ModelRoles {
-		if strings.ToLower(strings.TrimSpace(key)) == target {
-			return strings.TrimSpace(model)
-		}
-	}
-	return ""
+	return config.PreferencesConfig{Roles: options.ModelRoles}.RoleModel(role)
 }
 
 type sandboxAwareTool interface {

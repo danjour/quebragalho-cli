@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,6 +59,21 @@ func TestRolesCLISetListAndUnset(t *testing.T) {
 	}
 	if got := resolved.Preferences.RoleModel(config.RoleTask); got != "" {
 		t.Fatalf("RoleModel(task) after unset = %q, want empty", got)
+	}
+}
+
+func TestRoleCompletionsIncludeAliases(t *testing.T) {
+	contexts := completionContexts(completionRoot)
+	for _, path := range []string{"role", "roles"} {
+		i := slices.IndexFunc(contexts, func(c completionContext) bool { return c.path == path })
+		if i < 0 {
+			t.Fatalf("missing completion context for %q", path)
+		}
+		for _, alias := range []string{"ls", "rm", "remove", "reset"} {
+			if !slices.Contains(contexts[i].candidates, alias) {
+				t.Errorf("qg %s does not suggest %q", path, alias)
+			}
+		}
 	}
 }
 

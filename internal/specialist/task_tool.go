@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -92,7 +93,7 @@ func (tool *TaskTool) RunWithOptions(ctx context.Context, args map[string]any, o
 	result, err := tool.executor.Run(ctx, params, TaskRunOptions{
 		ToolCallID:            options.ToolCallID,
 		ParentSessionID:       options.SessionID,
-		TaskRoleModel:         options.RoleModel("task"),
+		TaskRoleModel:         options.RoleModel(config.RoleTask),
 		ParentModel:           options.ModelRef(),
 		ParentReasoningEffort: options.ReasoningEffort,
 		CurrentDepth:          options.Depth,

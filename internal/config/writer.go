@@ -578,6 +578,9 @@ func SetRoleModel(path, role, model string) (FileConfig, error) {
 		return FileConfig{}, err
 	}
 	return updateConfigFile(path, func(cfg *FileConfig) error {
+		if err := ValidateModelRoles(cfg.Preferences.Roles); err != nil {
+			return err
+		}
 		roles := NormalizeModelRoles(cfg.Preferences.Roles)
 		if normalizedModel == "" {
 			delete(roles, normalizedRole)

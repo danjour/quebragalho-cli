@@ -733,7 +733,7 @@ func (r *agentToolRuntime) specialistInfos() []agent.SpecialistInfo {
 	return r.specialists
 }
 
-func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, maxTeamSize int) (*agentToolRuntime, error) {
+func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, maxTeamSize int, deps appDeps) (*agentToolRuntime, error) {
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
 		return nil, err
@@ -744,9 +744,10 @@ func registerSpecialistTools(registry *tools.Registry, workspaceRoot string, max
 		return nil, err
 	}
 	sw, err := swarm.New(swarm.Options{
-		BaseDir:     filepath.Join(workspaceRoot, ".qg", "swarm"),
-		Launcher:    swarm.NewSpecialistLauncher(executor),
-		MaxTeamSize: maxTeamSize,
+		BaseDir:       filepath.Join(workspaceRoot, ".qg", "swarm"),
+		Launcher:      swarm.NewSpecialistLauncher(executor),
+		MaxTeamSize:   maxTeamSize,
+		ValidateModel: deps.validateHandoffModel,
 	})
 	if err != nil {
 		runtime.Close()
