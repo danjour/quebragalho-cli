@@ -38,9 +38,63 @@ const (
 
 var brandCompactWidth = brandMascotWidth + brandCompactGap + lipgloss.Width(emptyStateTagline+" "+emptyStateHeart)
 
-func (m model) emptyState(width int) string {
-	lines := m.emptyStateLines(width)
+func (m model) startupNoticeRows() []transcriptRow {
+	rows := make([]transcriptRow, 0, 4)
+	for _, row := range m.transcript {
+		if row.startupNotice {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
 
+func (m model) startupNoticeLines(width int) []string {
+	notices := m.startupNoticeRows()
+	if len(notices) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(notices))
+	for _, row := range notices {
+		lines = append(lines, strings.Split(renderSystemNote(row.text, width), "\n")...)
+	}
+	for index := range lines {
+		lines[index] = fitStyledLine(lines[index], width)
+	}
+	return lines
+}
+
+func (m model) emptyStateReservedLines(width int) int {
+	notices := m.startupNoticeLines(width)
+	if len(notices) == 0 {
+		return 0
+	}
+	return len(notices) + 1
+}
+
+func (m model) emptyState(width int) string {
+	brand := m.emptyStateLines(width)
+	notices := m.startupNoticeLines(width)
+	if len(notices) == 0 {
+		gap := clamp((m.emptyStateRows()-len(brand))/2, 0, 12)
+		return strings.Repeat("\n", gap) + strings.Join(brand, "\n") + strings.Repeat("\n", gap)
+	}
+	rows := m.emptyStateRows()
+	if rows > 0 && len(brand)+1+len(notices) > rows {
+		keep := rows - len(notices) - 1
+		if keep < 0 {
+			keep = 0
+		}
+		if keep < len(brand) {
+			brand = brand[:keep]
+		}
+	}
+	var lines []string
+	if len(brand) == 0 {
+		lines = notices
+	} else {
+		lines = append(append(make([]string, 0, len(brand)+1+len(notices)), brand...), "")
+		lines = append(lines, notices...)
+	}
 	gap := clamp((m.emptyStateRows()-len(lines))/2, 0, 12)
 	return strings.Repeat("\n", gap) + strings.Join(lines, "\n") + strings.Repeat("\n", gap)
 }
@@ -62,6 +116,10 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 	for index := range lines {
 		lines[index] = fitStyledLine(lines[index], width)
 	}
+	notices := m.startupNoticeLines(width)
+	if len(notices) > 0 {
+		lines = append(append(lines, ""), notices...)
+	}
 
 	available := normalizedStartupHeight(m.height) - 5
 	if m.titleBarInTranscriptBody() {
@@ -75,7 +133,7 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 }
 
 func (m model) emptyStateTier(width int) brandTier {
-	rows := m.emptyStateRows()
+	rows := m.emptyStateRows() - m.emptyStateReservedLines(width)
 	fits := func(art int) bool { return width >= art+2*brandMargin }
 	if fits(2+2*brandCardPad+m.brandCardSide()+brandCardMinText) && rows >= m.brandCardRows() {
 		return brandTierCard
@@ -106,7 +164,7 @@ func (m model) emptyStateLines(width int) []string {
 		if orient := m.emptyStateOrientation(); orient != "" {
 			lines = append(lines, "", centerLine(orient, width))
 		}
-		if rows := m.emptyStateRows(); rows > 0 && len(lines) > rows {
+		if rows := m.emptyStateRows() - m.emptyStateReservedLines(width); rows > 0 && len(lines) > rows {
 			lines = lines[:rows]
 		}
 	}
