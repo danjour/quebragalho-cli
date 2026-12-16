@@ -168,6 +168,31 @@ func TestWindowTitleTruncatesCleanly(t *testing.T) {
 	}
 }
 
+func TestBrandMiniMascotArtIsWellFormed(t *testing.T) {
+	if len(brandMiniMascotArt)%2 != 0 {
+		t.Fatalf("mini mascot has %d pixel rows, want even count for half blocks", len(brandMiniMascotArt))
+	}
+	for row, pixels := range brandMiniMascotArt {
+		if len(pixels) != brandMiniMascotWidth {
+			t.Fatalf("row %d width = %d, want %d", row+1, len(pixels), brandMiniMascotWidth)
+		}
+		for _, code := range []byte(pixels) {
+			if _, ok := brandMascotColors[code]; !ok && code != '.' {
+				t.Fatalf("row %d uses unknown palette code %q", row+1, code)
+			}
+		}
+	}
+	rendered := brandMiniMascotLines()
+	if len(rendered) != brandMiniMascotCellRows {
+		t.Fatalf("rendered rows = %d, want %d", len(rendered), brandMiniMascotCellRows)
+	}
+	for row, line := range rendered {
+		if w := lipgloss.Width(line); w != brandMiniMascotWidth {
+			t.Fatalf("rendered row %d width = %d, want %d", row+1, w, brandMiniMascotWidth)
+		}
+	}
+}
+
 func TestTitleBarShowsQGBrandAcrossWidths(t *testing.T) {
 	oldProfile := lipgloss.Writer.Profile
 	lipgloss.Writer.Profile = colorprofile.TrueColor
@@ -177,6 +202,7 @@ func TestTitleBarShowsQGBrandAcrossWidths(t *testing.T) {
 
 	m := limeTestModel()
 	m.noColor = false
+	m.height = 30
 	m.cwd = "/workspace/qg"
 	m.gitBranch = "main"
 	m.prState = PrState{
@@ -189,41 +215,66 @@ func TestTitleBarShowsQGBrandAcrossWidths(t *testing.T) {
 
 	wide := m.titleBar(120)
 	widePlain := plainRender(t, wide)
-	assertContains(t, widePlain, "✦ qg")
-	assertContains(t, widePlain, "quebragalho")
+	if got := len(strings.Split(widePlain, "\n")); got != brandMiniMascotCellRows+1 {
+		t.Fatalf("mini mascot title bar rows = %d, want %d", got, brandMiniMascotCellRows+1)
+	}
+	if !strings.Contains(wide, brandMiniMascotLines()[0]) {
+		t.Fatalf("wide title bar missing mini mascot art")
+	}
+	assertContains(t, widePlain, "quebragalho qg")
 	assertContains(t, widePlain, " main")
 	assertContains(t, widePlain, "#42")
-	if wantBadge := qgTheme.badge.Render(" ✦ qg "); !strings.Contains(wide, wantBadge) {
-		t.Fatalf("title bar = %q, missing styled badge %q", wide, wantBadge)
-	}
 	assertRenderedLineWidths(t, widePlain, 120)
 
 	m.gitBranch = "feat/long-branch-name-that-fills-width"
 	mediumPlain := plainRender(t, m.titleBar(70))
-	assertContains(t, mediumPlain, "✦ qg")
 	assertNotContains(t, mediumPlain, "quebragalho")
+	assertContains(t, mediumPlain, "qg")
 	assertContains(t, mediumPlain, m.gitBranch)
 	assertContains(t, mediumPlain, "#42")
 	assertRenderedLineWidths(t, mediumPlain, 70)
 
 	m.gitBranch = "feat/long-branch-name-that-leaves-no-room-for-wordmark"
 	tightPlain := plainRender(t, m.titleBar(66))
-	assertContains(t, tightPlain, "✦ qg")
 	assertNotContains(t, tightPlain, "quebragalho")
+	assertContains(t, tightPlain, "qg")
 	assertContains(t, tightPlain, "feat/long-…")
 	assertContains(t, tightPlain, "#42")
 	assertRenderedLineWidths(t, tightPlain, 66)
 
+	narrowPlain := plainRender(t, m.titleBar(48))
+	if got := len(strings.Split(narrowPlain, "\n")); got != 2 {
+		t.Fatalf("narrow title bar rows = %d, want 2", got)
+	}
+	assertContains(t, narrowPlain, "✦ qg")
+	assertRenderedLineWidths(t, narrowPlain, 48)
+
+	short := m
+	short.height = 16
+	short.gitBranch = "main"
+	shortRendered := short.titleBar(120)
+	shortPlain := plainRender(t, shortRendered)
+	if got := len(strings.Split(shortPlain, "\n")); got != 2 {
+		t.Fatalf("short terminal title bar rows = %d, want 2", got)
+	}
+	if wantBadge := qgTheme.badge.Render(" ✦ qg "); !strings.Contains(shortRendered, wantBadge) {
+		t.Fatalf("short title bar = %q, missing styled badge %q", shortRendered, wantBadge)
+	}
+	assertContains(t, shortPlain, "quebragalho")
+	assertRenderedLineWidths(t, shortPlain, 120)
+
 	noGit := limeTestModel()
 	noGit.noColor = false
+	noGit.height = 30
 	noGit.gitBranch = ""
 	noGitPlain := plainRender(t, noGit.titleBar(80))
-	assertContains(t, noGitPlain, "✦ qg")
-	assertContains(t, noGitPlain, "quebragalho")
+	assertContains(t, noGitPlain, "quebragalho qg")
 	assertRenderedLineWidths(t, noGitPlain, 80)
 
-	exactWidth := lipgloss.Width(noGit.titleBrandFull())
-	exactPlain := plainRender(t, noGit.titleBar(exactWidth))
+	noGitShort := noGit
+	noGitShort.height = 16
+	exactWidth := lipgloss.Width(noGitShort.titleBrandFull())
+	exactPlain := plainRender(t, noGitShort.titleBar(exactWidth))
 	assertContains(t, exactPlain, "quebragalho")
 	assertNotContains(t, exactPlain, "…")
 	assertRenderedLineWidths(t, exactPlain, exactWidth)

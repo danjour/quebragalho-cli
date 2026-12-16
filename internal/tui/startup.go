@@ -50,7 +50,7 @@ func (m model) emptyStateRows() int {
 	if height <= 0 {
 		height = defaultStartupHeight
 	}
-	rows := height - emptyStateChromeRows
+	rows := height - emptyStateChromeRows - m.titleBarExtraRows(chatWidth(m.width))
 	if m.composerIdleHint() != "" {
 		rows--
 	}
@@ -65,7 +65,7 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 
 	available := normalizedStartupHeight(m.height) - 5
 	if m.titleBarInTranscriptBody() {
-		available -= 2
+		available -= m.titleBarRows(width)
 	}
 	gap := maxInt(0, (available-len(lines))/2)
 	if body := m.overlayBodyHeight(width); 2*gap+len(lines) > body {

@@ -98,7 +98,7 @@ func TestEmptyStateCountsTheIdleHint(t *testing.T) {
 	if m.composerIdleHint() == "" {
 		t.Fatal("expected the idle shortcut hint in the managed view")
 	}
-	if got, want := m.emptyStateRows(), 24-emptyStateChromeRows-1; got != want {
+	if got, want := m.emptyStateRows(), 24-emptyStateChromeRows-m.titleBarExtraRows(80)-1; got != want {
 		t.Fatalf("emptyStateRows = %d, want %d", got, want)
 	}
 	if got := m.emptyStateTier(80); got != brandTierCard {
@@ -125,9 +125,9 @@ func TestEmptyStateBrandNeverOverflows(t *testing.T) {
 					m := brandTestModel(width, height, true, noColor)
 					m.altScreen = managed
 					m.gitBranch = "feat/um-branch-com-nome-bem-comprido"
-					streamRows := height - emptyStateChromeRows
+					streamRows := height - emptyStateChromeRows - m.titleBarExtraRows(width)
 					if height == 0 {
-						streamRows = defaultStartupHeight - emptyStateChromeRows
+						streamRows = defaultStartupHeight - emptyStateChromeRows - m.titleBarExtraRows(width)
 					}
 					if m.composerIdleHint() != "" {
 						streamRows--

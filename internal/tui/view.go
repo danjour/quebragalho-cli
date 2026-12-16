@@ -49,7 +49,81 @@ func widthTier(width int) layoutTier {
 	}
 }
 
+const (
+	brandMiniMascotGap       = 2
+	brandMiniMascotMinHeight = 20
+)
+
+func (m model) titleBarShowsMiniMascot(width int) bool {
+	if !m.titleBrandBadgeVisible() || width < minStartupWidth {
+		return false
+	}
+	return m.height <= 0 || m.height >= brandMiniMascotMinHeight
+}
+
+func (m model) titleBarExtraRows(width int) int {
+	if m.titleBarShowsMiniMascot(width) {
+		return brandMiniMascotCellRows - 1
+	}
+	return 0
+}
+
+func (m model) titleBarRows(width int) int {
+	return 2 + m.titleBarExtraRows(width)
+}
+
 func (m model) titleBar(width int) string {
+	if m.titleBarShowsMiniMascot(width) {
+		return m.titleBarWithMiniMascot(width)
+	}
+	return m.titleBarCompact(width)
+}
+
+func (m model) titleBarWithMiniMascot(width int) string {
+	mascot := brandMiniMascotLines()
+	gap := strings.Repeat(" ", brandMiniMascotGap)
+	contentWidth := maxInt(0, width-brandMiniMascotWidth-brandMiniMascotGap)
+	middle := m.titleMiniMascotContentLine(contentWidth)
+
+	lines := make([]string, 0, len(mascot)+1)
+	for row, art := range mascot {
+		if row == 1 {
+			lines = append(lines, fitStyledLine(art+gap+middle, width))
+			continue
+		}
+		lines = append(lines, art+strings.Repeat(" ", maxInt(0, width-brandMiniMascotWidth)))
+	}
+	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", maxInt(0, width))))
+	return strings.Join(lines, "\n")
+}
+
+func (m model) titleMiniMascotContentLine(width int) string {
+	wordmark := qgTheme.ink.Bold(true).Render("quebra") + qgTheme.accent.Bold(true).Render("galho")
+	brandFull := wordmark + " " + qgTheme.faint.Render(brandTitleName)
+	brandShort := qgTheme.accent.Bold(true).Render(brandTitleName)
+	workspace := m.titleWorkspaceSegment()
+
+	var candidates []headerCandidate
+	if workspace == "" {
+		candidates = []headerCandidate{
+			{left: brandFull},
+			{left: wordmark},
+			{left: brandShort},
+		}
+	} else {
+		workspaceShort := m.titleWorkspaceSegmentShort()
+		candidates = []headerCandidate{
+			{left: brandFull, right: workspace},
+			{left: wordmark, right: workspace},
+			{left: brandShort, right: workspace},
+			{left: brandShort, right: workspaceShort},
+			{left: brandShort, right: m.titleBranchSegment()},
+		}
+	}
+	return startupHeaderLine(width, candidates)
+}
+
+func (m model) titleBarCompact(width int) string {
 	brandFull := m.titleBrandFull()
 	brandPill := m.titleBrandPill()
 	brandCompact := m.titleBrandCompact()
