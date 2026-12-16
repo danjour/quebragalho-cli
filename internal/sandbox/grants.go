@@ -76,6 +76,19 @@ type GrantStore struct {
 	filePath string
 	now      func() time.Time
 	mu       sync.Mutex
+
+	cachedState    grantFile
+	cachedIdentity grantFileIdentity
+	cachedReadAt   int64
+	cacheValid     bool
+}
+
+type grantFileIdentity struct {
+	dev       uint64
+	ino       uint64
+	size      int64
+	mtimeNano int64
+	exists    bool
 }
 
 var toolGrantNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -555,16 +568,47 @@ func reconcileScope(scope string, kind ScopeKind) (string, ScopeKind) {
 }
 
 func (store *GrantStore) readState() (grantFile, error) {
-	state, needsMigration, err := store.readStateFile(false)
-	if err != nil || !needsMigration {
-		return state, err
-	}
-	unlock, err := store.lockStateFile()
+	identity, err := store.currentGrantFileIdentity()
 	if err != nil {
 		return grantFile{}, err
 	}
-	defer unlock()
-	return store.readStateLocked()
+	if store.cacheValid && identity == store.cachedIdentity && identity.mtimeNano <= store.cachedReadAt-int64(2*time.Second) {
+		return store.cachedState, nil
+	}
+	state, needsMigration, err := store.readStateFile(false)
+	if err != nil {
+		return grantFile{}, err
+	}
+	if needsMigration {
+		unlock, err := store.lockStateFile()
+		if err != nil {
+			return grantFile{}, err
+		}
+		state, err = store.readStateLocked()
+		unlock()
+		if err != nil {
+			return grantFile{}, err
+		}
+	}
+	if identityAfter, err := store.currentGrantFileIdentity(); err == nil {
+		store.cachedState = state
+		store.cachedIdentity = identityAfter
+		store.cachedReadAt = time.Now().UnixNano()
+		store.cacheValid = true
+	}
+	return state, nil
+}
+
+func (store *GrantStore) currentGrantFileIdentity() (grantFileIdentity, error) {
+	info, err := os.Stat(store.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return grantFileIdentity{}, nil
+		}
+		return grantFileIdentity{}, err
+	}
+	dev, ino := grantFileDevIno(info)
+	return grantFileIdentity{dev: dev, ino: ino, size: info.Size(), mtimeNano: info.ModTime().UnixNano(), exists: true}, nil
 }
 
 func (store *GrantStore) readStateLocked() (grantFile, error) {
@@ -841,6 +885,8 @@ func (store *GrantStore) writeState(state grantFile) error {
 	if err := fsutil.WriteFileAtomically(store.filePath, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
+	store.cacheValid = false
+	store.cachedReadAt = 0
 	return nil
 }
 

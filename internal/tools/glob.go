@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -37,7 +38,7 @@ func NewScopedGlobTool(workspaceRoot string, scope PathScope) Tool {
 				AdditionalProperties: false,
 			},
 			safety:       readOnlySafety("Finds matching paths without reading contents or modifying files."),
-			capabilities: ToolCapabilities{Effect: EffectReadOnly, ThreadSafe: true, ResourceKeys: scopedScanResourceKeys},
+			capabilities: ToolCapabilities{Effect: EffectReadOnly, ThreadSafe: true, ResourceKeys: scopedScanResourceKeysForRoot(workspaceRoot, scope)},
 		},
 		workspaceRoot: normalizeWorkspaceRoot(workspaceRoot),
 		scope:         scope,
@@ -90,7 +91,7 @@ func (tool globTool) runWith(ctx context.Context, args map[string]any, exclude r
 		return errorResult("Error running glob " + fmt.Sprintf("%q", pattern) + ": " + err.Error())
 	}
 
-	matches, err := scanGlob(ctx, root, displayRoot, matcher, includeDirs, exclude)
+	matches, err := scanGlobWithPattern(ctx, root, displayRoot, pattern, matcher, includeDirs, exclude)
 	if err != nil {
 		if res, ok := searchCancelledResult("glob", err); ok {
 			return res
@@ -130,9 +131,26 @@ func (tool globTool) runWith(ctx context.Context, args map[string]any, exclude r
 	return result
 }
 
-func scanGlob(ctx context.Context, root string, displayRoot string, matcher *regexp.Regexp, includeDirs bool, exclude readExcluder) ([]string, error) {
+func scanGlobWithPattern(ctx context.Context, root string, displayRoot string, pattern string, matcher *regexp.Regexp, includeDirs bool, exclude readExcluder) ([]string, error) {
 	matches := []string{}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	walkRoot := root
+	if pattern != "" {
+		components, allLiteral, ok := globLiteralPrefix(pattern)
+		if ok && len(components) > 0 {
+			if allLiteral {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				return globLiteralMatches(root, displayRoot, components, matcher, includeDirs, exclude), nil
+			}
+			dirPath, ok := literalPrefixDirPath(root, components, exclude)
+			if !ok {
+				return matches, nil
+			}
+			walkRoot = dirPath
+		}
+	}
+	err := filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -145,7 +163,7 @@ func scanGlob(ctx context.Context, root string, displayRoot string, matcher *reg
 			}
 			return nil
 		}
-		if path == root {
+		if path == walkRoot {
 			return nil
 		}
 		if entry.IsDir() && shouldSkipDirectory(entry.Name()) {
@@ -179,6 +197,77 @@ func scanGlob(ctx context.Context, root string, displayRoot string, matcher *reg
 		return nil
 	})
 	return matches, err
+}
+
+func globLiteralPrefix(pattern string) ([]string, bool, bool) {
+	parts := strings.Split(filepath.ToSlash(pattern), "/")
+	prefix := []string{}
+	for _, part := range parts {
+		if strings.ContainsAny(part, "*?") {
+			break
+		}
+		if part == "" || part == "." || part == ".." {
+			return nil, false, false
+		}
+		prefix = append(prefix, part)
+	}
+	return prefix, len(prefix) == len(parts), true
+}
+
+func literalPrefixDirPath(root string, components []string, exclude readExcluder) (string, bool) {
+	current := root
+	for _, component := range components {
+		current = filepath.Join(current, component)
+		if shouldSkipDirectory(component) || exclude.dirExcluded(current) {
+			return "", false
+		}
+		info, err := os.Lstat(current)
+		if err != nil || !info.IsDir() {
+			return "", false
+		}
+	}
+	return current, true
+}
+
+func globLiteralMatches(root string, displayRoot string, components []string, matcher *regexp.Regexp, includeDirs bool, exclude readExcluder) []string {
+	dirPath, ok := literalPrefixDirPath(root, components[:len(components)-1], exclude)
+	if !ok {
+		return nil
+	}
+	last := components[len(components)-1]
+	candidate := filepath.Join(dirPath, last)
+	info, err := os.Lstat(candidate)
+	if err != nil {
+		return nil
+	}
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil {
+		return nil
+	}
+	normalized := filepath.ToSlash(relative)
+	match := normalized
+	if filepath.IsAbs(displayRoot) {
+		match = filepath.ToSlash(filepath.Join(displayRoot, relative))
+	}
+	if info.IsDir() {
+		if !includeDirs {
+			return nil
+		}
+		if shouldSkipDirectory(last) || exclude.dirExcluded(candidate) || exclude.fileExcluded(candidate) {
+			return nil
+		}
+		if matcher.MatchString(normalized) {
+			return []string{match}
+		}
+		return nil
+	}
+	if shouldSkipWorkspaceFile(normalized) || exclude.fileExcluded(candidate) {
+		return nil
+	}
+	if matcher.MatchString(normalized) {
+		return []string{match}
+	}
+	return nil
 }
 
 func compileGlob(pattern string) (*regexp.Regexp, error) {

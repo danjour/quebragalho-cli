@@ -94,13 +94,60 @@ func workspaceResourceKeys(_ map[string]any) []string {
 	return []string{ResourceKeyWorkspace + "root"}
 }
 
-func scopedScanResourceKeys(args map[string]any) []string {
-	path := firstStringArg(args, "path", "cwd", "dir", "directory")
-	normalized := NormalizeResourcePath(path)
-	if normalized == "" || normalized == "." {
-		return nil
+func scopedScanResourceKeysForRoot(workspaceRoot string, scope PathScope) func(map[string]any) []string {
+	root := normalizeWorkspaceRoot(workspaceRoot)
+	return func(args map[string]any) []string {
+		path := firstStringArg(args, "path", "cwd", "dir", "directory")
+		normalized := NormalizeResourcePath(path)
+		if normalized == "" || normalized == "." {
+			return nil
+		}
+		if !filepath.IsAbs(path) {
+			return []string{ResourceKeyDirectory + normalized}
+		}
+		roots, err := scopedReadRoots(root, scope)
+		if err != nil || len(roots) == 0 {
+			return []string{ResourceKeyDirectory + normalized}
+		}
+		canonicalPath := canonicalResourcePath(path)
+		workspaceCanonical := canonicalResourcePath(root)
+		for _, candidate := range roots {
+			canonicalRoot := canonicalResourcePath(candidate)
+			if resourcePathsEqual(canonicalPath, canonicalRoot) {
+				if resourcePathsEqual(canonicalRoot, workspaceCanonical) {
+					return nil
+				}
+				return []string{ResourceKeyDirectory + NormalizeResourcePath(canonicalPath)}
+			}
+			relative, contained := containedPathRelative(canonicalRoot, canonicalPath)
+			if !contained {
+				continue
+			}
+			if resourcePathsEqual(canonicalRoot, workspaceCanonical) {
+				if relative == "." {
+					return nil
+				}
+				return []string{ResourceKeyDirectory + NormalizeResourcePath(relative)}
+			}
+			return []string{ResourceKeyDirectory + NormalizeResourcePath(canonicalPath)}
+		}
+		return []string{ResourceKeyDirectory + normalized}
 	}
-	return []string{ResourceKeyDirectory + normalized}
+}
+
+func canonicalResourcePath(path string) string {
+	cleaned := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved
+	}
+	return cleaned
+}
+
+func resourcePathsEqual(a string, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func multiFileResourceKeys(args map[string]any) []string {
