@@ -79,7 +79,10 @@ func (m model) emptyState(width int) string {
 		return strings.Repeat("\n", gap) + strings.Join(brand, "\n") + strings.Repeat("\n", gap)
 	}
 	rows := m.emptyStateRows()
-	if rows > 0 && len(brand)+1+len(notices) > rows {
+	if rows <= len(notices) {
+		return strings.Join(notices, "\n")
+	}
+	if len(brand)+1+len(notices) > rows {
 		keep := rows - len(notices) - 1
 		if keep < 0 {
 			keep = 0
@@ -88,15 +91,22 @@ func (m model) emptyState(width int) string {
 			brand = brand[:keep]
 		}
 	}
-	var lines []string
 	if len(brand) == 0 {
-		lines = notices
-	} else {
-		lines = append(append(make([]string, 0, len(brand)+1+len(notices)), brand...), "")
-		lines = append(lines, notices...)
+		return strings.Join(notices, "\n")
 	}
-	gap := clamp((m.emptyStateRows()-len(lines))/2, 0, 12)
-	return strings.Repeat("\n", gap) + strings.Join(lines, "\n") + strings.Repeat("\n", gap)
+	space := rows - len(brand) - len(notices)
+	top := clamp(space/2, 0, 12)
+	middle := space - top
+	lines := make([]string, 0, rows)
+	for i := 0; i < top; i++ {
+		lines = append(lines, "")
+	}
+	lines = append(lines, brand...)
+	for i := 0; i < middle; i++ {
+		lines = append(lines, "")
+	}
+	lines = append(lines, notices...)
+	return strings.Join(lines, "\n")
 }
 
 func (m model) emptyStateRows() int {
@@ -117,10 +127,6 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 		lines[index] = fitStyledLine(lines[index], width)
 	}
 	notices := m.startupNoticeLines(width)
-	if len(notices) > 0 {
-		lines = append(append(lines, ""), notices...)
-	}
-
 	available := normalizedStartupHeight(m.height) - 5
 	if m.titleBarInTranscriptBody() {
 		available -= 2
@@ -129,7 +135,28 @@ func (m model) emptyStateWithOverlay(width int, overlay string) string {
 	if body := m.overlayBodyHeight(width); 2*gap+len(lines) > body {
 		gap = maxInt(0, (body-len(lines))/2)
 	}
-	return strings.Repeat("\n", gap) + strings.Join(lines, "\n") + strings.Repeat("\n", gap)
+	if len(notices) == 0 {
+		return strings.Repeat("\n", gap) + strings.Join(lines, "\n") + strings.Repeat("\n", gap)
+	}
+	body := m.overlayBodyHeight(width)
+	target := body
+	if m.height <= 0 {
+		target = available
+	}
+	if gap+len(lines)+len(notices) > target {
+		return strings.Repeat("\n", gap) + strings.Join(lines, "\n") + strings.Repeat("\n", gap)
+	}
+	middle := target - gap - len(lines) - len(notices)
+	out := make([]string, 0, target)
+	for i := 0; i < gap; i++ {
+		out = append(out, "")
+	}
+	out = append(out, lines...)
+	for i := 0; i < middle; i++ {
+		out = append(out, "")
+	}
+	out = append(out, notices...)
+	return strings.Join(out, "\n")
 }
 
 func (m model) emptyStateTier(width int) brandTier {
