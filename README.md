@@ -143,11 +143,13 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
 - Entrar com a conta (assinatura): o qg não faz o login por você nem se apresenta como o
   app de outra empresa. Ele conversa com o **cliente oficial que você instalou**, que
   faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client Protocol):
-  `qg providers connect claude-agent`, `codex-agent` ou `gemini-agent`. Antes, instale o
+  `qg providers connect claude-agent`, `codex-agent`, `gemini-agent`, `grok-agent`,
+  `antigravity-agent` ou `devin-agent`. Antes, instale o
   cliente e entre na sua conta nele: `claude-agent-acp` (`npm i -g
   @agentclientprotocol/claude-agent-acp`, login pelo Claude Code), `codex-acp` (`npm i -g
-  @agentclientprotocol/codex-acp`, `codex login`) ou o Gemini CLI (`npm i -g
-  @google/gemini-cli`, que o qg inicia com `gemini --acp`). O comando é fixo no catálogo
+  @agentclientprotocol/codex-acp`, `codex login`), o Gemini CLI (`npm i -g
+  @google/gemini-cli`, que o qg inicia com `gemini --acp`), o Grok CLI (`grok login`),
+  o Antigravity (`agy login`) ou o Devin CLI (`devin auth login`). O comando é fixo no catálogo
   e vem do seu `PATH`; um `.qg/config.json` de projeto não pode definir esse tipo de
   provedor. O qg não guarda nenhuma credencial desse login, só confere que o cliente
   abre e está com sessão aberta (se o cliente oferecer mais de um método de login, escolha

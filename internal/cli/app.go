@@ -300,9 +300,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			if err != nil {
 				return writeAppError(stderr, err.Error(), 1)
 			}
-			return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, allowEscalation, sessionID, picker)
+			return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, sessionID, picker)
 		}
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, allowEscalation, "", false)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, "", false)
 	}
 
 	forwardsRootFlags := false
@@ -321,6 +321,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	}
 	if root.model != "" && !acceptsRootModelFlag(args[0]) {
 		return writeAppError(stderr, "--model na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -m <modelo>`", 1)
+	}
+	if root.reasoningEffort != "" && !acceptsRootModelFlag(args[0]) {
+		return writeAppError(stderr, "--reasoning-effort na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -r <nível>`", 1)
 	}
 	if (root.continueSet || root.resumeSet) && args[0] != "--dangerously-skip-permissions" && args[0] != "--skip-permissions-unsafe" {
 		return writeAppError(stderr, "--continue e --resume servem só para o TUI interativo (sem subcomando); para execuções únicas use `qg exec --resume`", 1)
@@ -341,6 +344,10 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		skipModel := modelFlag
 		if more.model != "" {
 			skipModel = more.model
+		}
+		skipEffort := root.reasoningEffort
+		if more.reasoningEffort != "" {
+			skipEffort = more.reasoningEffort
 		}
 		if noBrowser || more.noBrowser {
 			deps.openBrowser = nil
@@ -384,9 +391,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			if err != nil {
 				return writeAppError(stderr, err.Error(), 1)
 			}
-			return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, allowEscalation || skipAllowEscalation, sessionID, picker)
+			return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, sessionID, picker)
 		}
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, allowEscalation || skipAllowEscalation, "", false)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, "", false)
 	case "-h", "--help", "help":
 		if err := writeHelp(stdout); err != nil {
 			return 1
@@ -526,8 +533,8 @@ func fillAppDeps(deps appDeps) appDeps {
 	return deps
 }
 
-func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
-	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, model, allowEscalation, resumeSessionID, resumePicker)
+func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
+	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, model, effort, allowEscalation, resumeSessionID, resumePicker)
 }
 
 func resolveRootResume(root rootFlags, deps appDeps) (string, bool, error) {
@@ -569,8 +576,8 @@ func validateResumableID(store *sessions.Store, id string) (string, bool, error)
 	return trimmed, false, nil
 }
 
-func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
-	bundle := newTUIRuntimeBundle(deps, stderr, addDirs, theme, model, allowEscalation, permissionMode, resumeSessionID, resumePicker)
+func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
+	bundle := newTUIRuntimeBundle(deps, stderr, addDirs, theme, model, effort, allowEscalation, permissionMode, resumeSessionID, resumePicker)
 	defer bundle.shutdown()
 	if err := bundle.resolveWorkspace(); err != nil {
 		return writeAppError(stderr, "failed to resolve workspace: "+err.Error(), 1)
@@ -917,6 +924,8 @@ Opções:
                                  com id: aquela sessão)
   -m, --model <model>            Abre o TUI neste modelo, só nesta sessão
                                  (não muda o padrão do config)
+      --reasoning-effort <nível> Abre o TUI com este nível de raciocínio
+                                 (auto omite reasoning_effort)
       --add-dir <path>           Permite escrita em pasta extra (repetível)
       --allow-escalation         Permite escalar para um modelo
                                  mais forte (escalate_model)
@@ -985,6 +994,7 @@ type rootFlags struct {
 	addDirs         []string
 	theme           string
 	model           string
+	reasoningEffort string
 	allowEscalation bool
 	noBrowser       bool
 	continueSet     bool
@@ -1020,6 +1030,13 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 		}
 		if model != "" {
 			flags.model = model
+		}
+		effort, rest, err := splitLeadingReasoningEffortFlag(rest)
+		if err != nil {
+			return rootFlags{}, nil, err
+		}
+		if effort != "" {
+			flags.reasoningEffort = effort
 		}
 		resume, rest, err := splitLeadingResumeFlags(rest)
 		if err != nil {
@@ -1230,6 +1247,31 @@ func splitLeadingModelFlag(args []string) (string, []string, error) {
 	return model, args, nil
 }
 
+func splitLeadingReasoningEffortFlag(args []string) (string, []string, error) {
+	effort := ""
+	for len(args) > 0 {
+		value := ""
+		switch {
+		case args[0] == "--reasoning-effort":
+			if len(args) < 2 || flagValueLooksLikeOption(args[1]) {
+				return "", nil, errors.New("--reasoning-effort exige um nível (auto, low, medium, high, xhigh, max)")
+			}
+			value = args[1]
+			args = args[2:]
+		case strings.HasPrefix(args[0], "--reasoning-effort="):
+			value = strings.TrimPrefix(args[0], "--reasoning-effort=")
+			args = args[1:]
+		default:
+			return effort, args, nil
+		}
+		if err := validateReasoningEffortFlag("--reasoning-effort", value); err != nil {
+			return "", nil, err
+		}
+		effort = strings.ToLower(strings.TrimSpace(value))
+	}
+	return effort, args, nil
+}
+
 func splitLeadingThemeFlag(args []string) (string, []string, error) {
 	theme := ""
 	for len(args) > 0 {
@@ -1317,7 +1359,7 @@ Opções:
                                      sem auth/oauth. Em auto e member não
                                      conecta. Também lê QG_MCP_SERVERS
       --profile <profile>            Aceita seleção legada de perfil de modelo
-  -r, --reasoning-effort <effort>    Aceita nível legado de raciocínio
+  -r, --reasoning-effort <effort>    Nível de raciocínio (auto omite o campo)
   -C, --cwd <path>                   Define a pasta de trabalho
   -w, --worktree [name]              Roda em worktree git isolada
       --worktree-dir <path>          Pasta base das worktrees criadas

@@ -1,6 +1,7 @@
 package providermodelcatalog
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
@@ -135,7 +136,7 @@ func dedupeModels(defaultModel string, models []Model) []Model {
 		}
 		model.InputModalities = append([]string{}, model.InputModalities...)
 		model.OutputModalities = append([]string{}, model.OutputModalities...)
-		model.ReasoningEfforts = append([]string{}, model.ReasoningEfforts...)
+		model.ReasoningEfforts = slices.Clone(model.ReasoningEfforts)
 		model.Tags = append([]string{}, model.Tags...)
 		seen[model.ID] = true
 		result = append(result, model)

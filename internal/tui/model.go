@@ -31,6 +31,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -149,6 +150,8 @@ type model struct {
 	selfCorrectTests                bool
 	megaBrain                       bool
 	reasoningEffort                 modelregistry.ReasoningEffort
+	requestedEffort                 modelregistry.ReasoningEffort
+	effortNoticeShown               string
 	responseStyle                   string
 	attachmentRenderers             []*termimage.ImageRenderer
 	mediaRenderers                  []*termimage.ImageRenderer
@@ -392,6 +395,10 @@ type model struct {
 	modelPickerLoadingProviderID string
 	modelPickerLoadError         string
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
+	agentCurrentModelByProvider  map[string]string
+	devinModelPrices             map[string]acpagent.DevinModelPrice
+	devinPricesLoading           bool
+	devinPricesLoaded            bool
 	pendingImages                []qgruntime.ImageBlock
 	pendingImageLabels           []string
 	pendingImageTemps            []string
@@ -968,6 +975,7 @@ func newModel(ctx context.Context, options Options) model {
 		runtimeMessageSink:          options.RuntimeMessageSink,
 		permissionMode:              permissionMode,
 		reasoningEffort:             options.ReasoningEffort,
+		requestedEffort:             options.ReasoningEffort,
 		responseStyle:               defaultedResponseStyle(firstNonEmptyString(options.ResponseStyle, options.SavedResponseStyle)),
 		keyBindings:                 resolvedKeyBindings,
 		themeMode:                   resolveThemeMode(options.Theme, os.Getenv("QG_THEME"), options.SavedTheme),
@@ -996,20 +1004,21 @@ func newModel(ctx context.Context, options Options) model {
 		dictation:                   newDictationController(options),
 		snapshotWriter:              snapshotWriter,
 	}
-	if m.reasoningEffort == "" {
+	switch m.requestedEffort {
+	case "":
 		m = m.loadPanelEffort()
+	case "auto", modelregistry.ReasoningEffortNone:
+		m.reasoningEffort = ""
 	}
+	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	if warning := strings.TrimSpace(options.SandboxWarning); warning != "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: warning})
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	if m.permissionMode == agent.PermissionModeUnsafe {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendSystem,
-			text: "Aviso: modo sem confirmação ativo — os comandos rodam sem isolamento e com acesso total ao computador.",
-		})
+		m.transcript = appendStartupNoticeRow(m.transcript, "Aviso: modo sem confirmação ativo — os comandos rodam sem isolamento e com acesso total ao computador.")
 	}
 	if unknown := unknownStatusLineFields(m.statuslineCfg); len(unknown) > 0 {
 		quoted := make([]string, 0, len(unknown))
@@ -1020,10 +1029,7 @@ func newModel(ctx context.Context, options Options) model {
 		if len(unknown) > 1 {
 			noun = "campos desconhecidos"
 		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{
-			kind: actionAppendSystem,
-			text: fmt.Sprintf("statusline: %s %s ignorado", noun, strings.Join(quoted, ", ")),
-		})
+		m.transcript = appendStartupNoticeRow(m.transcript, fmt.Sprintf("statusline: %s %s ignorado", noun, strings.Join(quoted, ", ")))
 	}
 	if m.themeMode != themeSystem {
 		applyTheme(m.themeMode, true)
@@ -1047,7 +1053,7 @@ func newModel(ctx context.Context, options Options) model {
 	}
 	m.refreshMCPViewState()
 	for _, warning := range keyBindingWarnings {
-		m = m.appendSystemNotice(warning)
+		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	return m
 }
@@ -1471,6 +1477,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.pollTerminalAutoAttach(msg)
 	case usageAccountResult:
 		return m.handleUsageAccountResult(msg)
+	case providerQuotasResult:
+		return m.handleProviderQuotasResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
 		if m.konami.clip != nil {
@@ -2156,8 +2164,14 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applySetupBrowserOpened(msg), nil
 	case modelPickerModelsDiscoveredMsg:
 		return m.applyModelPickerModelsDiscovered(msg), nil
+	case devinModelPricesMsg:
+		return m.applyDevinModelPrices(msg), nil
 	case providerSnapshotMsg:
 		return m.applyProviderSnapshotMsg(msg)
+	case providerInstallDoneMsg:
+		return m.applyProviderInstallDone(msg)
+	case providerLoginDoneMsg:
+		return m.applyProviderLoginDone(msg)
 	case providerConnectDoneMsg:
 		return m.applyProviderConnectDone(msg)
 	case providerDisconnectDoneMsg:
@@ -2209,7 +2223,7 @@ func (m model) View() tea.View {
 
 func (m model) transcriptEmpty() bool {
 	for _, row := range m.transcript {
-		if row.kind != rowWelcome {
+		if row.kind != rowWelcome && !row.startupNotice {
 			return false
 		}
 	}
@@ -3666,6 +3680,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 			cmd = m.activeProviderDiscoveryCmd()
 		}
 		if m.providerName != previousProvider || m.modelName != previousModel {
+			m = m.announceEffortSubstitution()
 			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
 			return m.showTransientNoticeInline(notice, tone), cmd
 		}

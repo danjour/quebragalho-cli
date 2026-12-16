@@ -80,6 +80,22 @@ type PromptCapabilities struct {
 	Image bool `json:"image,omitempty"`
 }
 
+type ConfigOptionValue struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type ConfigOption struct {
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Description  string              `json:"description,omitempty"`
+	Category     string              `json:"category,omitempty"`
+	Type         string              `json:"type"`
+	CurrentValue string              `json:"currentValue"`
+	Options      []ConfigOptionValue `json:"options"`
+}
+
 type AgentInfo struct {
 	Name    string `json:"name"`
 	Title   string `json:"title,omitempty"`
@@ -92,11 +108,44 @@ type InitializeResult struct {
 	AuthMethods       []AuthMethod `json:"authMethods,omitempty"`
 	AgentCapabilities struct {
 		PromptCapabilities  PromptCapabilities `json:"promptCapabilities"`
+		Quota               json.RawMessage    `json:"quota"`
 		SessionCapabilities struct {
 			// Close is non-null when the agent supports session/close.
 			Close json.RawMessage `json:"close"`
 		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
+}
+
+func (r InitializeResult) SupportsQuota() bool {
+	trimmed := strings.TrimSpace(string(r.AgentCapabilities.Quota))
+	return trimmed != "" && trimmed != "null"
+}
+
+type QuotaMeter struct {
+	MeterID     string    `json:"meterId"`
+	Label       string    `json:"label"`
+	UsedPercent *float64  `json:"usedPercent"`
+	Used        *float64  `json:"used"`
+	Limit       *float64  `json:"limit"`
+	Remaining   *float64  `json:"remaining"`
+	Unit        string    `json:"unit"`
+	Window      string    `json:"window"`
+	ResetsAt    time.Time `json:"resetsAt"`
+	Status      string    `json:"status"`
+	Disabled    bool      `json:"disabled"`
+}
+
+type QuotaPool struct {
+	PoolID      string       `json:"poolId"`
+	Label       string       `json:"label"`
+	Description string       `json:"description"`
+	URL         string       `json:"url"`
+	State       string       `json:"state"`
+	Meters      []QuotaMeter `json:"meters"`
+}
+
+type QuotaSnapshot struct {
+	Pools []QuotaPool `json:"pools"`
 }
 
 // CanCloseSessions reports whether the agent supports session/close.
@@ -125,6 +174,24 @@ type Update struct {
 	Text string
 	// Title carries the title of a tool_call.
 	Title string
+}
+
+type SessionContextInfo struct {
+	Used         int
+	Size         int
+	HasCost      bool
+	CostAmount   float64
+	CostCurrency string
+	ModelID      string
+}
+
+type PromptUsage struct {
+	InputTokens       int
+	OutputTokens      int
+	CachedReadTokens  int
+	CachedWriteTokens int
+	TotalTokens       int
+	ThoughtTokens     int
 }
 
 // Error is a JSON-RPC error returned by the agent.
@@ -163,8 +230,17 @@ type Client struct {
 	pending  map[int64]chan message
 	handlers map[string]func(Update)
 
+	sessionsMu         sync.Mutex
+	sessionConfigs     map[string][]ConfigOption
+	sessionUsage       map[string]SessionContextInfo
+	sessionPromptUsage map[string]PromptUsage
+
 	notesMu sync.Mutex
 	notes   []string
+
+	authMu    sync.Mutex
+	authKind  string
+	authState string
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -201,13 +277,16 @@ func Start(launch Launch) (*Client, error) {
 		return nil, fmt.Errorf("start %s: %w", launch.Command, err)
 	}
 	client := &Client{
-		stdin:    stdin,
-		stderr:   stderr,
-		killTree: sync.OnceFunc(terminate),
-		outbound: make(chan []byte, writeQueueSize),
-		pending:  make(map[int64]chan message),
-		handlers: make(map[string]func(Update)),
-		done:     make(chan struct{}),
+		stdin:              stdin,
+		stderr:             stderr,
+		killTree:           sync.OnceFunc(terminate),
+		outbound:           make(chan []byte, writeQueueSize),
+		pending:            make(map[int64]chan message),
+		handlers:           make(map[string]func(Update)),
+		sessionConfigs:     make(map[string][]ConfigOption),
+		sessionUsage:       make(map[string]SessionContextInfo),
+		sessionPromptUsage: make(map[string]PromptUsage),
+		done:               make(chan struct{}),
 	}
 	readDone := make(chan struct{})
 	go func() {
@@ -259,6 +338,10 @@ func (c *Client) noteProtocol(format string, args ...any) {
 		return
 	}
 	c.notes = append(c.notes, fmt.Sprintf(format, args...))
+}
+
+func (c *Client) Note(text string) {
+	c.noteProtocol("%s", text)
 }
 
 func (c *Client) readLoop(stdout io.Reader) {
@@ -316,6 +399,12 @@ func (c *Client) handleLine(line []byte) {
 		c.handleRequest(msg)
 	case msg.Method == "session/update":
 		c.handleUpdate(msg.Params)
+	case msg.Method == "_auth/status_update":
+		c.handleLegacyAuthStatus(msg.Params)
+	case msg.Method == "auth/status_update":
+		c.handleAuthStatus(msg.Params)
+	case msg.Method == "quota/status_update":
+		c.handleQuotaUpdate(msg.Params)
 	case msg.Method != "":
 		c.noteProtocol("agent notification with unsupported method")
 	default:
@@ -323,22 +412,166 @@ func (c *Client) handleLine(line []byte) {
 	}
 }
 
+func (c *Client) handleLegacyAuthStatus(params json.RawMessage) {
+	var parsed struct {
+		AuthStatus struct {
+			Kind string `json:"kind"`
+		} `json:"authStatus"`
+	}
+	if err := json.Unmarshal(params, &parsed); err != nil {
+		return
+	}
+	if parsed.AuthStatus.Kind == "" {
+		return
+	}
+	c.authMu.Lock()
+	c.authKind = parsed.AuthStatus.Kind
+	c.authMu.Unlock()
+}
+
+func (c *Client) handleAuthStatus(params json.RawMessage) {
+	var parsed struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(params, &parsed); err != nil {
+		return
+	}
+	if parsed.State == "" {
+		return
+	}
+	c.authMu.Lock()
+	c.authState = parsed.State
+	c.authMu.Unlock()
+}
+
+func (c *Client) Unauthenticated() bool {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.authKind == "none" || c.authState == "unauthenticated"
+}
+
+func (c *Client) handleQuotaUpdate(params json.RawMessage) {
+	var snapshot QuotaSnapshot
+	_ = json.Unmarshal(params, &snapshot)
+}
+
+func (c *Client) QuotaStatus(ctx context.Context) (QuotaSnapshot, error) {
+	var snapshot QuotaSnapshot
+	if err := c.call(ctx, "quota/status", map[string]any{}, &snapshot); err != nil {
+		return QuotaSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
 type updateParams struct {
 	SessionID string `json:"sessionId"`
 	Update    struct {
-		Kind    string `json:"sessionUpdate"`
-		Title   string `json:"title"`
-		Content struct {
+		Kind        string `json:"sessionUpdate"`
+		Title       string `json:"title"`
+		Severity    string `json:"severity"`
+		Description string `json:"description"`
+		Content     struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
+		Used *int            `json:"used"`
+		Size *int            `json:"size"`
+		Cost *costPayload    `json:"cost"`
+		Meta json.RawMessage `json:"_meta"`
 	} `json:"update"`
+}
+
+type costPayload struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+func extractUsageModelID(meta json.RawMessage) string {
+	trimmed := bytes.TrimSpace(meta)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return ""
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &top); err != nil {
+		return ""
+	}
+	if raw, ok := top["model"]; ok {
+		var model string
+		if err := json.Unmarshal(raw, &model); err == nil && strings.TrimSpace(model) != "" {
+			return strings.TrimSpace(model)
+		}
+	}
+	for _, raw := range top {
+		var nested struct {
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal(raw, &nested); err == nil && strings.TrimSpace(nested.Model) != "" {
+			return strings.TrimSpace(nested.Model)
+		}
+	}
+	return ""
 }
 
 func (c *Client) handleUpdate(params json.RawMessage) {
 	var parsed updateParams
 	if err := json.Unmarshal(params, &parsed); err != nil {
 		c.noteProtocol("invalid session/update from agent: %v", err)
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(parsed.Update.Kind), "notice") {
+		severity := strings.ToLower(strings.TrimSpace(parsed.Update.Severity))
+		if severity != "warning" && severity != "error" {
+			return
+		}
+		title := strings.TrimSpace(parsed.Update.Title)
+		description := strings.TrimSpace(parsed.Update.Description)
+		text := title
+		if description != "" {
+			if title != "" {
+				text = title + ": " + description
+			} else {
+				text = description
+			}
+		}
+		if strings.TrimSpace(text) != "" {
+			c.noteProtocol("%s", strings.TrimSpace(text))
+		}
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(parsed.Update.Kind), "usage_update") {
+		info := SessionContextInfo{}
+		if parsed.Update.Used != nil {
+			info.Used = *parsed.Update.Used
+		}
+		if parsed.Update.Size != nil {
+			info.Size = *parsed.Update.Size
+		}
+		if parsed.Update.Cost != nil {
+			info.HasCost = true
+			info.CostAmount = parsed.Update.Cost.Amount
+			info.CostCurrency = strings.TrimSpace(parsed.Update.Cost.Currency)
+		}
+		info.ModelID = extractUsageModelID(parsed.Update.Meta)
+		if parsed.SessionID != "" && (info.Used != 0 || info.Size != 0 || info.HasCost || info.ModelID != "") {
+			c.sessionsMu.Lock()
+			prev := c.sessionUsage[parsed.SessionID]
+			if info.Used == 0 {
+				info.Used = prev.Used
+			}
+			if info.Size == 0 {
+				info.Size = prev.Size
+			}
+			if !info.HasCost {
+				info.HasCost = prev.HasCost
+				info.CostAmount = prev.CostAmount
+				info.CostCurrency = prev.CostCurrency
+			}
+			if info.ModelID == "" {
+				info.ModelID = prev.ModelID
+			}
+			c.sessionUsage[parsed.SessionID] = info
+			c.sessionsMu.Unlock()
+		}
 		return
 	}
 	c.mu.Lock()
@@ -497,7 +730,7 @@ func (c *Client) Initialize(ctx context.Context, info ClientInfo) (InitializeRes
 	var result InitializeResult
 	err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion":    protocolVersion,
-		"clientCapabilities": map[string]any{},
+		"clientCapabilities": map[string]any{"session": map[string]any{"notices": map[string]any{}}},
 		"clientInfo":         info,
 	}, &result)
 	if err != nil {
@@ -516,8 +749,13 @@ func (c *Client) Authenticate(ctx context.Context, methodID string) error {
 
 // NewSession opens a conversation. cwd must be absolute.
 func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
+	c.authMu.Lock()
+	c.authKind = ""
+	c.authState = ""
+	c.authMu.Unlock()
 	var result struct {
-		SessionID string `json:"sessionId"`
+		SessionID     string         `json:"sessionId"`
+		ConfigOptions []ConfigOption `json:"configOptions"`
 	}
 	if err := c.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &result); err != nil {
 		return "", err
@@ -525,7 +763,66 @@ func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
 	if result.SessionID == "" {
 		return "", errors.New("the agent returned no session id")
 	}
+	c.sessionsMu.Lock()
+	c.sessionConfigs[result.SessionID] = append([]ConfigOption{}, result.ConfigOptions...)
+	c.sessionsMu.Unlock()
 	return result.SessionID, nil
+}
+
+func (c *Client) SessionConfigOptions(sessionID string) []ConfigOption {
+	c.sessionsMu.Lock()
+	defer c.sessionsMu.Unlock()
+	return append([]ConfigOption{}, c.sessionConfigs[sessionID]...)
+}
+
+func (c *Client) SessionUsage(sessionID string) (SessionContextInfo, bool) {
+	c.sessionsMu.Lock()
+	defer c.sessionsMu.Unlock()
+	info, ok := c.sessionUsage[sessionID]
+	return info, ok
+}
+
+func (c *Client) SessionPromptUsage(sessionID string) (PromptUsage, bool) {
+	c.sessionsMu.Lock()
+	defer c.sessionsMu.Unlock()
+	usage, ok := c.sessionPromptUsage[sessionID]
+	return usage, ok
+}
+
+func (c *Client) SetConfigOption(ctx context.Context, sessionID string, configID string, value string) ([]ConfigOption, error) {
+	var result struct {
+		ConfigOptions []ConfigOption `json:"configOptions"`
+	}
+	err := c.call(ctx, "session/set_config_option", map[string]any{"sessionId": sessionID, "configId": configID, "value": value}, &result)
+	if err != nil {
+		return c.SessionConfigOptions(sessionID), err
+	}
+	if len(result.ConfigOptions) > 0 {
+		c.sessionsMu.Lock()
+		c.sessionConfigs[sessionID] = append([]ConfigOption{}, result.ConfigOptions...)
+		stored := append([]ConfigOption{}, result.ConfigOptions...)
+		c.sessionsMu.Unlock()
+		return stored, nil
+	}
+	return c.SessionConfigOptions(sessionID), nil
+}
+
+func ModelConfigOption(options []ConfigOption) *ConfigOption {
+	for index := range options {
+		if strings.EqualFold(strings.TrimSpace(options[index].Category), "model") {
+			return &options[index]
+		}
+	}
+	return nil
+}
+
+func ThoughtLevelOption(options []ConfigOption) *ConfigOption {
+	for index := range options {
+		if strings.EqualFold(strings.TrimSpace(options[index].Category), "thought_level") {
+			return &options[index]
+		}
+	}
+	return nil
 }
 
 // CloseSession tells the agent to free a session. Only call it when the agent
@@ -557,8 +854,40 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentB
 	go func() {
 		var result struct {
 			StopReason string `json:"stopReason"`
+			Usage      struct {
+				InputTokens       *int `json:"inputTokens"`
+				OutputTokens      *int `json:"outputTokens"`
+				CachedReadTokens  *int `json:"cachedReadTokens"`
+				CachedWriteTokens *int `json:"cachedWriteTokens"`
+				TotalTokens       *int `json:"totalTokens"`
+				ThoughtTokens     *int `json:"thoughtTokens"`
+			} `json:"usage"`
 		}
 		err := c.call(callCtx, "session/prompt", map[string]any{"sessionId": sessionID, "prompt": blocks}, &result)
+		if err == nil {
+			usage := PromptUsage{}
+			if result.Usage.InputTokens != nil {
+				usage.InputTokens = *result.Usage.InputTokens
+			}
+			if result.Usage.OutputTokens != nil {
+				usage.OutputTokens = *result.Usage.OutputTokens
+			}
+			if result.Usage.CachedReadTokens != nil {
+				usage.CachedReadTokens = *result.Usage.CachedReadTokens
+			}
+			if result.Usage.CachedWriteTokens != nil {
+				usage.CachedWriteTokens = *result.Usage.CachedWriteTokens
+			}
+			if result.Usage.TotalTokens != nil {
+				usage.TotalTokens = *result.Usage.TotalTokens
+			}
+			if result.Usage.ThoughtTokens != nil {
+				usage.ThoughtTokens = *result.Usage.ThoughtTokens
+			}
+			c.sessionsMu.Lock()
+			c.sessionPromptUsage[sessionID] = usage
+			c.sessionsMu.Unlock()
+		}
 		finished <- outcome{result.StopReason, err}
 	}()
 

@@ -367,6 +367,10 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	if m.reconstructedResume {
 		rows = appendRow(rows, rowSystem, m.reconstructNotice)
 	}
+	m.effortNoticeShown = m.effortSubstitutionNotice()
+	if m.effortNoticeShown != "" {
+		resumeWarnings = append(resumeWarnings, m.effortNoticeShown)
+	}
 	for _, warning := range resumeWarnings {
 		rows = appendRow(rows, rowSystem, warning)
 	}
@@ -414,17 +418,8 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 			effectiveModel = m.modelName
 		}
 	}
-	if strings.TrimSpace(snap.ReasoningEffort) != "" {
+	if m.requestedEffort == "" && strings.TrimSpace(snap.ReasoningEffort) != "" {
 		m.reasoningEffort = modelregistry.ReasoningEffort(snap.ReasoningEffort)
-		if registry, err := modelregistry.DefaultRegistry(); err == nil {
-			if target, ok := m.resolveModelSwitchTarget(registry, effectiveModel); ok {
-				var dropped bool
-				m, dropped = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
-				if dropped {
-					*resumeWarnings = append(*resumeWarnings, "nível de raciocínio "+strings.TrimSpace(snap.ReasoningEffort)+" indisponível no modelo "+effectiveModel+", redefinido para automático")
-				}
-			}
-		}
 	}
 	filtered := sessions.FilterContinuationForModel(sessions.RepairOrphanToolCalls(snap.Messages), snap.ModelID, effectiveModel)
 	if recorded := strings.TrimSpace(snap.Provider); recorded != "" && recorded != strings.TrimSpace(m.providerName) {
@@ -453,41 +448,38 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) {
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
-		return m, "modelo " + targetModelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + targetModelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	target, ok := m.resolveActiveModelSwitchTarget(registry, targetModelID)
 	if !ok {
-		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if target.entry != nil && !target.entry.ConversationUsable() {
-		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if !config.HasProviderProfile(m.providerProfile) {
-		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.modelName, "atual"), false
+		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	if m.newProvider == nil {
-		return m, "provedor não pode ser reconstruído nesta sessão, mantido " + displayValue(m.modelName, "atual"), false
+		return m, "provedor não pode ser reconstruído nesta sessão, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	nextProfile := m.switchableActiveProfile()
 	nextProfile.Model = target.modelID
 	nextProfile = m.profileWithCredential(nextProfile)
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	nextProvider, err := m.newProvider(nextProfile)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	m, err = m.applySwitchedProvider(nextProfile, metadata, nextProvider, target.modelID)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.modelName, "atual"), false
+		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
 	}
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
-	var dropped bool
-	m, dropped = m.reconcileEffortForModelSwitch(target.reasoningEfforts, target.entry != nil)
-	_ = dropped
 	return m, "", true
 }
 
@@ -680,9 +672,9 @@ func (m model) resumeEvents(sessionID string) ([]sessions.Event, error) {
 }
 
 func (m model) formatResumeSummary(session sessions.Metadata, eventCount int) string {
-	modelLine := "modelo: " + displayValue(m.modelName, "nenhum")
+	modelLine := "modelo: " + displayValue(m.displayModelID(m.modelName), "nenhum")
 	if recorded := strings.TrimSpace(session.ModelID); recorded != "" && !strings.EqualFold(recorded, m.modelName) {
-		modelLine += "  (registrado: " + recorded + ")"
+		modelLine += "  (registrado: " + m.displayModelID(recorded) + ")"
 	}
 	providerLine := "provedor: " + displayValue(m.providerName, "nenhum")
 	if recorded := strings.TrimSpace(session.Provider); recorded != "" && !strings.EqualFold(recorded, m.providerName) {
@@ -872,6 +864,9 @@ func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
 				meta := map[string]string{"model": payloadString(payload, "model"), "amount": payloadString(payload, "cost_exact"), "currency": payloadString(payload, "cost_currency"), "tokens": payloadString(payload, "call_tokens")}
 				if rate := resumeUsageRate(payload); rate != "" {
 					meta["rate"] = rate
+				}
+				if payloadBool(payload, "agent") {
+					meta["agent"] = "1"
 				}
 				rows = append(rows, transcriptRow{kind: rowSystem, tool: "model-usage", id: event.ID, text: label, meta: meta})
 			}

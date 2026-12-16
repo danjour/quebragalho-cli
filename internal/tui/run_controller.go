@@ -65,6 +65,7 @@ type runController struct {
 }
 
 func newRunController(m model, runID int, runCtx context.Context, prompt string, images []qgruntime.ImageBlock, runOptions tuiAgentRunOptions) *runController {
+	m.agentOptions.ReasoningEffort = string(m.currentEffort())
 	callCatalog := map[string]qgaccount.ModelInfo{}
 	for _, candidate := range m.discoveredModelsForActiveProvider() {
 		if candidate.Source == "live" && candidate.APIModel != nil {
@@ -232,7 +233,6 @@ func (c *runController) wireRunIdentity() {
 	c.options.ProviderLabel = c.model.providerName
 	c.options.Model = c.model.modelName
 	c.options.ModelRoles = config.CloneModelRoles(c.model.modelRoles)
-	c.options.ReasoningEffort = string(c.model.reasoningEffort)
 	c.options.ResponseStyle = c.model.responseStyle
 	c.options.Cwd = c.model.cwd
 	c.options.Images = c.images
@@ -662,6 +662,12 @@ func (c *runController) wireStreamingTranscriptUsage() {
 			callModelID = event.ModelID
 		}
 		receipt := callUsageRow(c.runID, len(c.usageEvents)+1, callModelID, event, c.callCatalog[strings.ToLower(callModelID)])
+		if descriptor, ok := c.model.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+			if receipt.meta == nil {
+				receipt.meta = map[string]string{}
+			}
+			receipt.meta["agent"] = "1"
+		}
 		if c.runArmed {
 			if receipt.meta == nil {
 				receipt.meta = map[string]string{}
@@ -691,6 +697,9 @@ func (c *runController) wireStreamingTranscriptUsage() {
 		payload["cost_exact"] = receipt.meta["amount"]
 		payload["cost_currency"] = receipt.meta["currency"]
 		payload["call_elapsed_ns"] = event.Elapsed.Nanoseconds()
+		if receipt.meta != nil && receipt.meta["agent"] == "1" {
+			payload["agent"] = true
+		}
 		c.queueLiveEvents([]pendingSessionEvent{{
 			Type:    sessions.EventUsage,
 			Payload: payload,

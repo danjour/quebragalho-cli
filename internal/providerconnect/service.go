@@ -138,6 +138,43 @@ func (s *Service) Options() []Option {
 	return options
 }
 
+func IsLoginRequired(err error) bool {
+	var loginErr *acpagent.LoginRequiredError
+	return errors.As(err, &loginErr)
+}
+
+func (s *Service) AgentAvailability() map[string]State {
+	states := map[string]State{}
+	descriptors := providercatalog.All()
+	configPath, err := s.options.ConfigPath()
+	var saved map[string]bool
+	if err == nil {
+		if cfg, readErr := readUserConfig(configPath); readErr == nil {
+			saved = map[string]bool{}
+			for _, profile := range namedProfiles(cfg.Providers) {
+				if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && descriptor.Agent != nil {
+					saved[descriptor.ID] = true
+				}
+			}
+		}
+	}
+	for _, descriptor := range descriptors {
+		if descriptor.Agent == nil {
+			continue
+		}
+		if _, err := s.options.LookPath(descriptor.Agent.Command); err != nil {
+			states[descriptor.ID] = StateMissing
+			continue
+		}
+		if saved != nil && saved[descriptor.ID] {
+			states[descriptor.ID] = StateConnected
+			continue
+		}
+		states[descriptor.ID] = StateInstalled
+	}
+	return states
+}
+
 // ConnectAgent connects an official client the user installed and signed in
 // to. Nothing is stored but the profile: the client keeps the login.
 func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Result, error) {
@@ -160,7 +197,8 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err := readUserConfig(configPath); err != nil {
+	previous, err := readUserConfig(configPath)
+	if err != nil {
 		return Result{}, err
 	}
 	probe, err := s.options.ProbeAgent(ctx, acpagent.Options{Spec: spec, LookPath: s.options.LookPath}, spec.AuthMethod)
@@ -177,6 +215,21 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 		AuthMethod:      config.AuthMethodAgent,
 		AgentAuthMethod: probe.AuthMethod,
 	}
+	keptChoice := false
+	for _, existing := range previous.Providers {
+		if strings.EqualFold(strings.TrimSpace(existing.Name), name) && providercatalog.NormalizeID(existing.CatalogID) == descriptor.ID {
+			if kept := strings.TrimSpace(existing.Model); kept != "" && !strings.EqualFold(kept, "default") {
+				profile.Model = kept
+				keptChoice = true
+			}
+			break
+		}
+	}
+	if !keptChoice {
+		if probed := strings.TrimSpace(probe.ModelID); probed != "" {
+			profile.Model = probed
+		}
+	}
 	if probe.AuthMethod == "" {
 		profile.AgentAuthMethod = spec.AuthMethod
 	}
@@ -184,11 +237,16 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	modelName := ""
+	if strings.TrimSpace(probe.ModelID) != "" && strings.EqualFold(strings.TrimSpace(profile.Model), strings.TrimSpace(probe.ModelID)) {
+		modelName = strings.TrimSpace(probe.ModelName)
+	}
 	return Result{
 		Name:      name,
 		CatalogID: descriptor.ID,
 		Method:    MethodAgent,
 		Model:     profile.Model,
+		ModelName: modelName,
 		Active:    strings.EqualFold(strings.TrimSpace(written.ActiveProvider), name),
 	}, nil
 }

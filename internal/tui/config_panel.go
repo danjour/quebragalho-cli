@@ -41,7 +41,7 @@ func (m model) newConfigPicker() *commandPicker {
 	permissionLabel, _ := m.modeLabel()
 	items := []pickerItem{
 		{Group: "MODELO", Label: "Provedor", Value: configRowProvider, Meta: displayValue(m.providerName, "nenhum")},
-		{Group: "MODELO", Label: "Modelo", Value: configRowModel, Meta: displayValue(m.modelName, "nenhum")},
+		{Group: "MODELO", Label: "Modelo", Value: configRowModel, Meta: displayValue(m.displayModelID(m.modelName), "nenhum")},
 		{Group: "MODELO", Label: "Papéis de modelo (roles)", Value: configRowRoles, Meta: m.configRolesValue()},
 		{Group: "MODELO", Label: "Nível de raciocínio", Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
 		{Group: "MODELO", Label: "Resumir conversa a partir de", Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},

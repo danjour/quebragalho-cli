@@ -39,6 +39,7 @@ type tuiRuntimeBundle struct {
 	addDirs         []string
 	theme           string
 	modelFlag       string
+	effortFlag      string
 	allowEscalation bool
 	permissionMode  agent.PermissionMode
 	resumeSessionID string
@@ -81,13 +82,14 @@ type tuiRuntimeBundle struct {
 	scratchBaseline scratchFileBaseline
 }
 
-func newTUIRuntimeBundle(deps appDeps, stderr io.Writer, addDirs []string, theme string, model string, allowEscalation bool, permissionMode agent.PermissionMode, resumeSessionID string, resumePicker bool) *tuiRuntimeBundle {
+func newTUIRuntimeBundle(deps appDeps, stderr io.Writer, addDirs []string, theme string, model string, effort string, allowEscalation bool, permissionMode agent.PermissionMode, resumeSessionID string, resumePicker bool) *tuiRuntimeBundle {
 	return &tuiRuntimeBundle{
 		deps:            deps,
 		stderr:          stderr,
 		addDirs:         addDirs,
 		theme:           theme,
 		modelFlag:       model,
+		effortFlag:      effort,
 		allowEscalation: allowEscalation,
 		permissionMode:  permissionMode,
 		resumeSessionID: resumeSessionID,
@@ -419,6 +421,7 @@ func (b *tuiRuntimeBundle) run() int {
 		ProjectConfigPath:     b.projectCfgPath,
 		ProviderName:          b.resolved.Provider.Name,
 		ModelName:             b.resolved.Provider.Model,
+		ReasoningEffort:       modelregistry.ReasoningEffort(b.effortFlag),
 		ProviderProfile:       b.resolved.Provider,
 		SavedProviders:        usableSavedProviders(b.resolved.Providers),
 		FavoriteModels:        b.resolved.Preferences.FavoriteModels,
