@@ -142,12 +142,7 @@ func titleReasoningEffortRank(effort modelregistry.ReasoningEffort) int {
 	}
 }
 
-func titleReasoningEffort(modelID string) string {
-	registry, err := modelregistry.DefaultRegistry()
-	if err != nil {
-		return ""
-	}
-	efforts := registry.ReasoningEfforts(modelID)
+func titleReasoningEffort(efforts []modelregistry.ReasoningEffort) string {
 	if len(efforts) == 0 {
 		return ""
 	}
@@ -160,7 +155,7 @@ func titleReasoningEffort(modelID string) string {
 	return string(best)
 }
 
-func generateSessionTitle(ctx context.Context, provider qgruntime.Provider, modelID string, digest string) (string, error) {
+func generateSessionTitle(ctx context.Context, provider qgruntime.Provider, efforts []modelregistry.ReasoningEffort, digest string) (string, error) {
 	if provider == nil {
 		return "", errors.New("no provider configured")
 	}
@@ -172,7 +167,7 @@ func generateSessionTitle(ctx context.Context, provider qgruntime.Provider, mode
 			{Role: qgruntime.MessageRoleSystem, Content: sessionTitleSystemPrompt},
 			{Role: qgruntime.MessageRoleUser, Content: "Conversation:\n\n" + digest + "\n\nTitle:"},
 		},
-		ReasoningEffort: titleReasoningEffort(modelID),
+		ReasoningEffort: titleReasoningEffort(efforts),
 	}
 	stream, err := provider.StreamCompletion(ctx, request)
 	if err != nil {
@@ -193,11 +188,11 @@ func (m model) generateSessionTitleCmd(sessionID string, digest string) tea.Cmd 
 	provider := m.provider
 	store := m.sessionStore
 	originalTitle := m.activeSession.Title
-	modelID := m.modelName
+	efforts := m.panelReasoningEfforts()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), sessionTitleTimeout)
 		defer cancel()
-		title, err := generateSessionTitle(ctx, provider, modelID, digest)
+		title, err := generateSessionTitle(ctx, provider, efforts, digest)
 		if err != nil {
 			return sessionTitleGeneratedMsg{sessionID: sessionID, err: err}
 		}

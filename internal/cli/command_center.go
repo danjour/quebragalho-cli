@@ -228,6 +228,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	live := loadLiveQGModels(stderr, deps)
 	live = uniqueLiveModels(live)
 	models = appendLiveOnlyModels(registry, models, live, options.provider)
+	applyLiveReasoningEfforts(registry, models, live)
 	if options.json {
 		entries := snapshotMaps(models)
 		if live != nil {
@@ -588,6 +589,18 @@ func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary
 	return models
 }
 
+func applyLiveReasoningEfforts(registry modelregistry.Registry, models []modelSummary, live []qgaccount.ModelInfo) {
+	index := qgLiveByIndex(live)
+	for i := range models {
+		info, ok := index[models[i].ID]
+		if !ok {
+			continue
+		}
+		effort, _ := registry.EffortModel(models[i].ID, modelregistry.ProviderKind(models[i].Provider))
+		models[i].ReasoningEfforts = qgcommands.ReasoningEffortNames(effort.WithAPI(info.SupportsReasoning(), info.ReasoningLevels()).Offered())
+	}
+}
+
 func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 	displayName := info.ID
 	if info.DisplayName != nil && strings.TrimSpace(*info.DisplayName) != "" {
@@ -599,7 +612,7 @@ func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 		Provider:     string(modelregistry.ProviderQG),
 		APIModel:     info.ID,
 		Status:       string(modelregistry.ModelStatusActive),
-		Capabilities: liveSnapshotCapabilities(info.Capabilities),
+		Capabilities: liveSnapshotCapabilities(info),
 	}
 	if info.ContextLength != nil && *info.ContextLength > 0 {
 		snapshot.ContextWindow = int(*info.ContextLength)
@@ -613,7 +626,8 @@ func liveModelSnapshot(info qgaccount.ModelInfo) modelSummary {
 	return snapshot
 }
 
-func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
+func liveSnapshotCapabilities(info qgaccount.ModelInfo) []string {
+	caps := info.Capabilities
 	names := []string{
 		string(modelregistry.ModelCapabilityChat),
 		string(modelregistry.ModelCapabilityStreaming),
@@ -625,7 +639,7 @@ func liveSnapshotCapabilities(caps qgaccount.ModelCapabilities) []string {
 	if caps.Vision {
 		names = append(names, string(modelregistry.ModelCapabilityVision))
 	}
-	if caps.Reasoning {
+	if info.SupportsReasoning() || len(info.ReasoningLevels()) > 0 {
 		names = append(names, string(modelregistry.ModelCapabilityReasoning))
 	}
 	return names

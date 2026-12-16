@@ -89,7 +89,7 @@ func (m model) createSpecDraftSession(task string) (model, error) {
 		ModelID:            m.modelName,
 		Provider:           m.providerName,
 		SpecDraftModelID:   m.modelName,
-		SpecDraftReasoning: string(m.reasoningEffort),
+		SpecDraftReasoning: string(m.currentEffort()),
 	})
 	if err != nil {
 		return m, err
@@ -119,7 +119,7 @@ func (m model) activateSpecReview(review pendingSpecReviewPrompt) model {
 		SpecFilePath:       review.SpecFilePath,
 		SpecStatus:         sessions.SpecStatusDraft,
 		SpecDraftModelID:   m.modelName,
-		SpecDraftReasoning: string(m.reasoningEffort),
+		SpecDraftReasoning: string(m.currentEffort()),
 	})
 	if err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec record error: " + err.Error()})
@@ -182,7 +182,7 @@ func (m model) approveSpecReview() (tea.Model, tea.Cmd) {
 		SpecID:              review.SpecID,
 		SpecFilePath:        path,
 		SpecDraftModelID:    m.modelName,
-		SpecDraftReasoning:  string(m.reasoningEffort),
+		SpecDraftReasoning:  string(m.currentEffort()),
 		SpecSourceSessionID: review.DraftSessionID,
 		Prompt:              prompt,
 	})
@@ -195,7 +195,7 @@ func (m model) approveSpecReview() (tea.Model, tea.Cmd) {
 		SpecFilePath:       path,
 		SpecStatus:         sessions.SpecStatusApproved,
 		SpecDraftModelID:   m.modelName,
-		SpecDraftReasoning: string(m.reasoningEffort),
+		SpecDraftReasoning: string(m.currentEffort()),
 		SpecImplSessionID:  impl.SessionID,
 	}); err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec approve error: " + err.Error()})
@@ -223,7 +223,7 @@ func (m model) rejectSpecReview(reason string) (tea.Model, tea.Cmd) {
 		SpecFilePath:       review.SpecFilePath,
 		SpecStatus:         sessions.SpecStatusRejected,
 		SpecDraftModelID:   m.modelName,
-		SpecDraftReasoning: string(m.reasoningEffort),
+		SpecDraftReasoning: string(m.currentEffort()),
 		SpecRejectReason:   reason,
 	})
 	if err != nil {

@@ -10,11 +10,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
@@ -35,6 +39,7 @@ type Deps struct {
 	PersistEvents        func(sessionID string, inputs []sessions.AppendEventInput) error
 	Store                *sessions.Store
 	AgentInfo            Implementation
+	Now                  func() time.Time
 }
 
 type Workspace struct {
@@ -81,8 +86,52 @@ type acpSession struct {
 	model          string
 	models         []SessionConfigOptionValue
 	restrictModels bool
+	efforts        effortCatalog
+	effort         modelregistry.ReasoningEffort
+	effortNotice   string
 	cancel         context.CancelFunc
 	history        []turnRecord
+}
+
+const effortOfferMaxAge = 5 * time.Minute
+
+type effortCatalog struct {
+	profile     config.ProviderProfile
+	models      []providermodeldiscovery.Model
+	attemptedAt time.Time
+}
+
+func (catalog effortCatalog) matches(profile config.ProviderProfile) bool {
+	profile.Model = catalog.profile.Model
+	return reflect.DeepEqual(catalog.profile, profile)
+}
+
+func (catalog effortCatalog) resolve(model string, preferred modelregistry.ReasoningEffort) (modelregistry.ReasoningEffort, string) {
+	if preferred == "" || preferred == modelregistry.ReasoningEffortNone {
+		return "", ""
+	}
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil {
+		return preferred, ""
+	}
+	_, sent := providermodeldiscovery.ResolveReasoningEffort(registry, catalog.profile, model, catalog.models, preferred)
+	switch sent {
+	case preferred:
+		return sent, ""
+	case modelregistry.ReasoningEffortNone:
+		return "", fmt.Sprintf("%s does not support reasoning effort; ignoring thought_level %s", model, preferred)
+	default:
+		return sent, fmt.Sprintf("reasoning effort %q is not supported by %s; using %s instead", preferred, model, sent)
+	}
+}
+
+func (catalog effortCatalog) levels(model string) []modelregistry.ReasoningEffort {
+	registry, err := modelregistry.DefaultRegistry()
+	if err != nil {
+		return nil
+	}
+	effort, _ := providermodeldiscovery.EffortModel(registry, catalog.profile, model, catalog.models)
+	return effort.Offered()
 }
 
 func NewAgent(conn *Conn, deps Deps) *Agent {
@@ -151,7 +200,7 @@ func (a *Agent) handleSessionNew(ctx context.Context, params json.RawMessage) (a
 	if err != nil {
 		return nil, RPCError(codeInvalidParams, err.Error())
 	}
-	model, models, restrictModels, err := a.resolveModelChoices(ctx, root)
+	model, models, restrictModels, efforts, err := a.resolveModelChoices(ctx, root)
 	if err != nil {
 		return nil, RPCError(codeInternalError, "config: "+err.Error())
 	}
@@ -159,7 +208,7 @@ func (a *Agent) handleSessionNew(ctx context.Context, params json.RawMessage) (a
 	if err != nil {
 		return nil, RPCError(codeInternalError, "create session: "+err.Error())
 	}
-	sess, _ := a.registerSession(meta.SessionID, root, nil, model, models, restrictModels)
+	sess, _ := a.registerSession(meta.SessionID, root, nil, model, models, restrictModels, efforts)
 	return NewSessionResult{
 		SessionID:     sess.id,
 		ConfigOptions: a.configOptions(sess),
@@ -224,7 +273,7 @@ func (a *Agent) activatePersistedSession(ctx context.Context, p LoadSessionParam
 	if operation == persistedSessionResume && historyErr != nil {
 		return nil, RPCError(codeInternalError, "restore session history: "+historyErr.Error())
 	}
-	model, models, restrictModels, err := a.resolveModelChoices(ctx, root)
+	model, models, restrictModels, efforts, err := a.resolveModelChoices(ctx, root)
 	if err != nil {
 		return nil, RPCError(codeInternalError, "config: "+err.Error())
 	}
@@ -234,7 +283,7 @@ func (a *Agent) activatePersistedSession(ctx context.Context, p LoadSessionParam
 			models = append(models, SessionConfigOptionValue{Value: persistedModel, Name: persistedModel})
 		}
 	}
-	sess, existed := a.registerSession(meta.SessionID, root, history, model, models, restrictModels)
+	sess, existed := a.registerSession(meta.SessionID, root, history, model, models, restrictModels, efforts)
 	if existed {
 		_, messages, historyWarning, historyErr = a.refreshSessionHistory(sess, requireHistoryLog)
 		if operation == persistedSessionResume && historyErr != nil {
@@ -353,14 +402,17 @@ func (a *Agent) handleSessionPrompt(ctx context.Context, params json.RawMessage)
 }
 
 func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, images []qgruntime.ImageBlock) (string, error) {
+	model, preferred := sess.turnSettings()
 	overrides := config.Overrides{}
-	if model := sess.currentModel(); model != "" {
+	if model != "" {
 		overrides.Provider.Model = model
 	}
 	resolved, err := a.deps.ResolveConfig(sess.cwd, overrides)
 	if err != nil {
 		return "", RPCError(codeInternalError, "config: "+err.Error())
 	}
+	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider)
+	effort, effortNotice := catalog.resolve(resolved.Provider.Model, preferred)
 	provider, err := a.deps.NewProvider(resolved.Provider)
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
@@ -384,7 +436,11 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	for _, notice := range workspace.Notices {
+	notices := workspace.Notices
+	if sess.claimEffortNotice(effortNotice) {
+		notices = append(notices, effortNotice)
+	}
+	for _, notice := range notices {
 		if text := strings.TrimSpace(redaction.RedactString(notice, redaction.Options{})); text != "" {
 			note.text("\n\n[qg warning] " + text + "\n")
 		}
@@ -396,21 +452,22 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	queue(messageEvent("user", userText))
 
 	opts := agent.Options{
-		Cwd:            sess.cwd,
-		HumanPrompt:    userText,
-		SessionID:      sess.id,
-		BetweenTurns:   workspace.RefreshMCP,
-		ProviderName:   resolved.Provider.Name,
-		Model:          resolved.Provider.Model,
-		Registry:       registry,
-		Sandbox:        sandboxEngine,
-		PermissionMode: mode,
-		DeferThreshold: workspace.DeferThreshold,
-		MediaModels:    workspace.MediaCatalog.Models(),
-		MaxTurns:       resolved.MaxTurns,
-		Images:         images,
-		OnText:         note.text,
-		OnReasoning:    note.thought,
+		Cwd:             sess.cwd,
+		HumanPrompt:     userText,
+		SessionID:       sess.id,
+		BetweenTurns:    workspace.RefreshMCP,
+		ProviderName:    resolved.Provider.Name,
+		Model:           resolved.Provider.Model,
+		ReasoningEffort: string(effort),
+		Registry:        registry,
+		Sandbox:         sandboxEngine,
+		PermissionMode:  mode,
+		DeferThreshold:  workspace.DeferThreshold,
+		MediaModels:     workspace.MediaCatalog.Models(),
+		MaxTurns:        resolved.MaxTurns,
+		Images:          images,
+		OnText:          note.text,
+		OnReasoning:     note.thought,
 		OnToolCall: func(call agent.ToolCall) {
 			queue(toolCallEvent(call))
 			note.toolCall(call)
@@ -520,7 +577,7 @@ func (a *Agent) handleSetMode(_ context.Context, params json.RawMessage) (any, e
 	}
 }
 
-func (a *Agent) handleSetConfigOption(_ context.Context, params json.RawMessage) (any, error) {
+func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessage) (any, error) {
 	var p SetSessionConfigOptionParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, RPCError(codeInvalidParams, "invalid set_config_option params")
@@ -532,7 +589,7 @@ func (a *Agent) handleSetConfigOption(_ context.Context, params json.RawMessage)
 	switch p.ConfigID {
 	case configIDModel:
 		model := strings.TrimSpace(p.Value)
-		if err := a.updateModel(sess, model, sess.restrictModels); err != nil {
+		if err := a.updateModel(ctx, sess, model, sess.restrictModels); err != nil {
 			return nil, err
 		}
 	case configIDMode:
@@ -548,13 +605,18 @@ func (a *Agent) handleSetConfigOption(_ context.Context, params json.RawMessage)
 		default:
 			return nil, RPCError(codeInvalidParams, "unknown mode: "+p.Value)
 		}
+	case configIDThoughtLevel:
+		a.refreshEffortOffer(ctx, sess, nil)
+		if !sess.setEffort(strings.TrimSpace(p.Value)) {
+			return nil, RPCError(codeInvalidParams, "thought level not offered for this model: "+p.Value)
+		}
 	default:
 		return nil, RPCError(codeInvalidParams, "unknown config option: "+p.ConfigID)
 	}
 	return SetSessionConfigOptionResult{ConfigOptions: a.configOptions(sess)}, nil
 }
 
-func (a *Agent) handleQGSetModel(_ context.Context, params json.RawMessage) (any, error) {
+func (a *Agent) handleQGSetModel(ctx context.Context, params json.RawMessage) (any, error) {
 	var p QGSetModelParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, RPCError(codeInvalidParams, "invalid _qg/set_model params")
@@ -564,13 +626,13 @@ func (a *Agent) handleQGSetModel(_ context.Context, params json.RawMessage) (any
 		return nil, RPCError(codeInvalidParams, "unknown session: "+p.SessionID)
 	}
 	model := strings.TrimSpace(p.Model)
-	if err := a.updateModel(sess, model, false); err != nil {
+	if err := a.updateModel(ctx, sess, model, false); err != nil {
 		return nil, err
 	}
 	return QGSetModelResult{Model: model}, nil
 }
 
-func (a *Agent) updateModel(sess *acpSession, model string, restrictModels bool) error {
+func (a *Agent) updateModel(ctx context.Context, sess *acpSession, model string, restrictModels bool) error {
 	sess.modelMu.Lock()
 	defer sess.modelMu.Unlock()
 	if restrictModels && !sess.hasModel(model) {
@@ -579,6 +641,7 @@ func (a *Agent) updateModel(sess *acpSession, model string, restrictModels bool)
 	if _, err := a.deps.Store.UpdateModel(sess.id, model); err != nil {
 		return RPCError(codeInternalError, "save model selection: "+err.Error())
 	}
+	a.refreshEffortOffer(ctx, sess, nil)
 	sess.setModel(model)
 	return nil
 }
@@ -604,11 +667,12 @@ func (a *Agent) modeState(s *acpSession) *SessionModeState {
 	}
 }
 
-func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []SessionConfigOptionValue, bool, error) {
+func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []SessionConfigOptionValue, bool, effortCatalog, error) {
 	resolved, err := a.deps.ResolveConfig(cwd, config.Overrides{})
 	if err != nil {
-		return "", nil, false, err
+		return "", nil, false, effortCatalog{}, err
 	}
+	efforts := effortCatalog{profile: resolved.Provider}
 	selected := strings.TrimSpace(resolved.Provider.Model)
 	options := make([]SessionConfigOptionValue, 0, 8)
 	seen := make(map[string]bool)
@@ -624,17 +688,19 @@ func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []
 	descriptor, knownProvider := providercatalog.Get(resolved.Provider.CatalogID)
 	restrictModels := knownProvider && descriptor.ID == providercatalog.QGID
 	if a.deps.DiscoverModels != nil {
+		efforts.attemptedAt = a.now()
 		discovered, discoverErr := a.deps.DiscoverModels(ctx, resolved.Provider)
 		if ctx.Err() != nil {
-			return "", nil, false, ctx.Err()
+			return "", nil, false, effortCatalog{}, ctx.Err()
 		}
 		if discoverErr == nil && len(discovered) > 0 {
+			efforts.models = discovered
 			for _, model := range discovered {
 				add(model.ID, model.Description)
 			}
 		}
 	}
-	return selected, options, restrictModels, nil
+	return selected, options, restrictModels, efforts, nil
 }
 
 func modelChoiceExists(models []SessionConfigOptionValue, model string) bool {
@@ -647,7 +713,15 @@ func modelChoiceExists(models []SessionConfigOptionValue, model string) bool {
 }
 
 func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
-	model, models, mode := s.configState()
+	model, models, mode, effort, levels := s.configState()
+	thoughtLevels := []SessionConfigOptionValue{{Value: thoughtLevelAuto, Name: thoughtLevelAuto, Description: "Omit reasoning_effort; the server picks the level."}}
+	for _, level := range levels {
+		thoughtLevels = append(thoughtLevels, SessionConfigOptionValue{Value: string(level), Name: string(level)})
+	}
+	currentLevel := string(effort)
+	if currentLevel == "" {
+		currentLevel = thoughtLevelAuto
+	}
 	return []SessionConfigOption{{
 		ID:           configIDModel,
 		Name:         "Model",
@@ -668,6 +742,14 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 			{Value: string(agent.PermissionModeAsk), Name: "Ask", Description: "Ask before every tool that changes state."},
 			{Value: string(agent.PermissionModePlan), Name: "Plan", Description: "Read-only planning; write and shell tools are hidden."},
 		},
+	}, {
+		ID:           configIDThoughtLevel,
+		Name:         "Thought level",
+		Description:  "Reasoning effort sent with each request for the current model.",
+		Category:     configCategoryThoughtLevel,
+		Type:         configOptionTypeSelect,
+		CurrentValue: currentLevel,
+		Options:      thoughtLevels,
 	}}
 }
 
@@ -935,13 +1017,13 @@ func promptImages(blocks []ContentBlock) []qgruntime.ImageBlock {
 	return images
 }
 
-func (a *Agent) registerSession(id, cwd string, history []turnRecord, model string, models []SessionConfigOptionValue, restrictModels bool) (*acpSession, bool) {
+func (a *Agent) registerSession(id, cwd string, history []turnRecord, model string, models []SessionConfigOptionValue, restrictModels bool, efforts effortCatalog) (*acpSession, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if existing := a.sessions[id]; existing != nil {
 		return existing, true
 	}
-	sess := &acpSession{id: id, cwd: cwd, mode: agent.PermissionModeAuto, model: model, models: models, restrictModels: restrictModels, history: history}
+	sess := &acpSession{id: id, cwd: cwd, mode: agent.PermissionModeAuto, model: model, models: models, restrictModels: restrictModels, efforts: efforts, history: history}
 	a.sessions[id] = sess
 	return sess, false
 }
@@ -1002,14 +1084,79 @@ func (s *acpSession) setModel(model string) {
 	if !found && model != "" {
 		s.models = append(s.models, SessionConfigOptionValue{Value: model, Name: model})
 	}
+	if model != s.model && !slices.Contains(s.efforts.levels(model), s.effort) {
+		s.effort = ""
+	}
 	s.model = model
 	s.mu.Unlock()
 }
 
-func (s *acpSession) currentModel() string {
+func (s *acpSession) setEffort(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.model
+	if value == thoughtLevelAuto {
+		s.effort = ""
+		return true
+	}
+	effort := modelregistry.ReasoningEffort(value)
+	if !slices.Contains(s.efforts.levels(s.model), effort) {
+		return false
+	}
+	s.effort = effort
+	return true
+}
+
+func (s *acpSession) turnSettings() (string, modelregistry.ReasoningEffort) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.model, s.effort
+}
+
+func (s *acpSession) claimEffortNotice(notice string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if notice == s.effortNotice {
+		return false
+	}
+	s.effortNotice = notice
+	return notice != ""
+}
+
+func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession, profile *config.ProviderProfile) effortCatalog {
+	now := a.now()
+	s.mu.Lock()
+	changed := profile != nil && !s.efforts.matches(*profile)
+	if changed {
+		s.efforts = effortCatalog{profile: *profile}
+	}
+	catalog := s.efforts
+	s.mu.Unlock()
+	if a.deps.DiscoverModels == nil || (!changed && now.Sub(catalog.attemptedAt) < effortOfferMaxAge) {
+		return catalog
+	}
+	models, err := a.deps.DiscoverModels(ctx, catalog.profile)
+	catalog.attemptedAt = now
+	if err == nil && len(models) > 0 {
+		catalog.models = models
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.efforts.matches(catalog.profile) {
+		return catalog
+	}
+	if now.Before(s.efforts.attemptedAt) {
+		return s.efforts
+	}
+	s.efforts = catalog
+	return catalog
+}
+
+func (a *Agent) now() time.Time {
+	if a.deps.Now != nil {
+		return a.deps.Now()
+	}
+	return time.Now()
 }
 
 func (s *acpSession) hasModel(model string) bool {
@@ -1024,10 +1171,11 @@ func (s *acpSession) hasModel(model string) bool {
 	return false
 }
 
-func (s *acpSession) configState() (string, []SessionConfigOptionValue, agent.PermissionMode) {
+func (s *acpSession) configState() (string, []SessionConfigOptionValue, agent.PermissionMode, modelregistry.ReasoningEffort, []modelregistry.ReasoningEffort) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.model, append([]SessionConfigOptionValue(nil), s.models...), s.mode
+	effort, _ := s.efforts.resolve(s.model, s.effort)
+	return s.model, append([]SessionConfigOptionValue(nil), s.models...), s.mode, effort, s.efforts.levels(s.model)
 }
 
 func (s *acpSession) appendHistory(rec turnRecord) {

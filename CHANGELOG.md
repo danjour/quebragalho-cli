@@ -5,6 +5,22 @@ o CLI. A versão mais nova está no topo.
 
 ## Não lançado
 
+### Novidades
+
+- `qg --reasoning-effort <nível>` abre o TUI já com esse nível de raciocínio, só nesta sessão. Ao retomar uma sessão com `--continue` ou `--resume`, o nível da flag vale no lugar do nível salvo.
+- `qg acp` passa a oferecer o nível de raciocínio de cada sessão na opção `thought_level`, com `auto` e os níveis do modelo escolhido. O nível vale a partir do próximo turno e aceita maiúsculas e espaços, como `HIGH` ou ` Auto `.
+
+### Correções
+
+- O nível de raciocínio escolhido para um modelo do QG agora chega de fato ao modelo, e o TUI, `qg exec`, `qg acp` e `qg models list --json` aceitam os mesmos níveis. Modelos do QG com raciocínio e sem níveis conhecidos (como `kimi-k3` e `gemini-4-argon`) aceitam `low`, `medium`, `high`, `xhigh` e `max`; antes, `qg exec` descartava o nível.
+- `qg models list --json` mostra em `reasoningEfforts` os níveis que cada modelo aceita, inclusive os modelos que só a sua conta oferece, e marca como de raciocínio todo modelo que aceita nível.
+- Quando o modelo não aceita o nível escolhido, o qg usa o nível padrão que o provedor informa para aquele modelo, ou o primeiro nível aceito, e avisa. Num modelo sem níveis, o nível é ignorado com aviso.
+- `-r auto` e `-r none` no `qg exec`, assim como `qg --reasoning-effort none`, deixam o nível por conta do modelo, sem aviso.
+- No TUI, o nível mostrado como atual é o que vai na mensagem enviada. Retomar uma sessão guarda o nível salvo nela, mesmo quando a lista de modelos da conta chega antes; se a conta passa a oferecer menos níveis, o TUI usa o substituto e avisa, e o nível salvo volta quando a oferta volta a incluí-lo.
+- No TUI, trocar para um modelo sem raciocínio, ou que não aceita o nível escolhido, volta o nível para automático.
+- No TUI, escolher de novo o mesmo modelo mantém o nível da sessão. O nível fica fixo desde o envio da mensagem, mesmo enquanto as ferramentas carregam.
+- Em `qg acp`, cada turno usa os níveis do provedor que vai responder. Ao trocar de provedor, o qg consulta a nova conta. Se a consulta falhar, mantém a última lista dessa conta e espera cinco minutos antes de tentar de novo. Se o modelo deixar de aceitar o nível escolhido, o qg avisa e usa um substituto sem apagar a escolha.
+- `qg exec --reasoning-effort max` funciona como `-r max` e `--reasoning-effort=max`. As três formas aceitam os mesmos níveis e recusam um nível desconhecido.
 - Na aba Provedores do `/usage`, os nomes vindos em inglês agora aparecem em português: "Fable weekly" vira "Fable", "Gemini Models" vira "Modelos Gemini" e "Claude and GPT models" vira "Modelos Claude e GPT".
 - Na aba Provedores do `/usage`, a linha "Créditos: 0" do Codex some quando o saldo é zero e volta quando há saldo.
 - Quando o raciocínio chega pronto, de uma vez (como no Devin), a linha mostra "Pensamento" em vez de "Pensou por 0.0s".
