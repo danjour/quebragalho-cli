@@ -227,8 +227,8 @@ func (reader observedFileReader) Read(p []byte) (int, error) {
 }
 
 func walkPathLess(a, b string) bool {
-	a = strings.TrimSuffix(strings.TrimSpace(a), "/")
-	b = strings.TrimSuffix(strings.TrimSpace(b), "/")
+	a = strings.TrimSuffix(a, "/")
+	b = strings.TrimSuffix(b, "/")
 	if a == b {
 		return false
 	}
