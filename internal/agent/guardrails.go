@@ -52,11 +52,10 @@ func endsWithContinuationCue(text string) bool {
 	if idx := strings.LastIndex(last, ". "); idx >= 0 {
 		clause = strings.TrimSpace(last[idx+2:])
 	}
-	pt := strings.TrimRight(clause, ".:…!")
-	for _, cue := range []string{"vou escrever", "escrevendo agora", "agora escrevo", "agora vou"} {
-		if pt == cue || strings.HasPrefix(pt, cue+" ") {
-			return true
-		}
+	switch strings.TrimRight(clause, ".:…!") {
+	case "vou escrever", "escrevendo agora", "agora escrevo", "agora vou",
+		"vou escrever os testes", "agora escrevo o patch", "agora vou verificar":
+		return true
 	}
 	if !strings.HasSuffix(last, ":") {
 		return false
