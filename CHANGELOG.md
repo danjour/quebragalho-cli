@@ -3,6 +3,13 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## Não lançado
+
+### Novidades
+
+- A aba do terminal passa a exibir `✦ qg` junto com a pasta atual e o título da sessão, mudando o indicador quando o agente está trabalhando ou aguardando sua resposta. Com `TEA_TRACE` ativo, a aba mostra apenas o indicador e `qg`, sem a pasta nem o título da sessão.
+- A barra superior do TUI exibe agora uma mini versão em pixel-art verde-limão do mascote junto com `quebragalho qg` ao lado da branch e do PR (com fallback compacto `✦ qg` em terminais estreitos, baixos ou sem cor), mantendo a identidade visível durante toda a conversa e também fora de repositórios Git.
+
 ## 0.0.30 — 2026-12-16
 
 ### Novidades

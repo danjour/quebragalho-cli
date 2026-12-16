@@ -2189,6 +2189,7 @@ func (m model) View() tea.View {
 
 	view := tea.NewView(content)
 	view.AltScreen = m.altScreen || m.konami.clip != nil
+	view.WindowTitle = m.windowTitle()
 	view.ReportFocus = true
 	view.KeyboardEnhancements.ReportEventTypes = m.dictation.voiceModeEnabled
 	if m.wantsMouseCapture() {

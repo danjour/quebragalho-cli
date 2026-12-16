@@ -24,8 +24,8 @@ func TestHeaderOmitsContextCapacity(t *testing.T) {
 		assertNotContains(t, header, "1M")
 		assertNotContains(t, header, "/workspace/qg")
 		assertRenderedLineWidths(t, header, width)
-		if len(strings.Split(header, "\n")) != 2 {
-			t.Fatalf("header must keep two rows: %q", header)
+		if got, want := len(strings.Split(header, "\n")), m.titleBarRows(width); got != want {
+			t.Fatalf("header rows = %d, want %d: %q", got, want, header)
 		}
 	}
 }
