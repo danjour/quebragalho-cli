@@ -421,7 +421,7 @@ func (m model) effortLadderOverlay(width int) string {
 			break
 		}
 	}
-	shownModel := modelName
+	var shownModel string
 	if owner := strings.TrimSpace(m.picker.effortOwner); owner != "" {
 		shownModel = m.displayModelForProfile(owner, modelName)
 	} else {
