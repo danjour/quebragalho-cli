@@ -108,11 +108,44 @@ type InitializeResult struct {
 	AuthMethods       []AuthMethod `json:"authMethods,omitempty"`
 	AgentCapabilities struct {
 		PromptCapabilities  PromptCapabilities `json:"promptCapabilities"`
+		Quota               json.RawMessage    `json:"quota"`
 		SessionCapabilities struct {
 			// Close is non-null when the agent supports session/close.
 			Close json.RawMessage `json:"close"`
 		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
+}
+
+func (r InitializeResult) SupportsQuota() bool {
+	trimmed := strings.TrimSpace(string(r.AgentCapabilities.Quota))
+	return trimmed != "" && trimmed != "null"
+}
+
+type QuotaMeter struct {
+	MeterID     string    `json:"meterId"`
+	Label       string    `json:"label"`
+	UsedPercent *float64  `json:"usedPercent"`
+	Used        *float64  `json:"used"`
+	Limit       *float64  `json:"limit"`
+	Remaining   *float64  `json:"remaining"`
+	Unit        string    `json:"unit"`
+	Window      string    `json:"window"`
+	ResetsAt    time.Time `json:"resetsAt"`
+	Status      string    `json:"status"`
+	Disabled    bool      `json:"disabled"`
+}
+
+type QuotaPool struct {
+	PoolID      string       `json:"poolId"`
+	Label       string       `json:"label"`
+	Description string       `json:"description"`
+	URL         string       `json:"url"`
+	State       string       `json:"state"`
+	Meters      []QuotaMeter `json:"meters"`
+}
+
+type QuotaSnapshot struct {
+	Pools []QuotaPool `json:"pools"`
 }
 
 // CanCloseSessions reports whether the agent supports session/close.
@@ -370,6 +403,8 @@ func (c *Client) handleLine(line []byte) {
 		c.handleLegacyAuthStatus(msg.Params)
 	case msg.Method == "auth/status_update":
 		c.handleAuthStatus(msg.Params)
+	case msg.Method == "quota/status_update":
+		c.handleQuotaUpdate(msg.Params)
 	case msg.Method != "":
 		c.noteProtocol("agent notification with unsupported method")
 	default:
@@ -413,6 +448,19 @@ func (c *Client) Unauthenticated() bool {
 	c.authMu.Lock()
 	defer c.authMu.Unlock()
 	return c.authKind == "none" || c.authState == "unauthenticated"
+}
+
+func (c *Client) handleQuotaUpdate(params json.RawMessage) {
+	var snapshot QuotaSnapshot
+	_ = json.Unmarshal(params, &snapshot)
+}
+
+func (c *Client) QuotaStatus(ctx context.Context) (QuotaSnapshot, error) {
+	var snapshot QuotaSnapshot
+	if err := c.call(ctx, "quota/status", map[string]any{}, &snapshot); err != nil {
+		return QuotaSnapshot{}, err
+	}
+	return snapshot, nil
 }
 
 type updateParams struct {

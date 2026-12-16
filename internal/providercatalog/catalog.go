@@ -36,6 +36,8 @@ type Agent struct {
 	AuthMethod     string
 	LoginCommand   string
 	LoginArgs      []string
+	UsageArgs      []string
+	UsageFormat    string
 }
 
 type OAuthMethod struct {
@@ -159,6 +161,28 @@ var descriptors = []Descriptor{
 		LoginCommand:   "grok",
 		LoginArgs:      []string{"login"},
 	}),
+	officialAgent("antigravity-agent", "Antigravity", Agent{
+		Command:        "agy",
+		Args:           []string{"acp"},
+		InstallHint:    "instale o Antigravity e entre na sua conta com `agy login`",
+		LoginHint:      "rode `agy login` e entre na sua conta",
+		InstallUnix:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+		InstallWindows: "irm https://antigravity.google/cli/install.ps1 | iex",
+		LoginCommand:   "agy",
+		LoginArgs:      []string{"login"},
+		UsageArgs:      []string{"usage", "--json"},
+		UsageFormat:    "antigravity-json",
+	}),
+	officialAgent("devin-agent", "Devin", Agent{
+		Command:        "devin",
+		Args:           []string{"acp"},
+		InstallHint:    "instale o Devin CLI e entre na sua conta com `devin auth login`",
+		LoginHint:      "rode `devin auth login` e entre na sua conta",
+		InstallUnix:    "curl -fsSL https://cli.devin.ai/install.sh | bash",
+		InstallWindows: "irm https://cli.devin.ai/install.ps1 | iex",
+		LoginCommand:   "devin",
+		LoginArgs:      []string{"auth", "login"},
+	}),
 }
 
 func All() []Descriptor {
@@ -255,7 +279,7 @@ func (a Agent) InstallDisplay() string {
 }
 
 func OfficialOrder() []string {
-	return []string{"codex-agent", "claude-agent", "gemini-agent", "grok-agent"}
+	return []string{"codex-agent", "claude-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
 }
 
 func customOpenAICompatible() Descriptor {
@@ -334,6 +358,7 @@ func cloneDescriptor(descriptor Descriptor) Descriptor {
 		agent := *descriptor.Agent
 		agent.Args = append([]string{}, agent.Args...)
 		agent.LoginArgs = append([]string{}, agent.LoginArgs...)
+		agent.UsageArgs = append([]string{}, agent.UsageArgs...)
 		descriptor.Agent = &agent
 	}
 	return descriptor

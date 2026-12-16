@@ -8,7 +8,7 @@ import (
 )
 
 func TestCatalogListsQGFirstAndOnlyQGRecommended(t *testing.T) {
-	want := []string{"qg", "openai", "anthropic", "google", "openrouter", "xai", "groq", "deepseek", "mistral", "custom", "claude-agent", "codex-agent", "gemini-agent", "grok-agent"}
+	want := []string{"qg", "openai", "anthropic", "google", "openrouter", "xai", "groq", "deepseek", "mistral", "custom", "claude-agent", "codex-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
 	if got := IDs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("IDs() = %#v, want %#v", got, want)
 	}
@@ -131,10 +131,12 @@ func TestOfficialClientsAreFixedLaunchesWithoutCredentials(t *testing.T) {
 		command string
 		args    []string
 	}{
-		"claude-agent": {"claude-agent-acp", nil},
-		"codex-agent":  {"codex-acp", nil},
-		"gemini-agent": {"gemini", []string{"--acp"}},
-		"grok-agent":   {"grok", []string{"agent", "stdio"}},
+		"claude-agent":      {"claude-agent-acp", nil},
+		"codex-agent":       {"codex-acp", nil},
+		"gemini-agent":      {"gemini", []string{"--acp"}},
+		"grok-agent":        {"grok", []string{"agent", "stdio"}},
+		"antigravity-agent": {"agy", []string{"acp"}},
+		"devin-agent":       {"devin", []string{"acp"}},
 	}
 	for id, expected := range want {
 		descriptor, err := Require(id)

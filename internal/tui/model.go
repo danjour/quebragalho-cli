@@ -1451,6 +1451,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.pollTerminalAutoAttach(msg)
 	case usageAccountResult:
 		return m.handleUsageAccountResult(msg)
+	case providerQuotasResult:
+		return m.handleProviderQuotasResult(msg)
 	case tea.KeyPressMsg:
 		now := m.now()
 		if m.konami.clip != nil {
