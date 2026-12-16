@@ -52,18 +52,20 @@ func apiModelContextWindow(info *qgaccount.ModelInfo) int {
 
 func orderAcceptedEfforts(efforts []modelregistry.ReasoningEffort) []modelregistry.ReasoningEffort {
 	rank := map[modelregistry.ReasoningEffort]int{
-		modelregistry.ReasoningEffortNone:      0,
-		modelregistry.ReasoningEffortMinimal:   1,
-		modelregistry.ReasoningEffortLow:       2,
-		modelregistry.ReasoningEffortMedium:    3,
-		modelregistry.ReasoningEffortHigh:      4,
-		modelregistry.ReasoningEffort("xhigh"): 5,
-		modelregistry.ReasoningEffortMax:       6,
+		modelregistry.ReasoningEffortNone:       0,
+		modelregistry.ReasoningEffortMinimal:    1,
+		modelregistry.ReasoningEffortLow:        2,
+		modelregistry.ReasoningEffortMedium:     3,
+		modelregistry.ReasoningEffortHigh:       4,
+		modelregistry.ReasoningEffort("xhigh"):  5,
+		modelregistry.ReasoningEffortMax:        6,
+		modelregistry.ReasoningEffortUltra:      7,
+		modelregistry.ReasoningEffortPersistent: 8,
 	}
 	ordered := append([]modelregistry.ReasoningEffort{}, efforts...)
 	out := make([]modelregistry.ReasoningEffort, 0, len(ordered))
 	seen := map[modelregistry.ReasoningEffort]bool{}
-	for rankWant := 0; rankWant <= 6; rankWant++ {
+	for rankWant := 0; rankWant <= 8; rankWant++ {
 		for _, effort := range ordered {
 			rankGot, ok := rank[effort]
 			if !ok {
@@ -102,6 +104,10 @@ func effortLadderHint(value string) string {
 		return "tarefas longas e difíceis"
 	case "max":
 		return "mais lento e mais caro"
+	case "ultra":
+		return "máximo e divide a tarefa sozinho"
+	case "persistent":
+		return "continua em tarefas longas"
 	default:
 		return ""
 	}
@@ -279,6 +285,11 @@ func renderPaletteDetail(inner int, item pickerItem, selected bool) []string {
 	right := ""
 	if strings.TrimSpace(item.PriceOut) != "" {
 		right = surface(qgTheme.faint).Render("saída " + strings.TrimSpace(item.PriceOut))
+		if strings.TrimSpace(item.PriceCache) != "" {
+			right = right + surface(qgTheme.faint).Render(" · cache "+strings.TrimSpace(item.PriceCache))
+		}
+	} else if strings.TrimSpace(item.PriceCache) != "" {
+		right = surface(qgTheme.faint).Render("cache " + strings.TrimSpace(item.PriceCache))
 	}
 	if len(caps) == 0 && right == "" {
 		return nil
@@ -368,6 +379,13 @@ func (m model) modelPaletteOverlay(width int) string {
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 
+func (m model) ladderHint(item pickerItem) string {
+	if hint := effortLadderHint(item.Value); strings.TrimSpace(hint) != "" {
+		return hint
+	}
+	return strings.TrimSpace(item.Detail)
+}
+
 func (m model) effortLadderOverlay(width int) string {
 	p := m.picker
 	overlayWidth := paletteFrameWidth(width, effortLadderMaxWidth)
@@ -383,10 +401,18 @@ func (m model) effortLadderOverlay(width int) string {
 	current := m.ladderCurrentLevel(levels)
 	showHints := true
 	for index, item := range p.items {
-		hintWidth := lipgloss.Width(effortLadderHint(item.Value))
-		need := 2 + 13 + 1 + 5 + 2 + hintWidth
+		space := inner - (2 + 13 + 1 + 5 + 2)
 		rowCurrent := index == 0 && current == "auto" ||
 			index > 0 && strings.ToLower(strings.TrimSpace(item.Value)) == current
+		if rowCurrent {
+			space -= 1 + lipgloss.Width("atual")
+		}
+		if space < 12 {
+			showHints = false
+			break
+		}
+		hint := truncateDisplayWidth(m.ladderHint(item), space)
+		need := 2 + 13 + 1 + 5 + 2 + lipgloss.Width(hint)
 		if rowCurrent {
 			need += 1 + lipgloss.Width("atual")
 		}
@@ -407,7 +433,7 @@ func (m model) effortLadderOverlay(width int) string {
 	content = append(content, renderLadderRow(inner, autoSelected, "automático", 0, effortLadderHint("auto"), current == "auto", showHints)...)
 	for rank, item := range levels {
 		selected := p.selected == rank+1
-		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), effortLadderHint(item.Value), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
+		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), m.ladderHint(item), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
 	}
 	content = append(content, paletteHints(inner,
 		[]string{"↑/↓", "Enter", "s", "Esc"},
@@ -443,7 +469,11 @@ func renderLadderRow(inner int, selected bool, name string, filled int, hint str
 	}
 	hintText := ""
 	if showHints {
-		hintText = truncateDisplayWidth(hint, maxInt(0, inner-lipgloss.Width(base)-2-lipgloss.Width(current)-1))
+		space := inner - (2 + 13 + 1 + 5 + 2)
+		if isCurrent {
+			space -= 1 + lipgloss.Width("atual")
+		}
+		hintText = truncateDisplayWidth(hint, maxInt(0, space))
 	}
 	line := base
 	if hintText != "" {

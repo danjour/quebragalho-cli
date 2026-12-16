@@ -135,8 +135,10 @@ func titleReasoningEffortRank(effort modelregistry.ReasoningEffort) int {
 		return 6
 	case modelregistry.ReasoningEffortUltra:
 		return 7
-	default:
+	case modelregistry.ReasoningEffortPersistent:
 		return 8
+	default:
+		return 9
 	}
 }
 

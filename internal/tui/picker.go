@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -14,9 +15,12 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 )
 
 type pickerKind int
+
+var errNoAgentModels = errors.New("the client exposed no models")
 
 const (
 	pickerModel pickerKind = iota
@@ -45,6 +49,7 @@ type pickerItem struct {
 	Window        int
 	PriceIn       string
 	PriceOut      string
+	PriceCache    string
 	HasTools      bool
 	HasVision     bool
 	HasReasoning  bool
@@ -52,26 +57,29 @@ type pickerItem struct {
 }
 
 type commandPicker struct {
-	kind           pickerKind
-	title          string
-	items          []pickerItem
-	allItems       []pickerItem
-	query          string
-	selected       int
-	scroll         listScroll
-	loading        bool
-	effort         string
-	usageTab       int
-	account        *usageAccountResult
-	accountLoading bool
-	searching      bool
-	panel          bool
-	resume         *commandPicker
-	effortModel    string
-	effortOwner    string
-	header         string
-	voiceFirstUse  bool
-	keepsFlagModel bool
+	kind             pickerKind
+	title            string
+	items            []pickerItem
+	allItems         []pickerItem
+	query            string
+	selected         int
+	scroll           listScroll
+	loading          bool
+	effort           string
+	usageTab         int
+	account          *usageAccountResult
+	accountLoading   bool
+	providerQuotas   []providerQuotaEntry
+	providersLoading bool
+	providersReady   bool
+	searching        bool
+	panel            bool
+	resume           *commandPicker
+	effortModel      string
+	effortOwner      string
+	header           string
+	voiceFirstUse    bool
+	keepsFlagModel   bool
 }
 
 func (p *commandPicker) wrappedHeader(innerWidth int) []string {
@@ -205,7 +213,16 @@ func (m model) newModelPicker() *commandPicker {
 	activeProvider := strings.TrimSpace(m.providerName)
 	recent := []pickerItem{}
 	for _, pair := range m.recentModelPairsForPicker() {
-		recent = append(recent, m.modelPickerRecentItem(registry, pair.Provider, pair.Model))
+		if strings.EqualFold(strings.TrimSpace(pair.Model), "default") && m.isAgentProviderName(pair.Provider) {
+			continue
+		}
+		item := m.modelPickerRecentItem(registry, pair.Provider, pair.Model)
+		if profile, ok := m.savedProviderByName(pair.Provider); ok {
+			if descriptor, ok := m.descriptorForProfile(profile); ok {
+				m.applyDevinPriceToItem(descriptor, &item)
+			}
+		}
+		recent = append(recent, item)
 	}
 	catalog := []pickerItem{}
 	for _, source := range m.modelPickerProviders() {
@@ -340,6 +357,9 @@ func (m model) savedProviderModelPickerItems(source modelPickerSource, activeMod
 			if strings.TrimSpace(model.ID) == "" {
 				continue
 			}
+			if hasDescriptor && descriptor.Agent != nil && strings.EqualFold(strings.TrimSpace(model.ID), "default") {
+				continue
+			}
 			raw = append(raw, discoveredModelPickerItem(descriptor, model, group))
 		}
 	case hasDescriptor && descriptor.OAuth != nil && profile.UsesOAuth():
@@ -368,6 +388,7 @@ func (m model) savedProviderModelPickerItems(source modelPickerSource, activeMod
 		}
 		item.Group = group
 		item.OwnerProvider = owner
+		m.applyDevinPriceToItem(descriptor, &item)
 		out = append(out, item)
 	}
 	return out
@@ -408,7 +429,11 @@ func (m model) openModelPicker() (model, tea.Cmd) {
 	}
 	m.picker = picker
 	m.clearModelPickerLoadState()
-	return m, m.modelPickerDiscoveryCmds()
+	devinCmd := m.devinModelPricesCmd()
+	if devinCmd != nil {
+		m.devinPricesLoading = true
+	}
+	return m, tea.Batch(m.modelPickerDiscoveryCmds(), devinCmd)
 }
 
 func (m model) currentModelPicker() *commandPicker {
@@ -455,14 +480,75 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 		if !ok {
 			return nil
 		}
-		authed := m.profileWithCredential(profile)
-		discoveryProfile = authed
-		if !authed.UsesOAuth() {
-			discoveryProfile = providerWizardDiscoveryProfile(descriptor, strings.TrimSpace(authed.APIKey), authed.BaseURL)
-		}
-		discoveryOptions := m.modelPickerDiscoveryOptions(authed)
-		discover = func(ctx context.Context, p config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
-			return providermodeldiscovery.DiscoverCatalog(ctx, descriptor, p, discoveryOptions)
+		if descriptor.Agent != nil {
+			spec, err := acpagent.SpecFor(descriptor, profile.AgentAuthMethod)
+			if err != nil {
+				return nil
+			}
+			cwd := m.cwd
+			parentAgent := m.ctx
+			if parentAgent == nil {
+				parentAgent = context.Background()
+			}
+			return func() tea.Msg {
+				ctx, cancel := context.WithTimeout(parentAgent, 8*time.Second)
+				defer cancel()
+				models, current, thought, err := acpagent.DiscoverModels(ctx, acpagent.Options{Spec: spec, Cwd: cwd, Model: strings.TrimSpace(profile.Model)})
+				if err != nil {
+					return modelPickerModelsDiscoveredMsg{profile: key, err: err}
+				}
+				current = strings.TrimSpace(current)
+				if current == "" || strings.EqualFold(current, "default") {
+					for _, found := range models {
+						value := strings.TrimSpace(found.ID)
+						if value == "" || strings.EqualFold(value, "default") {
+							continue
+						}
+						current = value
+						break
+					}
+				}
+				efforts := []string{}
+				effortDescs := map[string]string{}
+				defEffort := ""
+				if thought != nil {
+					defEffort = strings.TrimSpace(thought.CurrentValue)
+					for _, candidate := range thought.Options {
+						value := strings.TrimSpace(candidate.Value)
+						if value == "" || strings.EqualFold(value, "default") {
+							continue
+						}
+						efforts = append(efforts, strings.ToLower(value))
+						if desc := strings.TrimSpace(candidate.Description); desc != "" {
+							effortDescs[strings.ToLower(value)] = desc
+						}
+					}
+				}
+				converted := make([]providermodeldiscovery.Model, 0, len(models))
+				for _, found := range models {
+					if strings.TrimSpace(found.ID) == "" {
+						continue
+					}
+					if strings.EqualFold(strings.TrimSpace(found.ID), "default") {
+						continue
+					}
+					converted = append(converted, providermodeldiscovery.Model{ID: strings.TrimSpace(found.ID), Name: strings.TrimSpace(found.Name), Description: strings.TrimSpace(found.Description), Source: "live", ReasoningEfforts: efforts, ReasoningEffortDescriptions: effortDescs, DefaultReasoningEffort: defEffort})
+				}
+				if len(converted) == 0 {
+					return modelPickerModelsDiscoveredMsg{profile: key, err: errNoAgentModels}
+				}
+				return modelPickerModelsDiscoveredMsg{profile: key, models: converted, currentModel: current}
+			}
+		} else {
+			authed := m.profileWithCredential(profile)
+			discoveryProfile = authed
+			if !authed.UsesOAuth() {
+				discoveryProfile = providerWizardDiscoveryProfile(descriptor, strings.TrimSpace(authed.APIKey), authed.BaseURL)
+			}
+			discoveryOptions := m.modelPickerDiscoveryOptions(authed)
+			discover = func(ctx context.Context, p config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+				return providermodeldiscovery.DiscoverCatalog(ctx, descriptor, p, discoveryOptions)
+			}
 		}
 	}
 	parent := m.ctx
@@ -580,6 +666,75 @@ func (m model) canonicalRecentModelPair(pair config.RecentModelEntry) config.Rec
 	return pair
 }
 
+func (m model) discoveredModelName(modelID string) string {
+	id := strings.TrimSpace(modelID)
+	if id == "" {
+		return ""
+	}
+	for _, models := range m.modelPickerLiveByProvider {
+		for _, candidate := range models {
+			if strings.EqualFold(strings.TrimSpace(candidate.ID), id) {
+				if name := strings.TrimSpace(candidate.Name); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (m model) activeModelLabel() string {
+	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, "default") {
+			if name := m.discoveredModelName(current); name != "" {
+				return name
+			}
+			return current
+		}
+	}
+	if name := m.discoveredModelName(m.modelName); name != "" {
+		return name
+	}
+	return strings.TrimSpace(m.modelName)
+}
+
+func (m model) agentCurrentModelID() string {
+	if len(m.agentCurrentModelByProvider) == 0 {
+		return ""
+	}
+	keys := []string{strings.TrimSpace(m.providerProfile.Name), strings.TrimSpace(m.providerName), strings.TrimSpace(m.providerProfile.CatalogID)}
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if current, ok := m.agentCurrentModelByProvider[key]; ok && strings.TrimSpace(current) != "" {
+			return strings.TrimSpace(current)
+		}
+	}
+	return ""
+}
+
+func (m model) isAgentProviderName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(m.providerProfile.Name), name) || strings.EqualFold(strings.TrimSpace(m.providerName), name) {
+		if descriptor, ok := m.descriptorForProfile(m.providerProfile); ok && descriptor.Agent != nil {
+			return true
+		}
+	}
+	if profile, ok := m.savedProviderByName(name); ok {
+		if descriptor, hasDescriptor := m.descriptorForProfile(profile); hasDescriptor && descriptor.Agent != nil {
+			return true
+		}
+	}
+	if descriptor, ok := providercatalog.Get(name); ok && descriptor.Agent != nil {
+		return true
+	}
+	return false
+}
+
 func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerName, modelID string) pickerItem {
 	providerName = strings.TrimSpace(providerName)
 	if entry, ok := registry.Resolve(modelID); ok {
@@ -595,14 +750,23 @@ func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerNa
 					item := providerModelPickerItem(descriptor, model, "Recentes")
 					item.Value = modelID
 					item.OwnerProvider = profile.Name
+					if name := m.discoveredModelName(modelID); name != "" {
+						item.Label = name
+					}
 					return item
 				}
 			}
 			item := providerModelPickerItem(descriptor, providermodelcatalog.Model{ID: modelID}, "Recentes")
 			item.Value = modelID
 			item.OwnerProvider = profile.Name
+			if name := m.discoveredModelName(modelID); name != "" {
+				item.Label = name
+			}
 			return item
 		}
+	}
+	if name := m.discoveredModelName(modelID); name != "" {
+		return pickerItem{Group: "Recentes", Label: name, Value: modelID, OwnerProvider: providerName}
 	}
 	return pickerItem{Group: "Recentes", Label: modelPickerDisplayName(modelID, ""), Value: modelID, OwnerProvider: providerName}
 }
@@ -642,12 +806,26 @@ func providerModelPickerItem(provider providercatalog.Descriptor, model provider
 }
 
 func discoveredModelPickerItem(provider providercatalog.Descriptor, model providermodeldiscovery.Model, group string) pickerItem {
+	label := modelPickerDisplayName(model.ID, model.Description)
+	if name := strings.TrimSpace(model.Name); name != "" {
+		label = name
+	}
 	item := pickerItem{
-		Group: group,
-		Label: modelPickerDisplayName(model.ID, model.Description),
-		Value: model.ID,
+		Group:  group,
+		Label:  label,
+		Value:  strings.TrimSpace(model.ID),
+		Detail: strings.TrimSpace(model.Description),
 	}
 	item.Meta = providerWizardModelMeta(model.ContextWindow, model.ToolCall, model.Reasoning, model.InputCost, model.OutputCost, model.Tags)
+	if strings.TrimSpace(model.Name) != "" {
+		if desc := strings.TrimSpace(model.Description); desc != "" && !strings.EqualFold(desc, strings.TrimSpace(model.Name)) {
+			if strings.TrimSpace(item.Meta) != "" {
+				item.Meta += " · " + desc
+			} else {
+				item.Meta = desc
+			}
+		}
+	}
 	item.Window = model.ContextWindow
 	item.PriceIn = formatPalettePriceUSD(model.InputCost)
 	item.PriceOut = formatPalettePriceUSD(model.OutputCost)
@@ -755,9 +933,10 @@ func genericProviderCatalogID(id string) bool {
 }
 
 type modelPickerModelsDiscoveredMsg struct {
-	profile string
-	models  []providermodeldiscovery.Model
-	err     error
+	profile      string
+	models       []providermodeldiscovery.Model
+	currentModel string
+	err          error
 }
 
 func (m model) normalizeProfileForProvider(provider providercatalog.Descriptor) config.ProviderProfile {
@@ -810,6 +989,12 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 		m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{}
 	}
 	m.modelPickerLiveByProvider[msg.profile] = append([]providermodeldiscovery.Model{}, msg.models...)
+	if strings.TrimSpace(msg.currentModel) != "" {
+		if m.agentCurrentModelByProvider == nil {
+			m.agentCurrentModelByProvider = map[string]string{}
+		}
+		m.agentCurrentModelByProvider[msg.profile] = strings.TrimSpace(msg.currentModel)
+	}
 	m = m.announceEffortSubstitution()
 	if m.picker != nil && m.picker.kind == pickerModel {
 		selected, _ := m.picker.current()
@@ -967,10 +1152,12 @@ func (m *model) selectPickerValue(value string) {
 func (m model) newEffortPicker() *commandPicker {
 	efforts := m.panelReasoningEfforts()
 	current := m.currentEffort()
+	descs := m.effortDescriptionsFor(m.modelName)
 	items := []pickerItem{{Label: "auto", Value: "auto"}}
 	selected := 0
 	for _, effort := range efforts {
-		items = append(items, pickerItem{Label: string(effort), Value: string(effort)})
+		key := strings.ToLower(strings.TrimSpace(string(effort)))
+		items = append(items, pickerItem{Label: string(effort), Value: string(effort), Detail: descs[key]})
 		if effort == current {
 			selected = len(items) - 1
 		}
@@ -981,9 +1168,11 @@ func (m model) newEffortPicker() *commandPicker {
 func (m model) newEffortPickerFor(modelID string, preselect string, resume *commandPicker) *commandPicker {
 	efforts := m.panelReasoningEffortsFor(modelID)
 	ordered := orderAcceptedEfforts(efforts)
+	descs := m.effortDescriptionsFor(modelID)
 	items := []pickerItem{{Label: effortDisplayLabel("auto"), Value: "auto"}}
 	for _, effort := range ordered {
-		items = append(items, pickerItem{Label: effortDisplayLabel(string(effort)), Value: string(effort)})
+		key := strings.ToLower(strings.TrimSpace(string(effort)))
+		items = append(items, pickerItem{Label: effortDisplayLabel(string(effort)), Value: string(effort), Detail: descs[key]})
 	}
 	selected := 0
 	for index, item := range items {
@@ -992,6 +1181,41 @@ func (m model) newEffortPickerFor(modelID string, preselect string, resume *comm
 		}
 	}
 	return &commandPicker{kind: pickerEffort, title: "Nível", items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
+}
+
+func (m model) effortDescriptionsFor(modelID string) map[string]string {
+	models := m.discoveredModelsForActiveProvider()
+	for _, id := range []string{modelID} {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		for _, discovered := range models {
+			if !strings.EqualFold(strings.TrimSpace(discovered.ID), strings.TrimSpace(id)) {
+				continue
+			}
+			if len(discovered.ReasoningEffortDescriptions) > 0 {
+				return discovered.ReasoningEffortDescriptions
+			}
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(modelID), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
+			for _, discovered := range models {
+				if !strings.EqualFold(strings.TrimSpace(discovered.ID), current) {
+					continue
+				}
+				if len(discovered.ReasoningEffortDescriptions) > 0 {
+					return discovered.ReasoningEffortDescriptions
+				}
+			}
+		}
+	}
+	for _, discovered := range models {
+		if len(discovered.ReasoningEffortDescriptions) > 0 {
+			return discovered.ReasoningEffortDescriptions
+		}
+	}
+	return nil
 }
 
 func (m model) newStylePicker() *commandPicker {

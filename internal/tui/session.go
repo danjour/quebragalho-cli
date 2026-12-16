@@ -865,6 +865,9 @@ func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
 				if rate := resumeUsageRate(payload); rate != "" {
 					meta["rate"] = rate
 				}
+				if payloadBool(payload, "agent") {
+					meta["agent"] = "1"
+				}
 				rows = append(rows, transcriptRow{kind: rowSystem, tool: "model-usage", id: event.ID, text: label, meta: meta})
 			}
 

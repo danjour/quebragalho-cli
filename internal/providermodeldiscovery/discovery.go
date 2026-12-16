@@ -23,20 +23,22 @@ import (
 )
 
 type Model struct {
-	APIModel               *qgaccount.ModelInfo
-	ID                     string
-	Description            string
-	ContextWindow          int
-	ToolCall               bool
-	Reasoning              bool
-	ReasoningEfforts       []string
-	DefaultReasoningEffort string
-	InputModalities        []string
-	OutputModalities       []string
-	InputCost              float64
-	OutputCost             float64
-	Tags                   []string
-	Source                 string
+	APIModel                    *qgaccount.ModelInfo
+	ID                          string
+	Name                        string
+	Description                 string
+	ContextWindow               int
+	ToolCall                    bool
+	Reasoning                   bool
+	ReasoningEfforts            []string
+	ReasoningEffortDescriptions map[string]string
+	DefaultReasoningEffort      string
+	InputModalities             []string
+	OutputModalities            []string
+	InputCost                   float64
+	OutputCost                  float64
+	Tags                        []string
+	Source                      string
 }
 
 const (

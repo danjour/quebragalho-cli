@@ -37,11 +37,28 @@ func (m model) effortModel(modelID string) modelregistry.EffortModel {
 	if strings.TrimSpace(modelID) == "" {
 		return modelregistry.EffortModel{}
 	}
-	effort, _ := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, modelID, m.discoveredModelsForActiveProvider())
+	effort, _ := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, m.effortModelID(modelID), m.discoveredModelsForActiveProvider())
 	return effort
 }
 
 func (m model) effortPreferenceKey() string { return m.providerName + "/" + m.modelName }
+
+func (m model) contextUsageTokens() int {
+	if m.lastUsage.ContextUsed > 0 {
+		return m.lastUsage.ContextUsed
+	}
+	return m.lastUsage.InputTokens
+}
+
+func (m model) usageWindowMatchesActive() bool {
+	if strings.TrimSpace(m.lastUsageReceipt.meta["model"]) == strings.TrimSpace(m.modelName) {
+		return true
+	}
+	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+		return true
+	}
+	return false
+}
 
 func effortDisplayLabel(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
@@ -61,6 +78,8 @@ func effortDisplayLabel(value string) string {
 		return "muito alto"
 	case "max":
 		return "máximo"
+	case "persistent":
+		return "persistente"
 	default:
 		return value
 	}
@@ -84,29 +103,45 @@ func canonicalEffortInput(input string) string {
 		return "xhigh"
 	case "máximo", "maximo":
 		return "max"
+	case "persistente":
+		return "persistent"
 	default:
 		return strings.TrimSpace(input)
 	}
 }
 
-func (m model) loadPanelEffort() model {
+func (m model) savedEffortPreference() (modelregistry.ReasoningEffort, bool) {
 	if m.userConfigPath == "" {
-		return m
+		return "", false
 	}
 	data, err := os.ReadFile(m.userConfigPath)
 	if err != nil {
-		return m
+		return "", false
 	}
 	var cfg config.FileConfig
 	if json.Unmarshal(data, &cfg) != nil {
+		return "", false
+	}
+	raw, ok := cfg.Preferences.ReasoningEfforts[m.effortPreferenceKey()]
+	if !ok {
+		return "", false
+	}
+	if raw == "auto" {
+		return "", true
+	}
+	effort := modelregistry.ReasoningEffort(raw)
+	if !modelregistry.ValidReasoningEffort(effort) {
+		return "", false
+	}
+	return effort, true
+}
+
+func (m model) loadPanelEffort() model {
+	saved, ok := m.savedEffortPreference()
+	if !ok {
 		return m
 	}
-	effort := modelregistry.ReasoningEffort(cfg.Preferences.ReasoningEfforts[m.effortPreferenceKey()])
-	if effort == "auto" {
-		m.reasoningEffort = ""
-	} else if modelregistry.ValidReasoningEffort(effort) {
-		m.reasoningEffort = effort
-	}
+	m.reasoningEffort = saved
 	return m
 }
 
@@ -252,11 +287,25 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 	}
 	if p.kind == pickerUsage {
 		if keyIs(key, tea.KeyTab) || keyIs(key, tea.KeyLeft) || keyIs(key, tea.KeyRight) {
-			p.usageTab = 1 - p.usageTab
+			delta := 1
+			if keyIs(key, tea.KeyLeft) {
+				delta = -1
+			}
+			p.usageTab = (p.usageTab + delta + 3) % 3
 			if p.usageTab == 1 && !p.accountLoading {
 				p.accountLoading = true
 				p.account = nil
 				return m, m.fetchPanelAccount(), true
+			}
+			if p.usageTab == 2 && !p.providersLoading && !p.providersReady {
+				p.providersLoading = true
+				p.providersReady = false
+				refs := m.connectedOfficialRefs()
+				p.providerQuotas = make([]providerQuotaEntry, 0, len(refs))
+				for _, ref := range refs {
+					p.providerQuotas = append(p.providerQuotas, providerQuotaEntry{CatalogID: ref.Descriptor.ID, Name: ref.Descriptor.Name, Loading: true})
+				}
+				return m, m.fetchProviderQuotasCmd(), true
 			}
 		}
 		return m, nil, true
@@ -478,12 +527,16 @@ func (m model) fetchPanelAccount() tea.Cmd {
 }
 
 func (m model) usagePanelOverlay(width int) string {
-	tabs := "[Sessão]   Conta"
-	if m.picker.usageTab == 1 {
-		tabs = "Sessão   [Conta]"
+	tabs := "[Sessão]   Conta   Provedores"
+	switch m.picker.usageTab {
+	case 1:
+		tabs = "Sessão   [Conta]   Provedores"
+	case 2:
+		tabs = "Sessão   Conta   [Provedores]"
 	}
 	lines := []string{tabs, ""}
-	if m.picker.usageTab == 0 {
+	switch m.picker.usageTab {
+	case 0:
 		if cache := m.cacheSessionLines(); len(cache) > 0 {
 			lines = append(lines, cache...)
 			lines = append(lines, "")
@@ -500,35 +553,40 @@ func (m model) usagePanelOverlay(width int) string {
 		lines = append(lines, "", "Modelo ativo: "+m.modelName)
 		if window, _ := m.contextWindowDisplay(); window > 0 {
 			lines = append(lines, "Janela: "+formatUsageTokens(window)+" tokens")
-			if m.lastUsageSeen && m.lastUsageReceipt.meta["model"] == m.modelName && m.lastUsage.InputTokens > 0 {
-				percent := float64(m.lastUsage.InputTokens) / float64(window) * 100
+			if m.lastUsageSeen && m.usageWindowMatchesActive() && m.contextUsageTokens() > 0 {
+				used := m.contextUsageTokens()
+				percent := float64(used) / float64(window) * 100
 				value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", percent), "0"), ".")
-				lines = append(lines, "Uso da janela: "+strings.ReplaceAll(value, ".", ",")+"% ("+formatUsageTokens(m.lastUsage.InputTokens)+" / "+formatUsageTokens(window)+")")
+				lines = append(lines, "Uso da janela: "+strings.ReplaceAll(value, ".", ",")+"% ("+formatUsageTokens(used)+" / "+formatUsageTokens(window)+")")
 			}
 		} else {
 			lines = append(lines, "Janela: não informado pela API")
 		}
-	} else if result := m.picker.account; result == nil {
-		lines = append(lines, "Consultando conta…")
-	} else {
-		if result.err != nil {
-			lines = append(lines, "Uso indisponível: "+result.err.Error())
+	case 1:
+		if result := m.picker.account; result == nil {
+			lines = append(lines, "Consultando conta…")
 		} else {
-			u := result.usage
-			count := func(n int64) string { return qgaccount.GroupThousands(strconv.FormatInt(n, 10)) }
-			lines = append(lines, "Período: "+u.From+" a "+u.To, "Escopo: "+u.Scope, "")
-			for _, row := range [][2]string{{"Chamadas:", count(u.Requests)}, {"Entrada:", count(u.InputTokens)}, {"Saída:", count(u.OutputTokens)}, {"Cache lido (incluído):", count(u.CachedInputTokens)}, {"Total:", count(u.Total())}} {
-				lines = append(lines, fmt.Sprintf("%-24s%s", row[0], row[1]))
+			if result.err != nil {
+				lines = append(lines, "Uso indisponível: "+result.err.Error())
+			} else {
+				u := result.usage
+				count := func(n int64) string { return qgaccount.GroupThousands(strconv.FormatInt(n, 10)) }
+				lines = append(lines, "Período: "+u.From+" a "+u.To, "Escopo: "+u.Scope, "")
+				for _, row := range [][2]string{{"Chamadas:", count(u.Requests)}, {"Entrada:", count(u.InputTokens)}, {"Saída:", count(u.OutputTokens)}, {"Cache lido (incluído):", count(u.CachedInputTokens)}, {"Total:", count(u.Total())}} {
+					lines = append(lines, fmt.Sprintf("%-24s%s", row[0], row[1]))
+				}
+				lines = append(lines, "", "Custo no período: indisponível", "A API não detalha custo nem uso por modelo.")
 			}
-			lines = append(lines, "", "Custo no período: indisponível", "A API não detalha custo nem uso por modelo.")
-		}
-		if result.balanceErr != nil {
-			lines = append(lines, "Saldo indisponível")
-		} else if result.balance.Currency == "BRL" {
-			if balance, err := qgaccount.FormatBRL(result.balance.Available); err == nil {
-				lines = append(lines, fmt.Sprintf("%-24s%s", "Saldo disponível:", balance))
+			if result.balanceErr != nil {
+				lines = append(lines, "Saldo indisponível")
+			} else if result.balance.Currency == "BRL" {
+				if balance, err := qgaccount.FormatBRL(result.balance.Available); err == nil {
+					lines = append(lines, fmt.Sprintf("%-24s%s", "Saldo disponível:", balance))
+				}
 			}
 		}
+	default:
+		lines = append(lines, m.providerQuotasLines()...)
 	}
 	lines = append(lines, "", "←/→ ou Tab alternar · Esc fechar")
 	return m.panelBlock(width, "Uso", lines)

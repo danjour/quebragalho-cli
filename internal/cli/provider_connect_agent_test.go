@@ -70,7 +70,7 @@ func TestProvidersConnectAnOfficialClientNeedsNoKeyAndStoresNone(t *testing.T) {
 	if code := runWithDeps([]string{"providers", "list"}, &stdout, &stderr, deps); code != exitSuccess {
 		t.Fatalf("list exit = %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "conta (cliente oficial)") || !strings.Contains(stdout.String(), "instalado (sessão não verificada)") || !strings.Contains(stdout.String(), "not used (official client)") {
+	if !strings.Contains(stdout.String(), "login: conta") || !strings.Contains(stdout.String(), "conectado") || !strings.Contains(stdout.String(), "not used (official client)") {
 		t.Fatalf("list = %s", stdout.String())
 	}
 
@@ -110,7 +110,7 @@ func TestProvidersConnectAnOfficialClientRefusesKeyAndEndpointFlags(t *testing.T
 
 func TestProvidersConnectAnOfficialClientThatNeedsALoginSaysHow(t *testing.T) {
 	deps, _ := agentConnectDeps(t, func(acpagent.Options, string) (acpagent.ProbeResult, error) {
-		return acpagent.ProbeResult{}, &acpagent.LoginRequiredError{Spec: acpagent.Spec{Name: "Gemini CLI (cliente oficial)", LoginHint: "rode `gemini` uma vez e entre na sua conta"}}
+		return acpagent.ProbeResult{}, &acpagent.LoginRequiredError{Spec: acpagent.Spec{Name: "Gemini", LoginHint: "rode `gemini` uma vez e entre na sua conta"}}
 	})
 	var stdout, stderr bytes.Buffer
 	if code := runWithDeps([]string{"providers", "connect", "gemini-agent"}, &stdout, &stderr, deps); code != exitProvider {

@@ -660,6 +660,12 @@ func (c *runController) wireStreamingTranscriptUsage() {
 			callModelID = event.ModelID
 		}
 		receipt := callUsageRow(c.runID, len(c.usageEvents)+1, callModelID, event, c.callCatalog[strings.ToLower(callModelID)])
+		if descriptor, ok := c.model.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+			if receipt.meta == nil {
+				receipt.meta = map[string]string{}
+			}
+			receipt.meta["agent"] = "1"
+		}
 		if c.runArmed {
 			if receipt.meta == nil {
 				receipt.meta = map[string]string{}
@@ -689,6 +695,9 @@ func (c *runController) wireStreamingTranscriptUsage() {
 		payload["cost_exact"] = receipt.meta["amount"]
 		payload["cost_currency"] = receipt.meta["currency"]
 		payload["call_elapsed_ns"] = event.Elapsed.Nanoseconds()
+		if receipt.meta != nil && receipt.meta["agent"] == "1" {
+			payload["agent"] = true
+		}
 		c.queueLiveEvents([]pendingSessionEvent{{
 			Type:    sessions.EventUsage,
 			Payload: payload,

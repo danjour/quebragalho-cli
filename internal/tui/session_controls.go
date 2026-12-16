@@ -151,11 +151,31 @@ func joinReasoningEffortLabels(efforts []modelregistry.ReasoningEffort) string {
 	return strings.Join(values, ", ")
 }
 
+func (m model) effortModelID(id string) string {
+	if !strings.EqualFold(strings.TrimSpace(id), "default") {
+		return id
+	}
+	models := m.discoveredModelsForActiveProvider()
+	for _, candidate := range []string{id, m.agentCurrentModelID()} {
+		for _, live := range models {
+			if strings.EqualFold(live.ID, candidate) && len(live.ReasoningEfforts) > 0 {
+				return live.ID
+			}
+		}
+	}
+	for _, live := range models {
+		if len(live.ReasoningEfforts) > 0 {
+			return live.ID
+		}
+	}
+	return id
+}
+
 func (m model) currentEffort() modelregistry.ReasoningEffort {
 	if m.reasoningEffort == "" {
 		return ""
 	}
-	_, effort := providermodeldiscovery.ResolveReasoningEffort(m.modelCatalog, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider(), m.reasoningEffort)
+	_, effort := providermodeldiscovery.ResolveReasoningEffort(m.modelCatalog, m.providerProfile, m.effortModelID(m.modelName), m.discoveredModelsForActiveProvider(), m.reasoningEffort)
 	if effort == modelregistry.ReasoningEffortNone {
 		return ""
 	}
@@ -187,7 +207,11 @@ func (m model) announceEffortSubstitution() model {
 }
 
 func (m model) reconcileEffortForModelSwitch(entryKnown bool) (model, bool) {
-	effort, known := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, m.modelName, m.discoveredModelsForActiveProvider())
+	if saved, ok := m.savedEffortPreference(); ok {
+		m.reasoningEffort = saved
+		return m, false
+	}
+	effort, known := providermodeldiscovery.EffortModel(m.modelCatalog, m.providerProfile, m.effortModelID(m.modelName), m.discoveredModelsForActiveProvider())
 	efforts := effort.Offered()
 	if (entryKnown || known) && m.reasoningEffort != "" && !reasoningEffortAllowed(efforts, m.reasoningEffort) {
 		m.reasoningEffort = ""
@@ -928,6 +952,9 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 	normalized, runtimeUsage, err := usage.Normalize(event)
 	if err != nil {
 		return m, []transcriptRow{{kind: rowError, text: "usage: " + err.Error()}}
+	}
+	if receipt.meta != nil && receipt.meta["agent"] == "1" {
+		normalized.IsAgent = true
 	}
 	if event.ModelID != "" {
 		modelID = event.ModelID
