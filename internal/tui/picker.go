@@ -56,26 +56,29 @@ type pickerItem struct {
 }
 
 type commandPicker struct {
-	kind           pickerKind
-	title          string
-	items          []pickerItem
-	allItems       []pickerItem
-	query          string
-	selected       int
-	scroll         listScroll
-	loading        bool
-	effort         string
-	usageTab       int
-	account        *usageAccountResult
-	accountLoading bool
-	searching      bool
-	panel          bool
-	resume         *commandPicker
-	effortModel    string
-	effortOwner    string
-	header         string
-	voiceFirstUse  bool
-	keepsFlagModel bool
+	kind             pickerKind
+	title            string
+	items            []pickerItem
+	allItems         []pickerItem
+	query            string
+	selected         int
+	scroll           listScroll
+	loading          bool
+	effort           string
+	usageTab         int
+	account          *usageAccountResult
+	accountLoading   bool
+	providerQuotas   []providerQuotaEntry
+	providersLoading bool
+	providersReady   bool
+	searching        bool
+	panel            bool
+	resume           *commandPicker
+	effortModel      string
+	effortOwner      string
+	header           string
+	voiceFirstUse    bool
+	keepsFlagModel   bool
 }
 
 func (p *commandPicker) wrappedHeader(innerWidth int) []string {
