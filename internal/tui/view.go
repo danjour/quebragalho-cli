@@ -100,7 +100,7 @@ func (m model) titlePRSegment() string {
 }
 
 func (m model) composerTopBorder(width int) string {
-	model := displayValue(strings.TrimSpace(m.modelName), "sem modelo")
+	model := displayValue(m.activeModelLabel(), "sem modelo")
 	availableWidth := width
 	rateSeg, rateWidth := m.composerRateSegment()
 	padding := " "

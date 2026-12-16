@@ -63,8 +63,13 @@ func (level contextLevel) style() lipgloss.Style {
 }
 
 func (m model) contextMeterUse() (int, bool) {
-	if m.meterLive && m.lastUsageSeen && m.lastUsage.InputTokens > 0 {
-		return m.lastUsage.InputTokens, true
+	if m.meterLive && m.lastUsageSeen {
+		if m.lastUsage.ContextUsed > 0 {
+			return m.lastUsage.ContextUsed, true
+		}
+		if m.lastUsage.InputTokens > 0 {
+			return m.lastUsage.InputTokens, true
+		}
 	}
 	return 0, false
 }

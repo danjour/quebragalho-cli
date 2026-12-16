@@ -126,7 +126,7 @@ var descriptors = []Descriptor{
 	withAPIKey(openAICompat("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", []string{"DEEPSEEK_API_KEY"})),
 	withAPIKey(openAICompat("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", []string{"MISTRAL_API_KEY"}, "mistral-ai")),
 	customOpenAICompatible(),
-	officialAgent("claude-agent", "Claude (cliente oficial)", Agent{
+	officialAgent("claude-agent", "Claude", Agent{
 		Command:      "claude-agent-acp",
 		InstallHint:  "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com `claude-agent-acp --cli auth login`",
 		LoginHint:    "rode `claude-agent-acp --cli auth login` e entre na sua conta",
@@ -134,14 +134,14 @@ var descriptors = []Descriptor{
 		LoginCommand: "claude-agent-acp",
 		LoginArgs:    []string{"--cli", "auth", "login"},
 	}),
-	officialAgent("codex-agent", "Codex (cliente oficial)", Agent{
+	officialAgent("codex-agent", "Codex", Agent{
 		Command:     "codex-acp",
 		InstallHint: "npm install -g @agentclientprotocol/codex-acp, e entre pelo /connect",
 		LoginHint:   "entre pelo /connect (abre o navegador) ou rode `qg providers connect codex-agent --auth-method chat-gpt`",
 		InstallNPM:  "@agentclientprotocol/codex-acp",
 		AuthMethod:  "chat-gpt",
 	}),
-	officialAgent("gemini-agent", "Gemini CLI (cliente oficial)", Agent{
+	officialAgent("gemini-agent", "Gemini", Agent{
 		Command:     "gemini",
 		Args:        []string{"--acp"},
 		InstallHint: "npm install -g @google/gemini-cli",
@@ -149,7 +149,7 @@ var descriptors = []Descriptor{
 		InstallNPM:  "@google/gemini-cli",
 		AuthMethod:  "oauth-personal",
 	}),
-	officialAgent("grok-agent", "Grok (cliente oficial)", Agent{
+	officialAgent("grok-agent", "Grok", Agent{
 		Command:        "grok",
 		Args:           []string{"agent", "stdio"},
 		InstallHint:    "curl -fsSL https://x.ai/cli/install.sh | bash, e entre na sua conta com `grok login`",

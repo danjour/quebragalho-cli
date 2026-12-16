@@ -76,6 +76,7 @@ type Result struct {
 	CatalogID string
 	Method    Method
 	Model     string
+	ModelName string
 	Active    bool
 }
 

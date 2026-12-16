@@ -58,6 +58,37 @@ func (m model) panelReasoningEffortsFor(modelID string) []modelregistry.Reasonin
 
 func (m model) effortPreferenceKey() string { return m.providerName + "/" + m.modelName }
 
+func (m model) contextUsageTokens() int {
+	if m.lastUsage.ContextUsed > 0 {
+		return m.lastUsage.ContextUsed
+	}
+	return m.lastUsage.InputTokens
+}
+
+func (m model) usageWindowMatchesActive() bool {
+	if strings.TrimSpace(m.lastUsageReceipt.meta["model"]) == strings.TrimSpace(m.modelName) {
+		return true
+	}
+	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+		receipt := strings.TrimSpace(m.lastUsageReceipt.meta["model"])
+		if receipt == "" {
+			return true
+		}
+		if strings.EqualFold(receipt, strings.TrimSpace(m.modelName)) {
+			return true
+		}
+		if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+			if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" {
+				if strings.EqualFold(receipt, current) {
+					return true
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 func effortDisplayLabel(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "auto":
@@ -76,6 +107,8 @@ func effortDisplayLabel(value string) string {
 		return "muito alto"
 	case "max":
 		return "máximo"
+	case "persistent":
+		return "persistente"
 	default:
 		return value
 	}
@@ -99,6 +132,8 @@ func canonicalEffortInput(input string) string {
 		return "xhigh"
 	case "máximo", "maximo":
 		return "max"
+	case "persistente":
+		return "persistent"
 	default:
 		return strings.TrimSpace(input)
 	}
@@ -515,10 +550,11 @@ func (m model) usagePanelOverlay(width int) string {
 		lines = append(lines, "", "Modelo ativo: "+m.modelName)
 		if window, _ := m.contextWindowDisplay(); window > 0 {
 			lines = append(lines, "Janela: "+formatUsageTokens(window)+" tokens")
-			if m.lastUsageSeen && m.lastUsageReceipt.meta["model"] == m.modelName && m.lastUsage.InputTokens > 0 {
-				percent := float64(m.lastUsage.InputTokens) / float64(window) * 100
+			if m.lastUsageSeen && m.usageWindowMatchesActive() && m.contextUsageTokens() > 0 {
+				used := m.contextUsageTokens()
+				percent := float64(used) / float64(window) * 100
 				value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", percent), "0"), ".")
-				lines = append(lines, "Uso da janela: "+strings.ReplaceAll(value, ".", ",")+"% ("+formatUsageTokens(m.lastUsage.InputTokens)+" / "+formatUsageTokens(window)+")")
+				lines = append(lines, "Uso da janela: "+strings.ReplaceAll(value, ".", ",")+"% ("+formatUsageTokens(used)+" / "+formatUsageTokens(window)+")")
 			}
 		} else {
 			lines = append(lines, "Janela: não informado pela API")

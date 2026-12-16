@@ -20,14 +20,15 @@ const (
 type ReasoningEffort string
 
 const (
-	ReasoningEffortNone    ReasoningEffort = "none"
-	ReasoningEffortMinimal ReasoningEffort = "minimal"
-	ReasoningEffortLow     ReasoningEffort = "low"
-	ReasoningEffortMedium  ReasoningEffort = "medium"
-	ReasoningEffortHigh    ReasoningEffort = "high"
-	ReasoningEffortXHigh   ReasoningEffort = "xhigh"
-	ReasoningEffortMax     ReasoningEffort = "max"
-	ReasoningEffortUltra   ReasoningEffort = "ultra"
+	ReasoningEffortNone       ReasoningEffort = "none"
+	ReasoningEffortMinimal    ReasoningEffort = "minimal"
+	ReasoningEffortLow        ReasoningEffort = "low"
+	ReasoningEffortMedium     ReasoningEffort = "medium"
+	ReasoningEffortHigh       ReasoningEffort = "high"
+	ReasoningEffortXHigh      ReasoningEffort = "xhigh"
+	ReasoningEffortMax        ReasoningEffort = "max"
+	ReasoningEffortUltra      ReasoningEffort = "ultra"
+	ReasoningEffortPersistent ReasoningEffort = "persistent"
 )
 
 type ModelCapability string
@@ -427,7 +428,7 @@ func ValidRuntimeProviderKind(provider ProviderKind) bool {
 
 func ValidReasoningEffort(effort ReasoningEffort) bool {
 	switch effort {
-	case ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax, ReasoningEffortUltra:
+	case ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax, ReasoningEffortUltra, ReasoningEffortPersistent:
 		return true
 	default:
 		return false

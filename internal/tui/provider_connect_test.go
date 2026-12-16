@@ -250,7 +250,7 @@ func TestConnectCustomProviderAsksBaseURLFirst(t *testing.T) {
 }
 
 func TestConnectAnOfficialClientAsksForNoKeyAndSwitchesToIt(t *testing.T) {
-	connector := &fakeConnector{options: []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini CLI (cliente oficial)", Agent: true}}}
+	connector := &fakeConnector{options: []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini", Agent: true}}}
 	m, recorder := newConnectTestModel(t, connector)
 
 	m, cmd := connectSubmit(t, m, "/connect gemini-agent")
@@ -275,13 +275,13 @@ func TestConnectAnOfficialClientAsksForNoKeyAndSwitchesToIt(t *testing.T) {
 	if built := recorder.lastBuilt(t); built.Name != "gemini-agent" || built.AuthMethod != config.AuthMethodAgent {
 		t.Fatalf("provider built from %+v", built)
 	}
-	assertContains(t, transcriptText(m.transcript), "Provedor conectado: Gemini CLI (cliente oficial) · conta (cliente oficial)")
+	assertContains(t, transcriptText(m.transcript), "Provedor conectado: Gemini · conta")
 }
 
 func TestConnectingAnOfficialClientThatIsNotSignedInShowsWhatToDo(t *testing.T) {
 	connector := &fakeConnector{
-		options:  []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini CLI (cliente oficial)", Agent: true}},
-		agentErr: errors.New("Gemini CLI (cliente oficial) pede login: rode `gemini` uma vez e entre na sua conta"),
+		options:  []providerconnect.Option{{CatalogID: "gemini-agent", Name: "Gemini", Agent: true}},
+		agentErr: errors.New("Gemini pede login: rode `gemini` uma vez e entre na sua conta"),
 	}
 	m, _ := newConnectTestModel(t, connector)
 	m, cmd := connectSubmit(t, m, "/connect gemini-agent")

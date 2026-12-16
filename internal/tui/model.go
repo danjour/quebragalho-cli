@@ -389,6 +389,7 @@ type model struct {
 	modelPickerLoadingProviderID string
 	modelPickerLoadError         string
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
+	agentCurrentModelByProvider  map[string]string
 	pendingImages                []qgruntime.ImageBlock
 	pendingImageLabels           []string
 	pendingImageTemps            []string

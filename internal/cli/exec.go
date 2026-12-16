@@ -21,6 +21,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -1041,6 +1042,15 @@ func resolveAgentContextWindow(ctx context.Context, registry modelregistry.Regis
 	}
 	if window := discoveredModelContextWindow(discovery.get(ctx), profile.Model); window > 0 {
 		return window
+	}
+	if descriptor, ok := providercatalog.Get(strings.TrimSpace(profile.CatalogID)); ok && descriptor.Agent != nil {
+		providerID := strings.TrimSpace(profile.CatalogID)
+		if providerID == "" {
+			providerID = strings.TrimSpace(descriptor.ID)
+		}
+		if window := acpagent.ResolveAgentWindow(providerID, strings.TrimSpace(profile.Model), ""); window > 0 {
+			return window
+		}
 	}
 	return modelregistry.AgentContextWindow(0)
 }

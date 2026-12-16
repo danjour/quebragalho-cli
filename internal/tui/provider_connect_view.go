@@ -98,7 +98,7 @@ func providerOptionMethods(option providerconnect.Option) string {
 		parts = append(parts, "chave de API")
 	}
 	if option.Agent {
-		parts = append(parts, "conta (cliente oficial)")
+		parts = append(parts, "conta")
 	}
 	if option.CustomBaseURL {
 		parts = append(parts, "URL própria")

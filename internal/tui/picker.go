@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -14,9 +15,12 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 )
 
 type pickerKind int
+
+var errNoAgentModels = errors.New("the client exposed no models")
 
 const (
 	pickerModel pickerKind = iota
@@ -205,6 +209,9 @@ func (m model) newModelPicker() *commandPicker {
 	activeProvider := strings.TrimSpace(m.providerName)
 	recent := []pickerItem{}
 	for _, pair := range m.recentModelPairsForPicker() {
+		if strings.EqualFold(strings.TrimSpace(pair.Model), "default") && m.isAgentProviderName(pair.Provider) {
+			continue
+		}
 		recent = append(recent, m.modelPickerRecentItem(registry, pair.Provider, pair.Model))
 	}
 	catalog := []pickerItem{}
@@ -340,6 +347,9 @@ func (m model) savedProviderModelPickerItems(source modelPickerSource, activeMod
 			if strings.TrimSpace(model.ID) == "" {
 				continue
 			}
+			if hasDescriptor && descriptor.Agent != nil && strings.EqualFold(strings.TrimSpace(model.ID), "default") {
+				continue
+			}
 			raw = append(raw, discoveredModelPickerItem(descriptor, model, group))
 		}
 	case hasDescriptor && descriptor.OAuth != nil && profile.UsesOAuth():
@@ -455,14 +465,71 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 		if !ok {
 			return nil
 		}
-		authed := m.profileWithCredential(profile)
-		discoveryProfile = authed
-		if !authed.UsesOAuth() {
-			discoveryProfile = providerWizardDiscoveryProfile(descriptor, strings.TrimSpace(authed.APIKey), authed.BaseURL)
-		}
-		discoveryOptions := m.modelPickerDiscoveryOptions(authed)
-		discover = func(ctx context.Context, p config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
-			return providermodeldiscovery.DiscoverCatalog(ctx, descriptor, p, discoveryOptions)
+		if descriptor.Agent != nil {
+			spec, err := acpagent.SpecFor(descriptor, profile.AgentAuthMethod)
+			if err != nil {
+				return nil
+			}
+			cwd := m.cwd
+			parentAgent := m.ctx
+			if parentAgent == nil {
+				parentAgent = context.Background()
+			}
+			return func() tea.Msg {
+				ctx, cancel := context.WithTimeout(parentAgent, 8*time.Second)
+				defer cancel()
+				models, current, thought, err := acpagent.DiscoverModels(ctx, acpagent.Options{Spec: spec, Cwd: cwd, Model: strings.TrimSpace(profile.Model)})
+				if err != nil {
+					return modelPickerModelsDiscoveredMsg{profile: key, err: err}
+				}
+				current = strings.TrimSpace(current)
+				if current == "" || strings.EqualFold(current, "default") {
+					for _, found := range models {
+						value := strings.TrimSpace(found.ID)
+						if value == "" || strings.EqualFold(value, "default") {
+							continue
+						}
+						current = value
+						break
+					}
+				}
+				efforts := []string{}
+				defEffort := ""
+				if thought != nil {
+					defEffort = strings.TrimSpace(thought.CurrentValue)
+					for _, candidate := range thought.Options {
+						value := strings.TrimSpace(candidate.Value)
+						if value == "" || strings.EqualFold(value, "default") {
+							continue
+						}
+						efforts = append(efforts, strings.ToLower(value))
+					}
+				}
+				converted := make([]providermodeldiscovery.Model, 0, len(models))
+				for _, found := range models {
+					if strings.TrimSpace(found.ID) == "" {
+						continue
+					}
+					if strings.EqualFold(strings.TrimSpace(found.ID), "default") {
+						continue
+					}
+					converted = append(converted, providermodeldiscovery.Model{ID: strings.TrimSpace(found.ID), Name: strings.TrimSpace(found.Name), Description: strings.TrimSpace(found.Description), Source: "live", ReasoningEfforts: efforts, DefaultReasoningEffort: defEffort})
+				}
+				if len(converted) == 0 {
+					return modelPickerModelsDiscoveredMsg{profile: key, err: errNoAgentModels}
+				}
+				return modelPickerModelsDiscoveredMsg{profile: key, models: converted, currentModel: current}
+			}
+		} else {
+			authed := m.profileWithCredential(profile)
+			discoveryProfile = authed
+			if !authed.UsesOAuth() {
+				discoveryProfile = providerWizardDiscoveryProfile(descriptor, strings.TrimSpace(authed.APIKey), authed.BaseURL)
+			}
+			discoveryOptions := m.modelPickerDiscoveryOptions(authed)
+			discover = func(ctx context.Context, p config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+				return providermodeldiscovery.DiscoverCatalog(ctx, descriptor, p, discoveryOptions)
+			}
 		}
 	}
 	parent := m.ctx
@@ -580,6 +647,75 @@ func (m model) canonicalRecentModelPair(pair config.RecentModelEntry) config.Rec
 	return pair
 }
 
+func (m model) discoveredModelName(modelID string) string {
+	id := strings.TrimSpace(modelID)
+	if id == "" {
+		return ""
+	}
+	for _, models := range m.modelPickerLiveByProvider {
+		for _, candidate := range models {
+			if strings.EqualFold(strings.TrimSpace(candidate.ID), id) {
+				if name := strings.TrimSpace(candidate.Name); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (m model) activeModelLabel() string {
+	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
+		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, "default") {
+			if name := m.discoveredModelName(current); name != "" {
+				return name
+			}
+			return current
+		}
+	}
+	if name := m.discoveredModelName(m.modelName); name != "" {
+		return name
+	}
+	return strings.TrimSpace(m.modelName)
+}
+
+func (m model) agentCurrentModelID() string {
+	if len(m.agentCurrentModelByProvider) == 0 {
+		return ""
+	}
+	keys := []string{strings.TrimSpace(m.providerProfile.Name), strings.TrimSpace(m.providerName), strings.TrimSpace(m.providerProfile.CatalogID)}
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if current, ok := m.agentCurrentModelByProvider[key]; ok && strings.TrimSpace(current) != "" {
+			return strings.TrimSpace(current)
+		}
+	}
+	return ""
+}
+
+func (m model) isAgentProviderName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(m.providerProfile.Name), name) || strings.EqualFold(strings.TrimSpace(m.providerName), name) {
+		if descriptor, ok := m.descriptorForProfile(m.providerProfile); ok && descriptor.Agent != nil {
+			return true
+		}
+	}
+	if profile, ok := m.savedProviderByName(name); ok {
+		if descriptor, hasDescriptor := m.descriptorForProfile(profile); hasDescriptor && descriptor.Agent != nil {
+			return true
+		}
+	}
+	if descriptor, ok := providercatalog.Get(name); ok && descriptor.Agent != nil {
+		return true
+	}
+	return false
+}
+
 func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerName, modelID string) pickerItem {
 	providerName = strings.TrimSpace(providerName)
 	if entry, ok := registry.Resolve(modelID); ok {
@@ -595,14 +731,23 @@ func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerNa
 					item := providerModelPickerItem(descriptor, model, "Recentes")
 					item.Value = modelID
 					item.OwnerProvider = profile.Name
+					if name := m.discoveredModelName(modelID); name != "" {
+						item.Label = name
+					}
 					return item
 				}
 			}
 			item := providerModelPickerItem(descriptor, providermodelcatalog.Model{ID: modelID}, "Recentes")
 			item.Value = modelID
 			item.OwnerProvider = profile.Name
+			if name := m.discoveredModelName(modelID); name != "" {
+				item.Label = name
+			}
 			return item
 		}
+	}
+	if name := m.discoveredModelName(modelID); name != "" {
+		return pickerItem{Group: "Recentes", Label: name, Value: modelID, OwnerProvider: providerName}
 	}
 	return pickerItem{Group: "Recentes", Label: modelPickerDisplayName(modelID, ""), Value: modelID, OwnerProvider: providerName}
 }
@@ -642,12 +787,26 @@ func providerModelPickerItem(provider providercatalog.Descriptor, model provider
 }
 
 func discoveredModelPickerItem(provider providercatalog.Descriptor, model providermodeldiscovery.Model, group string) pickerItem {
+	label := modelPickerDisplayName(model.ID, model.Description)
+	if name := strings.TrimSpace(model.Name); name != "" {
+		label = name
+	}
 	item := pickerItem{
-		Group: group,
-		Label: modelPickerDisplayName(model.ID, model.Description),
-		Value: model.ID,
+		Group:  group,
+		Label:  label,
+		Value:  strings.TrimSpace(model.ID),
+		Detail: strings.TrimSpace(model.Description),
 	}
 	item.Meta = providerWizardModelMeta(model.ContextWindow, model.ToolCall, model.Reasoning, model.InputCost, model.OutputCost, model.Tags)
+	if strings.TrimSpace(model.Name) != "" {
+		if desc := strings.TrimSpace(model.Description); desc != "" && !strings.EqualFold(desc, strings.TrimSpace(model.Name)) {
+			if strings.TrimSpace(item.Meta) != "" {
+				item.Meta += " · " + desc
+			} else {
+				item.Meta = desc
+			}
+		}
+	}
 	item.Window = model.ContextWindow
 	item.PriceIn = formatPalettePriceUSD(model.InputCost)
 	item.PriceOut = formatPalettePriceUSD(model.OutputCost)
@@ -755,9 +914,10 @@ func genericProviderCatalogID(id string) bool {
 }
 
 type modelPickerModelsDiscoveredMsg struct {
-	profile string
-	models  []providermodeldiscovery.Model
-	err     error
+	profile      string
+	models       []providermodeldiscovery.Model
+	currentModel string
+	err          error
 }
 
 func (m model) normalizeProfileForProvider(provider providercatalog.Descriptor) config.ProviderProfile {
@@ -810,6 +970,12 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 		m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{}
 	}
 	m.modelPickerLiveByProvider[msg.profile] = append([]providermodeldiscovery.Model{}, msg.models...)
+	if strings.TrimSpace(msg.currentModel) != "" {
+		if m.agentCurrentModelByProvider == nil {
+			m.agentCurrentModelByProvider = map[string]string{}
+		}
+		m.agentCurrentModelByProvider[msg.profile] = strings.TrimSpace(msg.currentModel)
+	}
 	if m.picker != nil && m.picker.kind == pickerModel {
 		selected, _ := m.picker.current()
 		query := m.picker.query

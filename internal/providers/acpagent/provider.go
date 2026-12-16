@@ -38,6 +38,7 @@ const (
 
 // Spec says which official client to run and how to help the user with it.
 type Spec struct {
+	ProviderID string
 	// Name is the display name used in messages.
 	Name    string
 	Command string
@@ -59,6 +60,7 @@ func SpecFor(descriptor providercatalog.Descriptor, authMethod string) (Spec, er
 		return Spec{}, fmt.Errorf("%s does not sign in through an official client", descriptor.ID)
 	}
 	return Spec{
+		ProviderID:  descriptor.ID,
 		Name:        descriptor.Name,
 		Command:     descriptor.Agent.Command,
 		Args:        append([]string(nil), descriptor.Agent.Args...),
@@ -80,6 +82,7 @@ type Options struct {
 	IdleTimeout   time.Duration
 	// LookPath resolves Command; exec.LookPath by default.
 	LookPath func(string) (string, error)
+	Model    string
 }
 
 // NotInstalledError means the official client is not on PATH.
@@ -165,6 +168,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		p.release()
 		return nil, err
 	}
+	p.applyReasoningEffort(ctx, client, session, request.ReasoningEffort)
 	blocks := promptBlocks(request.Messages, init.AgentCapabilities.PromptCapabilities.Image)
 
 	events := make(chan qgruntime.StreamEvent, 64)
@@ -179,11 +183,28 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			queue.drain(func(event qgruntime.StreamEvent) { providerio.SendEvent(ctx, events, event) })
 		}()
 
+		var firstMu sync.Mutex
+		var firstChunk time.Time
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if event, ok := streamEvent(update); ok {
+				if event.Content != "" && (event.Type == qgruntime.StreamEventText || event.Type == qgruntime.StreamEventReasoning) {
+					firstMu.Lock()
+					if firstChunk.IsZero() {
+						firstChunk = time.Now()
+					}
+					firstMu.Unlock()
+				}
 				queue.push(event)
 			}
 		})
+		if err == nil {
+			firstMu.Lock()
+			first := firstChunk
+			firstMu.Unlock()
+			if usageEvent := p.usageSnapshot(client, session, first); usageEvent != nil {
+				queue.push(*usageEvent)
+			}
+		}
 		queue.close()
 		<-forwarded
 		if init.CanCloseSessions() {
@@ -235,12 +256,81 @@ func streamEvent(update acpclient.Update) (qgruntime.StreamEvent, bool) {
 			return qgruntime.StreamEvent{Type: qgruntime.StreamEventReasoning, Content: update.Text}, true
 		}
 	case "tool_call":
-		// The client uses its own tools; showing them keeps that visible.
 		if update.Title != "" {
 			return qgruntime.StreamEvent{Type: qgruntime.StreamEventReasoning, Content: "→ " + update.Title + "\n"}, true
 		}
 	}
 	return qgruntime.StreamEvent{}, false
+}
+
+func (p *Provider) usageSnapshot(client *acpclient.Client, session string, firstChunk time.Time) *qgruntime.StreamEvent {
+	promptUsage, _ := client.SessionPromptUsage(session)
+	ctxInfo, _ := client.SessionUsage(session)
+	input := promptUsage.InputTokens + promptUsage.CachedReadTokens + promptUsage.CachedWriteTokens
+	output := promptUsage.OutputTokens + promptUsage.ThoughtTokens
+	reasoning := promptUsage.ThoughtTokens
+	if input < 0 {
+		input = 0
+	}
+	if output < 0 {
+		output = 0
+	}
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	if reasoning > output {
+		reasoning = output
+	}
+	if input == 0 && output == 0 && ctxInfo.Used == 0 && ctxInfo.Size == 0 {
+		return nil
+	}
+	var elapsed time.Duration
+	if !firstChunk.IsZero() {
+		elapsed = time.Since(firstChunk)
+	}
+	modelID := strings.TrimSpace(ctxInfo.ModelID)
+	if modelID == "" {
+		if choice := acpclient.ModelConfigOption(client.SessionConfigOptions(session)); choice != nil {
+			if current := strings.TrimSpace(choice.CurrentValue); current != "" && !strings.EqualFold(current, "default") {
+				modelID = current
+			}
+		}
+	}
+	if modelID == "" {
+		if want := strings.TrimSpace(p.options.Model); want != "" && !strings.EqualFold(want, "default") {
+			modelID = want
+		}
+	}
+	providerID := strings.TrimSpace(p.options.Spec.ProviderID)
+	if providerID == "" {
+		providerID = strings.TrimSpace(p.options.Spec.Name)
+	}
+	if ctxInfo.Size > 0 {
+		clientID := ""
+		if choice := acpclient.ModelConfigOption(client.SessionConfigOptions(session)); choice != nil {
+			clientID = strings.TrimSpace(choice.CurrentValue)
+		}
+		if clientID == "" {
+			clientID = strings.TrimSpace(p.options.Model)
+		}
+		RememberAgentWindow(providerID, clientID, ctxInfo.ModelID, ctxInfo.Size)
+	}
+	return &qgruntime.StreamEvent{
+		Type: qgruntime.StreamEventUsage,
+		Usage: qgruntime.Usage{
+			ModelID:           modelID,
+			Elapsed:           elapsed,
+			InputTokens:       input,
+			PromptTokens:      input,
+			CachedInputTokens: promptUsage.CachedReadTokens,
+			CacheWriteTokens:  promptUsage.CachedWriteTokens,
+			OutputTokens:      output,
+			CompletionTokens:  output,
+			ReasoningTokens:   reasoning,
+			ContextUsed:       ctxInfo.Used,
+			ContextWindow:     ctxInfo.Size,
+		},
+	}
 }
 
 // acquire returns a live client, starting and initializing one when needed,
@@ -327,7 +417,91 @@ func startClient(ctx context.Context, options Options) (*acpclient.Client, acpcl
 // connect time when the client asks for a login.
 func (p *Provider) newSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult) (string, error) {
 	session, _, err := openSession(ctx, client, init, p.options, p.options.AuthMethod)
-	return session, err
+	if err != nil {
+		return "", err
+	}
+	p.applyProfileModel(ctx, client, session)
+	return session, nil
+}
+
+func (p *Provider) applyProfileModel(ctx context.Context, client *acpclient.Client, session string) {
+	want := strings.TrimSpace(p.options.Model)
+	if want == "" || strings.EqualFold(want, "default") {
+		return
+	}
+	options := client.SessionConfigOptions(session)
+	choice := acpclient.ModelConfigOption(options)
+	if choice == nil {
+		return
+	}
+	for _, candidate := range choice.Options {
+		if strings.TrimSpace(candidate.Value) == want {
+			if _, err := client.SetConfigOption(ctx, session, choice.ID, want); err != nil {
+				client.Note("could not set model " + want + ": " + err.Error())
+			}
+			return
+		}
+	}
+	client.Note("model " + want + " not offered by " + p.options.Name + "; using the client default")
+}
+
+func (p *Provider) applyReasoningEffort(ctx context.Context, client *acpclient.Client, session string, want string) {
+	options := client.SessionConfigOptions(session)
+	thought := acpclient.ThoughtLevelOption(options)
+	if thought == nil {
+		return
+	}
+	id := strings.TrimSpace(thought.ID)
+	if id == "" {
+		return
+	}
+	current := strings.TrimSpace(thought.CurrentValue)
+	offered := map[string]string{}
+	hasDefault := false
+	for _, candidate := range thought.Options {
+		value := strings.TrimSpace(candidate.Value)
+		if value == "" {
+			continue
+		}
+		if strings.EqualFold(value, "default") {
+			hasDefault = true
+		}
+		lower := strings.ToLower(value)
+		if _, ok := offered[lower]; !ok {
+			offered[lower] = value
+		}
+	}
+	wantTrim := strings.TrimSpace(want)
+	if wantTrim == "" || strings.EqualFold(wantTrim, "auto") || strings.EqualFold(wantTrim, "default") {
+		if !hasDefault {
+			return
+		}
+		if strings.EqualFold(current, "default") {
+			return
+		}
+		defVal := "default"
+		if v, ok := offered["default"]; ok {
+			defVal = v
+		}
+		if _, err := client.SetConfigOption(ctx, session, id, defVal); err != nil {
+			client.Note("could not set reasoning effort default: " + err.Error())
+		}
+		return
+	}
+	lowWant := strings.ToLower(wantTrim)
+	if strings.EqualFold(current, wantTrim) {
+		return
+	}
+	if v, ok := offered[lowWant]; ok {
+		if strings.EqualFold(current, v) {
+			return
+		}
+		if _, err := client.SetConfigOption(ctx, session, id, v); err != nil {
+			client.Note("could not set reasoning effort " + wantTrim + ": " + err.Error())
+		}
+		return
+	}
+	client.Note("reasoning effort " + wantTrim + " not offered by " + p.options.Name + "; using the client default")
 }
 
 // openSession opens a session. When the client asks for a login it
@@ -412,6 +586,8 @@ type ProbeResult struct {
 	// AuthMethod is the method that had to be used to sign in, empty when the
 	// client was already signed in.
 	AuthMethod string
+	ModelID    string
+	ModelName  string
 }
 
 // Probe starts the client, opens a session and, when the client asks for a
@@ -427,7 +603,7 @@ func Probe(ctx context.Context, options Options, authMethod string) (ProbeResult
 	if init.AgentInfo != nil {
 		result.AgentName, result.AgentVersion = init.AgentInfo.Name, init.AgentInfo.Version
 	}
-	_, used, err := openSession(ctx, client, init, options, authMethod)
+	session, used, err := openSession(ctx, client, init, options, authMethod)
 	if err != nil {
 		return ProbeResult{}, err
 	}
@@ -435,7 +611,99 @@ func Probe(ctx context.Context, options Options, authMethod string) (ProbeResult
 		return ProbeResult{}, &LoginRequiredError{Spec: options.Spec, Methods: agentMethods(init.AuthMethods)}
 	}
 	result.AuthMethod = used
+	choice := acpclient.ModelConfigOption(client.SessionConfigOptions(session))
+	if choice != nil {
+		current := strings.TrimSpace(choice.CurrentValue)
+		if current == "" || strings.EqualFold(current, "default") {
+			for _, candidate := range choice.Options {
+				value := strings.TrimSpace(candidate.Value)
+				if value == "" || strings.EqualFold(value, "default") {
+					continue
+				}
+				current = value
+				break
+			}
+		}
+		result.ModelID = current
+		for _, candidate := range choice.Options {
+			if strings.TrimSpace(candidate.Value) == current {
+				result.ModelName = strings.TrimSpace(candidate.Name)
+				break
+			}
+		}
+	}
+	if init.CanCloseSessions() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = client.CloseSession(closeCtx, session)
+		cancel()
+	}
 	return result, nil
+}
+
+type DiscoveredModel struct {
+	ID          string
+	Name        string
+	Description string
+}
+
+func DiscoverModels(ctx context.Context, options Options) ([]DiscoveredModel, string, *acpclient.ConfigOption, error) {
+	if options.LookPath == nil {
+		options.LookPath = exec.LookPath
+	}
+	client, init, err := startClient(ctx, options)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	defer client.Close()
+	cwd := options.Cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	session, err := client.NewSession(ctx, cwd)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if client.Unauthenticated() {
+		return nil, "", nil, &LoginRequiredError{Spec: options.Spec, Methods: agentMethods(init.AuthMethods)}
+	}
+	wantModel := strings.TrimSpace(options.Model)
+	if wantModel != "" && !strings.EqualFold(wantModel, "default") {
+		cached := client.SessionConfigOptions(session)
+		if modelChoice := acpclient.ModelConfigOption(cached); modelChoice != nil {
+			for _, candidate := range modelChoice.Options {
+				if strings.TrimSpace(candidate.Value) == wantModel {
+					if !strings.EqualFold(strings.TrimSpace(modelChoice.CurrentValue), wantModel) {
+						_, _ = client.SetConfigOption(ctx, session, modelChoice.ID, wantModel)
+					}
+					break
+				}
+			}
+		}
+	}
+	cached := client.SessionConfigOptions(session)
+	var thought *acpclient.ConfigOption
+	if found := acpclient.ThoughtLevelOption(cached); found != nil {
+		cp := *found
+		cp.Options = append([]acpclient.ConfigOptionValue(nil), found.Options...)
+		thought = &cp
+	}
+	if init.CanCloseSessions() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = client.CloseSession(closeCtx, session)
+		cancel()
+	}
+	choice := acpclient.ModelConfigOption(client.SessionConfigOptions(session))
+	if choice == nil {
+		return nil, "", nil, errors.New(options.Name + ": the client exposed no model option")
+	}
+	models := make([]DiscoveredModel, 0, len(choice.Options))
+	for _, candidate := range choice.Options {
+		if strings.TrimSpace(candidate.Value) == "" {
+			continue
+		}
+		models = append(models, DiscoveredModel{ID: candidate.Value, Name: candidate.Name, Description: candidate.Description})
+	}
+	return models, choice.CurrentValue, thought, nil
 }
 
 func promptBlocks(messages []qgruntime.Message, imagesSupported bool) []acpclient.ContentBlock {

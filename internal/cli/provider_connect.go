@@ -256,7 +256,11 @@ func connectedProviderLine(result providerconnect.Result) string {
 	case providerconnect.MethodAgent:
 		method = "cliente oficial"
 	}
-	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, result.Model)
+	display := strings.TrimSpace(result.ModelName)
+	if display == "" {
+		display = result.Model
+	}
+	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, display)
 	if result.Active {
 		return line + " e agora ativo."
 	}

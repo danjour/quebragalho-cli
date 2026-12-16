@@ -24,6 +24,7 @@ import (
 type Model struct {
 	APIModel               *qgaccount.ModelInfo
 	ID                     string
+	Name                   string
 	Description            string
 	ContextWindow          int
 	ToolCall               bool

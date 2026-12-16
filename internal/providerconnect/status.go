@@ -63,7 +63,7 @@ func (v *credentialView) agentState(descriptor providercatalog.Descriptor) (Stat
 	if _, err := v.service.options.LookPath(descriptor.Agent.Command); err != nil {
 		return StateMissing, fmt.Sprintf("o cliente oficial não foi encontrado (%s); para instalar: %s", descriptor.Agent.Command, descriptor.Agent.InstallHint)
 	}
-	return StateInstalled, "o login fica no cliente oficial"
+	return StateConnected, ""
 }
 
 func (v *credentialView) usesOAuth(profile config.ProviderProfile, descriptor providercatalog.Descriptor, known bool) bool {

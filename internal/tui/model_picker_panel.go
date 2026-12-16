@@ -52,18 +52,20 @@ func apiModelContextWindow(info *qgaccount.ModelInfo) int {
 
 func orderAcceptedEfforts(efforts []modelregistry.ReasoningEffort) []modelregistry.ReasoningEffort {
 	rank := map[modelregistry.ReasoningEffort]int{
-		modelregistry.ReasoningEffortNone:      0,
-		modelregistry.ReasoningEffortMinimal:   1,
-		modelregistry.ReasoningEffortLow:       2,
-		modelregistry.ReasoningEffortMedium:    3,
-		modelregistry.ReasoningEffortHigh:      4,
-		modelregistry.ReasoningEffort("xhigh"): 5,
-		modelregistry.ReasoningEffortMax:       6,
+		modelregistry.ReasoningEffortNone:       0,
+		modelregistry.ReasoningEffortMinimal:    1,
+		modelregistry.ReasoningEffortLow:        2,
+		modelregistry.ReasoningEffortMedium:     3,
+		modelregistry.ReasoningEffortHigh:       4,
+		modelregistry.ReasoningEffort("xhigh"):  5,
+		modelregistry.ReasoningEffortMax:        6,
+		modelregistry.ReasoningEffortUltra:      7,
+		modelregistry.ReasoningEffortPersistent: 8,
 	}
 	ordered := append([]modelregistry.ReasoningEffort{}, efforts...)
 	out := make([]modelregistry.ReasoningEffort, 0, len(ordered))
 	seen := map[modelregistry.ReasoningEffort]bool{}
-	for rankWant := 0; rankWant <= 6; rankWant++ {
+	for rankWant := 0; rankWant <= 8; rankWant++ {
 		for _, effort := range ordered {
 			rankGot, ok := rank[effort]
 			if !ok {
@@ -102,6 +104,8 @@ func effortLadderHint(value string) string {
 		return "tarefas longas e difíceis"
 	case "max":
 		return "mais lento e mais caro"
+	case "persistent":
+		return "mantém o esforço entre turnos"
 	default:
 		return ""
 	}

@@ -334,7 +334,7 @@ func providerMethodLabel(method providerconnect.Method) string {
 	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
 	case providerconnect.MethodAgent:
-		return "conta (cliente oficial)"
+		return "conta"
 	case providerconnect.MethodAPIKey:
 		return "chave de API"
 	default:
@@ -720,12 +720,22 @@ func (m model) activateConnectedProvider(result providerconnect.Result, label st
 	if m.pending {
 		return m.appendSystemNotice(connected + ". Troque para ele em /model quando a execução terminar."), nil
 	}
+	if m.activeProviderDisconnected && m.isActiveProfileName(result.Name) {
+		m.activeProviderDisconnected = false
+	}
 	next, text, switched, _ := m.switchSavedProviderScope(result.Name, result.Model, false)
 	if !switched {
 		return next.appendSystemNotice(connected + ", mas não foi possível ativá-lo: " + strings.TrimPrefix(text, "Modelo\n")), nil
 	}
-	next = next.appendSystemNotice(connected + " · modelo " + next.modelName + ". Troque de modelo ou provedor quando quiser em /model.")
+	next = next.appendSystemNotice(connected + " · modelo " + next.connectedModelDisplay(result) + ". Troque de modelo ou provedor quando quiser em /model.")
 	return next, next.activeProviderDiscoveryCmd()
+}
+
+func (m model) connectedModelDisplay(result providerconnect.Result) string {
+	if name := strings.TrimSpace(result.ModelName); name != "" && strings.EqualFold(strings.TrimSpace(result.Model), strings.TrimSpace(m.modelName)) {
+		return name
+	}
+	return m.activeModelLabel()
 }
 
 func (m model) useProviderRow() (model, tea.Cmd) {

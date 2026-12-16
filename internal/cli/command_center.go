@@ -416,7 +416,7 @@ func providerMethodLabel(method string) string {
 	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
 	case providerconnect.MethodAgent:
-		return "conta (cliente oficial)"
+		return "conta"
 	}
 	return "chave de API"
 }
