@@ -243,6 +243,7 @@ func (m model) newModelPicker() *commandPicker {
 	if len(items) == 0 {
 		return nil
 	}
+	items = m.normalizeDevinPickerLabels(items)
 	return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: items, allItems: append([]pickerItem{}, items...), selected: 0}
 }
 
@@ -341,7 +342,7 @@ func (m model) secondaryModelPickerItems() []pickerItem {
 			items = append(items, item)
 		}
 	}
-	return items
+	return m.normalizeDevinPickerLabels(items)
 }
 
 func (m model) savedProviderModelPickerItems(source modelPickerSource, activeModel string) []pickerItem {
@@ -684,18 +685,26 @@ func (m model) discoveredModelName(modelID string) string {
 }
 
 func (m model) activeModelLabel() string {
+	var raw string
 	if strings.EqualFold(strings.TrimSpace(m.modelName), "default") {
 		if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, "default") {
 			if name := m.discoveredModelName(current); name != "" {
-				return name
+				raw = name
+			} else {
+				raw = current
 			}
-			return current
+		} else {
+			raw = strings.TrimSpace(m.modelName)
 		}
+	} else if name := m.discoveredModelName(m.modelName); name != "" {
+		raw = name
+	} else {
+		raw = strings.TrimSpace(m.modelName)
 	}
-	if name := m.discoveredModelName(m.modelName); name != "" {
-		return name
+	if providerID, ok := m.devinActiveProviderID(); ok {
+		return devinDisplayModel(providerID, raw, m.devinSiblingRawsForActive())
 	}
-	return strings.TrimSpace(m.modelName)
+	return raw
 }
 
 func (m model) agentCurrentModelID() string {

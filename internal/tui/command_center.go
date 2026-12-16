@@ -181,7 +181,7 @@ func (m model) doctorConnectivityRunningText() string {
 		"QG is probing the active endpoint. Keep typing; messages will queue until the check finishes.",
 		m.doctorAnimationLine(),
 		"provider: " + displayValue(m.providerName, displayValue(m.providerProfile.Name, "unknown")),
-		"model: " + displayValue(m.modelName, displayValue(m.providerProfile.Model, "unknown")),
+		"model: " + displayValue(m.displayModelID(m.modelName), displayValue(m.displayModelID(m.providerProfile.Model), "unknown")),
 	}, "\n")
 }
 
@@ -484,7 +484,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
 	}
-	summary := target.modelID + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
+	summary := m.displayModelID(target.modelID) + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
 	effort := strings.TrimSpace(strings.TrimPrefix(effortLine, "nível: "))
 	if resetEffort {
 		summary += " · nível automático (redefinido)"
@@ -585,7 +585,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		m.requestedEffort = ""
 		m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
 	}
-	summary := modelID + " · " + m.providerName
+	summary := m.displayModelID(modelID) + " · " + m.providerName
 	if resetEffort {
 		summary += " · nível automático (redefinido)"
 	}

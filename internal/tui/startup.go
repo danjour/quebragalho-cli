@@ -234,7 +234,7 @@ func (m model) brandCardColumn() []string {
 	if branch := strings.TrimSpace(m.gitBranch); branch != "" {
 		column = append(column, detail("branch", branch))
 	}
-	column = append(column, detail("modelo", displayValue(strings.TrimSpace(m.modelName), "sem modelo")))
+	column = append(column, detail("modelo", displayValue(m.displayModelID(strings.TrimSpace(m.modelName)), "sem modelo")))
 	if version := displayVersion(m.appVersion); version != "" {
 		column = append(column, detail("versão", version))
 	}

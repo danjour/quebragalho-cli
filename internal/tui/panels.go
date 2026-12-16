@@ -544,13 +544,13 @@ func (m model) usagePanelOverlay(width int) string {
 		lines = append(lines, "Última chamada")
 		if m.lastUsageSeen {
 			u := m.lastUsage
-			lines = append(lines, "Modelo: "+displayValue(m.lastUsageReceipt.meta["model"], "não informado"),
+			lines = append(lines, "Modelo: "+displayValue(m.displayModelID(m.lastUsageReceipt.meta["model"]), "não informado"),
 				formatCacheLastCall(u, m.lastUsageReceipt.meta["amount"], m.lastUsageReceipt.meta["currency"]),
 				"Total: "+formatUsageTokens(u.TotalTokens))
 		} else {
 			lines = append(lines, "Uso não informado")
 		}
-		lines = append(lines, "", "Modelo ativo: "+m.modelName)
+		lines = append(lines, "", "Modelo ativo: "+m.displayModelID(m.modelName))
 		if window, _ := m.contextWindowDisplay(); window > 0 {
 			lines = append(lines, "Janela: "+formatUsageTokens(window)+" tokens")
 			if m.lastUsageSeen && m.usageWindowMatchesActive() && m.contextUsageTokens() > 0 {
