@@ -104,6 +104,36 @@ type ModelInfo struct {
 	ImagePricingBRL    []ImagePriceEntry `json:"image_pricing_brl"`
 	VideoPricing       []VideoPriceEntry `json:"video_pricing"`
 	VideoPricingBRL    []VideoPriceEntry `json:"video_pricing_brl"`
+	ReasoningEfforts   []string          `json:"reasoning_efforts"`
+	SupportedReasoning []struct {
+		Effort string `json:"effort"`
+	} `json:"supported_reasoning_levels"`
+	Reasoning           bool     `json:"reasoning"`
+	SupportedParameters []string `json:"supported_parameters"`
+}
+
+func (m ModelInfo) SupportsReasoning() bool {
+	if m.Capabilities.Reasoning || m.Reasoning {
+		return true
+	}
+	for _, parameter := range m.SupportedParameters {
+		switch strings.ToLower(strings.TrimSpace(parameter)) {
+		case "reasoning", "reasoning_effort", "include_reasoning":
+			return true
+		}
+	}
+	return false
+}
+
+func (m ModelInfo) ReasoningLevels() []string {
+	if m.ReasoningEfforts == nil && m.SupportedReasoning == nil {
+		return nil
+	}
+	levels := append([]string{}, m.ReasoningEfforts...)
+	for _, level := range m.SupportedReasoning {
+		levels = append(levels, level.Effort)
+	}
+	return levels
 }
 
 func (m ModelInfo) ConversationUsable() bool {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
 )
@@ -202,7 +203,11 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.reasoningEffort = strings.TrimSpace(value)
 			index = next
 		case strings.HasPrefix(arg, "--reasoning-effort="):
-			options.reasoningEffort = strings.TrimSpace(strings.TrimPrefix(arg, "--reasoning-effort="))
+			value, err := reasoningEffortInlineValue(arg, "--reasoning-effort")
+			if err != nil {
+				return options, false, err
+			}
+			options.reasoningEffort = value
 		case arg == "--use-spec":
 			options.useSpec = true
 		case arg == "--plan":
@@ -228,7 +233,7 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.specReasoningEffort = strings.TrimSpace(value)
 			index = next
 		case strings.HasPrefix(arg, "--spec-reasoning-effort="):
-			value, err := requiredInlineFlagValue(arg, "--spec-reasoning-effort")
+			value, err := reasoningEffortInlineValue(arg, "--spec-reasoning-effort")
 			if err != nil {
 				return options, false, err
 			}
@@ -563,11 +568,9 @@ func nextFlagValue(args []string, index int, flag string) (string, int, error) {
 		default:
 			return "", index, execUsageError{fmt.Sprintf("Invalid input format %q. Expected text or stream-json.", next)}
 		}
-	case "--reasoning-effort", "--spec-reasoning-effort":
-		switch strings.ToLower(next) {
-		case "low", "medium", "high":
-		default:
-			return "", index, execUsageError{fmt.Sprintf("invalid %s %q. Expected low, medium, or high.", flag, next)}
+	case "-r", "--reasoning-effort", "--spec-reasoning-effort":
+		if err := validateReasoningEffortFlag(flag, next); err != nil {
+			return "", index, err
 		}
 	case "--depth":
 		if _, err := strconv.Atoi(next); err != nil {
@@ -580,6 +583,22 @@ func nextFlagValue(args []string, index int, flag string) (string, int, error) {
 	}
 
 	return next, index + 1, nil
+}
+
+func validateReasoningEffortFlag(flag string, value string) error {
+	effort := modelregistry.ReasoningEffort(strings.ToLower(strings.TrimSpace(value)))
+	if effort == "auto" || modelregistry.ValidReasoningEffort(effort) {
+		return nil
+	}
+	return execUsageError{fmt.Sprintf("invalid %s %q. Expected auto, none, minimal, low, medium, high, xhigh, max, or ultra.", flag, value)}
+}
+
+func reasoningEffortInlineValue(arg string, flag string) (string, error) {
+	value, err := requiredInlineFlagValue(arg, flag)
+	if err != nil {
+		return "", err
+	}
+	return value, validateReasoningEffortFlag(flag, value)
 }
 
 func requiredInlineFlagValue(arg string, flag string) (string, error) {

@@ -150,7 +150,7 @@ func TestOfficialClientsAreOfferedWithoutAKeyPrompt(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(found, ",") != "claude-agent,codex-agent,gemini-agent" {
+	if strings.Join(found, ",") != "claude-agent,codex-agent,gemini-agent,grok-agent,antigravity-agent,devin-agent" {
 		t.Fatalf("official client options = %v", found)
 	}
 }
@@ -165,7 +165,7 @@ func TestStatusSaysWhetherTheClientIsInstalled(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("Status = %+v, %v", rows, err)
 	}
-	if rows[0].Method != MethodAgent || rows[0].State != StateInstalled {
+	if rows[0].Method != MethodAgent || rows[0].State != StateConnected {
 		t.Fatalf("installed client row = %+v", rows[0])
 	}
 

@@ -55,10 +55,7 @@ type statuslineCmdCache struct {
 }
 
 func (m model) statuslineStdin(width int) []byte {
-	effort := strings.TrimSpace(string(m.reasoningEffort))
-	if effort == "" {
-		effort = "auto"
-	}
+	effort := m.effortDisplay()
 	payload := statuslineCmdPayload{
 		SessionID: strings.TrimSpace(m.activeSession.SessionID),
 		Cwd:       strings.TrimSpace(m.cwd),

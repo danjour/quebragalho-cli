@@ -3,6 +3,9 @@ package tui
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"runtime"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,6 +26,7 @@ const (
 	providerStepKey
 	providerStepModel
 	providerStepKeyWait
+	providerStepInstallConfirm
 )
 
 type providerPanelState struct {
@@ -31,15 +35,19 @@ type providerPanelState struct {
 	seq        int
 	cancel     context.CancelFunc
 
-	options  []providerconnect.Option
-	query    string
-	choice   int
-	option   providerconnect.Option
-	fallback string
-	baseURL  string
-	key      string
-	modelID  string
-	err      string
+	options           []providerconnect.Option
+	query             string
+	choice            int
+	option            providerconnect.Option
+	fallback          string
+	baseURL           string
+	key               string
+	modelID           string
+	err               string
+	agentStates       map[string]providerconnect.State
+	installOption     providerconnect.Option
+	installCommand    string
+	agentLoginRetried bool
 
 	rows       []providerconnect.ProviderStatus
 	rowIndex   int
@@ -60,6 +68,16 @@ type providerSnapshotMsg struct {
 	seq      int
 	text     bool
 	snapshot providerSnapshot
+}
+
+type providerInstallDoneMsg struct {
+	seq int
+	err error
+}
+
+type providerLoginDoneMsg struct {
+	seq int
+	err error
 }
 
 type providerConnectDoneMsg struct {
@@ -229,12 +247,94 @@ func providerOptionByID(options []providerconnect.Option, query string) (provide
 	return providerconnect.Option{}, false
 }
 
+func orderedProviderOptions(options []providerconnect.Option) []providerconnect.Option {
+	order := map[string]int{}
+	for i, id := range providercatalog.OfficialOrder() {
+		order[providercatalog.NormalizeID(id)] = i
+	}
+	officials := []providerconnect.Option{}
+	rest := []providerconnect.Option{}
+	for _, opt := range options {
+		if _, ok := order[providercatalog.NormalizeID(opt.CatalogID)]; ok && opt.Agent {
+			officials = append(officials, opt)
+			continue
+		}
+		rest = append(rest, opt)
+	}
+	sort.SliceStable(officials, func(i, j int) bool {
+		return order[providercatalog.NormalizeID(officials[i].CatalogID)] < order[providercatalog.NormalizeID(officials[j].CatalogID)]
+	})
+	return append(officials, rest...)
+}
+
+func agentStateLabel(state providerconnect.State) string {
+	switch state {
+	case providerconnect.StateConnected:
+		return "conectado"
+	case providerconnect.StateInstalled:
+		return "instalado · Enter para entrar"
+	default:
+		return "não instalado · Enter para instalar"
+	}
+}
+
+func (m model) refreshAgentStates(state *providerPanelState) {
+	if m.connector == nil {
+		return
+	}
+	state.agentStates = m.connector.AgentAvailability()
+}
+
+func descriptorAgentAuthMethod(catalogID string) string {
+	if descriptor, ok := providercatalog.Get(catalogID); ok && descriptor.Agent != nil {
+		return descriptor.Agent.AuthMethod
+	}
+	return ""
+}
+
+func buildOfficialInstallCmd(catalogID string) (*exec.Cmd, string, error) {
+	descriptor, ok := providercatalog.Get(catalogID)
+	if !ok || descriptor.Agent == nil {
+		return nil, "", errors.New("provedor desconhecido")
+	}
+	display := descriptor.Agent.InstallDisplay()
+	if descriptor.Agent.InstallNPM != "" {
+		npmPath, err := exec.LookPath("npm")
+		if err != nil {
+			return nil, display, errors.New("npm não encontrado no PATH. Para instalar à mão, rode: " + display)
+		}
+		return exec.Command(npmPath, "install", "-g", descriptor.Agent.InstallNPM), display, nil
+	}
+	if runtime.GOOS == "windows" {
+		return exec.Command("powershell", "-Command", descriptor.Agent.InstallWindows), display, nil
+	}
+	return exec.Command("sh", "-c", descriptor.Agent.InstallUnix), display, nil
+}
+
+func buildOfficialLoginCmd(catalogID string) (*exec.Cmd, error) {
+	descriptor, ok := providercatalog.Get(catalogID)
+	if !ok || descriptor.Agent == nil {
+		return nil, errors.New("provedor desconhecido")
+	}
+	if descriptor.Agent.LoginCommand == "" {
+		return nil, errors.New("login sem comando de terminal")
+	}
+	loginPath, err := exec.LookPath(descriptor.Agent.LoginCommand)
+	if err != nil {
+		if descriptor.Agent.LoginHint != "" {
+			return nil, errors.New(descriptor.Agent.LoginHint)
+		}
+		return nil, errors.New("comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH")
+	}
+	return exec.Command(loginPath, descriptor.Agent.LoginArgs...), nil
+}
+
 func providerMethodLabel(method providerconnect.Method) string {
 	switch method {
 	case providerconnect.MethodOAuth:
 		return "conta (OAuth)"
 	case providerconnect.MethodAgent:
-		return "conta (cliente oficial)"
+		return "conta"
 	case providerconnect.MethodAPIKey:
 		return "chave de API"
 	default:
@@ -326,7 +426,7 @@ func (m model) providerStatusText(snapshot providerSnapshot) string {
 		for _, status := range snapshot.statuses {
 			line := "• " + providerStatusLabel(status) + " — " + providerMethodLabel(status.Method) + " · " + providerStateLabel(status.State)
 			if model := strings.TrimSpace(status.Model); model != "" {
-				line += " · " + model
+				line += " · " + m.displayModelForProfile(status.Name, model)
 			}
 			if m.isActiveProfileName(status.Name) && !m.activeProviderDisconnected {
 				line += " · ativo"
@@ -339,7 +439,8 @@ func (m model) providerStatusText(snapshot providerSnapshot) string {
 
 func (m model) openProviderConnect(args string) (model, tea.Cmd) {
 	m.providerPanelSeq++
-	state := &providerPanelState{step: providerStepChoose, seq: m.providerPanelSeq, options: m.connector.Options()}
+	state := &providerPanelState{step: providerStepChoose, seq: m.providerPanelSeq, options: orderedProviderOptions(m.connector.Options())}
+	m.refreshAgentStates(state)
 	m.providerPanel = state
 	m.clearSuggestions()
 	query := strings.TrimSpace(args)
@@ -357,12 +458,13 @@ func (m model) startProviderConnectFromManage() (model, tea.Cmd) {
 	state := m.providerPanel
 	state.fromManage = true
 	state.step = providerStepChoose
-	state.options = m.connector.Options()
+	state.options = orderedProviderOptions(m.connector.Options())
 	state.query = ""
 	state.choice = 0
 	state.err = ""
 	state.status = ""
 	state.confirming = false
+	m.refreshAgentStates(state)
 	return m, nil
 }
 
@@ -401,6 +503,7 @@ func (m model) chooseProviderOption(option providerconnect.Option) (model, tea.C
 	state.baseURL = ""
 	state.key = ""
 	state.modelID = ""
+	state.agentLoginRetried = false
 	return m.beginProviderKeyFlow()
 }
 
@@ -408,7 +511,7 @@ func (m model) beginProviderKeyFlow() (model, tea.Cmd) {
 	state := m.providerPanel
 	switch {
 	case state.option.Agent:
-		return m.submitProviderAgent()
+		return m.beginOfficialFlow()
 	case state.option.CustomBaseURL:
 		state.step = providerStepBaseURL
 	case state.option.APIKey:
@@ -417,6 +520,29 @@ func (m model) beginProviderKeyFlow() (model, tea.Cmd) {
 		return m.submitProviderAPIKey()
 	}
 	return m, nil
+}
+
+func (m model) beginOfficialFlow() (model, tea.Cmd) {
+	state := m.providerPanel
+	catalogID := state.option.CatalogID
+	st := providerconnect.StateMissing
+	if s, ok := state.agentStates[catalogID]; ok {
+		st = s
+	}
+	if st == providerconnect.StateMissing {
+		descriptor, ok := providercatalog.Get(catalogID)
+		if !ok || descriptor.Agent == nil {
+			state.step = providerStepChoose
+			state.err = "provedor desconhecido"
+			return m, nil
+		}
+		state.installOption = state.option
+		state.installCommand = descriptor.Agent.InstallDisplay()
+		state.step = providerStepInstallConfirm
+		state.err = ""
+		return m, nil
+	}
+	return m.submitProviderAgent()
 }
 
 // submitProviderAgent connects an official client. There is nothing to type:
@@ -430,7 +556,8 @@ func (m model) submitProviderAgent() (model, tea.Cmd) {
 	state.cancel = cancel
 	state.step = providerStepKeyWait
 	state.err = ""
-	request := providerconnect.AgentRequest{CatalogID: state.option.CatalogID, Activate: true}
+	authMethod := descriptorAgentAuthMethod(state.option.CatalogID)
+	request := providerconnect.AgentRequest{CatalogID: state.option.CatalogID, AuthMethod: authMethod, Activate: true}
 	connector := m.connector
 	return m, func() tea.Msg {
 		result, err := connector.ConnectAgent(ctx, request)
@@ -510,6 +637,26 @@ func (m model) applyProviderConnectDone(msg providerConnectDoneMsg) (tea.Model, 
 
 func (m model) failProviderConnect(method providerconnect.Method, err error) (tea.Model, tea.Cmd) {
 	state := m.providerPanel
+	if method == providerconnect.MethodAgent && !state.agentLoginRetried && providerconnect.IsLoginRequired(err) {
+		if descriptor, ok := providercatalog.Get(state.option.CatalogID); ok && descriptor.Agent != nil && descriptor.Agent.LoginCommand != "" {
+			cmd, cmdErr := buildOfficialLoginCmd(state.option.CatalogID)
+			if cmdErr != nil {
+				state.step = state.keyFlowStep()
+				state.key = ""
+				state.err = cmdErr.Error()
+				return m, nil
+			}
+			state.agentLoginRetried = true
+			m.providerPanelSeq++
+			seq := m.providerPanelSeq
+			state.seq = seq
+			state.step = providerStepKeyWait
+			state.err = ""
+			return m, tea.ExecProcess(cmd, func(execErr error) tea.Msg {
+				return providerLoginDoneMsg{seq: seq, err: execErr}
+			})
+		}
+	}
 	text := providerConnectErrorText(err, state.key)
 	var baseURLErr *providerurl.Error
 	switch {
@@ -525,18 +672,70 @@ func (m model) failProviderConnect(method providerconnect.Method, err error) (te
 	return m, nil
 }
 
+func (m model) applyProviderInstallDone(msg providerInstallDoneMsg) (tea.Model, tea.Cmd) {
+	state := m.providerPanel
+	if state == nil || state.seq != msg.seq {
+		return m, nil
+	}
+	if msg.err != nil {
+		state.step = providerStepChoose
+		state.err = "falha na instalação (" + msg.err.Error() + "). Para instalar à mão, rode: " + state.installCommand
+		m.refreshAgentStates(state)
+		return m, nil
+	}
+	m.refreshAgentStates(state)
+	if st, ok := state.agentStates[state.installOption.CatalogID]; !ok || st == providerconnect.StateMissing {
+		if descriptor, ok := providercatalog.Get(state.installOption.CatalogID); ok && descriptor.Agent != nil {
+			state.step = providerStepChoose
+			state.err = "Instalado, mas o qg ainda não encontra `" + descriptor.Agent.Command + "` no PATH. Feche e abra o terminal (ou ajuste o PATH) e rode /connect de novo."
+			state.installOption = providerconnect.Option{}
+			state.installCommand = ""
+			return m, nil
+		}
+	}
+	state.option = state.installOption
+	state.installOption = providerconnect.Option{}
+	state.installCommand = ""
+	state.agentLoginRetried = false
+	return m.submitProviderAgent()
+}
+
+func (m model) applyProviderLoginDone(msg providerLoginDoneMsg) (tea.Model, tea.Cmd) {
+	state := m.providerPanel
+	if state == nil || state.seq != msg.seq {
+		return m, nil
+	}
+	if msg.err != nil {
+		state.step = providerStepChoose
+		state.err = "login não concluído (" + msg.err.Error() + ")"
+		m.refreshAgentStates(state)
+		return m, nil
+	}
+	return m.submitProviderAgent()
+}
+
 func (m model) activateConnectedProvider(result providerconnect.Result, label string) (tea.Model, tea.Cmd) {
 	label = firstNonEmptyString(label, result.Name)
 	connected := "Provedor conectado: " + label + " · " + providerMethodLabel(result.Method)
 	if m.pending {
 		return m.appendSystemNotice(connected + ". Troque para ele em /model quando a execução terminar."), nil
 	}
+	if m.activeProviderDisconnected && m.isActiveProfileName(result.Name) {
+		m.activeProviderDisconnected = false
+	}
 	next, text, switched, _ := m.switchSavedProviderScope(result.Name, result.Model, false)
 	if !switched {
 		return next.appendSystemNotice(connected + ", mas não foi possível ativá-lo: " + strings.TrimPrefix(text, "Modelo\n")), nil
 	}
-	next = next.appendSystemNotice(connected + " · modelo " + next.modelName + ". Troque de modelo ou provedor quando quiser em /model.")
+	next = next.appendSystemNotice(connected + " · modelo " + next.connectedModelDisplay(result) + ". Troque de modelo ou provedor quando quiser em /model.")
 	return next, next.activeProviderDiscoveryCmd()
+}
+
+func (m model) connectedModelDisplay(result providerconnect.Result) string {
+	if name := strings.TrimSpace(result.ModelName); name != "" && strings.EqualFold(strings.TrimSpace(result.Model), strings.TrimSpace(m.modelName)) {
+		return m.displayModelID(name)
+	}
+	return m.activeModelLabel()
 }
 
 func (m model) useProviderRow() (model, tea.Cmd) {
@@ -646,6 +845,8 @@ func (m model) handleProviderPanelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleProviderManageKey(msg)
 	case providerStepChoose:
 		return m.handleProviderChooseKey(msg)
+	case providerStepInstallConfirm:
+		return m.handleProviderInstallConfirmKey(msg)
 	case providerStepBaseURL, providerStepKey, providerStepModel:
 		return m.handleProviderInputKey(msg)
 	case providerStepKeyWait:
@@ -720,6 +921,33 @@ func (m model) handleProviderChooseKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case keyPrintable(msg):
 		state.query += keyText(msg)
 		state.choice = 0
+	}
+	return m, nil
+}
+
+func (m model) handleProviderInstallConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	state := m.providerPanel
+	switch {
+	case keyIs(msg, tea.KeyEsc):
+		state.step = providerStepChoose
+		state.err = ""
+		state.installOption = providerconnect.Option{}
+		state.installCommand = ""
+		return m, nil
+	case keyIs(msg, tea.KeyEnter):
+		cmd, display, err := buildOfficialInstallCmd(state.installOption.CatalogID)
+		state.installCommand = display
+		if err != nil {
+			state.err = err.Error()
+			return m, nil
+		}
+		m.providerPanelSeq++
+		seq := m.providerPanelSeq
+		state.seq = seq
+		state.err = ""
+		return m, tea.ExecProcess(cmd, func(cmdErr error) tea.Msg {
+			return providerInstallDoneMsg{seq: seq, err: cmdErr}
+		})
 	}
 	return m, nil
 }

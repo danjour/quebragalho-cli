@@ -382,10 +382,14 @@ type QGSetModelResult struct {
 }
 
 const (
-	configIDModel = "model"
-	configIDMode  = "mode"
+	configIDModel        = "model"
+	configIDMode         = "mode"
+	configIDThoughtLevel = "thought_level"
 
-	configOptionTypeSelect = "select"
-	configCategoryModel    = "model"
-	configCategoryMode     = "mode"
+	configOptionTypeSelect     = "select"
+	configCategoryModel        = "model"
+	configCategoryMode         = "mode"
+	configCategoryThoughtLevel = "thought_level"
+
+	thoughtLevelAuto = "auto"
 )

@@ -17,7 +17,7 @@ import (
 )
 
 func TestEffortCommandListsAndSetsSupportedEffort(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.input.SetValue("/effort list")
 
 	updated, cmd := m.Update(testKey(tea.KeyEnter))
@@ -139,7 +139,7 @@ func TestEffortCommandRejectsUnsupportedActiveModel(t *testing.T) {
 }
 
 func TestCycleReasoningEffortAutoToFirst(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	if m.reasoningEffort != "" {
 		t.Fatalf("expected default effort auto, got %q", m.reasoningEffort)
 	}
@@ -153,7 +153,7 @@ func TestCycleReasoningEffortAutoToFirst(t *testing.T) {
 }
 
 func TestCycleReasoningEffortAdvancesToNext(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.reasoningEffort = modelregistry.ReasoningEffortLow
 	next, _ := m.cycleReasoningEffort()
 	if next.reasoningEffort != modelregistry.ReasoningEffortMedium {
@@ -162,7 +162,7 @@ func TestCycleReasoningEffortAdvancesToNext(t *testing.T) {
 }
 
 func TestCycleReasoningEffortWrapsToAuto(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.reasoningEffort = modelregistry.ReasoningEffortHigh
 	next, _ := m.cycleReasoningEffort()
 	if next.reasoningEffort != "" {
@@ -170,12 +170,15 @@ func TestCycleReasoningEffortWrapsToAuto(t *testing.T) {
 	}
 }
 
-func TestCycleReasoningEffortUnknownResetsToAuto(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna"})
+func TestCycleReasoningEffortAdvancesFromTheShownLevel(t *testing.T) {
+	m := newModel(context.Background(), Options{ModelName: "gpt-5.6-luna", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.reasoningEffort = modelregistry.ReasoningEffort("__unknown_effort__")
+	if shown := m.effortDisplay(); shown != "minimal" {
+		t.Fatalf("unknown preference shows %q, want the first offered level minimal", shown)
+	}
 	next, _ := m.cycleReasoningEffort()
-	if next.reasoningEffort != "" {
-		t.Fatalf("expected unknown effort to reset to auto, got %q", next.reasoningEffort)
+	if next.effortDisplay() != "low" {
+		t.Fatalf("cycle from the shown minimal = %q, want low", next.effortDisplay())
 	}
 }
 
@@ -969,7 +972,7 @@ func TestModelSwitchClearsUnsupportedEffortPreference(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName:    "openai",
 		ModelName:       "gpt-6-luna",
-		ReasoningEffort: modelregistry.ReasoningEffortHigh,
+		ReasoningEffort: modelregistry.ReasoningEffortMinimal,
 		Provider:        &fakeProvider{},
 		ProviderProfile: openAITestProfile("gpt-6-luna"),
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {

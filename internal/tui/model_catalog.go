@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 )
 
 func (m model) modelListText() string {
@@ -38,7 +39,7 @@ func (m model) modelListText() string {
 		{
 			Title: "Ativo",
 			Lines: []string{
-				"Modelo ativo: " + displayValue(m.modelName, "nenhum"),
+				"Modelo ativo: " + displayValue(m.displayModelID(m.modelName), "nenhum"),
 				"provedor: " + displayValue(m.providerName, "nenhum"),
 				"nível: " + effortDisplayLabel(m.effortDisplay()),
 			},
@@ -78,6 +79,68 @@ func (m model) modelContextWindow(modelName string) int {
 	}
 	for _, models := range m.modelPickerLiveByProvider {
 		if window := discoveredContextWindow(models, trimmed); window > 0 {
+			return window
+		}
+	}
+	if descriptor, ok := m.activeProviderDescriptor(); ok && descriptor.Agent != nil {
+		if window := m.agentModelWindow(trimmed); window > 0 {
+			return window
+		}
+	}
+	return 0
+}
+
+func (m model) agentModelWindow(modelName string) int {
+	trimmed := strings.TrimSpace(modelName)
+	if trimmed == "" {
+		return 0
+	}
+	descriptor, ok := m.activeProviderDescriptor()
+	if !ok || descriptor.Agent == nil {
+		return 0
+	}
+	providerID := strings.TrimSpace(m.providerProfile.CatalogID)
+	if providerID == "" {
+		providerID = strings.TrimSpace(descriptor.ID)
+	}
+	candidates := []string{trimmed}
+	if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, trimmed) {
+		candidates = append(candidates, current)
+	}
+	if receipt := strings.TrimSpace(m.lastUsageReceipt.meta["model"]); receipt != "" {
+		found := false
+		for _, candidate := range candidates {
+			if strings.EqualFold(candidate, receipt) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			candidates = append(candidates, receipt)
+		}
+	}
+	for _, candidate := range candidates {
+		if window, ok := acpagent.LookupAgentWindow(providerID, candidate); ok && window > 0 {
+			return window
+		}
+	}
+	canonical := ""
+	if current := strings.TrimSpace(m.agentCurrentModelID()); current != "" && !strings.EqualFold(current, trimmed) {
+		canonical = current
+	}
+	if receipt := strings.TrimSpace(m.lastUsageReceipt.meta["model"]); receipt != "" && !strings.EqualFold(receipt, trimmed) && !strings.EqualFold(receipt, canonical) {
+		if canonical == "" {
+			canonical = receipt
+		}
+	}
+	if window := acpagent.ResolveAgentWindow(providerID, trimmed, canonical); window > 0 {
+		return window
+	}
+	for _, candidate := range candidates {
+		if candidate == trimmed {
+			continue
+		}
+		if window := acpagent.ResolveAgentWindow(providerID, candidate, trimmed); window > 0 {
 			return window
 		}
 	}

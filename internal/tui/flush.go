@@ -189,6 +189,9 @@ func (m model) settleTranscript() (model, tea.Cmd) {
 	previousKind, havePreviousKind := m.flushedPreviousKind, m.flushedHavePreviousKind
 	for m.flushed < len(m.transcript) {
 		row := m.transcript[m.flushed]
+		if row.startupNotice && m.transcriptEmpty() {
+			break
+		}
 		if !m.settledRow(row, rc) {
 			break
 		}
