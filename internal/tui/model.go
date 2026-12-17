@@ -1868,6 +1868,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if next, cmd, ok := m.moveModalSelection(-1); ok {
 				return next, cmd
 			}
+			if m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
+			}
 			if m.composerValue() != "" {
 				break
 			}
@@ -1883,11 +1886,40 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if next, cmd, ok := m.moveModalSelection(1); ok {
 				return next, cmd
 			}
+			if m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
 			if m.composerValue() != "" {
 				break
 			}
 			m = m.clearHover()
 			return m.scrollChat(-1), nil
+		case m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }):
+			if m.transcriptDetailed {
+				return m, nil
+			}
+			if m.suggestionsActive() {
+				break
+			}
+			if next, cmd, ok := m.moveModalSelection(-1); ok {
+				return next, cmd
+			}
+			if m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
+			}
+		case m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }):
+			if m.transcriptDetailed {
+				return m, nil
+			}
+			if m.suggestionsActive() {
+				break
+			}
+			if next, cmd, ok := m.moveModalSelection(1); ok {
+				return next, cmd
+			}
+			if m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
 		case keyIs(msg, tea.KeyDown):
 			if m.transcriptDetailed {
 				m = m.clearHover()
@@ -3814,6 +3846,15 @@ func (m model) chooseSuggestion() (tea.Model, tea.Cmd) {
 	wasDirectory := m.selectedSuggestionIsDirectory()
 	requiresInput := m.selectedCommandSuggestionRequiresInput()
 	selectedIsSkill := m.selectedSuggestionIsSkill()
+	var draftState composerState
+	var draftPreviews []composerPastePreview
+	restorePrefix := false
+	if !wasFiles && !selectedIsSkill && !requiresInput && len(m.suggestions) > 0 {
+		idx := clampInt(m.suggestionIdx, 0, len(m.suggestions)-1)
+		if def, ok := resolveCommand(m.suggestions[idx].Name); ok && (def.kind == commandEffort || def.kind == commandModel || def.kind == commandConfig) {
+			draftState, draftPreviews, restorePrefix = m.suggestionDraftPrefix()
+		}
+	}
 	next := m.completeSuggestion()
 	if !wasFiles {
 		next.resetComposerFromInput()
@@ -3826,7 +3867,14 @@ func (m model) chooseSuggestion() (tea.Model, tea.Cmd) {
 		if requiresInput || selectedIsSkill {
 			return next, nil
 		}
-		return next.handleSubmit()
+		nextModel, cmd := next.handleSubmit()
+		if restorePrefix {
+			restored := nextModel.(model)
+			restored.setComposerState(draftState)
+			restored.composerPastePreviews = draftPreviews
+			return restored, cmd
+		}
+		return nextModel, cmd
 	}
 	return next, nil
 }
@@ -3883,14 +3931,21 @@ func (m model) handleSubmit() (tea.Model, tea.Cmd) {
 			return blocked, nil
 		}
 	}
+	command, draftState, draftPreviews, restoreDraft := m.effortCommandDraft(input, command)
 	m.rememberInput(input)
 	m.clearComposer()
 	m.clearSuggestions()
 	if command.kind != commandEmpty {
 		m.chatScrollOffset = 0
 	}
-
-	return m.dispatchCommand(command)
+	next, cmd := m.dispatchCommand(command)
+	if restoreDraft {
+		restored := next.(model)
+		restored.setComposerState(draftState)
+		restored.composerPastePreviews = draftPreviews
+		return restored, cmd
+	}
+	return next, cmd
 }
 
 func (m model) handleEnterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

@@ -242,11 +242,13 @@ func labelOr(b parsedBinding, defaultLabel string) string {
 }
 
 type keyBindings struct {
-	toggleDetailed parsedBinding
-	toggleMouse    parsedBinding
-	cycleReasoning parsedBinding
-	togglePlan     parsedBinding
-	toggleSidebar  parsedBinding
+	toggleDetailed          parsedBinding
+	toggleMouse             parsedBinding
+	cycleReasoning          parsedBinding
+	increaseReasoningEffort parsedBinding
+	decreaseReasoningEffort parsedBinding
+	togglePlan              parsedBinding
+	toggleSidebar           parsedBinding
 }
 
 func fKeyLabel(code rune) string {
@@ -256,11 +258,13 @@ func fKeyLabel(code rune) string {
 
 func resolveKeyBindings(cfg config.KeyBindingsConfig) keyBindings {
 	return keyBindings{
-		toggleDetailed: parseBinding(string(cfg.ToggleDetailed)),
-		toggleMouse:    parseBinding(string(cfg.ToggleMouse)),
-		cycleReasoning: parseBinding(string(cfg.CycleReasoning)),
-		togglePlan:     parseBinding(string(cfg.TogglePlan)),
-		toggleSidebar:  parseBinding(string(cfg.ToggleSidebar)),
+		toggleDetailed:          parseBinding(string(cfg.ToggleDetailed)),
+		toggleMouse:             parseBinding(string(cfg.ToggleMouse)),
+		cycleReasoning:          parseBinding(string(cfg.CycleReasoning)),
+		increaseReasoningEffort: parseBinding(string(cfg.IncreaseReasoningEffort)),
+		decreaseReasoningEffort: parseBinding(string(cfg.DecreaseReasoningEffort)),
+		togglePlan:              parseBinding(string(cfg.TogglePlan)),
+		toggleSidebar:           parseBinding(string(cfg.ToggleSidebar)),
 	}
 }
 
@@ -282,6 +286,8 @@ var reservedBindings = []struct {
 	{parseBinding("tab"), "navigation / completion"},
 	{parseBinding("backspace"), "composer edit / attachment removal"},
 	{parseBinding("up"), "history/navigation"},
+	{parseBinding("shift+up"), "increase reasoning effort"},
+	{parseBinding("shift+down"), "decrease reasoning effort"},
 	{parseBinding("down"), "history/navigation"},
 	{parseBinding("pgup"), "transcript scroll"},
 	{parseBinding("pgdown"), "transcript scroll"},
@@ -298,6 +304,8 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 		{"toggleDetailed", &b.toggleDetailed, parseBinding("ctrl+o")},
 		{"toggleMouse", &b.toggleMouse, parseBinding("ctrl+e")},
 		{"cycleReasoning", &b.cycleReasoning, parseBinding("ctrl+t")},
+		{"increaseReasoningEffort", &b.increaseReasoningEffort, parseBinding("shift+up")},
+		{"decreaseReasoningEffort", &b.decreaseReasoningEffort, parseBinding("shift+down")},
 		{"togglePlan", &b.togglePlan, parseBinding("ctrl+p")},
 		{"toggleSidebar", &b.toggleSidebar, parseBinding("ctrl+b")},
 	}
@@ -326,6 +334,12 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 			continue
 		}
 		for _, reserved := range reservedBindings {
+			if reserved.binding == parseBinding("shift+up") && !b.increaseReasoningEffort.isZero() && b.increaseReasoningEffort != reserved.binding {
+				continue
+			}
+			if reserved.binding == parseBinding("shift+down") && !b.decreaseReasoningEffort.isZero() && b.decreaseReasoningEffort != reserved.binding {
+				continue
+			}
 			if *e.binding == reserved.binding {
 				warnings = append(warnings, fmt.Sprintf(
 					"keybindings.%s (%s) conflicts with the built-in %s shortcut; using the default instead.",

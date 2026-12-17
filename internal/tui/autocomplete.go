@@ -325,6 +325,38 @@ func (m model) completeSuggestion() model {
 	return m
 }
 
+func (m model) suggestionDraftPrefix() (composerState, []composerPastePreview, bool) {
+	state := m.currentComposerState()
+	runes := []rune(state.text)
+	cursor := clamp(state.cursor, 0, len(runes))
+	start := cursor
+	for start > 0 && runes[start-1] != ' ' && runes[start-1] != '\t' && runes[start-1] != '\n' {
+		start--
+	}
+	if start >= cursor || runes[start] != '/' {
+		return composerState{}, nil, false
+	}
+	prefix := string(runes[:start])
+	if strings.TrimSpace(prefix) == "" {
+		return composerState{}, nil, false
+	}
+	var previews []composerPastePreview
+	for _, preview := range validComposerPastePreviews(state, m.composerPastePreviews) {
+		if preview.start >= start {
+			continue
+		}
+		if preview.end > start {
+			preview.end = start
+		}
+		if preview.start >= preview.end {
+			continue
+		}
+		previews = append(previews, preview)
+	}
+	normalizeComposerPastePreviews(previews)
+	return composerState{text: prefix, cursor: start}, previews, true
+}
+
 func (m model) completeFileSuggestion(chosen string, trailingSpace bool) model {
 	state := m.fileSuggestionComposerState()
 	query := extractPathQuery(state.text, state.cursor)
@@ -677,7 +709,39 @@ func (m model) dismissSuggestions() model {
 			m = m.replaceComposerRangeWithPastePreviews(state, query.StartIndex, query.EndIndex, "")
 		}
 	} else {
-		m.clearComposer()
+		state := m.fileSuggestionComposerState()
+		runes := []rune(state.text)
+		cursor := clamp(state.cursor, 0, len(runes))
+		start := cursor
+		for start > 0 && runes[start-1] != ' ' && runes[start-1] != '\t' && runes[start-1] != '\n' {
+			start--
+		}
+		if start < cursor && runes[start] == '/' {
+			removed := cursor - start
+			next := composerState{text: string(append(append([]rune{}, runes[:start]...), runes[cursor:]...)), cursor: start}
+			var previews []composerPastePreview
+			for _, preview := range validComposerPastePreviews(state, m.composerPastePreviews) {
+				switch {
+				case preview.end <= start:
+				case preview.start >= cursor:
+					preview.start -= removed
+					preview.end -= removed
+				case preview.start < start:
+					preview.end = start
+				default:
+					continue
+				}
+				if preview.start >= preview.end {
+					continue
+				}
+				previews = append(previews, preview)
+			}
+			normalizeComposerPastePreviews(previews)
+			m.setComposerState(next)
+			m.composerPastePreviews = previews
+		} else {
+			m.clearComposer()
+		}
 	}
 	m.suggestions = nil
 	m.suggestionIdx = 0

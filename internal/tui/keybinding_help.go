@@ -39,7 +39,7 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 		{
 			title: "Modelo e execução",
 			bindings: []keybinding{
-				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T"), "alterna o nível de raciocínio (auto \u2192 low \u2192 medium \u2192 high)"},
+				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T") + " \u00b7 " + labelOr(m.keyBindings.increaseReasoningEffort, "Shift+\u2191") + "/" + strings.TrimPrefix(labelOr(m.keyBindings.decreaseReasoningEffort, "Shift+\u2193"), "Shift+"), "alterna o nível de raciocínio; \u2191\u2193 \u00b11"},
 				{"Shift+Tab", "alterna o modo de permissão (auto \u2194 ask)"},
 			},
 		},
