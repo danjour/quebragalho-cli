@@ -127,6 +127,9 @@ type model struct {
 	titledSessions                  map[string]bool
 	titleAttempts                   map[string]int
 	renamePrompt                    *sessionRenamePrompt
+	accountNamePrompt               *accountNamePrompt
+	accountLogin                    *accountLoginPending
+	accountLoginSeq                 int
 	usageTracker                    *usage.Tracker
 	cacheDrops                      []cacheDrop
 	cacheCalls                      []cacheCall
@@ -1177,7 +1180,7 @@ func (m model) prRefreshCmd() tea.Cmd {
 func (m model) noBlockingModal() bool {
 	return m.promptPhase() == PromptNone &&
 		m.mcpAddWizard == nil && m.mcpManager == nil && m.picker == nil && m.providerPanel == nil &&
-		m.sttKeyPrompt == nil && m.autoCompactPrompt == nil && m.renamePrompt == nil && m.terminalAttach == nil
+		m.sttKeyPrompt == nil && m.autoCompactPrompt == nil && m.renamePrompt == nil && m.accountNamePrompt == nil && m.terminalAttach == nil
 }
 
 func (m model) quit() (tea.Model, tea.Cmd) {
@@ -1527,6 +1530,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.renamePrompt != nil {
 			return m.handleSessionRenameKey(msg)
+		}
+		if m.accountNamePrompt != nil {
+			return m.handleAccountNamePromptKey(msg)
 		}
 		if m.statuslinePending != nil {
 			return m.handleStatuslinePendingKey(msg)
@@ -2179,6 +2185,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyProviderInstallDone(msg)
 	case providerLoginDoneMsg:
 		return m.applyProviderLoginDone(msg)
+	case accountLoginDoneMsg:
+		return m.applyAccountLoginDone(msg)
 	case providerConnectDoneMsg:
 		return m.applyProviderConnectDone(msg)
 	case providerDisconnectDoneMsg:
@@ -2350,6 +2358,12 @@ func (m model) footerView(width int) string {
 	}
 	if m.renamePrompt != nil {
 		footer.WriteString(m.sessionRenamePromptView(width))
+		footer.WriteString("\n")
+		footer.WriteString(m.statusLine(width))
+		return footer.String()
+	}
+	if m.accountNamePrompt != nil {
+		footer.WriteString(m.accountNamePromptView(width))
 		footer.WriteString("\n")
 		footer.WriteString(m.statusLine(width))
 		return footer.String()
@@ -3738,6 +3752,21 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		return m.openRoleModelPicker(item.Value)
 	case pickerRoleModel:
 		return m.chooseRoleModelItem(item)
+	case pickerAccount:
+		if item.Value == accountAddValue {
+			return m.openAccountNamePrompt(), nil
+		}
+		catalogID, ok := m.activeAccountCatalog()
+		if !ok {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+			return m, nil
+		}
+		account, found := resolveAccountArg(catalogID, item.Value)
+		if !found {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta\nConta %q não encontrada. Disponíveis: %s", item.Value, availableAccountNames(catalogID))})
+			return m, nil
+		}
+		return m.switchOrLoginAccount(catalogID, account)
 	case pickerTheme:
 		text := ""
 		m, text = m.handleThemeCommand(item.Value)
@@ -4104,6 +4133,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchSandboxSetupCommand(command)
 	case commandProvider:
 		return m.dispatchProviderCommand(command)
+	case commandAccount:
+		return m.dispatchAccountCommand(command)
 	case commandConnect:
 		return m.dispatchConnectCommand(command)
 	case commandModel:

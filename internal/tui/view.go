@@ -279,6 +279,9 @@ func (m model) statusLine(width int) string {
 	}
 	left := prefix + btwChip + qgTheme.accent.Render("●") + " " + modeStyle.Render(modeText)
 	left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render(m.statusEffort())
+	if account := m.accountStatusLabel(); account != "" {
+		left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render("conta "+account)
+	}
 
 	if tier == tierTiny {
 		if m.exitConfirmActive {

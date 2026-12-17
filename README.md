@@ -182,6 +182,7 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
 | Comando | Para quê |
 | --- | --- |
 | `/model` | Escolher outro modelo. |
+| `/conta` | Trocar a conta do cliente oficial (Claude, Codex, Antigravity) sem sair da sessão. |
 | `/mega-brain` | Ativar o modo experimental que roda a suíte do projeto após cada edição; o resultado é evidência extra e a conferência final continua. Use `/mega-brain off` para desativar. |
 | `/effort` | Ajustar a preferência de esforço do modelo. |
 | `/usage` | Ver tokens, contexto, custo e dados da conta. |

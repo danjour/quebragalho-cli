@@ -20,6 +20,7 @@ const (
 	commandAttach
 	commandSandboxSetup
 	commandProvider
+	commandAccount
 	commandConnect
 	commandModel
 	commandRoles
@@ -337,6 +338,14 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupModel,
 		description: "Lista, troca e desconecta provedores.",
 		kind:        commandProvider,
+	},
+	{
+		name:        "/conta",
+		aliases:     []string{"/account"},
+		usage:       "/conta [nome]",
+		group:       commandGroupModel,
+		description: "Troca a conta do cliente oficial (Claude, Codex, Antigravity) sem sair da sessão.",
+		kind:        commandAccount,
 	},
 	{
 		name:        "/style",

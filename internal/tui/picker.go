@@ -37,6 +37,7 @@ const (
 	pickerStyle
 	pickerRole
 	pickerRoleModel
+	pickerAccount
 )
 
 type pickerItem struct {

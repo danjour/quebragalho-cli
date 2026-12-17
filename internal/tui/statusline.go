@@ -223,6 +223,9 @@ func (m model) statuslineSegment(id string, width int) string {
 		return seg
 	case "model":
 		if name := strings.TrimSpace(m.modelName); name != "" {
+			if account := m.accountStatusLabel(); account != "" {
+				name += " · conta " + account
+			}
 			return qgTheme.accent.Render(truncateDisplayWidth(name, 48))
 		}
 		return ""

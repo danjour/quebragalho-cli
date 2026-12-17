@@ -66,7 +66,7 @@ func (m model) routePaste(content string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.renamePrompt != nil {
+	if m.renamePrompt != nil || m.accountNamePrompt != nil {
 		if content == "" {
 			return m, nil
 		}
