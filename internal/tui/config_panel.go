@@ -148,6 +148,10 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 		return m.refreshConfigPicker(), nil
 	case configRowAccountAutoSwitch:
 		m.accountAutoSwitch = nextAccountAutoSwitch(m.accountAutoSwitch)
+		m.accountAutoSwitchSeq++
+		m.accountAutoSwitchChecking = false
+		m.accountAutoSwitchResumePending = false
+		m.accountAutoSwitchDeferred = nil
 		if err := m.persistAccountAutoSwitch(); err != nil {
 			m = m.appendSystemNotice("Troca automática de conta: falha ao salvar: " + err.Error())
 		} else {

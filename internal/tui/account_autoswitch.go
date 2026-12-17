@@ -29,11 +29,14 @@ type accountAutoTurn struct {
 	userText    string
 	wasRetry    bool
 	partialText string
+	tried       map[string]bool
 }
 
 type accountAutoSwitchMsg struct {
 	seq            int
 	stage          int
+	sessionID      string
+	tried          map[string]bool
 	catalogID      string
 	currentID      string
 	currentName    string
@@ -58,6 +61,64 @@ type accountAutoSwitchMsg struct {
 
 func (m model) accountAutoSwitchThreshold() int {
 	return accountswitch.Threshold(m.accountAutoSwitch)
+}
+
+func accountAutoTriedFor(turn accountAutoTurn, currentID string) map[string]bool {
+	tried := map[string]bool{}
+	for key, value := range turn.tried {
+		if value {
+			tried[key] = true
+		}
+	}
+	if strings.TrimSpace(currentID) != "" {
+		tried[normalizeAutoAccountID(currentID)] = true
+	}
+	return tried
+}
+
+func accountAutoTriedWithChosen(msg accountAutoSwitchMsg) map[string]bool {
+	tried := map[string]bool{}
+	for key, value := range msg.tried {
+		if value {
+			tried[key] = true
+		}
+	}
+	if strings.TrimSpace(msg.currentID) != "" {
+		tried[normalizeAutoAccountID(msg.currentID)] = true
+	}
+	if strings.TrimSpace(msg.chosen.ID) != "" {
+		tried[normalizeAutoAccountID(msg.chosen.ID)] = true
+	}
+	if strings.TrimSpace(msg.chosen.Name) != "" {
+		tried[normalizeAutoAccountID(msg.chosen.Name)] = true
+	}
+	return tried
+}
+
+func (m model) accountAutoSwitchMsgStale(msg accountAutoSwitchMsg) bool {
+	threshold := m.accountAutoSwitchThreshold()
+	if strings.TrimSpace(msg.sessionID) != "" && msg.sessionID != m.activeSession.SessionID {
+		return true
+	}
+	if msg.threshold != 0 && msg.threshold != threshold {
+		return true
+	}
+	if strings.TrimSpace(msg.catalogID) != "" {
+		if catalogID, ok := m.activeAccountCatalog(); ok && catalogID != msg.catalogID {
+			return true
+		}
+	}
+	if strings.TrimSpace(msg.currentID) != "" && normalizeAutoAccountID(msg.currentID) != normalizeAutoAccountID(m.currentAccountID()) {
+		return true
+	}
+	return false
+}
+
+func (m model) launchQueuedAfterAutoSwitch() (model, tea.Cmd) {
+	if m.pending || m.accountAutoSwitchResumePending {
+		return m, nil
+	}
+	return m.launchQueuedMessageIfReady()
 }
 
 func (m model) accountAutoCurrentName(catalogID string) string {
@@ -87,6 +148,7 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 		m.accountAutoSwitchDeferred = nil
 		if msg.stage == 4 {
 			m.accountAutoSwitchChecking = true
+			m.accountAutoSwitchResumePending = msg.fromLimit
 			m.accountAutoSwitchSeq++
 			msg.seq = m.accountAutoSwitchSeq
 			if msg.fromLimit {
@@ -102,6 +164,9 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 			msg.wasRetry = turn.wasRetry
 			msg.retryText = turn.userText
 			msg.partialText = turn.partialText
+			if msg.tried == nil {
+				msg.tried = accountAutoTriedFor(turn, msg.currentID)
+			}
 			return m.applyAccountAutoSwitchMsg(msg)
 		}
 		if turn.limit && msg.stage == 1 {
@@ -114,7 +179,7 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 	if m.accountAutoSwitchChecking {
 		if turn.limit || (turn.err == nil && isACP) {
 			msg := accountAutoSwitchMsg{
-				seq: m.accountAutoSwitchSeq, stage: 3, catalogID: catalogID,
+				seq: m.accountAutoSwitchSeq, stage: 3, sessionID: m.activeSession.SessionID, catalogID: catalogID,
 				currentID: m.currentAccountID(), currentName: m.accountAutoCurrentName(catalogID),
 				threshold:      threshold,
 				profileAccount: strings.TrimSpace(m.providerProfile.Account),
@@ -128,6 +193,8 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 				msg.wasRetry = turn.wasRetry
 				msg.retryText = turn.userText
 				msg.partialText = turn.partialText
+				msg.tried = accountAutoTriedFor(turn, msg.currentID)
+				m.accountAutoSwitchResumePending = true
 			}
 			deferred := msg
 			m.accountAutoSwitchDeferred = &deferred
@@ -136,9 +203,10 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 	}
 	if turn.limit {
 		m.accountAutoSwitchChecking = true
+		m.accountAutoSwitchResumePending = true
 		m.accountAutoSwitchSeq++
 		msg := accountAutoSwitchMsg{
-			seq: m.accountAutoSwitchSeq, stage: 2, catalogID: catalogID,
+			seq: m.accountAutoSwitchSeq, stage: 2, sessionID: m.activeSession.SessionID, tried: accountAutoTriedFor(turn, m.currentAccountID()), catalogID: catalogID,
 			currentID: m.currentAccountID(), currentName: m.accountAutoCurrentName(catalogID),
 			threshold: threshold, fromLimit: true, produced: turn.produced, wasRetry: turn.wasRetry,
 			profileAccount: strings.TrimSpace(m.providerProfile.Account),
@@ -156,7 +224,7 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 	m.accountAutoSwitchChecking = true
 	m.accountAutoSwitchSeq++
 	msg := accountAutoSwitchMsg{
-		seq: m.accountAutoSwitchSeq, stage: 1, catalogID: catalogID,
+		seq: m.accountAutoSwitchSeq, stage: 1, sessionID: m.activeSession.SessionID, catalogID: catalogID,
 		currentID: m.currentAccountID(), currentName: m.accountAutoCurrentName(catalogID),
 		threshold:      threshold,
 		profileAccount: strings.TrimSpace(m.providerProfile.Account),
@@ -218,7 +286,7 @@ func (m model) accountAutoSwitchStage2Cmd(msg accountAutoSwitchMsg) tea.Cmd {
 				}
 			}
 		}
-		chosen, found, earliest := accountswitch.Next(parent, catalogID, msg.currentID, threshold, func(ctx context.Context, account agentaccounts.Account) (providerquota.Snapshot, error) {
+		chosen, found, earliest := accountswitch.NextExcluding(parent, catalogID, msg.currentID, threshold, func(ctx context.Context, account agentaccounts.Account) (providerquota.Snapshot, error) {
 			spec, err := acpagent.SpecFor(descriptor, authMethod)
 			if err != nil {
 				return providerquota.Snapshot{}, err
@@ -228,7 +296,7 @@ func (m model) accountAutoSwitchStage2Cmd(msg accountAutoSwitchMsg) tea.Cmd {
 				return acpagent.QuotaFromCommand(ctx, options, append([]string(nil), descriptor.Agent.UsageArgs...), strings.TrimSpace(descriptor.Agent.UsageFormat))
 			}
 			return acpagent.QuotaFromACP(ctx, options)
-		})
+		}, msg.tried)
 		out.chosen = chosen
 		out.found = found
 		out.earliestReset = earliest
@@ -237,6 +305,15 @@ func (m model) accountAutoSwitchStage2Cmd(msg accountAutoSwitchMsg) tea.Cmd {
 }
 
 func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.Cmd) {
+	if m.accountAutoSwitchMsgStale(msg) {
+		if m.accountAutoSwitchDeferred != nil && m.accountAutoSwitchDeferred.seq == msg.seq {
+			m.accountAutoSwitchDeferred = nil
+		}
+		m.accountAutoSwitchChecking = false
+		m.accountAutoSwitchResumePending = false
+		next, queueCmd := m.launchQueuedAfterAutoSwitch()
+		return next, queueCmd
+	}
 	var turnMsg *accountAutoSwitchMsg
 	if m.accountAutoSwitchDeferred != nil && m.accountAutoSwitchDeferred.stage == 3 && msg.seq == m.accountAutoSwitchDeferred.seq {
 		stashed := *m.accountAutoSwitchDeferred
@@ -254,6 +331,7 @@ func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.C
 			stashed.seq = m.accountAutoSwitchSeq
 			stashed.stage = 2
 			m.accountAutoSwitchChecking = true
+			m.accountAutoSwitchResumePending = true
 			return m, m.accountAutoSwitchStage2Cmd(stashed)
 		}
 		if stashed.fromLimit {
@@ -262,6 +340,9 @@ func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.C
 			msg.wasRetry = stashed.wasRetry
 			msg.retryText = stashed.retryText
 			msg.partialText = stashed.partialText
+			if msg.tried == nil {
+				msg.tried = stashed.tried
+			}
 		}
 	}
 	if msg.seq != 0 && msg.seq != m.accountAutoSwitchSeq {
@@ -284,7 +365,9 @@ func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.C
 				m.accountAutoSwitchChecking = true
 				return m, m.accountAutoSwitchStage1Cmd(*turnMsg)
 			}
-			return m, nil
+			m.accountAutoSwitchResumePending = false
+			next, queueCmd := m.launchQueuedAfterAutoSwitch()
+			return next, queueCmd
 		}
 		msg.hit = hit
 		msg.hasHit = true
@@ -294,7 +377,9 @@ func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.C
 			m.accountAutoSwitchNotified = map[string]bool{}
 		}
 		if m.accountAutoSwitchNotified[key] {
-			return m, nil
+			m.accountAutoSwitchResumePending = false
+			next, queueCmd := m.launchQueuedAfterAutoSwitch()
+			return next, queueCmd
 		}
 		m.accountAutoSwitchNotified[key] = true
 		m.accountAutoSwitchChecking = true
@@ -309,17 +394,22 @@ func accountAutoSwitchNoticeKey(msg accountAutoSwitchMsg) string {
 }
 
 func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, tea.Cmd) {
+	m.accountAutoSwitchResumePending = false
 	if !msg.found {
+		m.accountAutoSwitchTried = nil
 		text := m.accountAutoSwitchNoAccountText(msg)
 		if text != "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		}
-		return m, nil
+		next, queueCmd := m.launchQueuedAfterAutoSwitch()
+		return next, queueCmd
 	}
 	catalogID := msg.catalogID
 	next, cmd := m.applyAccountSwitchQuiet(catalogID, msg.chosen)
 	if normalizeAutoAccountID(next.currentAccountID()) != normalizeAutoAccountID(msg.chosen.ID) {
-		return next, cmd
+		next.accountAutoSwitchResumePending = false
+		queued, queueCmd := next.launchQueuedAfterAutoSwitch()
+		return queued, tea.Batch(cmd, queueCmd)
 	}
 	chosenName := displayValue(msg.chosen.Name, msg.chosen.ID)
 	if msg.fromLimit && (strings.TrimSpace(msg.partialText) != "" || msg.produced) {
@@ -329,7 +419,9 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 		}
 		text := fmt.Sprintf("A conta %s atingiu o limite %s; continuei na conta %s.", msg.currentName, window, chosenName)
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-		return next.launchAccountAutoContinue(msg, cmd)
+		continued, continueCmd := next.launchAccountAutoContinue(msg, cmd)
+		queued, queueCmd := continued.launchQueuedAfterAutoSwitch()
+		return queued, tea.Batch(continueCmd, queueCmd)
 	}
 	if msg.fromLimit && strings.TrimSpace(msg.retryText) != "" {
 		window := "de uso"
@@ -338,22 +430,28 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 		}
 		text := fmt.Sprintf("A conta %s atingiu o limite %s; continuei na conta %s.", msg.currentName, window, chosenName)
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		next = next.requeueStrandedInterleaves()
 		retryModel, retryCmd := next.launchPrompt(msg.retryText)
+		retryModel.accountAutoSwitchTried = accountAutoTriedWithChosen(msg)
 		if retryModel.pending {
 			retryModel.accountSwitchRetryRunID = retryModel.activeRunID
 		}
-		return retryModel, tea.Batch(cmd, retryCmd)
+		queued, queueCmd := retryModel.launchQueuedAfterAutoSwitch()
+		return queued, tea.Batch(cmd, retryCmd, queueCmd)
 	}
 	var text string
 	if msg.fromLimit {
 		text = fmt.Sprintf("Troquei para %s; mande a próxima mensagem para continuar.", chosenName)
-	} else if msg.hasHit {
+	} else if msg.hasHit && msg.hit.HasPct {
 		text = fmt.Sprintf("A conta %s chegou a %d%% do limite %s; troquei para %s.", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), chosenName)
+	} else if msg.hasHit {
+		text = fmt.Sprintf("A conta %s atingiu o limite %s; troquei para %s.", msg.currentName, accountAutoWindowText(msg.hit), chosenName)
 	} else {
 		text = fmt.Sprintf("Troquei para %s; a próxima mensagem usa essa conta.", chosenName)
 	}
 	next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
-	return next, cmd
+	queued, queueCmd := next.launchQueuedAfterAutoSwitch()
+	return queued, tea.Batch(cmd, queueCmd)
 }
 
 func (m model) launchAccountAutoContinue(msg accountAutoSwitchMsg, switchCmd tea.Cmd) (model, tea.Cmd) {
@@ -374,8 +472,10 @@ func (m model) launchAccountAutoContinue(msg accountAutoSwitchMsg, switchCmd tea
 	if parent == nil {
 		parent = context.Background()
 	}
+	m = m.requeueStrandedInterleaves()
 	runCtx, cancel := context.WithCancel(parent)
 	m = m.beginRun(cancel)
+	m.accountAutoSwitchTried = accountAutoTriedWithChosen(msg)
 	m.accountSwitchRetryRunID = m.activeRunID
 	m.accountSwitchContinuePartial = msg.partialText
 	m.accountSwitchContinueStartSeq = m.activeSession.EventCount
@@ -383,85 +483,155 @@ func (m model) launchAccountAutoContinue(msg accountAutoSwitchMsg, switchCmd tea
 	return m, tea.Batch(switchCmd, cmd, m.spinner.Tick)
 }
 
+func accountAutoConcatVisible(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	if strings.HasPrefix(b, a) {
+		return b
+	}
+	if strings.HasPrefix(a, b) {
+		return a
+	}
+	limit := len(a)
+	if len(b) < limit {
+		limit = len(b)
+	}
+	for overlap := limit; overlap > 0; overlap-- {
+		if strings.HasSuffix(a, b[:overlap]) {
+			return a + b[overlap:]
+		}
+	}
+	return a + b
+}
+
+func normalizeAccountAutoContinueChain(messages []qgruntime.Message) ([]qgruntime.Message, string, bool) {
+	out := append([]qgruntime.Message(nil), messages...)
+	firstPartial := ""
+	collapsed := false
+	for {
+		prefixCollapsed := false
+		for i := 0; i+1 < len(out); i++ {
+			if out[i].Role != qgruntime.MessageRoleAssistant || out[i+1].Role != qgruntime.MessageRoleAssistant || out[i].Content == "" || out[i+1].Content == "" {
+				continue
+			}
+			if !strings.HasPrefix(out[i+1].Content, out[i].Content) && !strings.HasPrefix(out[i].Content, out[i+1].Content) {
+				continue
+			}
+			if firstPartial == "" {
+				firstPartial = out[i].Content
+			}
+			keep := out[i+1]
+			if len(out[i].Content) > len(out[i+1].Content) {
+				keep = out[i]
+			}
+			next := append([]qgruntime.Message(nil), out[:i]...)
+			next = append(next, keep)
+			next = append(next, out[i+2:]...)
+			out = next
+			collapsed = true
+			prefixCollapsed = true
+			break
+		}
+		if prefixCollapsed {
+			continue
+		}
+		index := -1
+		for i := 0; i+2 < len(out); i++ {
+			if out[i].Role == qgruntime.MessageRoleAssistant && out[i+1].Role == qgruntime.MessageRoleUser && out[i+1].Content == accountAutoContinueInstruction && out[i+2].Role == qgruntime.MessageRoleAssistant {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			break
+		}
+		if firstPartial == "" {
+			firstPartial = out[index].Content
+		}
+		merged := accountAutoConcatVisible(out[index].Content, out[index+2].Content)
+		next := append([]qgruntime.Message(nil), out[:index]...)
+		next = append(next, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: merged})
+		next = append(next, out[index+3:]...)
+		out = next
+		collapsed = true
+	}
+	return out, firstPartial, collapsed
+}
+
 func (m model) accountAutoMergeContinue(messages []qgruntime.Message, partial string, startSeq int) (model, []qgruntime.Message) {
 	if len(messages) < 3 || strings.TrimSpace(partial) == "" {
 		return m, messages
 	}
-	tail := messages[len(messages)-3:]
-	if tail[0].Role != qgruntime.MessageRoleAssistant || tail[0].Content != partial || tail[1].Role != qgruntime.MessageRoleUser || tail[1].Content != accountAutoContinueInstruction || tail[2].Role != qgruntime.MessageRoleAssistant {
+	out, firstPartial, collapsed := normalizeAccountAutoContinueChain(messages)
+	if !collapsed {
 		return m, messages
 	}
-	newText := tail[2].Content
-	if strings.TrimSpace(newText) == "" {
+	merged := ""
+	for _, message := range out {
+		if message.Role == qgruntime.MessageRoleAssistant {
+			merged = message.Content
+		}
+	}
+	if strings.TrimSpace(merged) == "" {
 		return m, messages
 	}
-	merged := partial + newText
-	out := append([]qgruntime.Message(nil), messages[:len(messages)-3]...)
-	out = append(out, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: merged})
+	newText := messages[len(messages)-1].Content
 	if m.sessionStore != nil && m.activeSession.SessionID != "" {
-		findSeq := func(events []sessions.Event) int {
-			if startSeq > 0 {
-				for _, ev := range events {
-					if ev.Type != sessions.EventMessage || ev.Sequence <= startSeq {
-						continue
-					}
-					var payload struct {
-						Role string `json:"role"`
-					}
-					if json.Unmarshal(ev.Payload, &payload) == nil && payload.Role == "assistant" {
-						return ev.Sequence
-					}
-				}
-				return 0
-			}
-			for i := len(events) - 1; i >= 0; i-- {
-				ev := events[i]
-				if ev.Type != sessions.EventMessage {
+		findAssistantSeq := func(events []sessions.Event, content string, afterSeq int) int {
+			for _, ev := range events {
+				if ev.Type != sessions.EventMessage || ev.Sequence <= afterSeq {
 					continue
 				}
 				var payload struct {
 					Role    string `json:"role"`
 					Content string `json:"content"`
 				}
-				if json.Unmarshal(ev.Payload, &payload) == nil && payload.Role == "assistant" && payload.Content == newText {
+				if json.Unmarshal(ev.Payload, &payload) == nil && payload.Role == "assistant" && payload.Content == content {
 					return ev.Sequence
 				}
 			}
 			return 0
 		}
-		appendMerged := func(filter func(sessions.Event) bool) {
-			if ev, err := m.sessionStore.AppendEvent(m.activeSession.SessionID, sessions.AppendEventInput{Type: sessions.EventMessage, Payload: map[string]any{"role": "assistant", "content": merged}}); err == nil {
-				kept := make([]sessions.Event, 0, len(m.sessionEvents)+1)
+		keepThrough := -1
+		if seq := findAssistantSeq(m.sessionEvents, firstPartial, 0); seq > 0 {
+			keepThrough = seq - 1
+		} else if seq := findAssistantSeq(m.sessionEvents, newText, startSeq); seq > 0 {
+			keepThrough = seq - 1
+		} else if diskEvents, err := m.sessionStore.ReadEvents(m.activeSession.SessionID); err == nil {
+			if seq := findAssistantSeq(diskEvents, firstPartial, 0); seq > 0 {
+				m.sessionEvents = diskEvents
+				keepThrough = seq - 1
+			} else if seq := findAssistantSeq(diskEvents, newText, startSeq); seq > 0 {
+				m.sessionEvents = diskEvents
+				keepThrough = seq - 1
+			}
+		}
+		if keepThrough < 0 && startSeq > 0 {
+			keepThrough = startSeq
+		}
+		if keepThrough >= 0 {
+			appended, err := m.sessionStore.ReplaceTailEvents(m.activeSession.SessionID, keepThrough, []sessions.AppendEventInput{{Type: sessions.EventMessage, Payload: map[string]any{"role": "assistant", "content": merged}}})
+			if err != nil {
+				m = m.appendSystemNotice("Troca automática de conta: falha ao salvar a resposta mesclada: " + err.Error())
+			} else {
+				kept := make([]sessions.Event, 0, len(m.sessionEvents)+len(appended))
 				for _, existing := range m.sessionEvents {
-					if filter(existing) {
+					if existing.Sequence <= keepThrough {
 						kept = append(kept, existing)
 					}
 				}
-				m.sessionEvents = append(kept, ev)
-				m.activeSession.EventCount = ev.Sequence
-				m.activeSession.UpdatedAt = ev.CreatedAt
-				m.activeSession.LastEventType = ev.Type
-			}
-		}
-		seq := findSeq(m.sessionEvents)
-		if seq == 0 {
-			if diskEvents, err := m.sessionStore.ReadEvents(m.activeSession.SessionID); err == nil {
-				if diskSeq := findSeq(diskEvents); diskSeq > 0 {
-					seq = diskSeq
-					m.sessionEvents = diskEvents
+				m.sessionEvents = append(kept, appended...)
+				if len(appended) > 0 {
+					last := appended[len(appended)-1]
+					m.activeSession.EventCount = last.Sequence
+					m.activeSession.UpdatedAt = last.CreatedAt
+					m.activeSession.LastEventType = last.Type
 				}
 			}
-		}
-		if seq > 0 {
-			if m.sessionStore.TruncateEvents(m.activeSession.SessionID, seq-1) == nil {
-				appendMerged(func(existing sessions.Event) bool { return existing.Sequence < seq })
-			}
-		} else if startSeq > 0 {
-			if m.sessionStore.TruncateEvents(m.activeSession.SessionID, startSeq) == nil {
-				appendMerged(func(existing sessions.Event) bool { return existing.Sequence <= startSeq })
-			}
-		} else {
-			appendMerged(func(existing sessions.Event) bool { return true })
 		}
 	}
 	return m, out
@@ -476,8 +646,11 @@ func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
 	if !reset.IsZero() {
 		volta = " Volta " + acpagent.FormatLimitResetPT(reset) + "."
 	}
-	if msg.hasHit {
+	if msg.hasHit && msg.hit.HasPct {
 		return fmt.Sprintf("A conta %s chegou a %d%% do limite %s e não há outra conta disponível.%s", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), volta)
+	}
+	if msg.hasHit {
+		return fmt.Sprintf("A conta %s atingiu o limite %s e não há outra conta disponível.%s", msg.currentName, accountAutoWindowText(msg.hit), volta)
 	}
 	if msg.fromLimit {
 		return fmt.Sprintf("A conta %s atingiu o limite e não há outra conta disponível.%s", msg.currentName, volta)

@@ -215,6 +215,10 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			}
 		})
 		limitFilter.finish(err != nil && p.isUsageLimitError(err), emitText)
+		p.commandQuotaMu.Lock()
+		p.commandQuota = providerquota.Snapshot{}
+		p.commandQuotaAt = time.Time{}
+		p.commandQuotaMu.Unlock()
 		if err == nil {
 			firstMu.Lock()
 			first := firstChunk

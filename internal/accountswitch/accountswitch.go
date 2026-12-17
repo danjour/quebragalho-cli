@@ -34,37 +34,54 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 	}
 	var best *providerquota.Meter
 	bestPct := -1.0
+	bestHasPct := false
 	for poolIndex := range snapshot.Pools {
 		for meterIndex := range snapshot.Pools[poolIndex].Meters {
 			meter := &snapshot.Pools[poolIndex].Meters[meterIndex]
-			if meter.Disabled || meter.UsedPercent == nil {
+			if meter.Disabled {
 				continue
 			}
-			pct := *meter.UsedPercent
-			if best == nil || pct > bestPct {
+			pct := 0.0
+			hasPct := meter.UsedPercent != nil
+			if hasPct {
+				pct = *meter.UsedPercent
+			}
+			reached := hasPct && pct >= float64(threshold)
+			if meter.Remaining != nil && *meter.Remaining == 0 {
+				reached = true
+			}
+			if !reached {
+				continue
+			}
+			score := -1.0
+			if hasPct {
+				score = pct
+			}
+			if best == nil || score > bestPct {
 				copyMeter := *meter
 				best = &copyMeter
-				bestPct = pct
+				bestPct = score
+				bestHasPct = hasPct
 			}
 		}
 	}
 	if best == nil {
 		return Hit{}, false
 	}
-	reached := bestPct >= float64(threshold)
-	if best.Remaining != nil && *best.Remaining == 0 {
-		reached = true
+	hit := Hit{Meter: *best, Window: strings.TrimSpace(best.Window), ResetsAt: best.ResetsAt, HasPct: bestHasPct}
+	if bestHasPct {
+		hit.Percent = bestPct
 	}
-	if !reached {
-		return Hit{}, false
-	}
-	hit := Hit{Meter: *best, Window: strings.TrimSpace(best.Window), ResetsAt: best.ResetsAt, Percent: bestPct, HasPct: true}
 	return hit, true
 }
 
 type Probe func(ctx context.Context, account agentaccounts.Account) (providerquota.Snapshot, error)
 
 func Next(ctx context.Context, catalogID string, currentID string, threshold int, probe Probe) (agentaccounts.Account, bool, time.Time) {
+	return NextExcluding(ctx, catalogID, currentID, threshold, probe, nil)
+}
+
+func NextExcluding(ctx context.Context, catalogID string, currentID string, threshold int, probe Probe, tried map[string]bool) (agentaccounts.Account, bool, time.Time) {
 	if !agentaccounts.Supported(catalogID) || (threshold != 98 && threshold != 100) {
 		return agentaccounts.Account{}, false, time.Time{}
 	}
@@ -98,6 +115,9 @@ func Next(ctx context.Context, catalogID string, currentID string, threshold int
 	for offset := 0; offset < len(entries); offset++ {
 		account := entries[(first+offset)%len(entries)]
 		if isCurrent(account) {
+			continue
+		}
+		if tried[normalizeID(account.ID)] || tried[normalizeID(account.Name)] {
 			continue
 		}
 		if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {

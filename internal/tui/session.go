@@ -85,6 +85,14 @@ func (m model) startNewSession() model {
 	m.continuation = turnContinuation{}
 	m.pendingSessionTitle = ""
 	m.sessionEvents = nil
+	m.accountAutoSwitchSeq++
+	m.accountAutoSwitchChecking = false
+	m.accountAutoSwitchResumePending = false
+	m.accountAutoSwitchDeferred = nil
+	m.accountAutoSwitchTried = nil
+	m.accountSwitchRetryRunID = 0
+	m.accountSwitchContinuePartial = ""
+	m.accountSwitchContinueStartSeq = 0
 
 	if m.usageTracker != nil {
 		m.usageTracker.Reset()

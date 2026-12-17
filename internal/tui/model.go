@@ -138,6 +138,8 @@ type model struct {
 	accountAutoSwitchChecking       bool
 	accountAutoSwitchDeferred       *accountAutoSwitchMsg
 	accountAutoSwitchNotified       map[string]bool
+	accountAutoSwitchTried          map[string]bool
+	accountAutoSwitchResumePending  bool
 	accountSwitchRetryRunID         int
 	accountSwitchContinuePartial    string
 	accountSwitchContinueStartSeq   int
@@ -4664,6 +4666,9 @@ func (m model) completeVideoFrames(msg videoFramesMsg) (model, tea.Cmd) {
 }
 
 func (m model) launchQueuedMessageIfReady() (model, tea.Cmd) {
+	if m.accountAutoSwitchResumePending {
+		return m, nil
+	}
 	if m.pending || m.exiting || m.pendingPermission != nil || m.pendingAskUser != nil || m.pendingSpecReview != nil {
 		return m, nil
 	}

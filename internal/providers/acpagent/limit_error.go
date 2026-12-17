@@ -22,6 +22,9 @@ func IsUsageLimitText(text string) bool {
 	if isUsageLimitMessage(lower) {
 		return true
 	}
+	if strings.Contains(lower, "context") || strings.Contains(lower, "contexto") {
+		return false
+	}
 	return strings.Contains(lower, "limite") && strings.Contains(lower, "atingido")
 }
 
@@ -62,7 +65,7 @@ func (p *Provider) isUsageLimitError(err error) bool {
 }
 
 func isUsageLimitMessage(lower string) bool {
-	if strings.Contains(lower, "context") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit") {
+	if strings.Contains(lower, "context") || strings.Contains(lower, "contexto") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit") {
 		return false
 	}
 	if strings.Contains(lower, "hit your") && strings.Contains(lower, "limit") {

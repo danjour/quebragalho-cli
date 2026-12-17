@@ -226,6 +226,10 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		autoTurnUserText = m.lastHumanPrompt
 	}
 	autoTurnWasRetry := msg.runID != 0 && m.accountSwitchRetryRunID == msg.runID
+	var autoTurnTried map[string]bool
+	if autoTurnWasRetry {
+		autoTurnTried = m.accountAutoSwitchTried
+	}
 	autoContinueOrigPartial := m.accountSwitchContinuePartial
 	autoContinueStartSeq := m.accountSwitchContinueStartSeq
 	autoTurnPartial := strings.TrimRight(m.streamingTextString(), "\n")
@@ -240,6 +244,7 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	}
 	if autoTurnWasRetry {
 		m.accountSwitchRetryRunID = 0
+		m.accountAutoSwitchTried = nil
 		m.accountSwitchContinuePartial = ""
 		m.accountSwitchContinueStartSeq = 0
 		autoTurnPartial = autoContinueOrigPartial + autoTurnPartial
@@ -385,20 +390,21 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		m, loopTickCmd = m.ensureLoopTick()
 	}
 	var autoSwitchCmd tea.Cmd
-	m, autoSwitchCmd = m.accountAutoSwitchAtTurnEnd(accountAutoTurn{err: msg.err, limit: autoTurnLimit, produced: autoTurnProduced, userText: autoTurnUserText, wasRetry: autoTurnWasRetry, partialText: autoTurnPartial})
+	m, autoSwitchCmd = m.accountAutoSwitchAtTurnEnd(accountAutoTurn{err: msg.err, limit: autoTurnLimit, produced: autoTurnProduced, userText: autoTurnUserText, wasRetry: autoTurnWasRetry, partialText: autoTurnPartial, tried: autoTurnTried})
 	hadQueuedMessage := len(m.queuedMessages) > 0 ||
 		(m.interleave != nil && m.interleave.pendingCount() > 0)
+	holdForResume := m.accountAutoSwitchResumePending
 	next, queuedCmd := m.launchQueuedMessageIfReady()
 	var peerCmd tea.Cmd
-	if queuedCmd == nil {
+	if queuedCmd == nil && !holdForResume {
 		next, peerCmd = next.launchQueuedPeerIfReady()
 	}
 	var peerApprovalCmd tea.Cmd
-	if queuedCmd == nil && peerCmd == nil {
+	if queuedCmd == nil && peerCmd == nil && !holdForResume {
 		next, peerApprovalCmd = next.openNextPeerApproval()
 	}
 	var goalCmd tea.Cmd
-	if msg.goalAware && !hadQueuedMessage && peerCmd == nil && next.pendingPermission == nil && msg.specReview == nil {
+	if msg.goalAware && !holdForResume && !hadQueuedMessage && peerCmd == nil && next.pendingPermission == nil && msg.specReview == nil {
 		next, goalCmd = next.launchGoalContinuationIfReady()
 	}
 	prRefreshCmd := next.prRefreshCmd()
