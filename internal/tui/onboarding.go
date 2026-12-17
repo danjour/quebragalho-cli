@@ -359,6 +359,8 @@ func (m model) completeSetup() (tea.Model, tea.Cmd) {
 		m.setup.configPath = result.ConfigPath
 	}
 	if result.Provider.Name != "" {
+		m.invalidateModelPickerDiscovery(result.Provider.Name, result.Provider.CatalogID)
+		m.invalidateDevinModelPrices()
 		m.providerProfile = result.Provider
 		m.providerName = result.Provider.Name
 		m.modelName = result.Provider.Model

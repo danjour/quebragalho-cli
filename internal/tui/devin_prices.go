@@ -17,7 +17,10 @@ type devinModelPricesMsg struct {
 }
 
 func (m model) devinModelPricesCmd() tea.Cmd {
-	if m.devinPricesLoaded || m.devinPricesLoading {
+	if m.devinPricesLoading {
+		return nil
+	}
+	if m.devinPricesLoaded && (m.devinPricesLoadedAt.IsZero() || time.Since(m.devinPricesLoadedAt) < modelPickerDiscoveryTTL) {
 		return nil
 	}
 	spec, args, format, ok := m.devinModelsCommand()
@@ -68,7 +71,13 @@ func (m model) devinModelsCommand() (acpagent.Spec, []string, string, bool) {
 
 func (m model) applyDevinModelPrices(msg devinModelPricesMsg) model {
 	m.devinPricesLoading = false
-	m.devinPricesLoaded = true
+	if msg.err != nil {
+		m.devinPricesLoaded = false
+		m.devinPricesLoadedAt = time.Time{}
+	} else {
+		m.devinPricesLoaded = true
+		m.devinPricesLoadedAt = time.Now()
+	}
 	if msg.err == nil && len(msg.prices) > 0 {
 		if m.devinModelPrices == nil {
 			m.devinModelPrices = map[string]acpagent.DevinModelPrice{}
