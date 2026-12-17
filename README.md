@@ -143,7 +143,7 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
 - Entrar com a conta (assinatura): o qg não faz o login por você nem se apresenta como o
   app de outra empresa. Ele conversa com o **cliente oficial que você instalou**, que
   faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client Protocol):
-  `qg providers connect claude-agent`, `codex-agent`, `gemini-agent`, `grok-agent`,
+  `qg providers connect claude-agent`, `codex-agent`, `grok-agent`,
   `antigravity-agent` ou `devin-agent`. Antes, instale o
   cliente e entre na sua conta nele: `claude-agent-acp` (`npm i -g
   @agentclientprotocol/claude-agent-acp`, login pelo Claude Code), `codex-acp` (`npm i -g

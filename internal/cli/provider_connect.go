@@ -46,7 +46,7 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 		return runProvidersConnectAgent(parsed, descriptor, stdout, stderr, deps)
 	}
 	if parsed.authMethod != "" {
-		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, gemini-agent, grok-agent, antigravity-agent, devin-agent)")
+		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, grok-agent, antigravity-agent, devin-agent)")
 	}
 	if parsed.apiKeyFromArgv {
 		warnAPIKeyArgv(stderr)
@@ -86,7 +86,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	}
 	switch descriptor.ID {
 	case "openai", "anthropic", "google":
-		if _, err := fmt.Fprintf(stderr, "Para usar o plano (conta) em vez de chave, use `qg providers connect codex-agent` / `claude-agent` / `gemini-agent` / `grok-agent` / `antigravity-agent` / `devin-agent` (o `/connect` no TUI também faz).\n"); err != nil {
+		if _, err := fmt.Fprintf(stderr, "Para usar o plano (conta) em vez de chave, use `qg providers connect codex-agent` / `claude-agent` / `grok-agent` / `antigravity-agent` / `devin-agent` (o `/connect` no TUI também faz).\n"); err != nil {
 			return exitCrash
 		}
 	}

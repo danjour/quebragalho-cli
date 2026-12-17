@@ -81,7 +81,7 @@ func (m model) activeAccountCatalog() (string, bool) {
 	return "", false
 }
 
-var officialAccountProviderIDs = []string{"claude-agent", "codex-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
+var officialAccountProviderIDs = []string{"claude-agent", "codex-agent", "grok-agent", "antigravity-agent", "devin-agent"}
 
 func accountProviderName(catalogID string) string {
 	if descriptor, ok := providercatalog.Get(catalogID); ok {

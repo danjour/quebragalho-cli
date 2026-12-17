@@ -283,7 +283,7 @@ func (a Agent) InstallDisplay() string {
 }
 
 func OfficialOrder() []string {
-	return []string{"codex-agent", "claude-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
+	return []string{"codex-agent", "claude-agent", "grok-agent", "antigravity-agent", "devin-agent"}
 }
 
 func customOpenAICompatible() Descriptor {
