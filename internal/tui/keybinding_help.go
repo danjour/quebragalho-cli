@@ -17,6 +17,19 @@ type keybindingGroup struct {
 }
 
 func (m model) buildKeybindingGroups() []keybindingGroup {
+	increaseLabel := labelOr(m.keyBindings.increaseReasoningEffort, "Shift+\u2191")
+	decreaseLabel := labelOr(m.keyBindings.decreaseReasoningEffort, "Shift+\u2193")
+	sharedRunes := []rune{}
+	increaseRunes := []rune(increaseLabel)
+	decreaseRunes := []rune(decreaseLabel)
+	for i := 0; i < len(increaseRunes) && i < len(decreaseRunes) && increaseRunes[i] == decreaseRunes[i]; i++ {
+		sharedRunes = append(sharedRunes, increaseRunes[i])
+	}
+	sharedPrefix := ""
+	if idx := strings.LastIndex(string(sharedRunes), "+"); idx >= 0 {
+		sharedPrefix = string(sharedRunes)[:idx+1]
+	}
+	decreaseShort := strings.TrimPrefix(decreaseLabel, sharedPrefix)
 	ctrlCDescription := "cancela a execução e sai"
 	if m.btw.active {
 		ctrlCDescription = "volta à sessão principal se o BTW estiver parado"
@@ -39,7 +52,7 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 		{
 			title: "Modelo e execução",
 			bindings: []keybinding{
-				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T") + " \u00b7 " + labelOr(m.keyBindings.increaseReasoningEffort, "Shift+\u2191") + "/" + strings.TrimPrefix(labelOr(m.keyBindings.decreaseReasoningEffort, "Shift+\u2193"), "Shift+"), "alterna o nível de raciocínio; \u2191\u2193 \u00b11"},
+				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T") + " \u00b7 " + increaseLabel + "/" + decreaseShort, "alterna o nível de raciocínio; \u2191\u2193 \u00b11"},
 				{"Shift+Tab", "alterna o modo de permissão (auto \u2194 ask)"},
 			},
 		},

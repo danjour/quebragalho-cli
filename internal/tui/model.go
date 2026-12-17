@@ -1915,6 +1915,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
 				return m.stepReasoningEffort(1)
 			}
+			if m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
 			if m.composerValue() != "" {
 				break
 			}
@@ -1932,6 +1935,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
 				return m.stepReasoningEffort(-1)
+			}
+			if m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
 			}
 			if m.composerValue() != "" {
 				break

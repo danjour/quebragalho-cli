@@ -365,5 +365,24 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 		claimedBy[*e.binding] = e.name
 	}
 
+	for _, e := range entries {
+		if e.binding.isZero() {
+			continue
+		}
+		if e.name != "increaseReasoningEffort" && *e.binding == parseBinding("shift+up") && (b.increaseReasoningEffort.isZero() || b.increaseReasoningEffort == parseBinding("shift+up")) {
+			warnings = append(warnings, fmt.Sprintf(
+				"keybindings.%s (%s) conflicts with keybindings.increaseReasoningEffort default (%s); using the default instead.",
+				e.name, e.binding.Label(), parseBinding("shift+up").Label()))
+			*e.binding = parsedBinding{}
+			continue
+		}
+		if e.name != "decreaseReasoningEffort" && *e.binding == parseBinding("shift+down") && (b.decreaseReasoningEffort.isZero() || b.decreaseReasoningEffort == parseBinding("shift+down")) {
+			warnings = append(warnings, fmt.Sprintf(
+				"keybindings.%s (%s) conflicts with keybindings.decreaseReasoningEffort default (%s); using the default instead.",
+				e.name, e.binding.Label(), parseBinding("shift+down").Label()))
+			*e.binding = parsedBinding{}
+		}
+	}
+
 	return b, warnings
 }
