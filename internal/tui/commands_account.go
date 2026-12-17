@@ -518,7 +518,7 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 		loginPath, err := exec.LookPath(descriptor.Agent.LoginCommand)
 		if err != nil {
 			m.accountLogin = nil
-			message := err.Error()
+			var message string
 			if descriptor.Agent.LoginHint != "" {
 				message = descriptor.Agent.LoginHint
 			} else {
@@ -811,16 +811,6 @@ func (m model) accountLoginPanelView(width int) string {
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
 
-func (m model) openAccountNamePrompt() model {
-	catalogID := ""
-	if m.picker != nil && m.picker.accountCatalogID != "" {
-		catalogID = m.picker.accountCatalogID
-	} else if activeID, ok := m.activeAccountCatalog(); ok {
-		catalogID = activeID
-	}
-	return m.openAccountNamePromptFor(catalogID)
-}
-
 func (m model) openAccountNamePromptFor(catalogID string) model {
 	m.clearComposer()
 	m.input.SetValue("")
@@ -858,10 +848,6 @@ func (m model) handleAccountNamePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input, cmd = m.input.Update(msg)
 		return m, cmd
 	}
-}
-
-func (m model) submitAccountName(name string) (model, tea.Cmd) {
-	return m.submitAccountNamePrompt(&accountNamePrompt{}, name)
 }
 
 func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (model, tea.Cmd) {

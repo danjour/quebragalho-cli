@@ -112,10 +112,10 @@ func formatLimitResetPT(t time.Time) string {
 	hm := local.Format("15:04")
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	resetDay := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
-	switch diff := int(resetDay.Sub(today).Hours() / 24); {
-	case diff == 0:
+	switch diff := int(resetDay.Sub(today).Hours() / 24); diff {
+	case 0:
 		return "hoje às " + hm
-	case diff == 1:
+	case 1:
 		return "amanhã às " + hm
 	}
 	return limitWeekdayPT(local.Weekday()) + ", " + local.Format("02/01") + " às " + hm
