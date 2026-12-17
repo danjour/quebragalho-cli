@@ -170,11 +170,31 @@ type StreamEvent struct {
 	ReasoningBlocks    []ReasoningBlock
 }
 
+type PermissionRequest struct {
+	ToolCallID         string
+	ProviderName       string
+	ToolName           string
+	Title              string
+	Kind               string
+	Detail             string
+	PermissionMode     string
+	AvailableDecisions []string
+}
+
+type PermissionDecision struct {
+	Action string
+	Reason string
+}
+
 type CompletionRequest struct {
-	Messages        []Message
-	Tools           []ToolDefinition
-	ReasoningEffort string
-	PromptCacheKey  string
+	Messages            []Message
+	Tools               []ToolDefinition
+	ReasoningEffort     string
+	PromptCacheKey      string
+	PermissionMode      string
+	Depth               int
+	SessionID           string
+	OnPermissionRequest func(context.Context, PermissionRequest) (PermissionDecision, error)
 }
 
 type Provider interface {

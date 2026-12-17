@@ -2,9 +2,10 @@
 // ACP agent that the user installed (for example the official Gemini CLI in
 // ACP mode), performs the handshake and runs prompt turns over stdio.
 //
-// The client advertises no filesystem or terminal capability and rejects every
-// permission request, so the agent gets nothing from this client: no file
-// access, no terminal and no approval for what it asks to do. What the agent
+// The client advertises no filesystem or terminal capability. Permission
+// requests are handed to the registered permission handler, if any, and are
+// rejected when there is none, so the agent gets no file
+// access and no terminal from this client. What the agent
 // does on its own, with its own tools, is outside this package. Authentication
 // stays with the agent: the user logs in with the official client itself, and
 // this package never sees or stores a credential.
@@ -242,9 +243,11 @@ type Client struct {
 	authKind  string
 	authState string
 
-	quotaMu sync.Mutex
-	quota   QuotaSnapshot
-	quotaAt time.Time
+	permMu       sync.Mutex
+	permSessions map[string]*permissionSession
+	quotaMu      sync.Mutex
+	quota        QuotaSnapshot
+	quotaAt      time.Time
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -286,6 +289,7 @@ func Start(launch Launch) (*Client, error) {
 		killTree:           sync.OnceFunc(terminate),
 		outbound:           make(chan []byte, writeQueueSize),
 		pending:            make(map[int64]chan message),
+		permSessions:       make(map[string]*permissionSession),
 		handlers:           make(map[string]func(Update)),
 		sessionConfigs:     make(map[string][]ConfigOption),
 		sessionUsage:       make(map[string]SessionContextInfo),
@@ -615,11 +619,112 @@ func (c *Client) handleUpdate(params json.RawMessage) {
 	handler(update)
 }
 
+type PermissionOption struct {
+	ID   string `json:"optionId"`
+	Kind string `json:"kind"`
+}
+
+type PermissionRequest struct {
+	ToolCallID string
+	Name       string
+	Title      string
+	Kind       string
+	Detail     string
+	Options    []PermissionOption
+}
+
+type PermissionChoice string
+
+const (
+	PermissionAllowOnce    PermissionChoice = "allow_once"
+	PermissionAllowAlways  PermissionChoice = "allow_always"
+	PermissionRejectOnce   PermissionChoice = "reject_once"
+	PermissionRejectAlways PermissionChoice = "reject_always"
+	PermissionCancelled    PermissionChoice = "cancelled"
+)
+
 type permissionParams struct {
-	Options []struct {
-		ID   string `json:"optionId"`
-		Kind string `json:"kind"`
-	} `json:"options"`
+	SessionID string `json:"sessionId"`
+	ToolCall  struct {
+		ToolCallID string          `json:"toolCallId"`
+		Name       string          `json:"name"`
+		Title      string          `json:"title"`
+		Kind       string          `json:"kind"`
+		RawInput   json.RawMessage `json:"rawInput"`
+		Locations  []struct {
+			Path string `json:"path"`
+		} `json:"locations"`
+	} `json:"toolCall"`
+	Options []PermissionOption `json:"options"`
+}
+
+func permissionDetail(params permissionParams) string {
+	if len(params.ToolCall.RawInput) > 0 {
+		var raw struct {
+			FilePath string          `json:"file_path"`
+			Path     string          `json:"path"`
+			Command  json.RawMessage `json:"command"`
+			Server   string          `json:"server"`
+			Tool     string          `json:"tool"`
+		}
+		if err := json.Unmarshal(params.ToolCall.RawInput, &raw); err == nil {
+			if raw.FilePath != "" {
+				return raw.FilePath
+			}
+			if raw.Path != "" {
+				return raw.Path
+			}
+			if len(raw.Command) > 0 {
+				var text string
+				if err := json.Unmarshal(raw.Command, &text); err == nil && text != "" {
+					return text
+				}
+				var parts []string
+				if err := json.Unmarshal(raw.Command, &parts); err == nil && len(parts) > 0 {
+					return strings.Join(parts, " ")
+				}
+			}
+			if raw.Server != "" || raw.Tool != "" {
+				return strings.TrimSpace(raw.Server + ": " + raw.Tool)
+			}
+		}
+	}
+	for _, location := range params.ToolCall.Locations {
+		if location.Path != "" {
+			return location.Path
+		}
+	}
+	return strings.TrimSpace(params.ToolCall.Title)
+}
+
+type permissionSession struct {
+	handler func(context.Context, PermissionRequest) (PermissionChoice, error)
+	turnCtx context.Context
+	queue   chan struct{}
+}
+
+func (c *Client) permissionSessionLocked(sessionID string) *permissionSession {
+	if c.permSessions == nil {
+		c.permSessions = make(map[string]*permissionSession)
+	}
+	entry := c.permSessions[sessionID]
+	if entry == nil {
+		entry = &permissionSession{queue: make(chan struct{}, 1)}
+		c.permSessions[sessionID] = entry
+	}
+	return entry
+}
+
+func (c *Client) SetPermissionHandler(sessionID string, handler func(context.Context, PermissionRequest) (PermissionChoice, error)) {
+	c.permMu.Lock()
+	c.permissionSessionLocked(sessionID).handler = handler
+	c.permMu.Unlock()
+}
+
+func (c *Client) RemovePermissionHandler(sessionID string) {
+	c.permMu.Lock()
+	delete(c.permSessions, sessionID)
+	c.permMu.Unlock()
 }
 
 func (c *Client) handleRequest(msg message) {
@@ -628,13 +733,99 @@ func (c *Client) handleRequest(msg message) {
 		c.enqueue(message{JSONRPC: "2.0", ID: msg.ID, Error: &Error{Code: codeMethodNotFound, Message: "method not supported"}})
 		return
 	}
-	// The client has no way to show the operation to the user, so nothing the
-	// agent asks permission for is allowed.
-	outcome := map[string]any{"outcome": "cancelled"}
+	// The answer may wait on the user, so it runs off the read loop: the
+	// handler decides and this goroutine replies with the same id.
+	go c.answerPermission(msg)
+}
+
+func (c *Client) answerPermission(msg message) {
 	var params permissionParams
-	if err := json.Unmarshal(msg.Params, &params); err == nil {
-		for _, kind := range []string{"reject_once", "reject_always"} {
-			for _, option := range params.Options {
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		c.noteProtocol("invalid session/request_permission parameters from agent")
+		c.enqueuePermission(msg.ID, nil, PermissionCancelled)
+		return
+	}
+	req := PermissionRequest{
+		ToolCallID: params.ToolCall.ToolCallID,
+		Name:       params.ToolCall.Name,
+		Title:      params.ToolCall.Title,
+		Kind:       params.ToolCall.Kind,
+		Detail:     permissionDetail(params),
+		Options:    params.Options,
+	}
+	c.permMu.Lock()
+	var handler func(context.Context, PermissionRequest) (PermissionChoice, error)
+	var turnCtx context.Context
+	var queue chan struct{}
+	if entry := c.permSessions[params.SessionID]; entry != nil {
+		handler = entry.handler
+		turnCtx = entry.turnCtx
+		queue = entry.queue
+	}
+	c.permMu.Unlock()
+	if turnCtx == nil {
+		turnCtx = context.Background()
+	}
+	choice := PermissionRejectOnce
+	if handler != nil {
+		waiting := true
+		select {
+		case queue <- struct{}{}:
+		case <-turnCtx.Done():
+			choice = PermissionCancelled
+			waiting = false
+		case <-c.done:
+			choice = PermissionCancelled
+			waiting = false
+		}
+		if waiting {
+			type answered struct {
+				choice PermissionChoice
+				err    error
+			}
+			done := make(chan answered, 1)
+			go func() {
+				defer func() { <-queue }()
+				decided, err := handler(turnCtx, req)
+				done <- answered{decided, err}
+			}()
+			select {
+			case answer := <-done:
+				if answer.err != nil {
+					if turnCtx.Err() != nil {
+						choice = PermissionCancelled
+					} else {
+						choice = PermissionRejectOnce
+					}
+				} else {
+					choice = answer.choice
+				}
+			case <-turnCtx.Done():
+				choice = PermissionCancelled
+			case <-c.done:
+				choice = PermissionCancelled
+			}
+		}
+	}
+	c.enqueuePermission(msg.ID, params.Options, choice)
+}
+
+func (c *Client) enqueuePermission(id json.RawMessage, options []PermissionOption, choice PermissionChoice) {
+	outcome := map[string]any{"outcome": "cancelled"}
+	if choice != PermissionCancelled {
+		var order []string
+		switch choice {
+		case PermissionAllowOnce:
+			order = []string{"allow_once"}
+		case PermissionAllowAlways:
+			order = []string{"allow_always", "allow_once"}
+		case PermissionRejectOnce:
+			order = []string{"reject_once", "reject_always"}
+		case PermissionRejectAlways:
+			order = []string{"reject_always", "reject_once"}
+		}
+		for _, kind := range order {
+			for _, option := range options {
 				if option.Kind == kind {
 					outcome = map[string]any{"outcome": "selected", "optionId": option.ID}
 					break
@@ -646,7 +837,7 @@ func (c *Client) handleRequest(msg message) {
 		}
 	}
 	result, _ := json.Marshal(map[string]any{"outcome": outcome})
-	c.enqueue(message{JSONRPC: "2.0", ID: msg.ID, Result: result})
+	c.enqueue(message{JSONRPC: "2.0", ID: id, Result: result})
 }
 
 // enqueue queues a message for writeLoop without ever blocking the caller.
@@ -775,17 +966,36 @@ func (c *Client) Authenticate(ctx context.Context, methodID string) error {
 	return c.call(ctx, "authenticate", map[string]any{"methodId": methodID}, nil)
 }
 
+type McpEnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type McpServer struct {
+	Name    string      `json:"name"`
+	Command string      `json:"command"`
+	Args    []string    `json:"args"`
+	Env     []McpEnvVar `json:"env"`
+}
+
 // NewSession opens a conversation. cwd must be absolute.
 func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
+	return c.NewSessionWithMcpServers(ctx, cwd, nil)
+}
+
+func (c *Client) NewSessionWithMcpServers(ctx context.Context, cwd string, servers []McpServer) (string, error) {
 	c.authMu.Lock()
 	c.authKind = ""
 	c.authState = ""
 	c.authMu.Unlock()
+	if servers == nil {
+		servers = []McpServer{}
+	}
 	var result struct {
 		SessionID     string         `json:"sessionId"`
 		ConfigOptions []ConfigOption `json:"configOptions"`
 	}
-	if err := c.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &result); err != nil {
+	if err := c.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": servers}, &result); err != nil {
 		return "", err
 	}
 	if result.SessionID == "" {
@@ -852,6 +1062,20 @@ func ModelConfigOption(options []ConfigOption) *ConfigOption {
 	return nil
 }
 
+func ModeConfigOption(options []ConfigOption) *ConfigOption {
+	for index := range options {
+		if strings.EqualFold(strings.TrimSpace(options[index].Category), "mode") {
+			return &options[index]
+		}
+	}
+	for index := range options {
+		if strings.EqualFold(strings.TrimSpace(options[index].ID), "mode") {
+			return &options[index]
+		}
+	}
+	return nil
+}
+
 func ThoughtLevelOption(options []ConfigOption) *ConfigOption {
 	for index := range options {
 		if strings.EqualFold(strings.TrimSpace(options[index].Category), "thought_level") {
@@ -871,6 +1095,21 @@ func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
 // not block. When ctx ends, the turn is cancelled and the agent given a moment
 // to confirm; an agent that does not is closed so the next turn starts fresh.
 func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentBlock, onUpdate func(Update)) (string, error) {
+	c.permMu.Lock()
+	c.permissionSessionLocked(sessionID).turnCtx = ctx
+	c.permMu.Unlock()
+	defer func() {
+		c.permMu.Lock()
+		if entry := c.permSessions[sessionID]; entry != nil {
+			if entry.turnCtx == ctx {
+				entry.turnCtx = nil
+			}
+			if entry.handler == nil {
+				delete(c.permSessions, sessionID)
+			}
+		}
+		c.permMu.Unlock()
+	}()
 	c.mu.Lock()
 	c.handlers[sessionID] = onUpdate
 	c.mu.Unlock()

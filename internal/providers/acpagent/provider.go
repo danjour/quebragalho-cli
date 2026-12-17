@@ -4,18 +4,20 @@
 // The client owns the login and makes the model calls; QG never sees a token.
 // The client runs its own tools in the session's working directory, outside
 // qg's sandbox: whatever it does without asking (reading files, searching)
-// is not governed by qg. What it asks permission for is refused (see package
-// acpclient), and qg's tools are not offered to it.
+// is not governed by qg. What it asks permission for follows qg's permission
+// mode (see package acpclient), and qg's subagent MCP server is offered to it.
 package acpagent
 
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -174,16 +176,21 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 	if err != nil {
 		return nil, err
 	}
-	session, err := p.newSession(ctx, client, init)
+	session, err := p.newSession(ctx, client, init, request)
 	if err != nil {
 		p.release()
 		return nil, err
 	}
+	client.SetPermissionHandler(session, func(permCtx context.Context, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
+		return p.decidePermission(permCtx, request, req)
+	})
+	p.applyPermissionMode(ctx, client, session, request.PermissionMode)
 	p.applyReasoningEffort(ctx, client, session, request.ReasoningEffort)
 	blocks := promptBlocks(request.Messages, init.AgentCapabilities.PromptCapabilities.Image)
 
 	events := make(chan qgruntime.StreamEvent, 64)
 	go func() {
+		defer client.RemovePermissionHandler(session)
 		queue := newEventQueue()
 		forwarded := make(chan struct{})
 		go func() {
@@ -470,13 +477,161 @@ func startClient(ctx context.Context, options Options) (*acpclient.Client, acpcl
 
 // newSession opens a session, authenticating once with the method chosen at
 // connect time when the client asks for a login.
-func (p *Provider) newSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult) (string, error) {
-	session, _, err := openSession(ctx, client, init, p.options, p.options.AuthMethod)
+func (p *Provider) newSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult, request qgruntime.CompletionRequest) (string, error) {
+	servers := subagentServers(p.sessionCwd(), request)
+	session, _, err := openSession(ctx, client, init, p.options, p.options.AuthMethod, servers)
 	if err != nil {
 		return "", err
 	}
 	p.applyProfileModel(ctx, client, session)
 	return session, nil
+}
+
+func (p *Provider) sessionCwd() string {
+	if p.options.Cwd != "" {
+		return p.options.Cwd
+	}
+	cwd, _ := os.Getwd()
+	return cwd
+}
+
+func subagentServers(cwd string, request qgruntime.CompletionRequest) []acpclient.McpServer {
+	exe, err := os.Executable()
+	if err != nil || strings.TrimSpace(exe) == "" {
+		return nil
+	}
+	mode := strings.TrimSpace(request.PermissionMode)
+	if mode == "" {
+		mode = "auto"
+	}
+	args := []string{"serve", "--mcp", "--subagents", "--cwd", cwd, "--permission-mode", mode, "--depth", strconv.Itoa(request.Depth)}
+	if sessionID := strings.TrimSpace(request.SessionID); sessionID != "" {
+		args = append(args, "--calling-session-id", sessionID)
+	}
+	return []acpclient.McpServer{{
+		Name:    "qg",
+		Command: exe,
+		Args:    args,
+		Env:     []acpclient.McpEnvVar{{Name: "QG_SUBAGENT_ENV", Value: subagentEnvJSON()}},
+	}}
+}
+
+func subagentEnvJSON() string {
+	values := map[string]*string{}
+	for _, key := range []string{"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"} {
+		if value, ok := os.LookupEnv(key); ok {
+			value := value
+			values[key] = &value
+		} else {
+			values[key] = nil
+		}
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return "{}"
+	}
+	return string(data)
+}
+
+func modeCandidates(mode string) []string {
+	switch strings.TrimSpace(mode) {
+	case "plan", "spec-draft":
+		return []string{"plan", "read-only"}
+	case "ask":
+		return []string{"default", "read-only"}
+	case "auto", "member-auto":
+		return []string{"auto", "acceptEdits", "agent", "workspace-write"}
+	case "unsafe":
+		return []string{"bypassPermissions", "agent-full-access"}
+	}
+	return nil
+}
+
+func (p *Provider) applyPermissionMode(ctx context.Context, client *acpclient.Client, session string, mode string) {
+	candidates := modeCandidates(mode)
+	if len(candidates) == 0 {
+		return
+	}
+	notApplied := func() {
+		if strings.EqualFold(strings.TrimSpace(mode), "unsafe") {
+			return
+		}
+		client.Note("permission mode " + strings.TrimSpace(mode) + " not offered by " + p.options.Name + "; using the client default")
+	}
+	choice := acpclient.ModeConfigOption(client.SessionConfigOptions(session))
+	if choice == nil {
+		notApplied()
+		return
+	}
+	id := strings.TrimSpace(choice.ID)
+	if id == "" {
+		notApplied()
+		return
+	}
+	for _, candidate := range candidates {
+		for _, offered := range choice.Options {
+			value := strings.TrimSpace(offered.Value)
+			if value == "" || !strings.EqualFold(value, candidate) {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(choice.CurrentValue), value) {
+				return
+			}
+			if _, err := client.SetConfigOption(ctx, session, id, value); err != nil {
+				client.Note("could not set mode " + value + ": " + err.Error())
+			}
+			return
+		}
+	}
+	notApplied()
+}
+
+func (p *Provider) decidePermission(ctx context.Context, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
+	switch strings.TrimSpace(request.PermissionMode) {
+	case "plan", "spec-draft":
+		return acpclient.PermissionRejectOnce, nil
+	case "unsafe":
+		return acpclient.PermissionAllowOnce, nil
+	case "ask", "auto", "member-auto":
+	default:
+		return acpclient.PermissionRejectOnce, nil
+	}
+	if request.OnPermissionRequest == nil {
+		return acpclient.PermissionRejectOnce, nil
+	}
+	decisions := []string{"allow", "deny"}
+	for _, option := range req.Options {
+		if option.Kind == "allow_always" {
+			decisions = append(decisions, "allow_for_session")
+			break
+		}
+	}
+	decision, err := request.OnPermissionRequest(ctx, qgruntime.PermissionRequest{
+		ToolCallID:         req.ToolCallID,
+		ProviderName:       p.options.Name,
+		ToolName:           req.Name,
+		Title:              req.Title,
+		Kind:               req.Kind,
+		Detail:             req.Detail,
+		PermissionMode:     request.PermissionMode,
+		AvailableDecisions: decisions,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return acpclient.PermissionCancelled, nil
+		}
+		return acpclient.PermissionRejectOnce, nil
+	}
+	switch strings.TrimSpace(decision.Action) {
+	case "allow", "allow_with_strict_auto_review":
+		return acpclient.PermissionAllowOnce, nil
+	case "allow_for_session", "always_allow":
+		return acpclient.PermissionAllowAlways, nil
+	case "cancel":
+		return acpclient.PermissionCancelled, nil
+	default:
+		return acpclient.PermissionRejectOnce, nil
+	}
 }
 
 func (p *Provider) applyProfileModel(ctx context.Context, client *acpclient.Client, session string) {
@@ -565,12 +720,12 @@ func (p *Provider) applyReasoningEffort(ctx context.Context, client *acpclient.C
 // openSession opens a session. When the client asks for a login it
 // authenticates with authMethod (or the only method the client offers) and
 // returns the method it used; a client that is already signed in uses none.
-func openSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult, options Options, authMethod string) (session string, used string, err error) {
+func openSession(ctx context.Context, client *acpclient.Client, init acpclient.InitializeResult, options Options, authMethod string, servers []acpclient.McpServer) (session string, used string, err error) {
 	cwd := options.Cwd
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	session, err = client.NewSession(ctx, cwd)
+	session, err = client.NewSessionWithMcpServers(ctx, cwd, servers)
 	if err == nil {
 		return session, "", nil
 	}
@@ -584,7 +739,7 @@ func openSession(ctx context.Context, client *acpclient.Client, init acpclient.I
 	if err := client.Authenticate(ctx, method); err != nil {
 		return "", "", fmt.Errorf("%s: %w", options.Name, err)
 	}
-	session, err = client.NewSession(ctx, cwd)
+	session, err = client.NewSessionWithMcpServers(ctx, cwd, servers)
 	if acpclient.IsAuthRequired(err) {
 		return "", "", &LoginRequiredError{Spec: options.Spec, Methods: agentMethods(init.AuthMethods)}
 	}
@@ -661,7 +816,7 @@ func Probe(ctx context.Context, options Options, authMethod string) (ProbeResult
 	if init.AgentInfo != nil {
 		result.AgentName, result.AgentVersion = init.AgentInfo.Name, init.AgentInfo.Version
 	}
-	session, used, err := openSession(ctx, client, init, options, authMethod)
+	session, used, err := openSession(ctx, client, init, options, authMethod, nil)
 	if err != nil {
 		return ProbeResult{}, err
 	}
@@ -781,8 +936,9 @@ func promptBlocks(messages []qgruntime.Message, imagesSupported bool) []acpclien
 	return blocks
 }
 
-const channelNote = "You are the model behind a chat session of the qg command line tool. " +
-	"qg's own tools are not available over this channel: answer in text."
+const channelNote = "You are running inside the qg command line tool, in the working directory of this session. " +
+	"Use your own tools normally; qg asks the user to approve what needs approval. " +
+	"The \"qg\" MCP server offers a \"subagent\" tool that delegates a task to a subagent on another provider or model connected in qg, for when the user asks for subagents from another provider or model."
 
 // renderTranscript flattens the conversation into one prompt. Every request
 // opens a fresh session, so the client always receives the whole history that
