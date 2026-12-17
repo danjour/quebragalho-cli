@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
@@ -729,14 +730,197 @@ func (executor Executor) configuredProviders() ([]config.ProviderProfile, error)
 	return resolved.Providers, nil
 }
 
-func configuredProviderNames(providers []config.ProviderProfile) []string {
-	names := make([]string, 0, len(providers))
-	for _, profile := range providers {
-		if name := strings.TrimSpace(profile.Name); name != "" {
-			names = append(names, name)
+func normalizeNaturalName(value string) string {
+	var builder strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			builder.WriteRune(r)
 		}
 	}
-	return names
+	return builder.String()
+}
+
+func providerDisplayLabel(profile config.ProviderProfile) string {
+	name := strings.TrimSpace(profile.Name)
+	if name == "" {
+		return ""
+	}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && strings.TrimSpace(descriptor.Name) != "" && strings.TrimSpace(descriptor.Name) != name {
+		return name + " (" + strings.TrimSpace(descriptor.Name) + ")"
+	}
+	return name
+}
+
+func configuredProviderLabels(providers []config.ProviderProfile) string {
+	labels := make([]string, 0, len(providers))
+	for _, profile := range providers {
+		if label := providerDisplayLabel(profile); label != "" {
+			labels = append(labels, label)
+		}
+	}
+	if len(labels) == 0 {
+		return "(nenhum provedor configurado)"
+	}
+	return strings.Join(labels, ", ")
+}
+
+func providerNameCandidates(profile config.ProviderProfile) []string {
+	candidates := []string{profile.Name, profile.CatalogID}
+	addDescriptor := func(descriptor providercatalog.Descriptor) {
+		candidates = append(candidates, descriptor.ID, descriptor.Name)
+		candidates = append(candidates, descriptor.Aliases...)
+		candidates = append(candidates, strings.TrimSuffix(descriptor.ID, "-agent"))
+	}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+		addDescriptor(descriptor)
+	}
+	if descriptor, ok := providercatalog.Get(profile.Name); ok {
+		addDescriptor(descriptor)
+	}
+	candidates = append(candidates, strings.TrimSuffix(strings.TrimSpace(profile.CatalogID), "-agent"))
+	candidates = append(candidates, strings.TrimSuffix(strings.TrimSpace(profile.Name), "-agent"))
+	return candidates
+}
+
+func resolveConfiguredProvider(head string, providers []config.ProviderProfile) (config.ProviderProfile, bool, bool) {
+	collect := func(matches func(config.ProviderProfile) bool) []config.ProviderProfile {
+		found := []config.ProviderProfile{}
+		seen := map[string]struct{}{}
+		for _, profile := range providers {
+			name := strings.TrimSpace(profile.Name)
+			if name == "" || !matches(profile) {
+				continue
+			}
+			key := strings.ToLower(name)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			found = append(found, profile)
+		}
+		return found
+	}
+	exact := collect(func(profile config.ProviderProfile) bool {
+		return strings.EqualFold(head, strings.TrimSpace(profile.Name))
+	})
+	if len(exact) == 1 {
+		return exact[0], false, true
+	}
+	if len(exact) > 1 {
+		return config.ProviderProfile{}, true, false
+	}
+	normalized := normalizeNaturalName(head)
+	if normalized == "" {
+		return config.ProviderProfile{}, false, false
+	}
+	matched := collect(func(profile config.ProviderProfile) bool {
+		for _, candidate := range providerNameCandidates(profile) {
+			if candidate = strings.TrimSpace(candidate); candidate != "" && normalizeNaturalName(candidate) == normalized {
+				return true
+			}
+		}
+		return false
+	})
+	if len(matched) == 1 {
+		return matched[0], false, true
+	}
+	return config.ProviderProfile{}, len(matched) > 1, false
+}
+
+type knownProviderModel struct {
+	id    string
+	names []string
+}
+
+func knownProviderModels(profile config.ProviderProfile) ([]knownProviderModel, bool) {
+	isQG := providercatalog.NormalizeID(profile.CatalogID) == providercatalog.QGID || providercatalog.NormalizeID(profile.Name) == providercatalog.QGID
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && descriptor.ID == providercatalog.QGID {
+		isQG = true
+	}
+	models := []knownProviderModel{}
+	seen := map[string]struct{}{}
+	add := func(id string, names ...string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		key := normalizeNaturalName(id)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		all := append([]string{id}, names...)
+		models = append(models, knownProviderModel{id: id, names: all})
+	}
+	if isQG {
+		if registry, err := modelregistry.DefaultRegistry(); err == nil {
+			for _, entry := range registry.List(modelregistry.ListOptions{}) {
+				if !entry.ConversationUsable() {
+					continue
+				}
+				names := append([]string{entry.DisplayName, entry.APIModel}, entry.Aliases...)
+				add(entry.ID, names...)
+			}
+		}
+		add(profile.Model)
+		return models, len(models) > 0
+	}
+	add(profile.Model)
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+		if descriptor.DefaultModel != "" && descriptor.DefaultModel != providercatalog.AgentDefaultModel {
+			add(descriptor.DefaultModel)
+		}
+		if descriptor.OAuth != nil {
+			for _, id := range descriptor.OAuth.Models {
+				add(id)
+			}
+		}
+	}
+	return models, false
+}
+
+func resolveProviderModel(profile config.ProviderProfile, model string) (string, error) {
+	model = strings.TrimSpace(model)
+	models, hasList := knownProviderModels(profile)
+	label := providerDisplayLabel(profile)
+	for _, known := range models {
+		if strings.EqualFold(model, known.id) {
+			return known.id, nil
+		}
+	}
+	normalized := normalizeNaturalName(model)
+	matched := []string{}
+	seen := map[string]struct{}{}
+	if normalized != "" {
+		for _, known := range models {
+			for _, name := range known.names {
+				if strings.TrimSpace(name) != "" && normalizeNaturalName(name) == normalized {
+					if _, dup := seen[known.id]; !dup {
+						seen[known.id] = struct{}{}
+						matched = append(matched, known.id)
+					}
+					break
+				}
+			}
+		}
+	}
+	if len(matched) == 1 {
+		return matched[0], nil
+	}
+	if len(matched) > 1 {
+		return "", fmt.Errorf("modelo %q é ambíguo no provedor %s: casa com %s. Use o id exato de um deles", model, label, strings.Join(matched, ", "))
+	}
+	if hasList {
+		ids := make([]string, 0, len(models))
+		for _, known := range models {
+			ids = append(ids, known.id)
+		}
+		if len(ids) > 30 {
+			ids = append(ids[:30], fmt.Sprintf("(+%d)", len(ids)-30))
+		}
+		return "", fmt.Errorf("modelo %q não encontrado no provedor %s. Modelos conhecidos desse provedor: %s", model, label, strings.Join(ids, ", "))
+	}
+	return model, nil
 }
 
 func (executor Executor) validateExplicitModel(raw string) (string, error) {
@@ -744,46 +928,41 @@ func (executor Executor) validateExplicitModel(raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("model %q: não consegui ler os provedores configurados: %w", strings.TrimSpace(raw), err)
 	}
-	available := configuredProviderNames(providers)
-	list := "(nenhum provedor configurado)"
-	if len(available) > 0 {
-		list = strings.Join(available, ", ")
-	}
+	list := configuredProviderLabels(providers)
 	head, rest, ok := providermodelref.Cut(raw)
 	if !ok {
 		return "", fmt.Errorf("model deve ser \"<provedor>/<modelo>\" (recebi %q). Provedores configurados: %s", strings.TrimSpace(raw), list)
 	}
-	for _, profile := range providers {
-		name := strings.TrimSpace(profile.Name)
-		if name != "" && strings.EqualFold(head, name) {
-			return name + "/" + rest, nil
-		}
+	profile, ambiguous, found := resolveConfiguredProvider(head, providers)
+	if ambiguous {
+		return "", fmt.Errorf("provedor %q é ambíguo: casa com mais de um provedor configurado (%s). Use o id exato do provedor em model=\"<provedor>/<modelo>\"", head, list)
 	}
-	for _, profile := range providers {
-		name := strings.TrimSpace(profile.Name)
-		catalogID := strings.TrimSpace(profile.CatalogID)
-		if name != "" && catalogID != "" && strings.EqualFold(head, catalogID) {
-			return name + "/" + rest, nil
-		}
+	if !found {
+		return "", fmt.Errorf("provedor %q não configurado. Provedores configurados: %s. Use model=\"<provedor>/<modelo>\" (o provedor aceita o id ou nomes naturais, como o nome de exibição)", head, list)
 	}
-	return "", fmt.Errorf("provedor %q não configurado. Provedores configurados: %s. Use model=\"<provedor>/<modelo>\"", head, list)
+	model, err := resolveProviderModel(profile, rest)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(profile.Name) + "/" + model, nil
 }
 
 func (executor Executor) providerModelHint() string {
+	suffix := "A lista de modelos é só um exemplo: a ferramenta resolve e valida o nome (aceita o id exato e nomes naturais, com variações de caixa, espaços e hífens), então tente chamar em vez de concluir que o provedor ou modelo não existe; se o nome não resolver, o erro traz a lista de modelos daquele provedor."
 	providers, err := executor.configuredProviders()
 	if err != nil || len(providers) == 0 {
-		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg (ex.: \"codex-agent/gpt-6.3-astra\")."
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg (ex.: \"codex-agent/gpt-6.3-astra\", \"quebragalho/muse ember 1.1\"). O provedor aceita o id ou nomes naturais (ex.: \"quebragalho\", \"Quebra Galho\", \"qg\", \"claude\" para claude-agent, \"codex\" para codex-agent). " + suffix
 	}
 	parts := make([]string, 0, len(providers))
 	for _, profile := range providers {
-		name := strings.TrimSpace(profile.Name)
-		if name == "" {
+		label := providerDisplayLabel(profile)
+		if label == "" {
 			continue
 		}
 		examples := []string{}
 		add := func(value string) {
 			value = strings.TrimSpace(value)
-			if value == "" || len(examples) >= 3 {
+			if value == "" || value == providercatalog.AgentDefaultModel || len(examples) >= 5 {
 				return
 			}
 			for _, existing := range examples {
@@ -805,15 +984,15 @@ func (executor Executor) providerModelHint() string {
 			}
 		}
 		if len(examples) == 0 {
-			parts = append(parts, name)
+			parts = append(parts, label)
 		} else {
-			parts = append(parts, name+": "+strings.Join(examples, ", "))
+			parts = append(parts, label+": "+strings.Join(examples, ", "))
 		}
 	}
 	if len(parts) == 0 {
-		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg."
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg. " + suffix
 	}
-	return "Modelo do subagente como \"<provedor>/<modelo>\". Provedores configurados: " + strings.Join(parts, "; ") + "."
+	return "Modelo do subagente como \"<provedor>/<modelo>\". Provedores configurados: " + strings.Join(parts, "; ") + ". O provedor aceita o id ou nomes naturais (nome de exibição e variações de caixa, espaços e hífens, ex.: \"quebragalho\", \"Quebra Galho\", \"qg\", \"claude\" para claude-agent, \"codex\" para codex-agent, \"antigravity\", \"devin\") e o modelo aceita o id exato ou o nome natural (ex.: \"muse ember 1.1\"). " + suffix
 }
 
 func resolvedToolAllowlist(manifest Manifest) ([]string, error) {
