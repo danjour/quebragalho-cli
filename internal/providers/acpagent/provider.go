@@ -181,8 +181,24 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		p.release()
 		return nil, err
 	}
+	var denialMu sync.Mutex
+	var denied bool
+	var deniedTitle string
+	var sawVisibleText bool
 	client.SetPermissionHandler(session, func(permCtx context.Context, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
-		return p.decidePermission(permCtx, request, req)
+		choice, err := p.decidePermission(permCtx, request, req)
+		if choice == acpclient.PermissionRejectOnce || choice == acpclient.PermissionRejectAlways || choice == acpclient.PermissionCancelled {
+			denialMu.Lock()
+			if !denied {
+				denied = true
+				deniedTitle = strings.TrimSpace(req.Title)
+				if deniedTitle == "" {
+					deniedTitle = strings.TrimSpace(req.Name)
+				}
+			}
+			denialMu.Unlock()
+		}
+		return choice, err
 	})
 	p.applyPermissionMode(ctx, client, session, request.PermissionMode)
 	p.applyReasoningEffort(ctx, client, session, request.ReasoningEffort)
@@ -206,6 +222,11 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		}
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if event, ok := streamEvent(update); ok {
+				if event.Type == qgruntime.StreamEventText && strings.TrimSpace(event.Content) != "" {
+					denialMu.Lock()
+					sawVisibleText = true
+					denialMu.Unlock()
+				}
 				if event.Content != "" && (event.Type == qgruntime.StreamEventText || event.Type == qgruntime.StreamEventReasoning) {
 					firstMu.Lock()
 					if firstChunk.IsZero() {
@@ -222,6 +243,17 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			}
 		})
 		limitFilter.finish(err != nil && p.isUsageLimitError(err), emitText)
+		denialMu.Lock()
+		permissionDenied := err == nil && denied && !sawVisibleText
+		deniedTool := deniedTitle
+		denialMu.Unlock()
+		if permissionDenied {
+			clientName := strings.TrimSpace(p.options.Name)
+			if clientName == "" {
+				clientName = strings.TrimSpace(p.options.ProviderID)
+			}
+			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: fmt.Sprintf("O %s parou porque a permissão para \"%s\" foi negada.", clientName, deniedTool)})
+		}
 		p.commandQuotaMu.Lock()
 		p.commandQuota = providerquota.Snapshot{}
 		p.commandQuotaAt = time.Time{}
@@ -247,7 +279,11 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			}
 			providerio.SendEvent(ctx, events, event)
 		default:
-			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: finishReason(stop)})
+			reason := finishReason(stop)
+			if permissionDenied {
+				reason = qgruntime.FinishReasonPermissionDenied
+			}
+			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: reason})
 		}
 		close(events)
 		p.mu.Lock()

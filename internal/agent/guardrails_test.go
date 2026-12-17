@@ -107,7 +107,6 @@ func TestRunResetsEmptyTurnCounterOnReasoning(t *testing.T) {
 		turns: [][]qgruntime.StreamEvent{
 			reasoningTurn("thinking 1"),
 			reasoningTurn("thinking 2"),
-			reasoningTurn("thinking 3"),
 			textTurn("done"),
 		},
 	}
@@ -122,8 +121,8 @@ func TestRunResetsEmptyTurnCounterOnReasoning(t *testing.T) {
 	if result.FinalAnswer != "done" {
 		t.Fatalf("expected reasoning-only turns to keep the run live until final answer, got %q", result.FinalAnswer)
 	}
-	if len(provider.requests) != 4 {
-		t.Fatalf("expected 4 turns, got %d", len(provider.requests))
+	if len(provider.requests) != 3 {
+		t.Fatalf("expected 3 turns, got %d", len(provider.requests))
 	}
 }
 

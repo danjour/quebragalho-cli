@@ -342,6 +342,8 @@ func (result Result) TruncationNotice() string {
 			"Raise the model's max output tokens or ask qg to continue."
 	case qgruntime.FinishReasonContentFilter:
 		return "Response was withheld or cut off by the provider's content filter and may be incomplete."
+	case qgruntime.FinishReasonPermissionDenied:
+		return "A resposta parou porque uma permissão foi negada e pode estar incompleta."
 	case "":
 		return ""
 	default:
