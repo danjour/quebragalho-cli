@@ -43,8 +43,9 @@ const (
 )
 
 const (
-	FinishReasonLength        = "length"
-	FinishReasonContentFilter = "content_filter"
+	FinishReasonLength           = "length"
+	FinishReasonContentFilter    = "content_filter"
+	FinishReasonPermissionDenied = "permission_denied"
 )
 
 type ToolCall struct {

@@ -11,6 +11,8 @@ import (
 const (
 	maxEmptyTurns = 3
 
+	maxSilentTurns = 3
+
 	staleToolCallThreshold = 10
 
 	stalePlanTurnThreshold = 8
@@ -314,6 +316,7 @@ func toolOnlyProgressReminder(turns int) string {
 
 type guardState struct {
 	emptyTurns               int
+	silentTurns              int
 	totalToolCalls           int
 	toolCallsSincePlanUpdate int
 	turnsSincePlanUpdate     int
@@ -368,6 +371,11 @@ func (state *guardState) observeTurn(collected qgruntime.CollectedStream) (stop 
 	} else {
 		state.emptyTurns++
 	}
+	if hasToolCalls || hasVisibleText {
+		state.silentTurns = 0
+	} else {
+		state.silentTurns++
+	}
 	if hasToolCalls && !hasVisibleText {
 		state.toolOnlyTurns++
 	} else {
@@ -390,7 +398,7 @@ func (state *guardState) observeTurn(collected qgruntime.CollectedStream) (stop 
 		}
 	}
 
-	return state.emptyTurns >= maxEmptyTurns
+	return state.emptyTurns >= maxEmptyTurns || state.silentTurns >= maxSilentTurns
 }
 
 func (state *guardState) pendingPlanItems() bool {

@@ -18,6 +18,15 @@ type turnCompletionStage struct {
 }
 
 func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collected qgruntime.CollectedStream, result *Result) bool {
+	if collected.FinishReason == qgruntime.FinishReasonPermissionDenied && len(collected.ToolCalls) == 0 {
+		result.FinishReason = collected.FinishReason
+		result.FinalAnswer = collected.Text
+		result.Incomplete = true
+		result.IncompleteReason = "permission denied"
+		result.Messages = s.turn.snapshot()
+		s.turn.emitStep(*s.options)
+		return true
+	}
 	if collected.DroppedToolCalls > 0 {
 		s.turn.appendSuffixNote(droppedToolCallNotice)
 		return false
