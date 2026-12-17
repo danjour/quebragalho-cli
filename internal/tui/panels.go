@@ -454,7 +454,11 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		}
 	}
 	if persist && m.userConfigPath != "" && err == nil {
-		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference())
+		if _, setErr := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference()); setErr != nil {
+			err = setErr
+		} else {
+			m.defaultReasoningEffort = m.reasoningEffort
+		}
 	}
 	m = m.persistSessionModelSelection()
 	m.picker = nil

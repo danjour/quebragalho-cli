@@ -156,6 +156,7 @@ func (m model) persistSessionModelSelection() model {
 	if m.sessionStore == nil || strings.TrimSpace(m.activeSession.SessionID) == "" {
 		return m
 	}
+	previousProvider := firstNonEmptyString(m.activeSession.Provider, m.activeSession.ProviderName)
 	meta, err := m.sessionStore.UpdateModelSelection(m.activeSession.SessionID, m.providerName, m.providerIdentityName(), m.modelName, string(m.reasoningEffort))
 	if err != nil {
 		return m
@@ -181,7 +182,7 @@ func (m model) persistSessionModelSelection() model {
 			m.persistSnapshot(*snap)
 		}
 	} else if m.continuation.sessionID == m.activeSession.SessionID && len(m.continuation.messages) > 0 {
-		patched := buildContinuationSnapshot(m.activeSession.SessionID, m.modelName, m.providerName, effort, m.continuationKey(m.activeSession), m.activeSession.EventCount, filterForSelection(m.continuation.messages, m.continuation.modelID, ""), m.continuation.loadedTools)
+		patched := buildContinuationSnapshot(m.activeSession.SessionID, m.modelName, m.providerName, effort, m.continuationKey(m.activeSession), m.activeSession.EventCount, filterForSelection(m.continuation.messages, m.continuation.modelID, previousProvider), m.continuation.loadedTools)
 		patched.RunID = m.continuation.runID
 		m.persistSnapshot(patched)
 	}
@@ -217,6 +218,13 @@ func (m model) restoreSessionMetadataSelection(session *sessions.Metadata, resum
 		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
 		m.requestedEffort = ""
 	}
+	return m
+}
+
+func (m model) rememberDefaultModelSelection() model {
+	m.defaultProviderName = m.providerName
+	m.defaultModelName = m.modelName
+	m.defaultProviderProfile = m.providerProfile
 	return m
 }
 
@@ -437,11 +445,14 @@ func (m model) handleResumeCommand(args string) (model, string) {
 			}
 		} else {
 			warningsBeforeRestore := len(resumeWarnings)
+			beforeProvider, beforeProfile, beforeModel, beforeEffort := m.providerName, m.providerProfile.Name, m.modelName, m.reasoningEffort
 			m = m.restoreSessionMetadataSelection(session, &resumeWarnings)
 			if m.continuation.sessionID == session.SessionID {
 				m.continuation.modelID = m.modelName
 			}
-			if len(resumeWarnings) == warningsBeforeRestore {
+			restored := beforeProvider != m.providerName || beforeProfile != m.providerProfile.Name || beforeModel != m.modelName || beforeEffort != m.reasoningEffort
+			fieldsEmpty := strings.TrimSpace(session.ProviderName) == "" && strings.TrimSpace(session.ReasoningEffort) == ""
+			if len(resumeWarnings) == warningsBeforeRestore && (restored || fieldsEmpty) {
 				m = m.persistSessionModelSelection()
 			}
 		}

@@ -465,6 +465,9 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	var persistErr error
 	if persist {
 		persisted, persistErr = m.persistSelectedModel(nextProfile)
+		if persisted {
+			m = m.rememberDefaultModelSelection()
+		}
 	}
 	recent := []config.RecentModelEntry{
 		{Provider: previousProviderName, Model: previousModel},
@@ -570,6 +573,9 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	var persistErr error
 	if persist {
 		persisted, persistErr = m.persistSelectedModel(target)
+		if persisted {
+			m = m.rememberDefaultModelSelection()
+		}
 	}
 	recent := []config.RecentModelEntry{
 		{Provider: previousProviderName, Model: previousModel},

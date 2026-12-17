@@ -172,16 +172,18 @@ type ForkInput struct {
 }
 
 type ChildInput struct {
-	SessionID string
-	Title     string
-	Cwd       string
-	ModelID   string
-	Provider  string
-	Tag       string
-	Depth     int
-	AgentName string
-	TaskID    string
-	Prompt    string
+	SessionID       string
+	Title           string
+	Cwd             string
+	ModelID         string
+	Provider        string
+	ProviderName    string
+	ReasoningEffort string
+	Tag             string
+	Depth           int
+	AgentName       string
+	TaskID          string
+	Prompt          string
 }
 
 type TreeNode struct {

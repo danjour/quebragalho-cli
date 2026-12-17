@@ -13,6 +13,8 @@ type EnsureSpecImplementationInput struct {
 	Cwd                 string
 	ModelID             string
 	Provider            string
+	ProviderName        string
+	ReasoningEffort     string
 	SpecID              string
 	SpecFilePath        string
 	SpecDraftModelID    string
@@ -86,6 +88,8 @@ func (store *Store) EnsureSpecImplementation(input EnsureSpecImplementationInput
 			Cwd:                 input.Cwd,
 			ModelID:             input.ModelID,
 			Provider:            input.Provider,
+			ProviderName:        envstr.FirstNonEmpty(input.ProviderName, source.ProviderName),
+			ReasoningEffort:     envstr.FirstNonEmpty(input.ReasoningEffort, source.ReasoningEffort),
 			ParentSessionID:     sourceSessionID,
 			RootSessionID:       envstr.FirstNonEmpty(input.RootSessionID, sourceSessionID),
 			SpecID:              specID,

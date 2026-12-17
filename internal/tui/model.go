@@ -3746,6 +3746,7 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 				if _, err := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference()); err != nil {
 					return m.showTransientNoticeInline("Aplicado à sessão; falha ao salvar padrão: "+err.Error(), transientNoticeWarning), cmd
 				}
+				m.defaultReasoningEffort = m.reasoningEffort
 			}
 			return m.showTransientNoticeInline("Padrão salvo", transientNoticeSuccess), cmd
 		}
