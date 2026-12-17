@@ -76,6 +76,8 @@ type model struct {
 	modelCatalog                    modelregistry.Registry
 	providerProfile                 config.ProviderProfile
 	savedProviders                  []config.ProviderProfile
+	defaultProviderAccount          string
+	providerAccounts                map[string]string
 	provider                        qgruntime.Provider
 	allowEscalation                 bool
 	newProvider                     func(config.ProviderProfile) (qgruntime.Provider, error)
@@ -1032,6 +1034,7 @@ func newModel(ctx context.Context, options Options) model {
 	case "auto", modelregistry.ReasoningEffortNone:
 		m.reasoningEffort = ""
 	}
+	m.defaultProviderAccount = options.ProviderProfile.Account
 	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)

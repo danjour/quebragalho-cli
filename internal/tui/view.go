@@ -770,7 +770,7 @@ func (m model) pickerOverlay(width int) string {
 			if m.picker.accountConfirm {
 				footer = qgTheme.faint.Render("Enter excluir   Esc cancelar")
 			} else {
-				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
+				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+P padrão   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
 			}
 		}
 	case pickerConfig:

@@ -50,12 +50,14 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	}
 
 	fork, err := m.sessionStore.Fork(m.activeSession.SessionID, sessions.ForkInput{
-		SessionKind: sessions.SessionKindSide,
-		Title:       btwTitle(m.activeSession.Title),
-		Cwd:         m.cwd,
-		ModelID:     m.modelName,
-		Provider:    m.providerName,
-		Tag:         btwSessionTag,
+		SessionKind:      sessions.SessionKindSide,
+		Title:            btwTitle(m.activeSession.Title),
+		Cwd:              m.cwd,
+		ModelID:          m.modelName,
+		Provider:         m.providerName,
+		ProviderName:     m.providerIdentityName(),
+		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
+		Tag:              btwSessionTag,
 	})
 	if err != nil {
 		return m.appendSystemNotice("Could not open BTW conversation: " + err.Error()), nil

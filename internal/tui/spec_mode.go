@@ -88,6 +88,8 @@ func (m model) createSpecDraftSession(task string) (model, error) {
 		Cwd:                m.cwd,
 		ModelID:            m.modelName,
 		Provider:           m.providerName,
+		ProviderName:       m.providerIdentityName(),
+		ProviderAccounts:   m.sessionProviderAccountsSnapshot(),
 		SpecDraftModelID:   m.modelName,
 		SpecDraftReasoning: string(m.currentEffort()),
 	})
