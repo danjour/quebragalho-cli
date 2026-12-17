@@ -74,6 +74,7 @@ type BuildArgsInput struct {
 	Cwd                   string
 	PermissionMode        string
 	MemberAutonomy        bool
+	SubagentAutoApprove   bool
 }
 
 type BuildResumeArgsInput struct {
@@ -113,6 +114,7 @@ type TaskRunOptions struct {
 	Cwd                   string
 	PermissionMode        string
 	MemberAutonomy        bool
+	SubagentAutoApprove   bool
 	Progress              func(streamjson.Event)
 }
 
@@ -250,6 +252,9 @@ func (executor Executor) BuildArgs(input BuildArgsInput) (BuildArgsResult, error
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
 	}
+	if input.SubagentAutoApprove {
+		args = append(args, "--subagent-auto-approve")
+	}
 	toolAllowlist, err := resolvedToolAllowlist(input.Manifest)
 	if err != nil {
 		return BuildArgsResult{}, err
@@ -346,6 +351,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 		Cwd:                   options.Cwd,
 		PermissionMode:        options.PermissionMode,
 		MemberAutonomy:        options.MemberAutonomy,
+		SubagentAutoApprove:   options.SubagentAutoApprove,
 	})
 	if err != nil {
 		return ExecResult{}, err

@@ -42,7 +42,16 @@ func (tool *SubagentTool) Name() string {
 }
 
 func (tool *SubagentTool) Description() string {
-	return "Launch a QG specialist sub-agent, optionally on another configured provider/model."
+	switch strings.TrimSpace(tool.permissionMode) {
+	case "plan", "spec-draft":
+		return "Launch a QG specialist sub-agent, optionally on another configured provider/model. Read-only: this server's permission mode does not allow edits or commands."
+	case "unsafe":
+		return "Launch a QG specialist sub-agent, optionally on another configured provider/model. Bypass mode: the sub-agent runs with the same permissions as the parent."
+	case "ask", "auto", "member-auto", "member":
+		return "Launch a QG specialist sub-agent, optionally on another configured provider/model. Automatic mode: the sub-agent can edit files in the workspace and run commands under the sandbox rules (approval already happened on the client)."
+	default:
+		return "Launch a QG specialist sub-agent, optionally on another configured provider/model."
+	}
 }
 
 func (tool *SubagentTool) Parameters() tools.Schema {
@@ -113,12 +122,13 @@ func (tool *SubagentTool) Run(ctx context.Context, args map[string]any) tools.Re
 	}
 	mode := strings.TrimSpace(tool.permissionMode)
 	result, err := tool.executor.Run(ctx, params, TaskRunOptions{
-		ParentSessionID: tool.callingSessionID,
-		TaskRoleModel:   tool.taskRoleModel,
-		CurrentDepth:    tool.depth,
-		Cwd:             tool.cwd,
-		PermissionMode:  tool.permissionMode,
-		MemberAutonomy:  mode == "auto" || mode == "member-auto" || mode == "member",
+		ParentSessionID:     tool.callingSessionID,
+		TaskRoleModel:       tool.taskRoleModel,
+		CurrentDepth:        tool.depth,
+		Cwd:                 tool.cwd,
+		PermissionMode:      tool.permissionMode,
+		MemberAutonomy:      mode == "ask" || mode == "auto" || mode == "member-auto" || mode == "member",
+		SubagentAutoApprove: mode == "ask" || mode == "auto" || mode == "member-auto" || mode == "member",
 	})
 	if err != nil {
 		return taskError(err)

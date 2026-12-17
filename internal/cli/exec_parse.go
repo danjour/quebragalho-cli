@@ -40,6 +40,8 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.skipPermissionsUnsafe = true
 		case arg == "--permission-judge":
 			options.permissionJudge = true
+		case arg == "--subagent-auto-approve":
+			options.subagentAutoApprove = true
 		case arg == "--list-tools":
 			options.listTools = true
 		case arg == "--allow-escalation":
