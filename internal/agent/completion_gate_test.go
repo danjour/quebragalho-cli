@@ -141,6 +141,23 @@ func TestContinuationCueMatching(t *testing.T) {
 	}{
 		{"Now I need to configure the SSH server. Let me check the current SSH configuration:", true},
 		{"Let me read the file:", true},
+		{"Let me read the file", false},
+		{"Vou escrever", true},
+		{"Agora escrevo", true},
+		{"Agora vou", true},
+		{"Pronto, corrigi o parser. Agora vou para casa.", false},
+		{"Vou escrever o relatório amanhã, se quiser.", false},
+		{"Escrevendo agora o relatório final.", false},
+		{"Li tudo. Vou escrever o arquivo evidence.md", true},
+		{"Agora vou rodar os testes", true},
+		{"Agora escrevo o relatório", true},
+		{"Vou escrever os testes.", true},
+		{"Já li o arquivo. Escrevendo agora", true},
+		{"Agora escrevo o patch", true},
+		{"Agora vou verificar:", true},
+		{"Me avise se precisar de algo", false},
+		{"Vou resumir: corrigi o parser e os testes passaram.", false},
+		{"Agora voltou a funcionar.", false},
 		{"Now I'll run the tests:", true},
 		{"Next, I suggest reviewing the changes.", false}, // recommendation, no colon
 		{"Here is the summary:", false},                   // summary colon, no action lead-in

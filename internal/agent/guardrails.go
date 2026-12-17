@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -35,6 +36,9 @@ func continueNudge(reason string) string {
 		"If you are genuinely finished, first mark the plan complete with update_plan, then give your final summary."
 }
 
+var portugueseActionLead = regexp.MustCompile(`^(escrevendo agora$|agora vou$|(vou escrever|agora escrevo|agora vou \p{L}*[aei]r)( |$))`)
+var portugueseDeferredAction = regexp.MustCompile(`([,;]\s*(se|quando)|\s(amanhã|depois|mais tarde))(\s|[,;]|$)`)
+
 func endsWithContinuationCue(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -48,12 +52,16 @@ func endsWithContinuationCue(text string) bool {
 			break
 		}
 	}
-	if !strings.HasSuffix(last, ":") {
-		return false
-	}
 	clause := last
 	if idx := strings.LastIndex(last, ". "); idx >= 0 {
 		clause = strings.TrimSpace(last[idx+2:])
+	}
+	pt := strings.TrimRight(clause, ".:…!")
+	if portugueseActionLead.MatchString(pt) && !portugueseDeferredAction.MatchString(pt) && !strings.HasSuffix(pt, "?") {
+		return true
+	}
+	if !strings.HasSuffix(last, ":") {
+		return false
 	}
 	if strings.HasPrefix(clause, "let me know") { // sign-off, not a mid-step action
 		return false

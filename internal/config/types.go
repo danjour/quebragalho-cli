@@ -113,16 +113,17 @@ type ToolsConfig struct {
 }
 
 type PreferencesConfig struct {
-	ReasoningEfforts map[string]string  `json:"reasoningEfforts,omitempty"`
-	FavoriteModels   []string           `json:"favoriteModels,omitempty"`
-	RecentModels     []RecentModelEntry `json:"recentModels,omitempty"`
-	Theme            string             `json:"theme,omitempty"`
-	ResponseStyle    string             `json:"responseStyle,omitempty"`
-	Recaps           *bool              `json:"recaps,omitempty"`
-	CompactionModel  string             `json:"compactionModel,omitempty"`
-	AutoCompactLimit int                `json:"autoCompactLimit,omitempty"`
-	PasteCollapse    PasteCollapse      `json:"pasteCollapse,omitzero"`
-	Roles            map[string]string  `json:"roles,omitempty"`
+	ACPCompletionGate *bool              `json:"acpCompletionGate,omitempty"`
+	ReasoningEfforts  map[string]string  `json:"reasoningEfforts,omitempty"`
+	FavoriteModels    []string           `json:"favoriteModels,omitempty"`
+	RecentModels      []RecentModelEntry `json:"recentModels,omitempty"`
+	Theme             string             `json:"theme,omitempty"`
+	ResponseStyle     string             `json:"responseStyle,omitempty"`
+	Recaps            *bool              `json:"recaps,omitempty"`
+	CompactionModel   string             `json:"compactionModel,omitempty"`
+	AutoCompactLimit  int                `json:"autoCompactLimit,omitempty"`
+	PasteCollapse     PasteCollapse      `json:"pasteCollapse,omitzero"`
+	Roles             map[string]string  `json:"roles,omitempty"`
 }
 
 func (p PreferencesConfig) RoleModel(role string) string {

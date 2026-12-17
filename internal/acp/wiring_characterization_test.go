@@ -6,11 +6,15 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
 func TestACPWiringCharacterizationOmitsInteractiveOnlyAgentServices(t *testing.T) {
 	deps := testDeps(t)
+	deps.ResolveConfig = func(string, config.Overrides) (config.ResolvedConfig, error) {
+		return config.ResolvedConfig{Provider: config.ProviderProfile{Model: "deepseek-v4.1-flash"}}, nil
+	}
 	var captured agent.Options
 	deps.RunAgent = func(_ context.Context, _ string, _ qgruntime.Provider, opts agent.Options) (agent.Result, error) {
 		captured = opts
@@ -26,6 +30,9 @@ func TestACPWiringCharacterizationOmitsInteractiveOnlyAgentServices(t *testing.T
 	}
 	if err := h.client.Call(ctx, MethodSessionPrompt, PromptParams{SessionID: created.SessionID, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{}); err != nil {
 		t.Fatalf("session/prompt: %v", err)
+	}
+	if !captured.RequireCompletionSignal || captured.ContextWindow <= 0 || captured.Summarizer == nil || captured.OnStepMessages != nil {
+		t.Errorf("gate=%v window=%d summarizer=%v stepMessages=%v", captured.RequireCompletionSignal, captured.ContextWindow, captured.Summarizer != nil, captured.OnStepMessages != nil)
 	}
 	if captured.Hooks != nil {
 		t.Fatal("ACP unexpectedly wired a hooks dispatcher")
