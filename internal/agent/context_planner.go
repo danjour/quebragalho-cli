@@ -1,15 +1,20 @@
 package agent
 
 import (
+	"context"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
 type contextPlannerConfig struct {
-	contextWindow  int
-	promptCacheKey string
-	promptParts    systemPromptParts
+	contextWindow       int
+	promptCacheKey      string
+	promptParts         systemPromptParts
+	permissionMode      string
+	depth               int
+	sessionID           string
+	onPermissionRequest func(context.Context, qgruntime.PermissionRequest) (qgruntime.PermissionDecision, error)
 }
 
 type contextPlanner struct {
@@ -46,10 +51,14 @@ func (planner *contextPlanner) plan(messages []qgruntime.Message, toolDefs []qgr
 	}
 	fingerprint := computePrefixFingerprint(buildPromptSubstringsFromParts(parts, toolDefs))
 	request := qgruntime.CompletionRequest{
-		Messages:        requestMessages,
-		Tools:           planner.snapshotTools(toolDefs, fingerprint),
-		ReasoningEffort: reasoningEffort,
-		PromptCacheKey:  planner.config.promptCacheKey,
+		Messages:            requestMessages,
+		Tools:               planner.snapshotTools(toolDefs, fingerprint),
+		ReasoningEffort:     reasoningEffort,
+		PromptCacheKey:      planner.config.promptCacheKey,
+		PermissionMode:      planner.config.permissionMode,
+		Depth:               planner.config.depth,
+		SessionID:           planner.config.sessionID,
+		OnPermissionRequest: planner.config.onPermissionRequest,
 	}
 	breakdown := MeasureContext(request.Messages, request.Tools, planner.config.contextWindow)
 	breakdown.CompletePrefixHash = fingerprint.CompletePrefixHash

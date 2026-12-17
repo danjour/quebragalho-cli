@@ -77,10 +77,54 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	defer lifecycle.cleanupPermissions()
 
 	promptParts := buildSystemPromptParts(options)
+	var providerPermissionRequest func(context.Context, qgruntime.PermissionRequest) (qgruntime.PermissionDecision, error)
+	if options.OnPermissionRequest != nil {
+		permissionRequest := options.OnPermissionRequest
+		providerPermissionRequest = func(ctx context.Context, req qgruntime.PermissionRequest) (qgruntime.PermissionDecision, error) {
+			toolName := strings.TrimSpace(req.ToolName)
+			if toolName == "" {
+				toolName = strings.TrimSpace(req.Title)
+			}
+			if provider := strings.TrimSpace(req.ProviderName); provider != "" && toolName != "" {
+				toolName = provider + ": " + toolName
+			} else if provider != "" {
+				toolName = provider
+			}
+			reason := strings.TrimSpace(req.Title)
+			if reason == "" {
+				reason = strings.TrimSpace(req.Detail)
+			}
+			var decisions []PermissionDecisionAction
+			for _, action := range req.AvailableDecisions {
+				decisions = append(decisions, PermissionDecisionAction(strings.TrimSpace(action)))
+			}
+			decision, err := permissionRequest(ctx, PermissionRequest{
+				ToolCallID:         req.ToolCallID,
+				ToolName:           toolName,
+				Action:             PermissionActionPrompt,
+				PermissionMode:     permissionMode,
+				SideEffect:         strings.TrimSpace(req.Kind),
+				Reason:             reason,
+				Scope:              strings.TrimSpace(req.Detail),
+				AvailableDecisions: decisions,
+				Args: map[string]any{
+					"provider": req.ProviderName,
+					"title":    req.Title,
+					"kind":     req.Kind,
+					"detail":   req.Detail,
+				},
+			})
+			return qgruntime.PermissionDecision{Action: string(decision.Action), Reason: decision.Reason}, err
+		}
+	}
 	planner := newContextPlanner(contextPlannerConfig{
-		contextWindow:  options.ContextWindow,
-		promptCacheKey: options.SessionID,
-		promptParts:    promptParts,
+		contextWindow:       options.ContextWindow,
+		promptCacheKey:      options.SessionID,
+		promptParts:         promptParts,
+		permissionMode:      string(permissionMode),
+		depth:               options.Depth,
+		sessionID:           options.SessionID,
+		onPermissionRequest: providerPermissionRequest,
 	})
 	toolDefCache := schemaRenderMemo{}
 	loaded := map[string]bool{}
