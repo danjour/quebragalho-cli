@@ -36,6 +36,7 @@ type PrepareExecOptions struct {
 	ModelID          string
 	Provider         string
 	ProviderName     string
+	ReasoningEffort  string
 	Tag              string
 	Depth            int
 	CallingSessionID string
@@ -106,11 +107,13 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 			return PreparedExec{}, err
 		}
 		session, err := store.Fork(parent.SessionID, ForkInput{
-			SessionID: options.SessionID,
-			Title:     envstr.FirstNonEmpty(options.Title, forkTitle(parent.Title)),
-			Cwd:       options.Cwd,
-			ModelID:   options.ModelID,
-			Provider:  options.Provider,
+			SessionID:       options.SessionID,
+			Title:           envstr.FirstNonEmpty(options.Title, forkTitle(parent.Title)),
+			Cwd:             options.Cwd,
+			ModelID:         options.ModelID,
+			Provider:        options.Provider,
+			ProviderName:    options.ProviderName,
+			ReasoningEffort: options.ReasoningEffort,
 		})
 		if err != nil {
 			return PreparedExec{}, err
@@ -159,14 +162,15 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 	}
 
 	createInput := CreateInput{
-		SessionID:    options.SessionID,
-		Title:        options.Title,
-		Cwd:          options.Cwd,
-		ModelID:      options.ModelID,
-		Provider:     options.Provider,
-		ProviderName: options.ProviderName,
-		Tag:          options.Tag,
-		Depth:        options.Depth,
+		SessionID:       options.SessionID,
+		Title:           options.Title,
+		Cwd:             options.Cwd,
+		ModelID:         options.ModelID,
+		Provider:        options.Provider,
+		ProviderName:    options.ProviderName,
+		ReasoningEffort: options.ReasoningEffort,
+		Tag:             options.Tag,
+		Depth:           options.Depth,
 	}
 	if strings.TrimSpace(options.CallingSessionID) != "" {
 		parentSessionID := strings.TrimSpace(options.CallingSessionID)
@@ -180,6 +184,8 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 		createInput.SessionKind = SessionKindChild
 		createInput.ParentSessionID = parent.SessionID
 		createInput.RootSessionID = envstr.FirstNonEmpty(parent.RootSessionID, parent.SessionID)
+		createInput.ProviderName = envstr.FirstNonEmpty(createInput.ProviderName, parent.ProviderName)
+		createInput.ReasoningEffort = envstr.FirstNonEmpty(createInput.ReasoningEffort, parent.ReasoningEffort)
 		createInput.AgentName = strings.TrimSpace(options.AgentName)
 		createInput.TaskID = strings.TrimSpace(envstr.FirstNonEmpty(options.TaskID, options.SessionID))
 		createInput.SpawnedFromEventID = strings.TrimSpace(options.CallingToolUseID)

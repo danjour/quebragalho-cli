@@ -101,6 +101,7 @@ type Metadata struct {
 	ModelID             string            `json:"modelId,omitempty"`
 	Provider            string            `json:"provider,omitempty"`
 	ProviderName        string            `json:"providerName,omitempty"` // Configured profile, not the transport in Provider.
+	ReasoningEffort     string            `json:"reasoningEffort,omitempty"`
 	ProviderAccounts    map[string]string `json:"providerAccounts,omitempty"`
 	Tag                 string            `json:"tag,omitempty"`
 	Depth               int               `json:"depth,omitempty"`
@@ -137,6 +138,7 @@ type CreateInput struct {
 	Provider            string
 	ProviderName        string
 	ProviderAccounts    map[string]string
+	ReasoningEffort     string
 	Tag                 string
 	Depth               int
 	ParentSessionID     string
@@ -167,21 +169,24 @@ type ForkInput struct {
 	ModelID          string
 	Provider         string
 	ProviderName     string
+	ReasoningEffort  string
 	ProviderAccounts map[string]string
 	Tag              string
 }
 
 type ChildInput struct {
-	SessionID string
-	Title     string
-	Cwd       string
-	ModelID   string
-	Provider  string
-	Tag       string
-	Depth     int
-	AgentName string
-	TaskID    string
-	Prompt    string
+	SessionID       string
+	Title           string
+	Cwd             string
+	ModelID         string
+	Provider        string
+	ProviderName    string
+	ReasoningEffort string
+	Tag             string
+	Depth           int
+	AgentName       string
+	TaskID          string
+	Prompt          string
 }
 
 type TreeNode struct {
@@ -282,6 +287,7 @@ func (store *Store) Create(input CreateInput) (Metadata, error) {
 		Provider:            strings.TrimSpace(input.Provider),
 		ProviderName:        strings.TrimSpace(input.ProviderName),
 		ProviderAccounts:    cloneProviderAccounts(input.ProviderAccounts),
+		ReasoningEffort:     strings.TrimSpace(input.ReasoningEffort),
 		Tag:                 strings.TrimSpace(input.Tag),
 		Depth:               input.Depth,
 		ParentSessionID:     strings.TrimSpace(input.ParentSessionID),
@@ -456,6 +462,7 @@ func (store *Store) Fork(parentSessionID string, input ForkInput) (Metadata, err
 		Provider:           envstr.FirstNonEmpty(input.Provider, parent.Provider),
 		ProviderName:       envstr.FirstNonEmpty(input.ProviderName, parent.ProviderName),
 		ProviderAccounts:   cloneProviderAccounts(firstNonEmptyProviderAccounts(input.ProviderAccounts, parent.ProviderAccounts)),
+		ReasoningEffort:    envstr.FirstNonEmpty(input.ReasoningEffort, parent.ReasoningEffort),
 		Tag:                input.Tag,
 		ParentSessionID:    parent.SessionID,
 		RootSessionID:      envstr.FirstNonEmpty(parent.RootSessionID, parent.SessionID),
@@ -778,6 +785,37 @@ func (store *Store) UpdateProviderAccounts(sessionID string, accounts map[string
 		return store.reconcileMetadata(sessionID, session), nil
 	}
 	session.ProviderAccounts = cleaned
+	if err := store.writeMetadata(session); err != nil {
+		return Metadata{}, err
+	}
+	return store.reconcileMetadata(sessionID, session), nil
+}
+
+func (store *Store) UpdateModelSelection(sessionID string, provider string, providerName string, modelID string, reasoningEffort string) (Metadata, error) {
+	if !ValidSessionID(sessionID) {
+		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	unlock, err := store.lockSession(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	defer unlock()
+
+	session, err := store.readMetadata(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerName = strings.TrimSpace(providerName)
+	modelID = strings.TrimSpace(modelID)
+	reasoningEffort = strings.TrimSpace(reasoningEffort)
+	if session.Provider == provider && session.ProviderName == providerName && session.ModelID == modelID && session.ReasoningEffort == reasoningEffort {
+		return store.reconcileMetadata(sessionID, session), nil
+	}
+	session.Provider = provider
+	session.ProviderName = providerName
+	session.ModelID = modelID
+	session.ReasoningEffort = reasoningEffort
 	if err := store.writeMetadata(session); err != nil {
 		return Metadata{}, err
 	}

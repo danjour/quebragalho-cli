@@ -67,6 +67,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	if normalized == "auto" {
 		m.reasoningEffort = ""
 		m.requestedEffort = ""
+		m = m.persistSessionModelSelection()
 		return m, m.effortStatusCard("auto", "Auto é a preferência local: não envia reasoning_effort. O esforço aplicado pelo servidor não é informado.")
 	}
 
@@ -85,6 +86,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 
 	m.reasoningEffort = requested
 	m.requestedEffort = ""
+	m = m.persistSessionModelSelection()
 	return m, m.effortStatusCard(string(requested), "Preferência de nível de raciocínio salva nesta sessão.")
 }
 
@@ -243,9 +245,11 @@ func (m model) cycleReasoningEffort() (model, tea.Cmd) {
 	next := reasoningEffortIndex(efforts, m.currentEffort()) + 1
 	if next == len(efforts) {
 		m.reasoningEffort = ""
+		m = m.persistSessionModelSelection()
 		return m, nil
 	}
 	m.reasoningEffort = efforts[next]
+	m = m.persistSessionModelSelection()
 	return m, nil
 }
 

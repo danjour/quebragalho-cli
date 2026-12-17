@@ -56,6 +56,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 		ModelID:          m.modelName,
 		Provider:         m.providerName,
 		ProviderName:     m.providerIdentityName(),
+		ReasoningEffort:  string(m.reasoningEffort),
 		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
 		Tag:              btwSessionTag,
 	})

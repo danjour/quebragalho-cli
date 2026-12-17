@@ -514,8 +514,8 @@ func TestPickingAnotherProvidersModelChangesTheSessionButNotTheSavedDefault(t *t
 		t.Fatalf("activeProvider = %q: a session's model choice must not become the default of every new session", cfg.ActiveProvider)
 	}
 	for _, profile := range cfg.Providers {
-		if profile.Name == "work" && profile.Model != "work-fast" {
-			t.Fatalf("work's saved model = %q, want the model picked for it", profile.Model)
+		if profile.Name == "work" && profile.Model != "coder" {
+			t.Fatalf("work's saved model = %q, want the unchanged saved default", profile.Model)
 		}
 	}
 }
