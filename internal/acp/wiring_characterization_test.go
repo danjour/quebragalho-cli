@@ -31,7 +31,7 @@ func TestACPWiringCharacterizationOmitsInteractiveOnlyAgentServices(t *testing.T
 	if err := h.client.Call(ctx, MethodSessionPrompt, PromptParams{SessionID: created.SessionID, Prompt: []ContentBlock{TextBlock("hi")}}, &PromptResult{}); err != nil {
 		t.Fatalf("session/prompt: %v", err)
 	}
-	if !captured.RequireCompletionSignal || captured.ContextWindow <= 0 || captured.Summarizer == nil || captured.OnStepMessages == nil {
+	if !captured.RequireCompletionSignal || captured.ContextWindow <= 0 || captured.Summarizer == nil || captured.OnStepMessages != nil {
 		t.Errorf("gate=%v window=%d summarizer=%v stepMessages=%v", captured.RequireCompletionSignal, captured.ContextWindow, captured.Summarizer != nil, captured.OnStepMessages != nil)
 	}
 	if captured.Hooks != nil {

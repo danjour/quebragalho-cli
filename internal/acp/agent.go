@@ -510,7 +510,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		},
 	}
 
-	agentPrompt, baseSeq := a.prepareContinuation(sess, userText, &opts)
+	agentPrompt, baseSeq, snapshotAtEnd := a.prepareContinuation(sess, userText, &opts)
 	result, runErr := a.deps.RunAgent(ctx, agentPrompt, provider, opts)
 	if result.FinalAnswer != "" {
 		queue(messageEvent("assistant", result.FinalAnswer))
@@ -523,7 +523,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		note.text("\n\n[qg] " + result.IncompleteReason + "\n")
 	}
 	events, persistenceErr := a.persistTurn(sess.id, pendingEvents)
-	if persistenceErr == nil && opts.OnStepMessages != nil && len(events) > 0 && events[0].Sequence == baseSeq+1 {
+	if persistenceErr == nil && snapshotAtEnd && len(events) > 0 && events[0].Sequence == baseSeq+1 {
 		a.saveContinuation(&opts, events[len(events)-1].Sequence, result.Messages, result.LoadedDeferredTools)
 	}
 	sess.appendHistory(turnRecord{user: userText, assistant: result.FinalAnswer})

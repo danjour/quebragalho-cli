@@ -6,26 +6,23 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-func (a *Agent) prepareContinuation(sess *acpSession, userText string, opts *agent.Options) (string, int) {
+func (a *Agent) prepareContinuation(sess *acpSession, userText string, opts *agent.Options) (string, int, bool) {
 	store := a.deps.Store
 	if store == nil {
-		return buildPrompt(sess.snapshotHistory(), userText), 0
+		return buildPrompt(sess.snapshotHistory(), userText), 0, false
 	}
 	meta, err := store.Get(sess.id)
 	if err != nil || meta == nil || !sessions.IsResumableKind(meta.SessionKind) {
-		return buildPrompt(sess.snapshotHistory(), userText), 0
+		return buildPrompt(sess.snapshotHistory(), userText), 0, false
 	}
 	prepared := sessions.PreparedExec{Mode: sessions.ModeResume, Session: *meta, Store: store}
 	opts.Continuation, opts.LoadedDeferredTools, _ = sessions.LoadResumeContinuation(prepared, opts.Model, opts.ProviderName, "")
-	opts.OnStepMessages = func(messages []qgruntime.Message, loaded []string) {
-		a.saveContinuation(opts, meta.EventCount, messages, loaded)
-	}
 	if agent.ContinuationFitsContext(userText, *opts) {
-		return userText, meta.EventCount
+		return userText, meta.EventCount, true
 	}
 	opts.Continuation = nil
 	opts.LoadedDeferredTools = nil
-	return buildPrompt(sess.snapshotHistory(), userText), meta.EventCount
+	return buildPrompt(sess.snapshotHistory(), userText), meta.EventCount, true
 }
 
 func (a *Agent) saveContinuation(opts *agent.Options, seq int, messages []qgruntime.Message, loaded []string) {
