@@ -803,8 +803,12 @@ func TestACPRunTurnClosesWorkspaceAfterSuccessAndFailure(t *testing.T) {
 			if tc.runErr != nil && err == nil {
 				t.Fatal("session/prompt succeeded after agent failure")
 			}
+			if closed != 0 {
+				t.Fatalf("workspace cleanup calls = %d, want 0", closed)
+			}
+			h.agent.Close()
 			if closed != 1 {
-				t.Fatalf("workspace cleanup calls = %d, want 1", closed)
+				t.Fatalf("workspace cleanup calls = %d, want 1 after Close", closed)
 			}
 		})
 	}

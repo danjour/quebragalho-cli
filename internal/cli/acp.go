@@ -41,7 +41,7 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 	}
 
 	conn := acp.NewOwnedConn(deps.stdin, stdout)
-	acp.NewAgent(conn, acp.Deps{
+	agent := acp.NewAgent(conn, acp.Deps{
 		ResolveConfig:  deps.resolveConfig,
 		DiscoverModels: deps.discoverProviderModels,
 		NewProvider:    deps.newProvider,
@@ -50,12 +50,14 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 			return buildACPWorkspace(ctx, workspaceRoot, resolved, mode, deps)
 		},
 		ResolveWorkspaceRoot: acpWorkspaceRootResolver(deps),
+		ResolveTrust:         resolveTrust,
 		Store:                deps.newSessionStore(),
 		AgentInfo:            acp.Implementation{Name: "qg", Version: version},
 	})
 
 	ctx, stop := acpSignalContext()
 	defer stop()
+	defer agent.Close()
 	if err := conn.Serve(ctx); err != nil {
 		return writeAppError(stderr, "acp: "+err.Error(), exitCrash)
 	}
@@ -81,19 +83,51 @@ func buildACPWorkspace(ctx context.Context, workspaceRoot string, resolved confi
 		MediaCatalog:   mediaCatalog,
 	}
 	if mode != agent.PermissionModePlan {
-		runtime, trustSkip, err := registerMCPToolsForWorkspaceWithOptionsView(
-			ctx, workspaceRoot, registry, deps.mcpView(), mcp.AutonomyLow, workspaceRoot,
+		reg, err := registerSplitMCPToolsForWorkspaceWithOptionsView(
+			ctx,
+			workspaceRoot,
+			registry,
+			deps.mcpView(),
+			mcp.AutonomyLow,
+			workspaceRoot,
 			mcp.RegisterOptions{Execution: execution.NewRunner(engine), AdvertiseInAuto: true},
+			deps.mcpView().registerMCPTools,
+			func() {
+				registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, mode, nil, nil)
+			},
+			resolved.Provider.ProviderKind != config.ProviderKindACPAgent,
 		)
 		if err != nil {
-			if runtime != nil {
-				_ = runtime.Close()
+			closeMCPRuntime(nil, reg.Critical)
+			if reg.Optional != nil {
+				closeMCPRuntime(nil, reg.Optional)
 			}
 			return nil, err
 		}
-		workspace.Cleanup = runtime.Close
-		workspace.Notices = acpMCPSetupNotices(trustSkip, runtime)
-		workspace.RefreshMCP = mcpBetweenTurns(runtime)
+		if resolved.Provider.ProviderKind == config.ProviderKindACPAgent && reg.Optional != nil {
+			_ = reg.Optional.Close()
+			reg.Optional = nil
+		}
+		workspace.Cleanup = func() error {
+			if reg.Optional != nil {
+				_ = reg.Optional.Close()
+			}
+			if reg.Critical != nil {
+				return reg.Critical.Close()
+			}
+			return nil
+		}
+		workspace.Notices = acpMCPSetupNotices(reg.Skip, reg.Critical)
+		workspace.RefreshMCP = func(ctx context.Context) {
+			if refresher, ok := reg.Critical.(interface {
+				RefreshPendingTools(context.Context) (bool, error)
+			}); ok && refresher != nil {
+				_, _ = refresher.RefreshPendingTools(ctx)
+			}
+			if reg.Optional != nil {
+				_, _ = reg.Optional.RefreshPendingTools(ctx)
+			}
+		}
 	}
 	registerLocalControlTools(registry, workspaceRoot, resolved.LocalControl)
 	registerToolSearchIfEligible(registry, resolved.Tools.DeferThreshold, mode, nil, nil)

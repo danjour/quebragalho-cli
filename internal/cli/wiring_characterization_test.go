@@ -953,7 +953,9 @@ func TestACPWiringCharacterizationEndToEnd(t *testing.T) {
 			t.Error("ACP client did not stop")
 		}
 	}
-	defer cleanup()
+	var cleanupOnce sync.Once
+	closeConn := func() { cleanupOnce.Do(cleanup) }
+	defer closeConn()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -1001,7 +1003,6 @@ func TestACPWiringCharacterizationEndToEnd(t *testing.T) {
 	)
 	wiringEqualStrings(t, events.snapshot(), []string{
 		"register:configured:userdocs:autonomy=low:runner",
-		"close:configured:no-swarm",
 	})
 	stored, err := sessionStore.ReadEvents(created.SessionID)
 	if err != nil {
@@ -1016,4 +1017,9 @@ func TestACPWiringCharacterizationEndToEnd(t *testing.T) {
 	if messages < 2 {
 		t.Fatalf("persisted ACP session has %d message events, want user+assistant", messages)
 	}
+	closeConn()
+	wiringEqualStrings(t, events.snapshot(), []string{
+		"register:configured:userdocs:autonomy=low:runner",
+		"close:configured:no-swarm",
+	})
 }
