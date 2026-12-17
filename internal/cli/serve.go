@@ -71,7 +71,10 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	}
 	registry := newServeRegistry(workspaceRoot, scope, options.allowUnsafeTools)
 	if options.subagents {
-		registry = newSubagentRegistry(workspaceRoot, options)
+		registry, err = newSubagentRegistry(workspaceRoot, options)
+		if err != nil {
+			return writeExecUsageError(stderr, err.Error())
+		}
 	}
 	if options.allowUnsafeTools {
 		if _, err := fmt.Fprintln(stderr, "[qg] Unsafe MCP server tools enabled because --allow-unsafe-tools was passed."); err != nil {
@@ -119,27 +122,25 @@ func applySubagentEnv(raw string) error {
 	return nil
 }
 
-func newSubagentRegistry(workspaceRoot string, options serveOptions) *tools.Registry {
-	paths, _ := specialist.DefaultPaths(workspaceRoot)
+func newSubagentRegistry(workspaceRoot string, options serveOptions) (*tools.Registry, error) {
+	paths, err := specialist.DefaultPaths(workspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
+	}
 	executor := specialist.Executor{Paths: paths}
-	if resolveOptions, err := config.DefaultResolveOptions(workspaceRoot); err == nil {
-		excludeProject, _ := resolveTrust(workspaceRoot)
-		resolveOptions.ProjectUntrusted = excludeProject
-		if resolved, resolveErr := config.Resolve(resolveOptions); resolveErr == nil {
-			providers := resolved.Providers
-			executor.ConfiguredProviders = func() ([]config.ProviderProfile, error) {
-				return providers, nil
-			}
-			registry := tools.NewRegistry()
-			registry.Register(specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
-				Cwd:              workspaceRoot,
-				PermissionMode:   options.permissionMode,
-				Depth:            options.depth,
-				CallingSessionID: options.callingSessionID,
-				TaskRoleModel:    resolved.Preferences.RoleModel(config.RoleTask),
-			}))
-			return registry
-		}
+	resolveOptions, err := config.DefaultResolveOptions(workspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("subagents: resolver opções de configuração: %w", err)
+	}
+	excludeProject, _ := resolveTrust(workspaceRoot)
+	resolveOptions.ProjectUntrusted = excludeProject
+	resolved, err := config.Resolve(resolveOptions)
+	if err != nil {
+		return nil, fmt.Errorf("subagents: resolver provedores configurados: %w", err)
+	}
+	providers := resolved.Providers
+	executor.ConfiguredProviders = func() ([]config.ProviderProfile, error) {
+		return providers, nil
 	}
 	registry := tools.NewRegistry()
 	registry.Register(specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
@@ -147,8 +148,9 @@ func newSubagentRegistry(workspaceRoot string, options serveOptions) *tools.Regi
 		PermissionMode:   options.permissionMode,
 		Depth:            options.depth,
 		CallingSessionID: options.callingSessionID,
+		TaskRoleModel:    resolved.Preferences.RoleModel(config.RoleTask),
 	}))
-	return registry
+	return registry, nil
 }
 
 func newServeRegistry(workspaceRoot string, scope tools.PathScope, allowUnsafeTools bool) *tools.Registry {

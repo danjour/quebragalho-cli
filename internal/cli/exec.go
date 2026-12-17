@@ -208,7 +208,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	resolved := bundle.resolved
 	if shouldRegisterExecSpecialistTools(options) {
-		bundle.specialist, err = registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize, deps, resolved.Providers)
+		bundle.specialist, err = registerSpecialistTools(registry, workspaceRoot, resolved.Swarm.MaxTeamSize, deps)
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "specialist_error", err.Error())
 		}
