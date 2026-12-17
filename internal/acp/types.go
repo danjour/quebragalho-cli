@@ -386,11 +386,13 @@ const (
 	configIDModel        = "model"
 	configIDMode         = "mode"
 	configIDThoughtLevel = "thought_level"
+	configIDAccount      = "account"
 
 	configOptionTypeSelect     = "select"
 	configCategoryModel        = "model"
 	configCategoryMode         = "mode"
 	configCategoryThoughtLevel = "thought_level"
+	configCategoryAccount      = "account"
 
 	thoughtLevelAuto = "auto"
 )
