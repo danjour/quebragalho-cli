@@ -159,6 +159,17 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   oferecidas a ele. As ferramentas que ele anuncia aparecem como raciocínio na tela. O modelo é o que
   estiver configurado dentro do cliente. Cada empresa define as regras de uso da própria
   assinatura; confira as do seu plano.
+- Várias contas por cliente oficial (`claude-agent`, `codex-agent` e `antigravity-agent`):
+  `qg providers accounts add claude-agent Trabalho` cria uma conta nomeada e entra nela com
+  o cliente oficial apontado para a pasta dela (`--no-login` só cria a pasta);
+  `qg providers accounts list` mostra a conta `sistema` (login padrão) e as contas salvas,
+  com estado e e-mail quando conhecido; `qg providers accounts use claude-agent trabalho`
+  faz o perfil passar a usar essa conta (`use ... sistema` volta ao padrão);
+  `qg providers accounts login claude-agent trabalho` entra de novo na conta, e
+  `qg providers accounts remove claude-agent trabalho --yes` apaga a pasta da conta
+  (sem `--yes`, mostra o que seria removido). No macOS, o login do Claude também deixa
+  uma entrada no Keychain, que a remoção não apaga. Contas múltiplas ainda não são
+  suportadas para o Devin.
 - `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,
   expirado, desconectado ou erro de vínculo. `qg providers disconnect <perfil>` apaga as
   credenciais guardadas; o

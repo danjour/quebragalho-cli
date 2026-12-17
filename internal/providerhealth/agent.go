@@ -54,7 +54,7 @@ func agentChecks(ctx context.Context, profile config.ProviderProfile, options Op
 	if probe == nil {
 		probe = acpagent.Probe
 	}
-	if _, err := probe(probeCtx, acpagent.Options{Spec: spec, LookPath: lookPath}, spec.AuthMethod); err != nil {
+	if _, err := probe(probeCtx, acpagent.Options{Spec: spec, LookPath: lookPath, Account: profile.Account}, spec.AuthMethod); err != nil {
 		return append(checks, agentProbeFailure(err, descriptor.Name, details, profile))
 	}
 	return append(checks, check("provider.connectivity", "Provider connectivity", StatusPass, CategoryConnectivity,

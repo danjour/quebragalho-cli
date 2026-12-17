@@ -1280,7 +1280,7 @@ func (s *acpSession) claimEffortNotice(notice string) bool {
 
 func (a *Agent) discoverModels(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 	credentialHash := sha256.New()
-	for _, value := range []string{profile.APIKey, profile.APIKeyEnv, profile.AuthMethod, profile.AgentAuthMethod, profile.AuthHeader, profile.AuthScheme, profile.AuthHeaderValue} {
+	for _, value := range []string{profile.APIKey, profile.APIKeyEnv, profile.AuthMethod, profile.AgentAuthMethod, profile.Account, profile.AuthHeader, profile.AuthScheme, profile.AuthHeaderValue} {
 		credentialHash.Write([]byte(value))
 		credentialHash.Write([]byte{0})
 	}

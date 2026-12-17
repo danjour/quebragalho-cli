@@ -57,6 +57,7 @@ type ProviderProfile struct {
 	// AgentAuthMethod is the ACP authentication method id the official client
 	// was connected with. It is a method name, never a credential.
 	AgentAuthMethod string `json:"agentAuthMethod,omitempty"`
+	Account         string `json:"account,omitempty"`
 }
 
 func HasProviderProfile(profile ProviderProfile) bool {
@@ -76,7 +77,8 @@ func HasProviderProfile(profile ProviderProfile) bool {
 		profile.ParseThinkTags != nil ||
 		strings.TrimSpace(profile.Description) != "" ||
 		strings.TrimSpace(profile.AuthMethod) != "" ||
-		strings.TrimSpace(profile.AgentAuthMethod) != ""
+		strings.TrimSpace(profile.AgentAuthMethod) != "" ||
+		strings.TrimSpace(profile.Account) != ""
 }
 
 // UsesAgentLogin reports whether the profile signs in through an official
@@ -726,6 +728,7 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 		Description          string            `json:"description"`
 		AuthMethod           string            `json:"authMethod"`
 		AgentAuthMethod      string            `json:"agentAuthMethod"`
+		Account              string            `json:"account"`
 	}
 
 	var raw rawProfile
@@ -751,6 +754,7 @@ func (profile *ProviderProfile) UnmarshalJSON(data []byte) error {
 	profile.Description = strings.TrimSpace(raw.Description)
 	profile.AuthMethod = strings.TrimSpace(raw.AuthMethod)
 	profile.AgentAuthMethod = strings.TrimSpace(raw.AgentAuthMethod)
+	profile.Account = strings.TrimSpace(raw.Account)
 	return nil
 }
 

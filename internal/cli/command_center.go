@@ -76,6 +76,9 @@ func runProviders(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	if command == "connect" {
 		return runProvidersConnect(args, stdout, stderr, deps)
 	}
+	if command == "accounts" {
+		return runProvidersAccounts(args, stdout, stderr, deps)
+	}
 	if command == "disconnect" {
 		return runProvidersDisconnect(args, stdout, stderr, deps)
 	}
@@ -396,7 +399,7 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 				"api key: "+providerCredentialState(provider.providerSummary),
 			)
 			if provider.Method != "" {
-				lines = append(lines, "login: "+providerMethodLabel(provider.Method), "estado: "+providerStateLabel(provider.State, provider.Detail))
+				lines = append(lines, "login: "+providerLoginLabel(provider), "estado: "+providerStateLabel(provider.State, provider.Detail))
 			}
 			if provider.Message != "" {
 				lines = append(lines, "status: "+provider.Status+" - "+provider.Message)
@@ -405,11 +408,19 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 		}
 		line := "  " + formatProviderLine(provider.providerSummary)
 		if provider.Method != "" {
-			line += " | login: " + providerMethodLabel(provider.Method) + " | estado: " + providerStateLabel(provider.State, provider.Detail)
+			line += " | login: " + providerLoginLabel(provider) + " | estado: " + providerStateLabel(provider.State, provider.Detail)
 		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func providerLoginLabel(provider providerListEntry) string {
+	label := providerMethodLabel(provider.Method)
+	if account := strings.TrimSpace(provider.Account); account != "" && providerconnect.Method(provider.Method) == providerconnect.MethodAgent {
+		return label + " (" + account + ")"
+	}
+	return label
 }
 
 func providerMethodLabel(method string) string {
@@ -819,6 +830,11 @@ func writeProvidersHelp(w io.Writer) error {
   qg providers setup <catalog-id> [flags]
   qg providers detect [flags]
   qg providers models [name] [flags]
+  qg providers accounts list [<catalog-id>] [--json]
+  qg providers accounts add <catalog-id> <nome> [--no-login]
+  qg providers accounts login <catalog-id> <conta>
+  qg providers accounts use <catalog-id> <conta|sistema>
+  qg providers accounts remove <catalog-id> <conta> [--yes]
 
 Inspeciona perfis de provedor e descritores do catálogo sem imprimir
 segredos. List mostra, para cada perfil, o login (conta ou chave de API) e o
