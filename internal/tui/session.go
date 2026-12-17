@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -42,12 +44,13 @@ func (m model) ensureActiveSession(prompt string) (model, error) {
 		title = tuiSessionTitle(prompt)
 	}
 	session, err := m.sessionStore.Create(sessions.CreateInput{
-		Title:           title,
-		Cwd:             m.cwd,
-		ModelID:         m.modelName,
-		Provider:        m.providerName,
-		ProviderName:    m.providerIdentityName(),
-		ReasoningEffort: string(m.reasoningEffort),
+		Title:            title,
+		Cwd:              m.cwd,
+		ModelID:          m.modelName,
+		Provider:         m.providerName,
+		ProviderName:     m.providerIdentityName(),
+		ReasoningEffort:  string(m.reasoningEffort),
+		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
 	})
 	if err != nil {
 		return m, err
@@ -156,8 +159,74 @@ func (m model) startNewSession() model {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
 	}
 	m = m.restoreDefaultModelSelection()
+	m = m.restoreDefaultProviderAccount()
 	m = m.syncPeerIdentity()
 	return m
+}
+
+func (m model) restoreSessionProviderAccount(session *sessions.Metadata, resumeWarnings *[]string) model {
+	if session == nil || m.pending {
+		return m
+	}
+	catalogID, ok := m.activeAccountCatalog()
+	if !ok {
+		return m
+	}
+	m.providerAccounts = cloneSessionProviderAccounts(session.ProviderAccounts)
+	recorded := firstNonEmptyString(session.ProviderName, session.Provider)
+	matches := recorded == "" || strings.EqualFold(recorded, strings.TrimSpace(m.providerProfile.Name)) || strings.EqualFold(recorded, strings.TrimSpace(m.providerName))
+	if !matches {
+		for _, profile := range m.savedProviders {
+			if strings.EqualFold(strings.TrimSpace(profile.Name), recorded) && providercatalog.NormalizeID(profile.CatalogID) == providercatalog.NormalizeID(catalogID) {
+				matches = true
+				break
+			}
+		}
+	}
+	if !matches {
+		return m
+	}
+	targetID := ""
+	if entry, ok := session.ProviderAccounts[providercatalog.NormalizeID(catalogID)]; ok {
+		targetID = entry
+	}
+	if strings.TrimSpace(targetID) == "" {
+		targetID = m.defaultAccountForCatalog(catalogID)
+	}
+	targetID = accountIDOrSistema(targetID)
+	if strings.EqualFold(targetID, accountIDOrSistema(m.currentAccountID())) {
+		if m.providerAccounts == nil {
+			m.providerAccounts = map[string]string{providercatalog.NormalizeID(catalogID): targetID}
+		}
+		return m.persistSessionProviderAccount()
+	}
+	account, found := resolveAccountArg(catalogID, targetID)
+	if !found {
+		*resumeWarnings = append(*resumeWarnings, fmt.Sprintf("A conta %s gravada nesta sessão não está mais disponível; usando a conta padrão.", displayValue(targetID, "sistema")))
+		account, found = resolveAccountArg(catalogID, m.defaultAccountForCatalog(catalogID))
+		if !found {
+			return m
+		}
+	}
+	if m.newProvider == nil {
+		if agentaccounts.IsSistema(account.ID) {
+			m.providerProfile.Account = ""
+		} else {
+			m.providerProfile.Account = account.ID
+		}
+		if m.providerAccounts == nil {
+			m.providerAccounts = map[string]string{}
+		}
+		m.providerAccounts[providercatalog.NormalizeID(catalogID)] = accountIDOrSistema(account.ID)
+		m = m.persistSessionProviderAccount()
+		return m.refreshAccountStatusName()
+	}
+	previousProvider := m.providerName
+	next, _ := m.applyAccountSwitchQuiet(catalogID, account)
+	if !strings.EqualFold(strings.TrimSpace(previousProvider), strings.TrimSpace(next.providerName)) && next.continuation.sessionID == next.activeSession.SessionID {
+		next.continuation.messages = sessions.FilterContinuationForProviderSwitch(next.continuation.messages)
+	}
+	return next
 }
 
 func (m model) persistSessionModelSelection() model {
@@ -464,6 +533,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 				m = m.persistSessionModelSelection()
 			}
 		}
+		m = m.restoreSessionProviderAccount(session, &resumeWarnings)
 	}
 	if m.resumedExact {
 		if recovered, err := m.sessionStore.BackfillOrphanResultsWithEvents(session.SessionID, rawUsageEvents, snapForBackfill(m.continuation)); err == nil && recovered > 0 {

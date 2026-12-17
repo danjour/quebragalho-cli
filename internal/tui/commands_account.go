@@ -151,26 +151,31 @@ func (m model) activeAccountProviderID() string {
 }
 
 func (m model) accountInUseName(catalogID string) (string, bool) {
-	profile, ok := m.savedProfileForCatalog(catalogID)
-	if !ok {
-		if activeID, supported := m.activeAccountCatalog(); supported && activeID == catalogID {
-			profile = m.providerProfile
-			ok = true
-		} else if m.activeAccountProviderID() == catalogID {
-			profile = m.providerProfile
-			ok = true
-		}
+	inUse := ""
+	found := false
+	if entry, ok := m.sessionAccountForCatalog(catalogID); ok {
+		inUse = entry
+		found = true
+	} else if activeID, supported := m.activeAccountCatalog(); supported && activeID == catalogID {
+		inUse = m.providerProfile.Account
+		found = true
+	} else if profile, ok := m.savedProfileForCatalog(catalogID); ok {
+		inUse = profile.Account
+		found = true
+	} else if m.activeAccountProviderID() == catalogID {
+		inUse = m.providerProfile.Account
+		found = true
 	}
-	if !ok {
+	if !found {
 		return "", false
 	}
-	if agentaccounts.IsSistema(profile.Account) {
+	if agentaccounts.IsSistema(inUse) {
 		return "sistema", true
 	}
-	if account, found := resolveAccountArg(catalogID, strings.TrimSpace(profile.Account)); found {
+	if account, found := resolveAccountArg(catalogID, strings.TrimSpace(inUse)); found {
 		return displayValue(account.Name, account.ID), true
 	}
-	return strings.TrimSpace(profile.Account), true
+	return strings.TrimSpace(inUse), true
 }
 
 func accountEntries(catalogID string) ([]agentaccounts.Account, error) {
@@ -217,6 +222,115 @@ func availableAccountNames(catalogID string) string {
 		names = append(names, displayValue(account.Name, account.ID))
 	}
 	return strings.Join(names, ", ")
+}
+
+func accountIDOrSistema(account string) string {
+	account = strings.TrimSpace(account)
+	if agentaccounts.IsSistema(account) {
+		return "sistema"
+	}
+	return account
+}
+
+func (m model) sessionAccountForCatalog(catalogID string) (string, bool) {
+	if len(m.providerAccounts) == 0 {
+		return "", false
+	}
+	value, ok := m.providerAccounts[providercatalog.NormalizeID(catalogID)]
+	if !ok || strings.TrimSpace(value) == "" {
+		return "", false
+	}
+	return value, true
+}
+
+func cloneSessionProviderAccounts(accounts map[string]string) map[string]string {
+	if len(accounts) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(accounts))
+	for key, value := range accounts {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key != "" && value != "" {
+			out[key] = value
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (m model) sessionProviderAccountsSnapshot() map[string]string {
+	out := cloneSessionProviderAccounts(m.providerAccounts)
+	if catalogID, ok := m.activeAccountCatalog(); ok {
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[providercatalog.NormalizeID(catalogID)] = m.currentAccountID()
+	}
+	return out
+}
+
+func (m model) persistSessionProviderAccount() model {
+	if m.sessionStore == nil || strings.TrimSpace(m.activeSession.SessionID) == "" {
+		return m
+	}
+	meta, err := m.sessionStore.UpdateProviderAccounts(m.activeSession.SessionID, m.sessionProviderAccountsSnapshot())
+	if err != nil {
+		return m
+	}
+	m.activeSession.ProviderAccounts = meta.ProviderAccounts
+	return m
+}
+
+func (m model) defaultAccountForCatalog(catalogID string) string {
+	if profile, ok := m.savedProfileForCatalog(catalogID); ok {
+		return accountIDOrSistema(profile.Account)
+	}
+	if activeID, ok := m.activeAccountCatalog(); ok && activeID == catalogID {
+		return accountIDOrSistema(m.defaultProviderAccount)
+	}
+	return "sistema"
+}
+
+func (m model) restoreDefaultProviderAccount() model {
+	if m.pending {
+		if catalogID, ok := m.activeAccountCatalog(); ok {
+			m.providerAccounts = map[string]string{providercatalog.NormalizeID(catalogID): m.defaultAccountForCatalog(catalogID)}
+		} else {
+			m.providerAccounts = nil
+		}
+		return m
+	}
+	catalogID, ok := m.activeAccountCatalog()
+	if !ok {
+		m.providerAccounts = nil
+		return m
+	}
+	targetID := m.defaultAccountForCatalog(catalogID)
+	m.providerAccounts = map[string]string{providercatalog.NormalizeID(catalogID): targetID}
+	if strings.EqualFold(accountIDOrSistema(m.currentAccountID()), targetID) {
+		return m
+	}
+	account, found := resolveAccountArg(catalogID, targetID)
+	if !found {
+		account, found = resolveAccountArg(catalogID, "sistema")
+		if !found {
+			return m
+		}
+	}
+	if m.newProvider == nil {
+		if agentaccounts.IsSistema(account.ID) {
+			m.providerProfile.Account = ""
+		} else {
+			m.providerProfile.Account = account.ID
+		}
+		m.providerAccounts[providercatalog.NormalizeID(catalogID)] = accountIDOrSistema(account.ID)
+		return m.refreshAccountStatusName()
+	}
+	next, _ := m.applyAccountSwitchQuiet(catalogID, account)
+	return next
 }
 
 func (m model) currentAccountID() string {
@@ -290,6 +404,8 @@ func (m model) openAccountPicker(catalogID string) (model, tea.Cmd) {
 	currentID := "sistema"
 	if activeID, ok := m.activeAccountCatalog(); ok && activeID == catalogID {
 		currentID = m.currentAccountID()
+	} else if entry, ok := m.sessionAccountForCatalog(catalogID); ok {
+		currentID = entry
 	} else if profile, ok := m.savedProfileForCatalog(catalogID); ok && !agentaccounts.IsSistema(profile.Account) {
 		currentID = strings.TrimSpace(profile.Account)
 	}
@@ -438,13 +554,12 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
 		return m, nil
 	}
-	for index := range m.savedProviders {
-		if strings.EqualFold(strings.TrimSpace(m.savedProviders[index].Name), strings.TrimSpace(nextProfile.Name)) {
-			m.savedProviders[index].Account = nextProfile.Account
-		}
-	}
 	m.invalidateModelPickerDiscovery(profileDiscoveryKey(nextProfile))
-	_, persistErr := m.persistSelectedAccount(nextProfile)
+	if m.providerAccounts == nil {
+		m.providerAccounts = map[string]string{}
+	}
+	m.providerAccounts[providercatalog.NormalizeID(catalogID)] = accountIDOrSistema(account.ID)
+	m = m.persistSessionProviderAccount()
 	name := displayValue(account.Name, account.ID)
 	_, email := agentaccounts.State(catalogID, account)
 	text := ""
@@ -454,9 +569,6 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 		text = fmt.Sprintf("Conta trocada para %s (%s). A próxima mensagem usa essa conta.", name, email)
 	} else {
 		text = fmt.Sprintf("Conta trocada para %s. A próxima mensagem usa essa conta.", name)
-	}
-	if persistErr != nil {
-		text += " Não foi possível salvar a escolha: " + persistErr.Error()
 	}
 	if !quiet {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
@@ -895,6 +1007,13 @@ func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (
 		if strings.EqualFold(strings.TrimSpace(m.accountStatusID), renamed.ID) {
 			m.accountStatusName = displayValue(renamed.Name, renamed.ID)
 		}
+		if entry, ok := m.sessionAccountForCatalog(catalogID); ok && strings.EqualFold(entry, prompt.account.ID) {
+			if m.providerAccounts == nil {
+				m.providerAccounts = map[string]string{}
+			}
+			m.providerAccounts[providercatalog.NormalizeID(catalogID)] = renamed.ID
+			m = m.persistSessionProviderAccount()
+		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta renomeada para %s.", displayValue(renamed.Name, renamed.ID))})
 		return m.openAccountPicker(catalogID)
 	}
@@ -999,6 +1118,41 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	}
+	if keyCtrl(msg, 'p') {
+		item, ok := picker.current()
+		if !ok || item.Value == accountAddValue {
+			return m, nil, true
+		}
+		account, found := resolveAccountArg(catalogID, item.Value)
+		if !found {
+			return m, nil, true
+		}
+		pending := m.pending
+		m.picker = nil
+		next, cmd := m.switchOrLoginAccount(catalogID, account)
+		if !pending {
+			if activeID, ok := next.activeAccountCatalog(); ok && activeID == catalogID && strings.EqualFold(accountIDOrSistema(next.currentAccountID()), accountIDOrSistema(account.ID)) {
+				profile := next.providerProfile
+				persisted, err := next.persistSelectedAccount(profile)
+				if err != nil {
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta padrão não salva: " + err.Error()})
+				} else if persisted {
+					for index := range next.savedProviders {
+						if strings.EqualFold(strings.TrimSpace(next.savedProviders[index].Name), strings.TrimSpace(profile.Name)) {
+							next.savedProviders[index].Account = profile.Account
+						}
+					}
+					if activeID, ok := next.activeAccountCatalog(); ok && providercatalog.NormalizeID(activeID) == providercatalog.NormalizeID(catalogID) {
+						next.defaultProviderAccount = accountIDOrSistema(profile.Account)
+					}
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta padrão atualizada para %s.", displayValue(account.Name, account.ID))})
+				} else {
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "Provedor não cadastrado; conta não salva como padrão."})
+				}
+			}
+		}
+		return next, cmd, true
+	}
 	if !keyCtrl(msg, 'r') && !keyCtrl(msg, 'd') {
 		return m, nil, false
 	}
@@ -1049,6 +1203,9 @@ func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (m
 		if profileMatchesCatalog(m.savedProviders[index], catalogID) && strings.EqualFold(strings.TrimSpace(m.savedProviders[index].Account), account.ID) {
 			m.savedProviders[index].Account = ""
 			_, _ = m.persistSelectedAccount(m.savedProviders[index])
+			if strings.EqualFold(accountIDOrSistema(m.defaultProviderAccount), accountIDOrSistema(account.ID)) {
+				m.defaultProviderAccount = ""
+			}
 		}
 	}
 	if err := agentaccounts.Remove(catalogID, account.ID); err != nil {
