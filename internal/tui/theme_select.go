@@ -82,6 +82,7 @@ func applyTheme(mode themeMode, terminalDark bool) themeMode {
 	} else {
 		resetStreamingMarkdownCache()
 	}
+	resetAssistantMarkdownCache()
 	return resolved
 }
 
