@@ -124,6 +124,7 @@ type PreferencesConfig struct {
 	Recaps            *bool              `json:"recaps,omitempty"`
 	CompactionModel   string             `json:"compactionModel,omitempty"`
 	AutoCompactLimit  int                `json:"autoCompactLimit,omitempty"`
+	AccountAutoSwitch string             `json:"accountAutoSwitch,omitempty"`
 	PasteCollapse     PasteCollapse      `json:"pasteCollapse,omitzero"`
 	Roles             map[string]string  `json:"roles,omitempty"`
 }
@@ -158,6 +159,28 @@ const MaxRecentModels = 5
 
 func (p PreferencesConfig) RecapsEnabled() bool {
 	return p.Recaps == nil || *p.Recaps
+}
+
+func NormalizeAccountAutoSwitch(value string) string {
+	switch strings.TrimSpace(value) {
+	case "98":
+		return "98"
+	case "100":
+		return "100"
+	default:
+		return ""
+	}
+}
+
+func (p PreferencesConfig) AccountAutoSwitchThreshold() int {
+	switch NormalizeAccountAutoSwitch(p.AccountAutoSwitch) {
+	case "98":
+		return 98
+	case "100":
+		return 100
+	default:
+		return 0
+	}
 }
 
 type KeyBindingDef string

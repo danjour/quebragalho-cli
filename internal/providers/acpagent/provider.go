@@ -23,6 +23,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
@@ -130,6 +131,10 @@ type Provider struct {
 	idle     *time.Timer
 	cleanups sync.WaitGroup
 	closed   bool
+
+	commandQuotaMu sync.Mutex
+	commandQuota   providerquota.Snapshot
+	commandQuotaAt time.Time
 }
 
 var _ qgruntime.Provider = (*Provider)(nil)
@@ -188,6 +193,10 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 
 		var firstMu sync.Mutex
 		var firstChunk time.Time
+		limitFilter := &limitTextFilter{}
+		emitText := func(content string) {
+			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: content})
+		}
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if event, ok := streamEvent(update); ok {
 				if event.Content != "" && (event.Type == qgruntime.StreamEventText || event.Type == qgruntime.StreamEventReasoning) {
@@ -197,9 +206,19 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 					}
 					firstMu.Unlock()
 				}
+				if event.Type == qgruntime.StreamEventText {
+					limitFilter.text(event.Content, emitText)
+					return
+				}
+				limitFilter.flush(emitText)
 				queue.push(event)
 			}
 		})
+		limitFilter.finish(err != nil && p.isUsageLimitError(err), emitText)
+		p.commandQuotaMu.Lock()
+		p.commandQuota = providerquota.Snapshot{}
+		p.commandQuotaAt = time.Time{}
+		p.commandQuotaMu.Unlock()
 		if err == nil {
 			firstMu.Lock()
 			first := firstChunk

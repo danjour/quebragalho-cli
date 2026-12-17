@@ -169,7 +169,11 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   `qg providers accounts rename claude-agent trabalho Pessoal` muda só o nome
   exibido da conta, e
   `qg providers accounts remove claude-agent trabalho --yes` apaga a pasta da conta
-  (sem `--yes`, mostra o que seria removido). No macOS, o login do Claude também deixa
+  (sem `--yes`, mostra o que seria removido). A preferência de usuário
+  `accountAutoSwitch` (no seu `config.json`, nunca no config de projeto; escolha em
+  `/config` → “Troca automática de conta”: desligada, ao chegar em 98% ou ao chegar em
+  100%) faz o qg trocar sozinho para a próxima conta conectada do mesmo cliente quando
+  a cota da conta em uso chega ao limite escolhido, sem sair da sessão. No macOS, o login do Claude também deixa
   uma entrada no Keychain, que a remoção não apaga. Contas múltiplas ainda não são
   suportadas para o Devin.
 - `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,

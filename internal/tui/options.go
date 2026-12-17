@@ -50,6 +50,7 @@ type Options struct {
 	ModelRoles                  map[string]string
 	CompactionModel             string
 	AutoCompactLimit            int
+	AccountAutoSwitch           string
 	PasteCollapse               config.PasteCollapse
 	StatusLine                  config.StatusLineConfig
 	StatusLineWarning           string
