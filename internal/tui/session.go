@@ -198,7 +198,7 @@ func (m model) restoreSessionProviderAccount(session *sessions.Metadata, resumeW
 		if m.providerAccounts == nil {
 			m.providerAccounts = map[string]string{providercatalog.NormalizeID(catalogID): targetID}
 		}
-		return m
+		return m.persistSessionProviderAccount()
 	}
 	account, found := resolveAccountArg(catalogID, targetID)
 	if !found {
@@ -218,9 +218,14 @@ func (m model) restoreSessionProviderAccount(session *sessions.Metadata, resumeW
 			m.providerAccounts = map[string]string{}
 		}
 		m.providerAccounts[providercatalog.NormalizeID(catalogID)] = accountIDOrSistema(account.ID)
+		m = m.persistSessionProviderAccount()
 		return m.refreshAccountStatusName()
 	}
+	previousProvider := m.providerName
 	next, _ := m.applyAccountSwitchQuiet(catalogID, account)
+	if !strings.EqualFold(strings.TrimSpace(previousProvider), strings.TrimSpace(next.providerName)) && next.continuation.sessionID == next.activeSession.SessionID {
+		next.continuation.messages = sessions.FilterContinuationForProviderSwitch(next.continuation.messages)
+	}
 	return next
 }
 

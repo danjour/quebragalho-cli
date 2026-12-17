@@ -296,6 +296,11 @@ func (m model) defaultAccountForCatalog(catalogID string) string {
 
 func (m model) restoreDefaultProviderAccount() model {
 	if m.pending {
+		if catalogID, ok := m.activeAccountCatalog(); ok {
+			m.providerAccounts = map[string]string{providercatalog.NormalizeID(catalogID): m.defaultAccountForCatalog(catalogID)}
+		} else {
+			m.providerAccounts = nil
+		}
 		return m
 	}
 	catalogID, ok := m.activeAccountCatalog()
@@ -1136,6 +1141,9 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 						if strings.EqualFold(strings.TrimSpace(next.savedProviders[index].Name), strings.TrimSpace(profile.Name)) {
 							next.savedProviders[index].Account = profile.Account
 						}
+					}
+					if activeID, ok := next.activeAccountCatalog(); ok && providercatalog.NormalizeID(activeID) == providercatalog.NormalizeID(catalogID) {
+						next.defaultProviderAccount = accountIDOrSistema(profile.Account)
 					}
 					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta padrão atualizada para %s.", displayValue(account.Name, account.ID))})
 				} else {
