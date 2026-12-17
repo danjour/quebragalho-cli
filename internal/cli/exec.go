@@ -572,7 +572,9 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		},
 	}
 	if options.subagentAutoApprove && resolved.Sandbox.Enabled != nil && !*resolved.Sandbox.Enabled {
-		agentOptions.OnPermissionRequest = subagentAutoApproveRequest
+		agentOptions.OnPermissionRequest = func(ctx context.Context, request agent.PermissionRequest) (agent.PermissionDecision, error) {
+			return subagentAutoApproveRequestInWorkspace(ctx, request, workspaceRoot)
+		}
 	}
 	agentPrompt := prompt
 	persistContinuation := preparedSession.Store != nil &&
