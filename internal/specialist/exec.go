@@ -705,9 +705,10 @@ func appendModelArgs(args []string, manifest Manifest, explicitModel string, tas
 	return args
 }
 
-func (executor Executor) configuredProviders() ([]config.ProviderProfile, error) {
+func (executor Executor) configuredProviders() ([]config.ProviderProfile, []config.RecentModelEntry, error) {
 	if executor.ConfiguredProviders != nil {
-		return executor.ConfiguredProviders()
+		providers, err := executor.ConfiguredProviders()
+		return providers, nil, err
 	}
 	workspaceRoot := ""
 	if dir := strings.TrimSpace(executor.Paths.ProjectDir); dir != "" {
@@ -715,7 +716,7 @@ func (executor Executor) configuredProviders() ([]config.ProviderProfile, error)
 	}
 	options, err := config.DefaultResolveOptions(workspaceRoot)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	options.ProjectUntrusted = true
 	if workspaceRoot != "" {
@@ -725,9 +726,9 @@ func (executor Executor) configuredProviders() ([]config.ProviderProfile, error)
 	}
 	resolved, err := config.Resolve(options)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return resolved.Providers, nil
+	return resolved.Providers, resolved.Preferences.RecentModels, nil
 }
 
 func normalizeNaturalName(value string) string {
@@ -738,6 +739,30 @@ func normalizeNaturalName(value string) string {
 		}
 	}
 	return builder.String()
+}
+
+func normalizeModelID(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), "-")
+}
+
+func recentModelsForProfile(profile config.ProviderProfile, recents []config.RecentModelEntry) []string {
+	candidates := map[string]struct{}{}
+	for _, candidate := range providerNameCandidates(profile) {
+		if normalized := normalizeNaturalName(candidate); normalized != "" {
+			candidates[normalized] = struct{}{}
+		}
+	}
+	models := []string{}
+	for _, entry := range recents {
+		model := strings.TrimSpace(entry.Model)
+		if model == "" {
+			continue
+		}
+		if _, ok := candidates[normalizeNaturalName(entry.Provider)]; ok {
+			models = append(models, model)
+		}
+	}
+	return models
 }
 
 func providerDisplayLabel(profile config.ProviderProfile) string {
@@ -832,7 +857,7 @@ type knownProviderModel struct {
 	names []string
 }
 
-func knownProviderModels(profile config.ProviderProfile) ([]knownProviderModel, bool) {
+func knownProviderModels(profile config.ProviderProfile, recents []config.RecentModelEntry) []knownProviderModel {
 	isQG := providercatalog.NormalizeID(profile.CatalogID) == providercatalog.QGID || providercatalog.NormalizeID(profile.Name) == providercatalog.QGID
 	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && descriptor.ID == providercatalog.QGID {
 		isQG = true
@@ -863,9 +888,15 @@ func knownProviderModels(profile config.ProviderProfile) ([]knownProviderModel, 
 			}
 		}
 		add(profile.Model)
-		return models, len(models) > 0
+		for _, recent := range recentModelsForProfile(profile, recents) {
+			add(recent)
+		}
+		return models
 	}
 	add(profile.Model)
+	for _, recent := range recentModelsForProfile(profile, recents) {
+		add(recent)
+	}
 	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
 		if descriptor.DefaultModel != "" && descriptor.DefaultModel != providercatalog.AgentDefaultModel {
 			add(descriptor.DefaultModel)
@@ -876,13 +907,12 @@ func knownProviderModels(profile config.ProviderProfile) ([]knownProviderModel, 
 			}
 		}
 	}
-	return models, false
+	return models
 }
 
-func resolveProviderModel(profile config.ProviderProfile, model string) (string, error) {
+func resolveProviderModel(profile config.ProviderProfile, recents []config.RecentModelEntry, model string) (string, error) {
 	model = strings.TrimSpace(model)
-	models, hasList := knownProviderModels(profile)
-	label := providerDisplayLabel(profile)
+	models := knownProviderModels(profile, recents)
 	for _, known := range models {
 		if strings.EqualFold(model, known.id) {
 			return known.id, nil
@@ -907,24 +937,11 @@ func resolveProviderModel(profile config.ProviderProfile, model string) (string,
 	if len(matched) == 1 {
 		return matched[0], nil
 	}
-	if len(matched) > 1 {
-		return "", fmt.Errorf("modelo %q é ambíguo no provedor %s: casa com %s. Use o id exato de um deles", model, label, strings.Join(matched, ", "))
-	}
-	if hasList {
-		ids := make([]string, 0, len(models))
-		for _, known := range models {
-			ids = append(ids, known.id)
-		}
-		if len(ids) > 30 {
-			ids = append(ids[:30], fmt.Sprintf("(+%d)", len(ids)-30))
-		}
-		return "", fmt.Errorf("modelo %q não encontrado no provedor %s. Modelos conhecidos desse provedor: %s", model, label, strings.Join(ids, ", "))
-	}
-	return model, nil
+	return normalizeModelID(model), nil
 }
 
 func (executor Executor) validateExplicitModel(raw string) (string, error) {
-	providers, err := executor.configuredProviders()
+	providers, recents, err := executor.configuredProviders()
 	if err != nil {
 		return "", fmt.Errorf("model %q: não consegui ler os provedores configurados: %w", strings.TrimSpace(raw), err)
 	}
@@ -940,7 +957,7 @@ func (executor Executor) validateExplicitModel(raw string) (string, error) {
 	if !found {
 		return "", fmt.Errorf("provedor %q não configurado. Provedores configurados: %s. Use model=\"<provedor>/<modelo>\" (o provedor aceita o id ou nomes naturais, como o nome de exibição)", head, list)
 	}
-	model, err := resolveProviderModel(profile, rest)
+	model, err := resolveProviderModel(profile, recents, rest)
 	if err != nil {
 		return "", err
 	}
@@ -948,8 +965,8 @@ func (executor Executor) validateExplicitModel(raw string) (string, error) {
 }
 
 func (executor Executor) providerModelHint() string {
-	suffix := "A lista de modelos é só um exemplo: a ferramenta resolve e valida o nome (aceita o id exato e nomes naturais, com variações de caixa, espaços e hífens), então tente chamar em vez de concluir que o provedor ou modelo não existe; se o nome não resolver, o erro traz a lista de modelos daquele provedor."
-	providers, err := executor.configuredProviders()
+	suffix := "A lista de modelos é só um exemplo não exaustivo: um modelo fora da lista NÃO é recusado — o nome natural é normalizado (minúsculas, espaços viram hífen, ex.: \"muse ember 1.1\" → \"muse-ember-1.1\") e repassado ao provedor, que decide se existe; então tente chamar em vez de concluir que um modelo não existe só porque ele não aparece na lista. Se o provedor não existir, aí sim a chamada falha."
+	providers, recents, err := executor.configuredProviders()
 	if err != nil || len(providers) == 0 {
 		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg (ex.: \"codex-agent/gpt-6.3-astra\", \"quebragalho/muse ember 1.1\"). O provedor aceita o id ou nomes naturais (ex.: \"quebragalho\", \"Quebra Galho\", \"qg\", \"claude\" para claude-agent, \"codex\" para codex-agent). " + suffix
 	}
@@ -973,6 +990,9 @@ func (executor Executor) providerModelHint() string {
 			examples = append(examples, value)
 		}
 		add(profile.Model)
+		for _, recent := range recentModelsForProfile(profile, recents) {
+			add(recent)
+		}
 		if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
 			add(descriptor.DefaultModel)
 			if descriptor.ID == providercatalog.QGID {
