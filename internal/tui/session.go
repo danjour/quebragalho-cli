@@ -42,10 +42,12 @@ func (m model) ensureActiveSession(prompt string) (model, error) {
 		title = tuiSessionTitle(prompt)
 	}
 	session, err := m.sessionStore.Create(sessions.CreateInput{
-		Title:    title,
-		Cwd:      m.cwd,
-		ModelID:  m.modelName,
-		Provider: m.providerName,
+		Title:           title,
+		Cwd:             m.cwd,
+		ModelID:         m.modelName,
+		Provider:        m.providerName,
+		ProviderName:    m.providerIdentityName(),
+		ReasoningEffort: string(m.reasoningEffort),
 	})
 	if err != nil {
 		return m, err
@@ -153,7 +155,102 @@ func (m model) startNewSession() model {
 		m = updated
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
 	}
+	m = m.restoreDefaultModelSelection()
 	m = m.syncPeerIdentity()
+	return m
+}
+
+func (m model) persistSessionModelSelection() model {
+	if m.sessionStore == nil || strings.TrimSpace(m.activeSession.SessionID) == "" {
+		return m
+	}
+	previousProvider := firstNonEmptyString(m.activeSession.Provider, m.activeSession.ProviderName)
+	meta, err := m.sessionStore.UpdateModelSelection(m.activeSession.SessionID, m.providerName, m.providerIdentityName(), m.modelName, string(m.reasoningEffort))
+	if err != nil {
+		return m
+	}
+	m.activeSession.Provider = meta.Provider
+	m.activeSession.ProviderName = meta.ProviderName
+	m.activeSession.ModelID = meta.ModelID
+	m.activeSession.ReasoningEffort = meta.ReasoningEffort
+	effort := string(m.reasoningEffort)
+	filterForSelection := func(messages []qgruntime.Message, fromModel string, fromProvider string) []qgruntime.Message {
+		out := sessions.FilterContinuationForModel(sessions.RepairOrphanToolCalls(messages), fromModel, m.modelName)
+		if fromProvider != "" && !strings.EqualFold(fromProvider, m.providerName) {
+			out = sessions.FilterContinuationForProviderSwitch(out)
+		}
+		return out
+	}
+	if snap, err := m.sessionStore.ReadContinuation(m.activeSession.SessionID); err == nil && snap != nil {
+		if snap.ModelID != m.modelName || snap.Provider != m.providerName || snap.ReasoningEffort != effort {
+			snap.Messages = filterForSelection(snap.Messages, snap.ModelID, snap.Provider)
+			snap.ModelID = m.modelName
+			snap.Provider = m.providerName
+			snap.ReasoningEffort = effort
+			m.persistSnapshot(*snap)
+		}
+	} else if m.continuation.sessionID == m.activeSession.SessionID && len(m.continuation.messages) > 0 {
+		patched := buildContinuationSnapshot(m.activeSession.SessionID, m.modelName, m.providerName, effort, m.continuationKey(m.activeSession), m.activeSession.EventCount, filterForSelection(m.continuation.messages, m.continuation.modelID, previousProvider), m.continuation.loadedTools)
+		patched.RunID = m.continuation.runID
+		m.persistSnapshot(patched)
+	}
+	return m
+}
+
+func (m model) restoreSessionMetadataSelection(session *sessions.Metadata, resumeWarnings *[]string) model {
+	if session == nil {
+		return m
+	}
+	recordedProvider := strings.TrimSpace(firstNonEmptyString(session.ProviderName, session.Provider))
+	if recordedProvider != "" && !strings.EqualFold(recordedProvider, strings.TrimSpace(m.providerName)) && !strings.EqualFold(recordedProvider, m.providerIdentityName()) {
+		restored, warn, ok := m.restoreSnapshotProvider(recordedProvider)
+		if !ok {
+			if warn != "" {
+				*resumeWarnings = append(*resumeWarnings, warn)
+			}
+		} else {
+			m = restored
+		}
+	}
+	if target := strings.TrimSpace(session.ModelID); target != "" && !strings.EqualFold(target, strings.TrimSpace(m.modelName)) {
+		restored, warn, ok := m.restoreSnapshotModel(target)
+		if !ok {
+			if warn != "" {
+				*resumeWarnings = append(*resumeWarnings, warn)
+			}
+		} else {
+			m = restored
+		}
+	}
+	if effort := strings.TrimSpace(session.ReasoningEffort); effort != "" && effort != "auto" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
+		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
+		m.requestedEffort = ""
+	}
+	return m
+}
+
+func (m model) rememberDefaultModelSelection() model {
+	m.defaultProviderName = m.providerName
+	m.defaultModelName = m.modelName
+	m.defaultProviderProfile = m.providerProfile
+	return m
+}
+
+func (m model) restoreDefaultModelSelection() model {
+	if strings.TrimSpace(m.defaultModelName) == "" && strings.TrimSpace(m.defaultProviderProfile.Name) == "" {
+		return m
+	}
+	if strings.TrimSpace(m.defaultProviderProfile.Name) != "" && !m.isActiveProfileName(m.defaultProviderProfile.Name) {
+		if next, _, switched, _ := m.switchSavedProviderScope(m.defaultProviderProfile.Name, m.defaultModelName, false); switched {
+			m = next
+		}
+	} else if strings.TrimSpace(m.defaultModelName) != "" && !strings.EqualFold(strings.TrimSpace(m.defaultModelName), strings.TrimSpace(m.modelName)) {
+		if next, _, switched, _ := m.switchActiveModelScope(m.defaultModelName, false); switched {
+			m = next
+		}
+	}
+	m.reasoningEffort = m.defaultReasoningEffort
+	m.requestedEffort = ""
 	return m
 }
 
@@ -347,6 +444,25 @@ func (m model) handleResumeCommand(args string) (model, string) {
 			m = m.loadExactSnapshot(session, snap, keepModel, &resumeWarnings)
 		default:
 			m = m.setReconstructedContinuation(events, "A conversa mudou desde o último salvamento; retomada com o histórico salvo.")
+		}
+	}
+	if !keepModel {
+		if m.resumedExact {
+			if len(resumeWarnings) == 0 {
+				m = m.persistSessionModelSelection()
+			}
+		} else {
+			warningsBeforeRestore := len(resumeWarnings)
+			beforeProvider, beforeProfile, beforeModel, beforeEffort := m.providerName, m.providerProfile.Name, m.modelName, m.reasoningEffort
+			m = m.restoreSessionMetadataSelection(session, &resumeWarnings)
+			if m.continuation.sessionID == session.SessionID {
+				m.continuation.modelID = m.modelName
+			}
+			restored := beforeProvider != m.providerName || beforeProfile != m.providerProfile.Name || beforeModel != m.modelName || beforeEffort != m.reasoningEffort
+			fieldsEmpty := strings.TrimSpace(session.ProviderName) == "" && strings.TrimSpace(session.ReasoningEffort) == ""
+			if len(resumeWarnings) == warningsBeforeRestore && (restored || fieldsEmpty) {
+				m = m.persistSessionModelSelection()
+			}
 		}
 	}
 	if m.resumedExact {

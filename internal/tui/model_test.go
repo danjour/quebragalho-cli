@@ -682,7 +682,7 @@ func TestProviderModelSwitchCandidatesPreserveGatewayModelIDs(t *testing.T) {
 	}
 }
 
-func TestModelCommandPersistsSelectedModelToUserConfig(t *testing.T) {
+func TestModelCommandKeepsSelectedModelSessionScoped(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
 	configPath := filepath.Join(t.TempDir(), "qg.json")
 	if _, err := config.UpsertProvider(configPath, config.ProviderProfile{
@@ -727,8 +727,8 @@ func TestModelCommandPersistsSelectedModelToUserConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve persisted config: %v", err)
 	}
-	if got := persisted.Provider.Model; got != "qwen3.8-omni-flash" {
-		t.Fatalf("persisted provider model = %q, want qwen3.8-omni-flash", got)
+	if got := persisted.Provider.Model; got != "muse-spark-1.3-contributor" {
+		t.Fatalf("persisted provider model = %q, want the unchanged default", got)
 	}
 	if !strings.Contains(next.transientNotice.text, "qwen3.8-omni-flash") {
 		t.Fatalf("expected model notice to name selected model, got %q", next.transientNotice.text)
