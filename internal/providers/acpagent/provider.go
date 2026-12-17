@@ -608,7 +608,7 @@ func isOfferedQGSubagent(cwd string, request qgruntime.CompletionRequest, req ac
 }
 
 func (p *Provider) decidePermission(ctx context.Context, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
-	if !(strings.TrimSpace(request.PermissionMode) == "ask" && request.OnPermissionRequest != nil) && isOfferedQGSubagent(p.sessionCwd(), request, req) {
+	if (strings.TrimSpace(request.PermissionMode) != "ask" || request.OnPermissionRequest == nil) && isOfferedQGSubagent(p.sessionCwd(), request, req) {
 		return acpclient.PermissionAllowOnce, nil
 	}
 	switch strings.TrimSpace(request.PermissionMode) {
