@@ -313,10 +313,6 @@ func buildOfficialInstallCmd(catalogID string) (*exec.Cmd, string, error) {
 	return exec.Command("sh", "-c", descriptor.Agent.InstallUnix), display, nil
 }
 
-func buildOfficialLoginCmd(catalogID string) (*exec.Cmd, error) {
-	return buildOfficialLoginCmdForAccount(catalogID, "")
-}
-
 func buildOfficialLoginCmdForAccount(catalogID string, account string) (*exec.Cmd, error) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
