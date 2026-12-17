@@ -896,6 +896,9 @@ func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
 			return m.openAccountPicker(catalogID)
 		}
+		if strings.EqualFold(strings.TrimSpace(m.accountStatusID), renamed.ID) {
+			m.accountStatusName = displayValue(renamed.Name, renamed.ID)
+		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta renomeada para %s.", displayValue(renamed.Name, renamed.ID))})
 		return m.openAccountPicker(catalogID)
 	}
@@ -1057,11 +1060,32 @@ func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (m
 		next, _ := m.openAccountPicker(catalogID)
 		return next, switchCmd
 	}
+	m = m.refreshAccountStatusName()
 	if runtime.GOOS == "darwin" && catalogID == "claude-agent" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida."})
 	}
 	next, _ := m.openAccountPicker(catalogID)
 	return next, switchCmd
+}
+
+func (m model) refreshAccountStatusName() model {
+	m.accountStatusName = ""
+	m.accountStatusID = ""
+	account := strings.TrimSpace(m.providerProfile.Account)
+	if agentaccounts.IsSistema(account) {
+		return m
+	}
+	catalogID, ok := m.activeAccountCatalog()
+	if !ok {
+		return m
+	}
+	name := account
+	if stored, err := agentaccounts.Get(catalogID, account); err == nil {
+		name = displayValue(stored.Name, stored.ID)
+	}
+	m.accountStatusID = account
+	m.accountStatusName = name
+	return m
 }
 
 func (m model) accountStatusLabel() string {
@@ -1071,6 +1095,9 @@ func (m model) accountStatusLabel() string {
 	}
 	if _, ok := m.activeAccountCatalog(); !ok {
 		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(m.accountStatusID), account) && strings.TrimSpace(m.accountStatusName) != "" {
+		return m.accountStatusName
 	}
 	return account
 }

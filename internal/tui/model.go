@@ -129,6 +129,8 @@ type model struct {
 	titleAttempts                   map[string]int
 	renamePrompt                    *sessionRenamePrompt
 	accountNamePrompt               *accountNamePrompt
+	accountStatusName               string
+	accountStatusID                 string
 	accountLogin                    *accountLoginPending
 	accountLoginSeq                 int
 	usageTracker                    *usage.Tracker
@@ -1061,6 +1063,7 @@ func newModel(ctx context.Context, options Options) model {
 		})
 	}
 	m.refreshMCPViewState()
+	m = m.refreshAccountStatusName()
 	for _, warning := range keyBindingWarnings {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}

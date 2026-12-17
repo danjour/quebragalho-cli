@@ -215,7 +215,11 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		case ctx.Err() != nil:
 			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: "provider stream error: " + ctx.Err().Error()})
 		case err != nil:
-			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: p.describe(err)})
+			event := qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: p.describe(err)}
+			if !p.isUsageLimitError(err) {
+				event.Err = err
+			}
+			providerio.SendEvent(ctx, events, event)
 		default:
 			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: finishReason(stop)})
 		}
@@ -245,6 +249,16 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 func (p *Provider) describe(err error) string {
 	if acpclient.IsAuthRequired(err) {
 		return (&LoginRequiredError{Spec: p.options.Spec}).Error()
+	}
+	var rpc *acpclient.Error
+	if errors.As(err, &rpc) {
+		message := strings.TrimSpace(rpc.Message)
+		if text, ok := p.limitText(message); ok {
+			return text
+		}
+		if message != "" {
+			return fmt.Sprintf("%s: %s", p.options.Name, message)
+		}
 	}
 	return fmt.Sprintf("%s: %s", p.options.Name, err.Error())
 }

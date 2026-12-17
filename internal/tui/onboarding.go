@@ -362,6 +362,7 @@ func (m model) completeSetup() (tea.Model, tea.Cmd) {
 		m.invalidateModelPickerDiscovery(result.Provider.Name, result.Provider.CatalogID)
 		m.invalidateDevinModelPrices()
 		m.providerProfile = result.Provider
+		m = m.refreshAccountStatusName()
 		m.providerName = result.Provider.Name
 		m.modelName = result.Provider.Model
 		if m.newProvider != nil {
