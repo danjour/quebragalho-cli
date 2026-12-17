@@ -554,6 +554,10 @@ func (c *Client) handleUpdate(params json.RawMessage) {
 		info.ModelID = extractUsageModelID(parsed.Update.Meta)
 		if parsed.SessionID != "" && (info.Used != 0 || info.Size != 0 || info.HasCost || info.ModelID != "") {
 			c.sessionsMu.Lock()
+			if _, known := c.sessionConfigs[parsed.SessionID]; !known {
+				c.sessionsMu.Unlock()
+				return
+			}
 			prev := c.sessionUsage[parsed.SessionID]
 			if info.Used == 0 {
 				info.Used = prev.Used
@@ -780,6 +784,14 @@ func (c *Client) SessionUsage(sessionID string) (SessionContextInfo, bool) {
 	defer c.sessionsMu.Unlock()
 	info, ok := c.sessionUsage[sessionID]
 	return info, ok
+}
+
+func (c *Client) ForgetSession(sessionID string) {
+	c.sessionsMu.Lock()
+	delete(c.sessionConfigs, sessionID)
+	delete(c.sessionUsage, sessionID)
+	delete(c.sessionPromptUsage, sessionID)
+	c.sessionsMu.Unlock()
 }
 
 func (c *Client) SessionPromptUsage(sessionID string) (PromptUsage, bool) {
