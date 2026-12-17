@@ -179,8 +179,9 @@ func manifestIsReadOnly(manifest Manifest) bool {
 }
 
 type ExecResult struct {
-	Result    tools.Result
-	SessionID string
+	Result       tools.Result
+	SessionID    string
+	ChangedFiles []string
 }
 
 type ChildRunResult struct {
@@ -568,6 +569,7 @@ func (executor Executor) runBuiltArgs(ctx context.Context, built BuildArgsResult
 	}
 	executor.recordSpecialistStart(accounting)
 	run, err := executor.runChild(ctx, built.SessionID, binaryPath, built.Args, progress)
+	executor.recordChildModel(built.SessionID, built.Args)
 	if run.PID > 0 {
 		accounting.PID = run.PID
 	}
@@ -581,9 +583,37 @@ func (executor Executor) runBuiltArgs(ctx context.Context, built BuildArgsResult
 	rolledUp := executor.rollUpSpecialistUsage(accounting, summary)
 	executor.recordSpecialistStop(accounting, summary, summary.Status, summary.ExitCode, nil, rolledUp)
 	return ExecResult{
-		Result:    BuildFinalResult(run.Events, run.Stderr, run.ExitCode, run.Signal),
-		SessionID: built.SessionID,
+		Result:       BuildFinalResult(run.Events, run.Stderr, run.ExitCode, run.Signal),
+		SessionID:    built.SessionID,
+		ChangedFiles: summary.ChangedFiles,
 	}, nil
+}
+
+func (executor Executor) recordChildModel(sessionID string, args []string) {
+	model := ""
+	for index, arg := range args {
+		if arg == "--model" && index+1 < len(args) {
+			if _, rest, ok := providermodelref.Cut(args[index+1]); ok {
+				model = rest
+			} else {
+				model = args[index+1]
+			}
+			break
+		}
+	}
+	model = strings.TrimSpace(model)
+	if model == "" || !sessions.ValidSessionID(sessionID) {
+		return
+	}
+	store := executor.SessionStore
+	if store == nil {
+		store = sessions.NewStore(sessions.StoreOptions{})
+	}
+	session, err := store.Get(sessionID)
+	if err != nil || session == nil || strings.TrimSpace(session.ModelID) != "" {
+		return
+	}
+	_, _ = store.UpdateModel(sessionID, model)
 }
 
 func availableSpecialistList(result LoadResult) string {

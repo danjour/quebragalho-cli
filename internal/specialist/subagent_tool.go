@@ -111,13 +111,14 @@ func (tool *SubagentTool) Run(ctx context.Context, args map[string]any) tools.Re
 		Description: strings.TrimSpace(description),
 		Model:       strings.TrimSpace(model),
 	}
+	mode := strings.TrimSpace(tool.permissionMode)
 	result, err := tool.executor.Run(ctx, params, TaskRunOptions{
 		ParentSessionID: tool.callingSessionID,
 		TaskRoleModel:   tool.taskRoleModel,
 		CurrentDepth:    tool.depth,
 		Cwd:             tool.cwd,
 		PermissionMode:  tool.permissionMode,
-		MemberAutonomy:  tool.permissionMode == "member-auto" || tool.permissionMode == "member",
+		MemberAutonomy:  mode == "auto" || mode == "member-auto" || mode == "member",
 	})
 	if err != nil {
 		return taskError(err)
@@ -127,6 +128,11 @@ func (tool *SubagentTool) Run(ctx context.Context, args map[string]any) tools.Re
 	}
 	if result.SessionID != "" {
 		result.Result.Meta["session_id"] = result.SessionID
+	}
+	if len(result.ChangedFiles) > 0 {
+		joined := strings.Join(result.ChangedFiles, ", ")
+		result.Result.Meta["changed_files"] = joined
+		result.Result.Output = strings.TrimSpace(result.Result.Output + "\nchanged_files: " + joined)
 	}
 	return result.Result
 }
