@@ -243,12 +243,11 @@ type Client struct {
 	authKind  string
 	authState string
 
-	permMu      sync.Mutex
-	permHandler func(context.Context, PermissionRequest) (PermissionChoice, error)
-	permTurnCtx context.Context
-	quotaMu     sync.Mutex
-	quota       QuotaSnapshot
-	quotaAt     time.Time
+	permMu       sync.Mutex
+	permSessions map[string]*permissionSession
+	quotaMu      sync.Mutex
+	quota        QuotaSnapshot
+	quotaAt      time.Time
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -290,6 +289,7 @@ func Start(launch Launch) (*Client, error) {
 		killTree:           sync.OnceFunc(terminate),
 		outbound:           make(chan []byte, writeQueueSize),
 		pending:            make(map[int64]chan message),
+		permSessions:       make(map[string]*permissionSession),
 		handlers:           make(map[string]func(Update)),
 		sessionConfigs:     make(map[string][]ConfigOption),
 		sessionUsage:       make(map[string]SessionContextInfo),
@@ -644,7 +644,8 @@ const (
 )
 
 type permissionParams struct {
-	ToolCall struct {
+	SessionID string `json:"sessionId"`
+	ToolCall  struct {
 		ToolCallID string          `json:"toolCallId"`
 		Name       string          `json:"name"`
 		Title      string          `json:"title"`
@@ -696,9 +697,33 @@ func permissionDetail(params permissionParams) string {
 	return strings.TrimSpace(params.ToolCall.Title)
 }
 
-func (c *Client) SetPermissionHandler(handler func(context.Context, PermissionRequest) (PermissionChoice, error)) {
+type permissionSession struct {
+	handler func(context.Context, PermissionRequest) (PermissionChoice, error)
+	turnCtx context.Context
+	queue   chan struct{}
+}
+
+func (c *Client) permissionSessionLocked(sessionID string) *permissionSession {
+	if c.permSessions == nil {
+		c.permSessions = make(map[string]*permissionSession)
+	}
+	entry := c.permSessions[sessionID]
+	if entry == nil {
+		entry = &permissionSession{queue: make(chan struct{}, 1)}
+		c.permSessions[sessionID] = entry
+	}
+	return entry
+}
+
+func (c *Client) SetPermissionHandler(sessionID string, handler func(context.Context, PermissionRequest) (PermissionChoice, error)) {
 	c.permMu.Lock()
-	c.permHandler = handler
+	c.permissionSessionLocked(sessionID).handler = handler
+	c.permMu.Unlock()
+}
+
+func (c *Client) RemovePermissionHandler(sessionID string) {
+	c.permMu.Lock()
+	delete(c.permSessions, sessionID)
 	c.permMu.Unlock()
 }
 
@@ -715,7 +740,11 @@ func (c *Client) handleRequest(msg message) {
 
 func (c *Client) answerPermission(msg message) {
 	var params permissionParams
-	_ = json.Unmarshal(msg.Params, &params)
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		c.noteProtocol("invalid session/request_permission parameters from agent")
+		c.enqueuePermission(msg.ID, nil, PermissionCancelled)
+		return
+	}
 	req := PermissionRequest{
 		ToolCallID: params.ToolCall.ToolCallID,
 		Name:       params.ToolCall.Name,
@@ -725,38 +754,57 @@ func (c *Client) answerPermission(msg message) {
 		Options:    params.Options,
 	}
 	c.permMu.Lock()
-	handler := c.permHandler
-	turnCtx := c.permTurnCtx
+	var handler func(context.Context, PermissionRequest) (PermissionChoice, error)
+	var turnCtx context.Context
+	var queue chan struct{}
+	if entry := c.permSessions[params.SessionID]; entry != nil {
+		handler = entry.handler
+		turnCtx = entry.turnCtx
+		queue = entry.queue
+	}
 	c.permMu.Unlock()
 	if turnCtx == nil {
 		turnCtx = context.Background()
 	}
 	choice := PermissionRejectOnce
 	if handler != nil {
-		type answered struct {
-			choice PermissionChoice
-			err    error
-		}
-		done := make(chan answered, 1)
-		go func() {
-			decided, err := handler(turnCtx, req)
-			done <- answered{decided, err}
-		}()
+		waiting := true
 		select {
-		case answer := <-done:
-			if answer.err != nil {
-				if turnCtx.Err() != nil {
-					choice = PermissionCancelled
-				} else {
-					choice = PermissionRejectOnce
-				}
-			} else {
-				choice = answer.choice
-			}
+		case queue <- struct{}{}:
 		case <-turnCtx.Done():
 			choice = PermissionCancelled
+			waiting = false
 		case <-c.done:
 			choice = PermissionCancelled
+			waiting = false
+		}
+		if waiting {
+			type answered struct {
+				choice PermissionChoice
+				err    error
+			}
+			done := make(chan answered, 1)
+			go func() {
+				defer func() { <-queue }()
+				decided, err := handler(turnCtx, req)
+				done <- answered{decided, err}
+			}()
+			select {
+			case answer := <-done:
+				if answer.err != nil {
+					if turnCtx.Err() != nil {
+						choice = PermissionCancelled
+					} else {
+						choice = PermissionRejectOnce
+					}
+				} else {
+					choice = answer.choice
+				}
+			case <-turnCtx.Done():
+				choice = PermissionCancelled
+			case <-c.done:
+				choice = PermissionCancelled
+			}
 		}
 	}
 	c.enqueuePermission(msg.ID, params.Options, choice)
@@ -1048,12 +1096,17 @@ func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
 // to confirm; an agent that does not is closed so the next turn starts fresh.
 func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentBlock, onUpdate func(Update)) (string, error) {
 	c.permMu.Lock()
-	c.permTurnCtx = ctx
+	c.permissionSessionLocked(sessionID).turnCtx = ctx
 	c.permMu.Unlock()
 	defer func() {
 		c.permMu.Lock()
-		if c.permTurnCtx == ctx {
-			c.permTurnCtx = nil
+		if entry := c.permSessions[sessionID]; entry != nil {
+			if entry.turnCtx == ctx {
+				entry.turnCtx = nil
+			}
+			if entry.handler == nil {
+				delete(c.permSessions, sessionID)
+			}
 		}
 		c.permMu.Unlock()
 	}()

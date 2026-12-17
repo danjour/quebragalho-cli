@@ -181,7 +181,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		p.release()
 		return nil, err
 	}
-	client.SetPermissionHandler(func(permCtx context.Context, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
+	client.SetPermissionHandler(session, func(permCtx context.Context, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
 		return p.decidePermission(permCtx, request, req)
 	})
 	p.applyPermissionMode(ctx, client, session, request.PermissionMode)
@@ -190,6 +190,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 
 	events := make(chan qgruntime.StreamEvent, 64)
 	go func() {
+		defer client.RemovePermissionHandler(session)
 		queue := newEventQueue()
 		forwarded := make(chan struct{})
 		go func() {

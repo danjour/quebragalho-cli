@@ -81,18 +81,20 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	if options.OnPermissionRequest != nil {
 		permissionRequest := options.OnPermissionRequest
 		providerPermissionRequest = func(ctx context.Context, req qgruntime.PermissionRequest) (qgruntime.PermissionDecision, error) {
+			title := redaction.RedactString(req.Title, redaction.Options{})
+			detail := redaction.RedactString(req.Detail, redaction.Options{})
 			toolName := strings.TrimSpace(req.ToolName)
 			if toolName == "" {
-				toolName = strings.TrimSpace(req.Title)
+				toolName = strings.TrimSpace(title)
 			}
 			if provider := strings.TrimSpace(req.ProviderName); provider != "" && toolName != "" {
 				toolName = provider + ": " + toolName
 			} else if provider != "" {
 				toolName = provider
 			}
-			reason := strings.TrimSpace(req.Title)
+			reason := strings.TrimSpace(title)
 			if reason == "" {
-				reason = strings.TrimSpace(req.Detail)
+				reason = strings.TrimSpace(detail)
 			}
 			var decisions []PermissionDecisionAction
 			for _, action := range req.AvailableDecisions {
@@ -105,13 +107,13 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 				PermissionMode:     permissionMode,
 				SideEffect:         strings.TrimSpace(req.Kind),
 				Reason:             reason,
-				Scope:              strings.TrimSpace(req.Detail),
+				Scope:              strings.TrimSpace(detail),
 				AvailableDecisions: decisions,
 				Args: map[string]any{
 					"provider": req.ProviderName,
-					"title":    req.Title,
+					"title":    title,
 					"kind":     req.Kind,
-					"detail":   req.Detail,
+					"detail":   detail,
 				},
 			})
 			return qgruntime.PermissionDecision{Action: string(decision.Action), Reason: decision.Reason}, err
