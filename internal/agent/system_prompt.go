@@ -677,9 +677,11 @@ func scanWorkspaceForPrompt(cwd string) (workspaceindex.ScanPairResult, workspac
 	return workspaceindex.ScanPair(cwd, workspaceindex.Options{
 		MaxFiles: workspaceindex.DefaultMaxFiles,
 		MaxDepth: workspaceindex.DefaultMaxDepth,
+		MaxDirs:  workspaceindex.DefaultMaxDirs,
 	}, workspaceindex.Options{
 		MaxFiles: 300,
 		MaxDepth: 5,
+		MaxDirs:  workspaceindex.DefaultMaxDirs,
 	})
 }
 

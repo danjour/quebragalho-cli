@@ -16,6 +16,7 @@ type ScanPairResult struct {
 type scanPairState struct {
 	maxFiles            int
 	maxDepth            int
+	maxDirs             int
 	maxBytesPerFileName int
 	files               []File
 	dirs                map[string]struct{}
@@ -44,6 +45,13 @@ func scanVariants(root string, optionsList ...Options) []ScanPairResult {
 	for _, options := range optionsList {
 		states = append(states, newScanPairState(options))
 	}
+	maxDirs := 0
+	for _, state := range states {
+		if state.maxDirs > 0 && (maxDirs == 0 || state.maxDirs < maxDirs) {
+			maxDirs = state.maxDirs
+		}
+	}
+	dirsVisited := 0
 	allStopped := func() bool {
 		for _, state := range states {
 			if !state.stopped {
@@ -104,13 +112,27 @@ func scanVariants(root string, optionsList ...Options) []ScanPairResult {
 					continue
 				}
 				enter = true
+			}
+			if !enter {
+				return filepath.SkipDir
+			}
+			if maxDirs > 0 && dirsVisited >= maxDirs {
+				for _, state := range states {
+					if !state.stopped {
+						state.truncated = true
+					}
+				}
+				return errStopWalk
+			}
+			dirsVisited++
+			for _, state := range states {
+				if state.stopped || depth > state.maxDepth {
+					continue
+				}
 				if depth > state.maxDepthSeen {
 					state.maxDepthSeen = depth
 				}
 				state.dirs[rel] = struct{}{}
-			}
-			if !enter {
-				return filepath.SkipDir
 			}
 		} else {
 			if isSymlink(entry) || ShouldSkipFile(rel) {
@@ -183,6 +205,7 @@ func newScanPairState(options Options) *scanPairState {
 	return &scanPairState{
 		maxFiles:            maxFiles,
 		maxDepth:            maxDepth,
+		maxDirs:             options.MaxDirs,
 		maxBytesPerFileName: options.MaxBytesPerFileName,
 		files:               []File{},
 		dirs:                map[string]struct{}{},
