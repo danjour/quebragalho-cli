@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
@@ -94,16 +95,18 @@ type acpSession struct {
 	provider    qgruntime.Provider
 	providerKey string
 
-	mu             sync.Mutex
-	mode           agent.PermissionMode
-	model          string
-	models         []SessionConfigOptionValue
-	restrictModels bool
-	efforts        effortCatalog
-	effort         modelregistry.ReasoningEffort
-	effortNotice   string
-	cancel         context.CancelFunc
-	history        []turnRecord
+	mu               sync.Mutex
+	mode             agent.PermissionMode
+	model            string
+	models           []SessionConfigOptionValue
+	restrictModels   bool
+	account          string
+	accountCatalogID string
+	efforts          effortCatalog
+	effort           modelregistry.ReasoningEffort
+	effortNotice     string
+	cancel           context.CancelFunc
+	history          []turnRecord
 }
 
 const effortOfferMaxAge = 5 * time.Minute
@@ -448,6 +451,7 @@ func (a *Agent) handleSessionPrompt(ctx context.Context, params json.RawMessage)
 
 func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, images []qgruntime.ImageBlock) (string, error) {
 	model, preferred := sess.turnSettings()
+	account, _ := sess.accountState()
 	overrides := config.Overrides{}
 	if model != "" {
 		overrides.Provider.Model = model
@@ -455,6 +459,13 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	resolved, err := a.deps.ResolveConfig(sess.cwd, overrides)
 	if err != nil {
 		return "", RPCError(codeInternalError, "config: "+err.Error())
+	}
+	if account != "" && agentaccounts.Supported(resolved.Provider.CatalogID) {
+		if agentaccounts.IsSistema(account) {
+			resolved.Provider.Account = ""
+		} else {
+			resolved.Provider.Account = account
+		}
 	}
 	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider, false)
 	effort, effortNotice := catalog.resolve(resolved.Provider.Model, preferred)
@@ -683,6 +694,10 @@ func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessag
 		if !sess.setEffort(strings.TrimSpace(p.Value)) {
 			return nil, RPCError(codeInvalidParams, "thought level not offered for this model: "+p.Value)
 		}
+	case configIDAccount:
+		if err := a.updateAccount(ctx, sess, strings.TrimSpace(p.Value)); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, RPCError(codeInvalidParams, "unknown config option: "+p.ConfigID)
 	}
@@ -724,6 +739,67 @@ func (a *Agent) updateModel(ctx context.Context, sess *acpSession, model string,
 	}
 	sess.setModel(model)
 	return nil
+}
+
+func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value string) error {
+	_, catalogID := sess.accountState()
+	var fallback *config.ProviderProfile
+	if !agentaccounts.Supported(catalogID) && a.deps.ResolveConfig != nil {
+		if resolved, err := a.deps.ResolveConfig(sess.cwd, config.Overrides{}); err == nil && agentaccounts.Supported(resolved.Provider.CatalogID) {
+			catalogID = resolved.Provider.CatalogID
+			profile := resolved.Provider
+			fallback = &profile
+		}
+	}
+	if !agentaccounts.Supported(catalogID) {
+		return RPCError(codeInvalidParams, "conta não suportada para este cliente: "+value)
+	}
+	canonical := ""
+	for _, option := range accountOptionValues(catalogID) {
+		if strings.EqualFold(option.Value, value) {
+			canonical = option.Value
+			break
+		}
+	}
+	if canonical == "" {
+		return RPCError(codeInvalidParams, "conta desconhecida: "+value)
+	}
+	sess.setAccount(canonical, catalogID)
+	profile := fallback
+	if profile == nil {
+		sess.mu.Lock()
+		candidate := sess.efforts.profile
+		sess.mu.Unlock()
+		if candidate.CatalogID != "" {
+			profile = &candidate
+		}
+	}
+	if profile != nil {
+		updated := *profile
+		if agentaccounts.IsSistema(canonical) {
+			updated.Account = ""
+		} else {
+			updated.Account = canonical
+		}
+		a.refreshEffortOffer(ctx, sess, &updated, true)
+	}
+	return nil
+}
+
+func accountOptionValues(catalogID string) []SessionConfigOptionValue {
+	values := []SessionConfigOptionValue{{Value: "sistema", Name: "Sistema (login padrão)"}}
+	accounts, err := agentaccounts.List(catalogID)
+	if err != nil {
+		return values
+	}
+	for _, account := range accounts {
+		label := account.Name
+		if _, email := agentaccounts.State(catalogID, account); email != "" {
+			label += " <" + email + ">"
+		}
+		values = append(values, SessionConfigOptionValue{Value: account.ID, Name: label})
+	}
+	return values
 }
 
 func (a *Agent) handleCancel(_ context.Context, params json.RawMessage) {
@@ -804,7 +880,7 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 	if currentLevel == "" {
 		currentLevel = thoughtLevelAuto
 	}
-	return []SessionConfigOption{{
+	options := []SessionConfigOption{{
 		ID:           configIDModel,
 		Name:         "Model",
 		Description:  "Model used for this session.",
@@ -833,6 +909,34 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 		CurrentValue: currentLevel,
 		Options:      thoughtLevels,
 	}}
+	account, catalogID := s.accountState()
+	if agentaccounts.Supported(catalogID) {
+		currentAccount := account
+		if currentAccount == "" {
+			currentAccount = "sistema"
+		}
+		values := accountOptionValues(catalogID)
+		found := false
+		for _, value := range values {
+			if value.Value == currentAccount {
+				found = true
+				break
+			}
+		}
+		if !found && currentAccount != "sistema" {
+			values = append(values, SessionConfigOptionValue{Value: currentAccount, Name: currentAccount})
+		}
+		options = append(options, SessionConfigOption{
+			ID:           configIDAccount,
+			Name:         "Conta",
+			Description:  "Conta usada nesta sessão.",
+			Category:     configCategoryAccount,
+			Type:         configOptionTypeSelect,
+			CurrentValue: currentAccount,
+			Options:      values,
+		})
+	}
+	return options
 }
 
 func (a *Agent) persistTurn(sessionID string, inputs []sessions.AppendEventInput) ([]sessions.Event, error) {
@@ -1101,7 +1205,17 @@ func (a *Agent) registerSession(id, cwd string, history []turnRecord, model stri
 	if existing := a.sessions[id]; existing != nil {
 		return existing, true
 	}
-	sess := &acpSession{id: id, cwd: cwd, mode: agent.PermissionModeAuto, model: model, models: models, restrictModels: restrictModels, efforts: efforts, history: history}
+	accountCatalogID := efforts.profile.CatalogID
+	account := ""
+	if agentaccounts.Supported(accountCatalogID) {
+		account = strings.TrimSpace(efforts.profile.Account)
+		if agentaccounts.IsSistema(account) {
+			account = "sistema"
+		} else {
+			account = strings.ToLower(account)
+		}
+	}
+	sess := &acpSession{id: id, cwd: cwd, mode: agent.PermissionModeAuto, model: model, models: models, restrictModels: restrictModels, account: account, accountCatalogID: accountCatalogID, efforts: efforts, history: history}
 	a.sessions[id] = sess
 	return sess, false
 }
@@ -1224,6 +1338,34 @@ func (s *acpSession) currentMode() agent.PermissionMode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mode
+}
+
+func (s *acpSession) setAccount(value, catalogID string) {
+	s.mu.Lock()
+	s.account = value
+	if catalogID != "" {
+		s.accountCatalogID = catalogID
+	}
+	s.mu.Unlock()
+}
+
+func (s *acpSession) accountState() (string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	catalogID := s.accountCatalogID
+	if catalogID == "" {
+		catalogID = s.efforts.profile.CatalogID
+	}
+	account := s.account
+	if account == "" && agentaccounts.Supported(catalogID) {
+		account = strings.TrimSpace(s.efforts.profile.Account)
+		if agentaccounts.IsSistema(account) {
+			account = "sistema"
+		} else {
+			account = strings.ToLower(account)
+		}
+	}
+	return account, catalogID
 }
 
 func (s *acpSession) setModel(model string) {
