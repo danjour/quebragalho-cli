@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
@@ -193,6 +194,121 @@ func (p *Provider) quotaResetForLimit(window string) (time.Time, string) {
 		return fallback.ResetsAt, fallback.Window
 	}
 	return time.Time{}, ""
+}
+
+type limitTextFilter struct {
+	mu      sync.Mutex
+	held    strings.Builder
+	holding bool
+	seen    bool
+}
+
+func (f *limitTextFilter) text(content string, emit func(string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.holding {
+		f.held.WriteString(content)
+		if limitOnlyText(f.held.String()) {
+			return
+		}
+		f.emitHeldLocked(emit)
+		return
+	}
+	if f.seen || !limitOnlyText(content) {
+		f.seen = true
+		emit(content)
+		return
+	}
+	f.holding = true
+	f.held.WriteString(content)
+}
+
+func (f *limitTextFilter) flush(emit func(string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.holding {
+		f.emitHeldLocked(emit)
+	}
+}
+
+func (f *limitTextFilter) finish(discard bool, emit func(string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.holding {
+		return
+	}
+	f.holding = false
+	text := f.held.String()
+	f.held.Reset()
+	if !discard {
+		emit(text)
+	}
+}
+
+func (f *limitTextFilter) emitHeldLocked(emit func(string)) {
+	text := f.held.String()
+	f.held.Reset()
+	f.holding = false
+	f.seen = true
+	emit(text)
+}
+
+var limitMarkers = []string{
+	"you've hit your", "you have hit your", "you've reached your", "you have reached your",
+	"you've exceeded your", "you have exceeded your", "usage limit", "quota exceeded",
+	"insufficient_quota", "limit reached", "limit exceeded", "weekly limit", "session limit",
+	"daily limit", "hourly limit", "monthly limit", "5-hour limit", "5 hour limit",
+	"limite semanal", "limite de uso", "limite diário", "limite mensal", "limite atingido",
+}
+
+var limitTokens = map[string]bool{}
+
+func init() {
+	for _, token := range strings.Fields("you you've youve have has had been is are was were the a an this that your yours for of on at in to and or hit hits reached reach reached exceeded exceed limit limits weekly week session daily hourly monthly per day hour hours five 5 5-hour resets reset resetting tomorrow today tonight next am pm utc gmt limite semanal mensal diário diario de uso atingido atingida volta hoje amanhã às as à ao em foi seu sua conta desta horas hora minuto minutos meia-noite monday tuesday wednesday thursday friday saturday sunday segunda-feira terça-feira terca-feira quarta-feira quinta-feira sexta-feira sábado domingo sabado january february march april may june july august september october november december jan fev mar abr mai jun jul ago set out nov dez") {
+		limitTokens[token] = true
+	}
+}
+
+func limitOnlyText(text string) bool {
+	lower := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(text, "’", "'")))
+	if lower == "" {
+		return true
+	}
+	if len(lower) > 200 {
+		return false
+	}
+	marker := false
+	for _, candidate := range limitMarkers {
+		if strings.HasPrefix(candidate, lower) || strings.HasPrefix(lower, candidate) {
+			marker = true
+			break
+		}
+	}
+	if !marker {
+		return false
+	}
+	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}) {
+		token = strings.Trim(token, "·.,:;!?()[]\"'")
+		if token == "" || strings.Contains(token, "/") || strings.ContainsAny(token, "0123456789") {
+			continue
+		}
+		if limitTokens[token] {
+			continue
+		}
+		prefix := false
+		for allowed := range limitTokens {
+			if strings.HasPrefix(allowed, token) {
+				prefix = true
+				break
+			}
+		}
+		if !prefix {
+			return false
+		}
+	}
+	return true
 }
 
 func isExhaustedMeter(meter *providerquota.Meter) bool {

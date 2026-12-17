@@ -193,6 +193,10 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 
 		var firstMu sync.Mutex
 		var firstChunk time.Time
+		limitFilter := &limitTextFilter{}
+		emitText := func(content string) {
+			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: content})
+		}
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if event, ok := streamEvent(update); ok {
 				if event.Content != "" && (event.Type == qgruntime.StreamEventText || event.Type == qgruntime.StreamEventReasoning) {
@@ -202,9 +206,15 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 					}
 					firstMu.Unlock()
 				}
+				if event.Type == qgruntime.StreamEventText {
+					limitFilter.text(event.Content, emitText)
+					return
+				}
+				limitFilter.flush(emitText)
 				queue.push(event)
 			}
 		})
+		limitFilter.finish(err != nil && p.isUsageLimitError(err), emitText)
 		if err == nil {
 			firstMu.Lock()
 			first := firstChunk
