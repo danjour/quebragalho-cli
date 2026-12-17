@@ -246,6 +246,15 @@ as regras do sandbox, e a aprovação acontece quando o cliente aprova a
 chamada da ferramenta `subagent`; `unsafe` roda em bypass, com o mesmo poder
 do pai.
 
+Recomendação: deixe o sandbox ligado (`sandbox.enabled` na configuração)
+quando usar subagentes. Com ele ligado, escrita e comandos do subagente
+ficam presos à pasta de trabalho. Com o sandbox desligado, um aprovador
+automático libera escrita dentro da pasta e comandos comuns, e nega
+`sudo`/`su`/`doas`, shell aninhado (`bash -c`, `eval`), escrita ou cópia
+para fora da pasta, rede e comandos destrutivos; mas um programa qualquer
+(por exemplo `python3 -c ...`) ainda pode alcançar arquivos fora da
+pasta, porque nada isola o processo.
+
 ## Veja funcionando
 
 Capturas do qg 0.0.14 num terminal comum. Tokens e custos variam conforme
