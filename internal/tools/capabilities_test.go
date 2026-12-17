@@ -335,23 +335,23 @@ func TestReadOnlyClassifications(t *testing.T) {
 }
 
 func TestScopedScanResourceKeys(t *testing.T) {
-	if keys := scopedScanResourceKeys(nil); keys != nil {
+	if keys := scopedScanResourceKeysForRoot("", nil)(nil); keys != nil {
 		t.Fatalf("nil args = %v, want nil", keys)
 	}
-	if keys := scopedScanResourceKeys(map[string]any{}); keys != nil {
+	if keys := scopedScanResourceKeysForRoot("", nil)(map[string]any{}); keys != nil {
 		t.Fatalf("empty args = %v, want nil", keys)
 	}
-	if keys := scopedScanResourceKeys(map[string]any{"cwd": "."}); keys != nil {
+	if keys := scopedScanResourceKeysForRoot("", nil)(map[string]any{"cwd": "."}); keys != nil {
 		t.Fatalf("cwd=. = %v, want nil", keys)
 	}
-	if keys := scopedScanResourceKeys(map[string]any{"path": "."}); keys != nil {
+	if keys := scopedScanResourceKeysForRoot("", nil)(map[string]any{"path": "."}); keys != nil {
 		t.Fatalf("path=. = %v, want nil", keys)
 	}
-	keys := scopedScanResourceKeys(map[string]any{"cwd": "internal/tools"})
+	keys := scopedScanResourceKeysForRoot("", nil)(map[string]any{"cwd": "internal/tools"})
 	if len(keys) != 1 || keys[0] != ResourceKeyDirectory+NormalizeResourcePath("internal/tools") {
 		t.Fatalf("cwd scoped = %v", keys)
 	}
-	keys = scopedScanResourceKeys(map[string]any{"path": "./pkg/../pkg/api"})
+	keys = scopedScanResourceKeysForRoot("", nil)(map[string]any{"path": "./pkg/../pkg/api"})
 	if len(keys) != 1 || keys[0] != ResourceKeyDirectory+NormalizeResourcePath("./pkg/../pkg/api") {
 		t.Fatalf("path scoped = %v", keys)
 	}

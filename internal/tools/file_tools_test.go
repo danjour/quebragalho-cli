@@ -398,10 +398,10 @@ func TestGrepContentScanStopsAfterHeadLimitPlusOne(t *testing.T) {
 
 	matcherCalls := 0
 	collector := &grepContentCollector{headLimit: 3}
-	err = scanGrepMatches(context.Background(), resolvedRoot, root, nil, readExcluder{}, false, func([]byte) (int, bool) {
+	err = scanGrepMatchesWithPattern(context.Background(), resolvedRoot, root, "", nil, readExcluder{}, false, func([]byte) (int, bool) {
 		matcherCalls++
 		return 1, true
-	}, collector.collect)
+	}, collector.collect, false)
 	if err != nil {
 		t.Fatalf("scanGrepMatches: %v", err)
 	}
