@@ -9,15 +9,16 @@ import (
 )
 
 type StreamResult struct {
-	Events    []streamjson.Event
-	RunID     string
-	SessionID string
-	Text      string
-	Tools     []string
-	Errors    []string
-	Status    string
-	ExitCode  int
-	Usage     StreamUsage
+	Events       []streamjson.Event
+	RunID        string
+	SessionID    string
+	Text         string
+	Tools        []string
+	Errors       []string
+	ChangedFiles []string
+	Status       string
+	ExitCode     int
+	Usage        StreamUsage
 }
 
 type StreamUsage struct {
@@ -40,6 +41,7 @@ func SummarizeStream(events []streamjson.Event, processExitCode int) StreamResul
 	textParts := []string{}
 	finalText := ""
 	seenTools := map[string]bool{}
+	seenChanged := map[string]bool{}
 	for _, event := range events {
 		if result.RunID == "" && strings.TrimSpace(event.RunID) != "" {
 			result.RunID = strings.TrimSpace(event.RunID)
@@ -56,6 +58,14 @@ func SummarizeStream(events []streamjson.Event, processExitCode int) StreamResul
 			if name := strings.TrimSpace(event.Name); name != "" && !seenTools[name] {
 				seenTools[name] = true
 				result.Tools = append(result.Tools, name)
+			}
+		case streamjson.EventToolResult:
+			for _, changed := range event.ChangedFiles {
+				changed = strings.TrimSpace(changed)
+				if changed != "" && !seenChanged[changed] {
+					seenChanged[changed] = true
+					result.ChangedFiles = append(result.ChangedFiles, changed)
+				}
 			}
 		case streamjson.EventError:
 			message := strings.TrimSpace(event.Message)

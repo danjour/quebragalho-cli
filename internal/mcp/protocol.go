@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 var mcpKnownProtocolVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -97,6 +98,7 @@ type messageReader struct {
 }
 
 type messageWriter struct {
+	mu     sync.Mutex
 	writer *bufio.Writer
 }
 
@@ -194,6 +196,8 @@ func (reader *messageReader) readHeaderFramed(firstLine string) (rpcMessage, err
 }
 
 func (writer *messageWriter) write(message rpcMessage) error {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
 	if message.JSONRPC == "" {
 		message.JSONRPC = "2.0"
 	}

@@ -230,6 +230,35 @@ qg exec "Explique os testes deste projeto"
 `qg models` lista os modelos disponíveis. `qg --help` mostra os comandos do
 terminal, incluindo as opções para usar o QG em scripts.
 
+## Subagentes em outros provedores
+
+O modelo principal pode delegar uma tarefa a um subagente rodando em outro
+provedor ou modelo configurado no qg. É só pedir, por exemplo: "use um
+subagente da conta Codex para revisar isto" ou "use subagentes do qg no
+modelo `glm-5.2`".
+
+Por baixo, a ferramenta `Task` aceita o parâmetro opcional `model` no formato
+`<provedor>/<modelo>` (ex.: `codex-agent/gpt-6.3-astra`, `qg/glm-5.2`,
+`claude-agent/haiku`). Sem `model`, vale o modelo do manifesto do especialista,
+depois o papel `task` da configuração, depois o modelo da sessão principal.
+Fora do qg, o mesmo subagente fica disponível para clientes oficiais pelo
+servidor MCP `qg serve --mcp --subagents`, que expõe só a ferramenta
+`subagent`. O `--permission-mode` desse servidor define o poder do subagente:
+`plan` e `spec-draft` são só leitura; `ask`, `auto` e `member-auto` rodam como
+no modo automático — o subagente edita arquivos na pasta e roda comandos sob
+as regras do sandbox, e a aprovação acontece quando o cliente aprova a
+chamada da ferramenta `subagent`; `unsafe` roda em bypass, com o mesmo poder
+do pai.
+
+Recomendação: deixe o sandbox ligado (`sandbox.enabled` na configuração)
+quando usar subagentes. Com ele ligado, escrita e comandos do subagente
+ficam presos à pasta de trabalho. Com o sandbox desligado, um aprovador
+automático libera escrita dentro da pasta e comandos comuns, e nega
+`sudo`/`su`/`doas`, shell aninhado (`bash -c`, `eval`), escrita ou cópia
+para fora da pasta, rede e comandos destrutivos; mas um programa qualquer
+(por exemplo `python3 -c ...`) ainda pode alcançar arquivos fora da
+pasta, porque nada isola o processo.
+
 ## Veja funcionando
 
 Capturas do qg 0.0.14 num terminal comum. Tokens e custos variam conforme
