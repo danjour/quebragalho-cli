@@ -33,6 +33,8 @@ type grepMatch struct {
 
 var errGrepLimitReached = errors.New("grep head limit reached")
 
+var errGrepFileComplete = errors.New("grep file complete")
+
 func NewScopedGrepTool(workspaceRoot string, scope PathScope) Tool {
 	return grepTool{
 		baseTool: baseTool{
@@ -52,7 +54,7 @@ func NewScopedGrepTool(workspaceRoot string, scope PathScope) Tool {
 				AdditionalProperties: false,
 			},
 			safety:       readOnlySafety("Searches file paths and matching lines without modifying files."),
-			capabilities: ToolCapabilities{Effect: EffectReadOnly, ThreadSafe: true, ResourceKeys: scopedScanResourceKeys},
+			capabilities: ToolCapabilities{Effect: EffectReadOnly, ThreadSafe: true, ResourceKeys: scopedScanResourceKeysForRoot(workspaceRoot, scope)},
 		},
 		workspaceRoot: normalizeWorkspaceRoot(workspaceRoot),
 		scope:         scope,
@@ -144,7 +146,7 @@ func (tool grepTool) runWith(ctx context.Context, args map[string]any, exclude r
 	switch outputMode {
 	case "count":
 		collector := &grepCountCollector{}
-		if err := scanGrepMatches(ctx, resolvedRoot, target, globMatcher, exclude, absolutePaths, exactGrepLineMatcher(compiled), collector.collect); err != nil {
+		if err := scanGrepMatchesWithPattern(ctx, resolvedRoot, target, globPattern, globMatcher, exclude, absolutePaths, exactGrepLineMatcher(compiled), collector.collect, false); err != nil {
 			if res, ok := searchCancelledResult("grep", err); ok {
 				return res
 			}
@@ -153,7 +155,7 @@ func (tool grepTool) runWith(ctx context.Context, args map[string]any, exclude r
 		return applyDirectSearchBudget(collector.result(), directBudget, "narrow path/glob/pattern to continue")
 	case "files_with_matches":
 		collector := &grepFileListCollector{}
-		if err := scanGrepMatches(ctx, resolvedRoot, target, globMatcher, exclude, absolutePaths, presenceGrepLineMatcher(compiled), collector.collect); err != nil {
+		if err := scanGrepMatchesWithPattern(ctx, resolvedRoot, target, globPattern, globMatcher, exclude, absolutePaths, presenceGrepLineMatcher(compiled), collector.collect, true); err != nil {
 			if res, ok := searchCancelledResult("grep", err); ok {
 				return res
 			}
@@ -162,7 +164,7 @@ func (tool grepTool) runWith(ctx context.Context, args map[string]any, exclude r
 		return applyDirectSearchBudget(collector.result(), directBudget, "narrow path/glob/pattern to continue")
 	default:
 		collector := &grepContentCollector{headLimit: headLimit}
-		if err := scanGrepMatches(ctx, resolvedRoot, target, globMatcher, exclude, absolutePaths, presenceGrepLineMatcher(compiled), collector.collect); err != nil {
+		if err := scanGrepMatchesWithPattern(ctx, resolvedRoot, target, globPattern, globMatcher, exclude, absolutePaths, presenceGrepLineMatcher(compiled), collector.collect, false); err != nil {
 			if res, ok := searchCancelledResult("grep", err); ok {
 				return res
 			}
@@ -215,7 +217,7 @@ func confineGrepFile(resolvedRoot string, path string) (string, string, bool) {
 	return filepath.ToSlash(relative), resolved, true
 }
 
-func walkGrepFiles(ctx context.Context, resolvedRoot string, target string, globMatcher *regexp.Regexp, exclude readExcluder, visit func(string) error) error {
+func walkGrepFilesWithPattern(ctx context.Context, resolvedRoot string, target string, globPattern string, globMatcher *regexp.Regexp, exclude readExcluder, visit func(string) error) error {
 	info, err := os.Stat(target)
 	if err != nil {
 		return err
@@ -238,7 +240,34 @@ func walkGrepFiles(ctx context.Context, resolvedRoot string, target string, glob
 		return nil
 	}
 
-	return filepath.WalkDir(target, func(path string, entry os.DirEntry, walkErr error) error {
+	walkRoot := target
+	if globMatcher != nil && globPattern != "" {
+		components, allLiteral, ok := globLiteralPrefix(globPattern)
+		if ok && len(components) > 0 {
+			if allLiteral {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				dirPath, ok := literalPrefixDirPath(target, components[:len(components)-1], exclude)
+				if !ok {
+					return nil
+				}
+				candidate := filepath.Join(dirPath, components[len(components)-1])
+				candidateInfo, err := os.Lstat(candidate)
+				if err != nil || candidateInfo.IsDir() || exclude.fileExcluded(candidate) {
+					return nil
+				}
+				return visit(candidate)
+			}
+			dirPath, ok := literalPrefixDirPath(target, components, exclude)
+			if !ok {
+				return nil
+			}
+			walkRoot = dirPath
+		}
+	}
+
+	return filepath.WalkDir(walkRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -251,7 +280,7 @@ func walkGrepFiles(ctx context.Context, resolvedRoot string, target string, glob
 			}
 			return nil
 		}
-		if path == target {
+		if path == walkRoot {
 			return nil
 		}
 		if entry.IsDir() && shouldSkipDirectory(entry.Name()) {
@@ -307,9 +336,17 @@ func exactGrepLineMatcher(compiled *regexp.Regexp) grepLineMatcher {
 	}
 }
 
-func scanGrepMatches(ctx context.Context, resolvedRoot string, target string, globMatcher *regexp.Regexp, exclude readExcluder, absolutePaths bool, matcher grepLineMatcher, emit func(grepMatch) bool) error {
-	err := walkGrepFiles(ctx, resolvedRoot, target, globMatcher, exclude, func(file string) error {
-		return scanGrepFile(ctx, resolvedRoot, absolutePaths, file, matcher, emit)
+func scanGrepMatchesWithPattern(ctx context.Context, resolvedRoot string, target string, globPattern string, globMatcher *regexp.Regexp, exclude readExcluder, absolutePaths bool, matcher grepLineMatcher, emit func(grepMatch) bool, stopFileOnReject bool) error {
+	stopErr := errGrepLimitReached
+	if stopFileOnReject {
+		stopErr = errGrepFileComplete
+	}
+	err := walkGrepFilesWithPattern(ctx, resolvedRoot, target, globPattern, globMatcher, exclude, func(file string) error {
+		err := scanGrepFileWithStop(ctx, resolvedRoot, absolutePaths, file, matcher, emit, stopErr)
+		if stopFileOnReject && errors.Is(err, errGrepFileComplete) {
+			return nil
+		}
+		return err
 	})
 	if errors.Is(err, errGrepLimitReached) {
 		return nil
@@ -317,7 +354,7 @@ func scanGrepMatches(ctx context.Context, resolvedRoot string, target string, gl
 	return err
 }
 
-func scanGrepFile(ctx context.Context, resolvedRoot string, absolutePaths bool, file string, matcher grepLineMatcher, emit func(grepMatch) bool) error {
+func scanGrepFileWithStop(ctx context.Context, resolvedRoot string, absolutePaths bool, file string, matcher grepLineMatcher, emit func(grepMatch) bool, stopErr error) error {
 	relative, resolvedPath, ok := confineGrepFile(resolvedRoot, file)
 	if !ok {
 		return nil
@@ -351,7 +388,7 @@ func scanGrepFile(ctx context.Context, resolvedRoot string, absolutePaths bool, 
 		raw, ended, err := readRawLine(reader)
 		if err == io.EOF {
 			if !sawLine || lastEnded {
-				return emitGrepLine(matcher, fileLabel, lineNumber, nil, emit)
+				return emitGrepLine(matcher, fileLabel, lineNumber, nil, emit, stopErr)
 			}
 			return nil
 		}
@@ -361,7 +398,7 @@ func scanGrepFile(ctx context.Context, resolvedRoot string, absolutePaths bool, 
 		sawLine = true
 		lastEnded = ended
 		line := trimTrailingCarriageReturns(trimLineBreak(raw, ended))
-		if err := emitGrepLine(matcher, fileLabel, lineNumber, line, emit); err != nil {
+		if err := emitGrepLine(matcher, fileLabel, lineNumber, line, emit, stopErr); err != nil {
 			return err
 		}
 		lineNumber++
@@ -386,7 +423,7 @@ func isBinaryHandle(handle *os.File) bool {
 	return false
 }
 
-func emitGrepLine(matcher grepLineMatcher, fileLabel string, lineNumber int, line []byte, emit func(grepMatch) bool) error {
+func emitGrepLine(matcher grepLineMatcher, fileLabel string, lineNumber int, line []byte, emit func(grepMatch) bool, stopErr error) error {
 	hits, ok := matcher(line)
 	if !ok {
 		return nil
@@ -397,7 +434,7 @@ func emitGrepLine(matcher grepLineMatcher, fileLabel string, lineNumber int, lin
 		text: string(line),
 		hits: hits,
 	}) {
-		return errGrepLimitReached
+		return stopErr
 	}
 	return nil
 }
@@ -424,12 +461,11 @@ func (collector *grepFileListCollector) collect(match grepMatch) bool {
 	if collector.seen == nil {
 		collector.seen = map[string]bool{}
 	}
-	if collector.seen[match.file] {
-		return true
+	if !collector.seen[match.file] {
+		collector.seen[match.file] = true
+		collector.files = append(collector.files, match.file)
 	}
-	collector.seen[match.file] = true
-	collector.files = append(collector.files, match.file)
-	return true
+	return false
 }
 
 func (collector *grepFileListCollector) result() Result {

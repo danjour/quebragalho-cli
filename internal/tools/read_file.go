@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -284,11 +285,34 @@ type readFileStats struct {
 	rangeEnd   int64
 }
 
-func scanReadFileStats(target fileTarget) (readFileStats, error) {
-	return scanReadFileStatsWithRange(target, 1, 0)
+const readFileCacheRacyWindow = 2 * time.Second
+
+const readFileCacheMaxEntries = 32
+
+const readFileCacheMaxOffsets = 131072
+
+type readFileCacheEntry struct {
+	dev       uint64
+	ino       uint64
+	size      int64
+	mtimeNano int64
+	info      os.FileInfo
+	hash      string
+	lines     int
+	bytes     int
+	offsets   []int64
+	readAt    int64
 }
 
+var readFileStatsCache = struct {
+	sync.Mutex
+	entries map[string]readFileCacheEntry
+}{entries: map[string]readFileCacheEntry{}}
+
 func scanReadFileStatsWithRange(target fileTarget, startLine int, endOrdinal int64) (readFileStats, error) {
+	if stats, ok := lookupReadFileStats(target, startLine, endOrdinal); ok {
+		return stats, nil
+	}
 	file, err := target.openRead()
 	if err != nil {
 		return readFileStats{}, err
@@ -309,6 +333,8 @@ func scanReadFileStatsWithRange(target fileTarget, startLine int, endOrdinal int
 	}
 	linesSeen := int64(0)
 	offset := int64(0)
+	offsets := []int64{0}
+	collectingOffsets := true
 	for {
 		n, err := file.Read(buffer)
 		if n > 0 {
@@ -326,6 +352,21 @@ func scanReadFileStatsWithRange(target fileTarget, startLine int, endOrdinal int
 			if rangeEnd < 0 && endOrdinal > 0 && linesSeen+int64(newlines) >= endOrdinal {
 				if index := nthNewlineIndex(chunk, int(endOrdinal-linesSeen)); index >= 0 {
 					rangeEnd = offset + int64(index) + 1
+				}
+			}
+			if collectingOffsets {
+				for position := 0; position < len(chunk); {
+					index := bytes.IndexByte(chunk[position:], '\n')
+					if index < 0 {
+						break
+					}
+					offsets = append(offsets, offset+int64(position+index)+1)
+					if len(offsets) > readFileCacheMaxOffsets {
+						collectingOffsets = false
+						offsets = nil
+						break
+					}
+					position += index + 1
 				}
 			}
 			linesSeen += int64(newlines)
@@ -357,7 +398,146 @@ func scanReadFileStatsWithRange(target fileTarget, startLine int, endOrdinal int
 		rangeEnd = -1
 	}
 	info, _ := file.Stat()
-	return readFileStats{lines: lines, bytes: totalBytes, hash: hex.EncodeToString(hasher.Sum(nil)), info: info, rangeStart: rangeStart, rangeEnd: rangeEnd}, nil
+	stats := readFileStats{lines: lines, bytes: totalBytes, hash: hex.EncodeToString(hasher.Sum(nil)), info: info, rangeStart: rangeStart, rangeEnd: rangeEnd}
+	if info != nil {
+		storeReadFileStats(target, info, stats, offsets)
+	}
+	return stats, nil
+}
+
+func lookupReadFileStats(target fileTarget, startLine int, endOrdinal int64) (readFileStats, bool) {
+	if target.absolutePath == "" {
+		return readFileStats{}, false
+	}
+	info, err := target.stat()
+	if err != nil {
+		return readFileStats{}, false
+	}
+	dev, ino, size, mtimeNano := readFileIdentity(info)
+	readFileStatsCache.Lock()
+	entry, ok := readFileStatsCache.entries[target.absolutePath]
+	readFileStatsCache.Unlock()
+	if !ok || entry.dev != dev || entry.ino != ino || entry.size != size || entry.mtimeNano != mtimeNano {
+		return readFileStats{}, false
+	}
+	if mtimeNano > entry.readAt-int64(readFileCacheRacyWindow) {
+		return readFileStats{}, false
+	}
+	stats := readFileStats{lines: entry.lines, bytes: entry.bytes, hash: entry.hash, info: entry.info}
+	if entry.offsets != nil {
+		stats.rangeStart, stats.rangeEnd = readRangeFromOffsets(entry.offsets, entry.bytes, startLine, endOrdinal)
+		return stats, true
+	}
+	rangeStart, rangeEnd, err := scanReadFileRangePrefix(target, startLine, endOrdinal, entry.bytes)
+	if err != nil {
+		return readFileStats{}, false
+	}
+	stats.rangeStart = rangeStart
+	stats.rangeEnd = rangeEnd
+	return stats, true
+}
+
+func storeReadFileStats(target fileTarget, info os.FileInfo, stats readFileStats, offsets []int64) {
+	dev, ino, size, mtimeNano := readFileIdentity(info)
+	entry := readFileCacheEntry{
+		dev: dev, ino: ino, size: size, mtimeNano: mtimeNano,
+		info: info, hash: stats.hash, lines: stats.lines, bytes: stats.bytes, offsets: offsets, readAt: time.Now().UnixNano(),
+	}
+	readFileStatsCache.Lock()
+	defer readFileStatsCache.Unlock()
+	if _, exists := readFileStatsCache.entries[target.absolutePath]; !exists && len(readFileStatsCache.entries) >= readFileCacheMaxEntries {
+		readFileStatsCache.entries = map[string]readFileCacheEntry{}
+	}
+	readFileStatsCache.entries[target.absolutePath] = entry
+}
+
+func readRangeFromOffsets(offsets []int64, totalBytes int, startLine int, endOrdinal int64) (int64, int64) {
+	newlines := int64(0)
+	if len(offsets) > 0 {
+		newlines = int64(len(offsets) - 1)
+	}
+	rangeStart := int64(-1)
+	rangeEnd := int64(-1)
+	if startLine == 1 {
+		rangeStart = 0
+	} else if int64(startLine-1) <= newlines {
+		rangeStart = offsets[startLine-1]
+	}
+	if endOrdinal > 0 && endOrdinal <= newlines {
+		rangeEnd = offsets[endOrdinal]
+	}
+	if rangeStart >= 0 && rangeEnd < 0 {
+		rangeEnd = int64(totalBytes)
+	}
+	if rangeEnd < rangeStart {
+		return -1, -1
+	}
+	return rangeStart, rangeEnd
+}
+
+func scanReadFileRangePrefix(target fileTarget, startLine int, endOrdinal int64, totalBytes int) (int64, int64, error) {
+	if startLine == 1 && endOrdinal == 0 {
+		return 0, int64(totalBytes), nil
+	}
+	file, err := target.openRead()
+	if err != nil {
+		return -1, -1, err
+	}
+	defer file.Close()
+	rangeStart := int64(-1)
+	if startLine == 1 {
+		rangeStart = 0
+	}
+	rangeEnd := int64(-1)
+	needed := int64(startLine - 1)
+	var newlinesSeen int64
+	var offset int64
+	bufferPtr := readFileScanBufferPool.Get().(*[]byte)
+	buffer := *bufferPtr
+	defer readFileScanBufferPool.Put(bufferPtr)
+	for {
+		n, readErr := file.Read(buffer)
+		if n > 0 {
+			chunk := buffer[:n]
+			for position := 0; position < len(chunk); {
+				index := bytes.IndexByte(chunk[position:], '\n')
+				if index < 0 {
+					break
+				}
+				newlinesSeen++
+				position += index + 1
+				if rangeStart < 0 && newlinesSeen == needed {
+					rangeStart = offset + int64(position)
+				}
+				if endOrdinal > 0 && rangeEnd < 0 && newlinesSeen == endOrdinal {
+					rangeEnd = offset + int64(position)
+				}
+				if rangeStart >= 0 && (rangeEnd >= 0 || endOrdinal == 0) {
+					if rangeEnd < 0 {
+						rangeEnd = int64(totalBytes)
+					}
+					return rangeStart, rangeEnd, nil
+				}
+			}
+			offset += int64(n)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return -1, -1, readErr
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if rangeStart >= 0 && rangeEnd < 0 {
+		rangeEnd = int64(totalBytes)
+	}
+	if rangeEnd < rangeStart {
+		return -1, -1, nil
+	}
+	return rangeStart, rangeEnd, nil
 }
 
 func nthNewlineIndex(chunk []byte, ordinal int) int {

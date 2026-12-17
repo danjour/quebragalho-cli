@@ -37,6 +37,7 @@ type Deps struct {
 	NewProvider          func(profile config.ProviderProfile) (qgruntime.Provider, error)
 	RunAgent             func(ctx context.Context, prompt string, provider qgruntime.Provider, opts agent.Options) (agent.Result, error)
 	BuildWorkspace       func(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode) (*Workspace, error)
+	ResolveTrust         func(trustRoot string) (bool, bool)
 	ResolveWorkspaceRoot func(cwd string) (string, error)
 	PersistEvents        func(sessionID string, inputs []sessions.AppendEventInput) error
 	Store                *sessions.Store
@@ -69,6 +70,9 @@ type Agent struct {
 	clientCaps  ClientCapabilities
 	initialized bool
 	sessions    map[string]*acpSession
+
+	discoveryMu sync.Mutex
+	discoveries map[string]*effortDiscoveryCall
 }
 
 type turnRecord struct {
@@ -80,8 +84,15 @@ type acpSession struct {
 	id  string
 	cwd string
 
-	turnMu  sync.Mutex
-	modelMu sync.Mutex
+	turnMu   sync.Mutex
+	modelMu  sync.Mutex
+	modelGen uint64
+
+	workspace    *Workspace
+	workspaceKey string
+
+	provider    qgruntime.Provider
+	providerKey string
 
 	mu             sync.Mutex
 	mode           agent.PermissionMode
@@ -97,10 +108,17 @@ type acpSession struct {
 
 const effortOfferMaxAge = 5 * time.Minute
 
+type effortDiscoveryCall struct {
+	done   chan struct{}
+	models []providermodeldiscovery.Model
+	err    error
+}
+
 type effortCatalog struct {
 	profile     config.ProviderProfile
 	models      []providermodeldiscovery.Model
 	attemptedAt time.Time
+	failedAt    time.Time
 }
 
 func (catalog effortCatalog) matches(profile config.ProviderProfile) bool {
@@ -275,14 +293,27 @@ func (a *Agent) activatePersistedSession(ctx context.Context, p LoadSessionParam
 	if operation == persistedSessionResume && historyErr != nil {
 		return nil, RPCError(codeInternalError, "restore session history: "+historyErr.Error())
 	}
-	model, models, restrictModels, efforts, err := a.resolveModelChoices(ctx, root)
-	if err != nil {
-		return nil, RPCError(codeInternalError, "config: "+err.Error())
-	}
-	if persistedModel := strings.TrimSpace(meta.ModelID); persistedModel != "" && (!restrictModels || modelChoiceExists(models, persistedModel)) {
-		model = persistedModel
-		if !modelChoiceExists(models, persistedModel) {
-			models = append(models, SessionConfigOptionValue{Value: persistedModel, Name: persistedModel})
+	var model string
+	var models []SessionConfigOptionValue
+	var restrictModels bool
+	var efforts effortCatalog
+	if existing := a.session(p.SessionID); existing != nil {
+		existing.mu.Lock()
+		model = existing.model
+		models = append([]SessionConfigOptionValue{}, existing.models...)
+		restrictModels = existing.restrictModels
+		efforts = existing.efforts
+		existing.mu.Unlock()
+	} else {
+		model, models, restrictModels, efforts, err = a.resolveModelChoices(ctx, root)
+		if err != nil {
+			return nil, RPCError(codeInternalError, "config: "+err.Error())
+		}
+		if persistedModel := strings.TrimSpace(meta.ModelID); persistedModel != "" && (!restrictModels || modelChoiceExists(models, persistedModel)) {
+			model = persistedModel
+			if !modelChoiceExists(models, persistedModel) {
+				models = append(models, SessionConfigOptionValue{Value: persistedModel, Name: persistedModel})
+			}
 		}
 	}
 	sess, existed := a.registerSession(meta.SessionID, root, history, model, models, restrictModels, efforts)
@@ -291,6 +322,7 @@ func (a *Agent) activatePersistedSession(ctx context.Context, p LoadSessionParam
 		if operation == persistedSessionResume && historyErr != nil {
 			return nil, RPCError(codeInternalError, "restore session history: "+historyErr.Error())
 		}
+		a.refreshEffortOffer(ctx, sess, nil, true)
 	}
 	note := &notifier{conn: a.conn, sessionID: sess.id}
 	if operation == persistedSessionLoad && historyErr == nil {
@@ -348,6 +380,8 @@ func (a *Agent) handleSessionList(_ context.Context, params json.RawMessage) (an
 		}
 	}
 	result := ListSessionsResult{Sessions: make([]SessionInfo, 0, len(items))}
+	resolvedRoots := map[string]string{}
+	failedRoots := map[string]bool{}
 	for _, item := range items {
 		if strings.TrimSpace(item.Cwd) == "" {
 			continue
@@ -355,9 +389,18 @@ func (a *Agent) handleSessionList(_ context.Context, params json.RawMessage) (an
 		if !filepath.IsAbs(item.Cwd) {
 			continue
 		}
-		itemRoot, err := a.deps.ResolveWorkspaceRoot(item.Cwd)
-		if err != nil {
+		if failedRoots[item.Cwd] {
 			continue
+		}
+		itemRoot, ok := resolvedRoots[item.Cwd]
+		if !ok {
+			root, err := a.deps.ResolveWorkspaceRoot(item.Cwd)
+			if err != nil {
+				failedRoots[item.Cwd] = true
+				continue
+			}
+			itemRoot = root
+			resolvedRoots[item.Cwd] = root
 		}
 		if cwd != "" && !sameWorkspace(itemRoot, cwd) {
 			continue
@@ -413,32 +456,27 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	if err != nil {
 		return "", RPCError(codeInternalError, "config: "+err.Error())
 	}
-	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider)
+	catalog := a.refreshEffortOffer(ctx, sess, &resolved.Provider, false)
 	effort, effortNotice := catalog.resolve(resolved.Provider.Model, preferred)
-	provider, err := a.deps.NewProvider(resolved.Provider)
+	provider, err := a.providerForTurn(sess, resolved.Provider)
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
 	}
 	mode := sess.currentMode()
-	workspace, err := a.deps.BuildWorkspace(ctx, sess.cwd, resolved, mode)
+	workspace, isNewWorkspace, err := a.workspaceForTurn(ctx, sess, resolved, mode)
 	if err != nil {
 		return "", RPCError(codeInternalError, "workspace: "+err.Error())
 	}
 	if workspace == nil || workspace.Registry == nil {
-		if workspace != nil {
-			_ = workspace.Close()
-		}
 		return "", RPCError(codeInternalError, "workspace: missing tool registry")
 	}
-	defer func() {
-		if err := workspace.Close(); err != nil {
-			log.Printf("acp: close workspace: %v", err)
-		}
-	}()
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	notices := workspace.Notices
+	notices := []string{}
+	if isNewWorkspace {
+		notices = workspace.Notices
+	}
 	if sess.claimEffortNotice(effortNotice) {
 		notices = append(notices, effortNotice)
 	}
@@ -641,7 +679,7 @@ func (a *Agent) handleSetConfigOption(ctx context.Context, params json.RawMessag
 			return nil, RPCError(codeInvalidParams, "unknown mode: "+p.Value)
 		}
 	case configIDThoughtLevel:
-		a.refreshEffortOffer(ctx, sess, nil)
+		a.refreshEffortOffer(ctx, sess, nil, true)
 		if !sess.setEffort(strings.TrimSpace(p.Value)) {
 			return nil, RPCError(codeInvalidParams, "thought level not offered for this model: "+p.Value)
 		}
@@ -668,15 +706,22 @@ func (a *Agent) handleQGSetModel(ctx context.Context, params json.RawMessage) (a
 }
 
 func (a *Agent) updateModel(ctx context.Context, sess *acpSession, model string, restrictModels bool) error {
-	sess.modelMu.Lock()
-	defer sess.modelMu.Unlock()
 	if restrictModels && !sess.hasModel(model) {
 		return RPCError(codeInvalidParams, "unknown model: "+model)
+	}
+	sess.modelMu.Lock()
+	sess.modelGen++
+	gen := sess.modelGen
+	sess.modelMu.Unlock()
+	a.refreshEffortOffer(ctx, sess, nil, true)
+	sess.modelMu.Lock()
+	defer sess.modelMu.Unlock()
+	if gen != sess.modelGen {
+		return nil
 	}
 	if _, err := a.deps.Store.UpdateModel(sess.id, model); err != nil {
 		return RPCError(codeInternalError, "save model selection: "+err.Error())
 	}
-	a.refreshEffortOffer(ctx, sess, nil)
 	sess.setModel(model)
 	return nil
 }
@@ -723,16 +768,18 @@ func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []
 	descriptor, knownProvider := providercatalog.Get(resolved.Provider.CatalogID)
 	restrictModels := knownProvider && descriptor.ID == providercatalog.QGID
 	if a.deps.DiscoverModels != nil {
-		efforts.attemptedAt = a.now()
 		discovered, discoverErr := a.deps.DiscoverModels(ctx, resolved.Provider)
 		if ctx.Err() != nil {
 			return "", nil, false, effortCatalog{}, ctx.Err()
 		}
 		if discoverErr == nil && len(discovered) > 0 {
 			efforts.models = discovered
+			efforts.attemptedAt = a.now()
 			for _, model := range discovered {
 				add(model.ID, model.Description)
 			}
+		} else if discoverErr != nil {
+			efforts.failedAt = a.now()
 		}
 	}
 	return selected, options, restrictModels, efforts, nil
@@ -1069,6 +1116,83 @@ func (a *Agent) refreshSessionHistory(sess *acpSession, requireHistoryLog bool) 
 	return history, messages, warning, err
 }
 
+func (a *Agent) providerForTurn(sess *acpSession, profile config.ProviderProfile) (qgruntime.Provider, error) {
+	data, err := json.Marshal(profile)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256(data))
+	if sess.provider != nil && sess.providerKey == key {
+		return sess.provider, nil
+	}
+	provider, err := a.deps.NewProvider(profile)
+	if err != nil {
+		return nil, err
+	}
+	if sess.provider != nil {
+		if closer, ok := sess.provider.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+	}
+	sess.provider = provider
+	sess.providerKey = key
+	return provider, nil
+}
+
+func (a *Agent) workspaceForTurn(ctx context.Context, sess *acpSession, resolved config.ResolvedConfig, mode agent.PermissionMode) (*Workspace, bool, error) {
+	resolveTrust := a.deps.ResolveTrust
+	if resolveTrust == nil {
+		resolveTrust = func(string) (bool, bool) { return false, false }
+	}
+	excludeProject, trustCheckErrored := resolveTrust(sess.cwd)
+	resolvedBytes, _ := json.Marshal(resolved)
+	key := sess.cwd + "\x00" + string(mode) + "\x00" + resolved.Provider.Name + "\x00" + resolved.Provider.Model + "\x00" + resolved.Provider.BaseURL + "\x00" + fmt.Sprintf("%t/%t", excludeProject, trustCheckErrored) + "\x00" + string(resolvedBytes)
+	if sess.workspace != nil && sess.workspaceKey == key {
+		return sess.workspace, false, nil
+	}
+	workspace, err := a.deps.BuildWorkspace(ctx, sess.cwd, resolved, mode)
+	if err != nil {
+		return nil, false, err
+	}
+	if workspace == nil || workspace.Registry == nil {
+		if workspace != nil {
+			_ = workspace.Close()
+		}
+		return nil, false, fmt.Errorf("missing tool registry")
+	}
+	if sess.workspace != nil {
+		_ = sess.workspace.Close()
+	}
+	sess.workspace = workspace
+	sess.workspaceKey = key
+	return workspace, true, nil
+}
+
+func (a *Agent) Close() {
+	a.mu.Lock()
+	sessions := make([]*acpSession, 0, len(a.sessions))
+	for _, sess := range a.sessions {
+		sessions = append(sessions, sess)
+	}
+	a.mu.Unlock()
+	for _, sess := range sessions {
+		sess.turnMu.Lock()
+		if sess.workspace != nil {
+			_ = sess.workspace.Close()
+			sess.workspace = nil
+			sess.workspaceKey = ""
+		}
+		if sess.provider != nil {
+			if closer, ok := sess.provider.(interface{ Close() error }); ok {
+				_ = closer.Close()
+			}
+			sess.provider = nil
+			sess.providerKey = ""
+		}
+		sess.turnMu.Unlock()
+	}
+}
+
 func (a *Agent) session(id string) *acpSession {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1154,7 +1278,58 @@ func (s *acpSession) claimEffortNotice(notice string) bool {
 	return notice != ""
 }
 
-func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession, profile *config.ProviderProfile) effortCatalog {
+func (a *Agent) discoverModels(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
+	credentialHash := sha256.New()
+	for _, value := range []string{profile.APIKey, profile.APIKeyEnv, profile.AuthMethod, profile.AgentAuthMethod, profile.AuthHeader, profile.AuthScheme, profile.AuthHeaderValue} {
+		credentialHash.Write([]byte(value))
+		credentialHash.Write([]byte{0})
+	}
+	headerNames := make([]string, 0, len(profile.CustomHeaders))
+	for name := range profile.CustomHeaders {
+		headerNames = append(headerNames, name)
+	}
+	slices.Sort(headerNames)
+	for _, name := range headerNames {
+		credentialHash.Write([]byte(name))
+		credentialHash.Write([]byte{0})
+		credentialHash.Write([]byte(profile.CustomHeaders[name]))
+		credentialHash.Write([]byte{0})
+	}
+	key := profile.CatalogID + "\x00" + profile.BaseURL + "\x00" + profile.Name + "\x00" + fmt.Sprintf("%x", credentialHash.Sum(nil))
+	a.discoveryMu.Lock()
+	if a.discoveries == nil {
+		a.discoveries = make(map[string]*effortDiscoveryCall)
+	}
+	if call, ok := a.discoveries[key]; ok {
+		a.discoveryMu.Unlock()
+		select {
+		case <-call.done:
+			return call.models, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &effortDiscoveryCall{done: make(chan struct{})}
+	a.discoveries[key] = call
+	a.discoveryMu.Unlock()
+	go func() {
+		call.models, call.err = a.deps.DiscoverModels(context.WithoutCancel(ctx), profile)
+		a.discoveryMu.Lock()
+		if a.discoveries[key] == call {
+			delete(a.discoveries, key)
+		}
+		a.discoveryMu.Unlock()
+		close(call.done)
+	}()
+	select {
+	case <-call.done:
+		return call.models, call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession, profile *config.ProviderProfile, force bool) effortCatalog {
 	now := a.now()
 	s.mu.Lock()
 	changed := profile != nil && !s.efforts.matches(*profile)
@@ -1163,24 +1338,38 @@ func (a *Agent) refreshEffortOffer(ctx context.Context, s *acpSession, profile *
 	}
 	catalog := s.efforts
 	s.mu.Unlock()
-	if a.deps.DiscoverModels == nil || (!changed && now.Sub(catalog.attemptedAt) < effortOfferMaxAge) {
+	if a.deps.DiscoverModels == nil {
 		return catalog
 	}
-	models, err := a.deps.DiscoverModels(ctx, catalog.profile)
-	catalog.attemptedAt = now
-	if err == nil && len(models) > 0 {
-		catalog.models = models
+	if !changed && now.Sub(catalog.attemptedAt) < effortOfferMaxAge {
+		return catalog
 	}
+	if !changed && !force && !catalog.failedAt.IsZero() && now.Sub(catalog.failedAt) < 30*time.Second {
+		return catalog
+	}
+	models, err := a.discoverModels(ctx, catalog.profile)
+	if err != nil && ctx.Err() != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.efforts
+	}
+	completedAt := a.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.efforts.matches(catalog.profile) {
-		return catalog
-	}
-	if now.Before(s.efforts.attemptedAt) {
 		return s.efforts
 	}
-	s.efforts = catalog
-	return catalog
+	if s.efforts.attemptedAt.After(now) {
+		return s.efforts
+	}
+	if err == nil && len(models) > 0 {
+		s.efforts.models = models
+		s.efforts.attemptedAt = completedAt
+		s.efforts.failedAt = time.Time{}
+	} else if err != nil {
+		s.efforts.failedAt = completedAt
+	}
+	return s.efforts
 }
 
 func (a *Agent) now() time.Time {

@@ -14,8 +14,9 @@ import (
 
 var agentWindowCache = struct {
 	sync.Mutex
-	windows map[string]int
-}{windows: map[string]int{}}
+	windows  map[string]int
+	resolved map[string]int
+}{windows: map[string]int{}, resolved: map[string]int{}}
 
 var agentWindowLoadOnce sync.Once
 
@@ -104,6 +105,12 @@ func RememberAgentWindow(providerID, clientID, canonicalID string, window int) {
 		}
 	}
 	if changed {
+		prefix := strings.ToLower(strings.TrimSpace(providerID)) + "\x00"
+		for key := range agentWindowCache.resolved {
+			if strings.HasPrefix(key, prefix) {
+				delete(agentWindowCache.resolved, key)
+			}
+		}
 		persistAgentWindowCacheLocked()
 	}
 }
@@ -134,6 +141,10 @@ func stripModelKey(id string) string {
 	return builder.String()
 }
 
+func agentWindowResolveKey(providerID, clientID, canonicalID string) string {
+	return strings.ToLower(strings.TrimSpace(providerID)) + "\x00" + strings.ToLower(strings.TrimSpace(clientID)) + "\x00" + strings.ToLower(strings.TrimSpace(canonicalID))
+}
+
 func ResolveAgentWindow(providerID, clientID, canonicalID string) int {
 	for _, id := range []string{clientID, canonicalID} {
 		if strings.TrimSpace(id) == "" {
@@ -143,6 +154,17 @@ func ResolveAgentWindow(providerID, clientID, canonicalID string) int {
 			return window
 		}
 	}
+	key := agentWindowResolveKey(providerID, clientID, canonicalID)
+	agentWindowCache.Lock()
+	if agentWindowCache.resolved == nil {
+		agentWindowCache.resolved = map[string]int{}
+	}
+	cached, seen := agentWindowCache.resolved[key]
+	agentWindowCache.Unlock()
+	if seen {
+		return cached
+	}
+	window := 0
 	registry, err := modelregistry.DefaultRegistry()
 	if err == nil {
 		for _, id := range []string{canonicalID, clientID} {
@@ -150,14 +172,21 @@ func ResolveAgentWindow(providerID, clientID, canonicalID string) int {
 				continue
 			}
 			if entry, ok := registry.Resolve(strings.TrimSpace(id)); ok && entry.ContextLimits.ContextWindow > 0 {
-				return entry.ContextLimits.ContextWindow
+				window = entry.ContextLimits.ContextWindow
+				break
 			}
 		}
-		if window := fuzzyRegistryWindow(registry, clientID, canonicalID); window > 0 {
-			return window
+		if window == 0 {
+			window = fuzzyRegistryWindow(registry, clientID, canonicalID)
 		}
 	}
-	return 0
+	agentWindowCache.Lock()
+	if agentWindowCache.resolved == nil {
+		agentWindowCache.resolved = map[string]int{}
+	}
+	agentWindowCache.resolved[key] = window
+	agentWindowCache.Unlock()
+	return window
 }
 
 func fuzzyRegistryWindow(registry modelregistry.Registry, clientID, canonicalID string) int {

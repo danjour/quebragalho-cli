@@ -11,6 +11,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -38,6 +39,7 @@ type runtimeBundle struct {
 	engine         *sandbox.Engine
 	configuredMCP  mcpToolRuntime
 	configuredSkip trustSkip
+	optionalMCPRun *optionalMCPStartup
 	plugins        pluginActivation
 	runMCP         mcpToolRuntime
 	provider       qgruntime.Provider
@@ -177,12 +179,30 @@ func (b *runtimeBundle) registerConfiguredMCP(options *execOptions) error {
 	if b.permissionMode == agent.PermissionModePlan {
 		return nil
 	}
-	runtime, skip, err := registerMCPToolsForWorkspaceWithView(context.Background(), b.workspaceRoot, b.registry, b.deps.mcpView(), execMCPAutonomy(*options), b.trustRoot, b.runner)
+	reg, err := registerSplitMCPToolsForWorkspaceWithOptionsView(
+		context.Background(),
+		b.workspaceRoot,
+		b.registry,
+		b.deps.mcpView(),
+		execMCPAutonomy(*options),
+		b.trustRoot,
+		mcp.RegisterOptions{Execution: b.runner},
+		b.deps.mcpView().registerMCPTools,
+		func() {
+			registerToolSearchIfEligible(b.registry, b.resolved.Tools.DeferThreshold, b.permissionMode, nil, nil)
+		},
+		true,
+	)
 	if err != nil {
+		closeMCPRuntime(b.stderr, reg.Critical)
+		if reg.Optional != nil {
+			closeMCPRuntime(b.stderr, reg.Optional)
+		}
 		return err
 	}
-	b.configuredMCP = runtime
-	b.configuredSkip = skip
+	b.configuredMCP = reg.Critical
+	b.configuredSkip = reg.Skip
+	b.optionalMCPRun = reg.Optional
 	return nil
 }
 
@@ -215,10 +235,17 @@ func (b *runtimeBundle) connectRunServers(options *execOptions, stdout io.Writer
 }
 
 func (b *runtimeBundle) combinedMCP() mcpToolRuntime {
-	if b.runMCP != nil {
-		return execMCPRuntimes{b.configuredMCP, b.runMCP}
+	runtimes := []mcpToolRuntime{b.configuredMCP}
+	if b.optionalMCPRun != nil {
+		runtimes = append(runtimes, b.optionalMCPRun)
 	}
-	return b.configuredMCP
+	if b.runMCP != nil {
+		runtimes = append(runtimes, b.runMCP)
+	}
+	if len(runtimes) == 1 {
+		return runtimes[0]
+	}
+	return execMCPRuntimes(runtimes)
 }
 
 func (b *runtimeBundle) buildProvider() error {
@@ -239,6 +266,9 @@ func (b *runtimeBundle) shutdown() {
 	}
 	if b.configuredMCP != nil {
 		closeMCPRuntime(b.stderr, b.configuredMCP)
+	}
+	if b.optionalMCPRun != nil {
+		closeMCPRuntime(b.stderr, b.optionalMCPRun)
 	}
 	if b.specialist != nil {
 		closeSpecialistRuntime(b.stderr, b.specialist)

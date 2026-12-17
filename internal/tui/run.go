@@ -81,6 +81,11 @@ func Run(ctx context.Context, options Options) int {
 	if initialModel.wantsMouseCapture() {
 		initialModel.mouseCapture = true
 	}
+	if width, height, err := term.GetSize(os.Stdout.Fd()); err == nil && width > 0 && height > 0 {
+		initialModel.width = width
+		initialModel.height = height
+		initialModel.input.SetWidth(maxInt(20, chatWidth(width)-14))
+	}
 	program = tea.NewProgram(initialModel, programOpts...)
 	peerStarted := startPeerService(options.PeerService, forward)
 

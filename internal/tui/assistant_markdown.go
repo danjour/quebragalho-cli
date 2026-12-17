@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -66,7 +67,72 @@ func cachedDisplayWidth(s string) int {
 }
 
 func renderAssistantMarkdownText(text string, proseMeasure int, tableMeasure int, allowHighlight bool) []string {
-	return trimMarkdownDisplayBlankEdges(renderAssistantMarkdownTextUntrimmed(text, proseMeasure, tableMeasure, allowHighlight, allowHighlight))
+	key := assistantMarkdownCacheKey{text: text, proseMeasure: proseMeasure, tableMeasure: tableMeasure, allowHighlight: allowHighlight, theme: themeRevision, profile: lipgloss.Writer.Profile}
+	if cached, ok := assistantMarkdownCacheLookup(key); ok {
+		return cached
+	}
+	result := trimMarkdownDisplayBlankEdges(renderAssistantMarkdownTextUntrimmed(text, proseMeasure, tableMeasure, allowHighlight, allowHighlight))
+	if len(text) <= assistantMarkdownCacheMaxTextBytes {
+		assistantMarkdownCacheStore(key, result)
+	}
+	return result
+}
+
+const assistantMarkdownCacheMaxTextBytes = 128 * 1024
+
+var assistantMarkdownCacheState = struct {
+	mu      sync.Mutex
+	max     int
+	entries map[assistantMarkdownCacheKey][]string
+	order   []assistantMarkdownCacheKey
+}{max: 128, entries: map[assistantMarkdownCacheKey][]string{}}
+
+type assistantMarkdownCacheKey struct {
+	text           string
+	proseMeasure   int
+	tableMeasure   int
+	allowHighlight bool
+	theme          int
+	profile        colorprofile.Profile
+}
+
+func assistantMarkdownCacheLookup(key assistantMarkdownCacheKey) ([]string, bool) {
+	assistantMarkdownCacheState.mu.Lock()
+	defer assistantMarkdownCacheState.mu.Unlock()
+	value, ok := assistantMarkdownCacheState.entries[key]
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, len(value))
+	copy(out, value)
+	return out, true
+}
+
+func assistantMarkdownCacheStore(key assistantMarkdownCacheKey, value []string) {
+	assistantMarkdownCacheState.mu.Lock()
+	defer assistantMarkdownCacheState.mu.Unlock()
+	if _, ok := assistantMarkdownCacheState.entries[key]; ok {
+		return
+	}
+	stored := make([]string, len(value))
+	copy(stored, value)
+	assistantMarkdownCacheState.entries[key] = stored
+	assistantMarkdownCacheState.order = append(assistantMarkdownCacheState.order, key)
+	for len(assistantMarkdownCacheState.entries) > assistantMarkdownCacheState.max {
+		if len(assistantMarkdownCacheState.order) == 0 {
+			break
+		}
+		oldest := assistantMarkdownCacheState.order[0]
+		assistantMarkdownCacheState.order = assistantMarkdownCacheState.order[1:]
+		delete(assistantMarkdownCacheState.entries, oldest)
+	}
+}
+
+func resetAssistantMarkdownCache() {
+	assistantMarkdownCacheState.mu.Lock()
+	defer assistantMarkdownCacheState.mu.Unlock()
+	assistantMarkdownCacheState.entries = map[assistantMarkdownCacheKey][]string{}
+	assistantMarkdownCacheState.order = nil
 }
 
 func renderAssistantMarkdownTextUntrimmed(text string, proseMeasure int, tableMeasure int, allowHighlight bool, allowBareCode bool) []string {
@@ -373,12 +439,18 @@ func (c *streamingMarkdownCache) extend(stable string, proseMeasure int, tableMe
 		if !streamingMarkdownHeadValid(head) {
 			return nil, false
 		}
-		c.headText = head
-		if head == "" {
+		if c.headText != "" && c.headLines != nil && streamingHeadDeltaAtBlankBoundary(head[len(c.headText):]) {
+			delta := renderAssistantMarkdownTextUntrimmed(head[len(c.headText):], proseMeasure, tableMeasure, true, false)
+			merged := make([]string, 0, len(c.headLines)+len(delta))
+			merged = append(merged, c.headLines...)
+			merged = append(merged, delta...)
+			c.headLines = merged
+		} else if head == "" {
 			c.headLines = nil
 		} else {
 			c.headLines = renderStreamingHeadText(head, proseMeasure, tableMeasure)
 		}
+		c.headText = head
 		c.headHasProse = streamingMarkdownHeadHasProse(head)
 		c.tailResume = nil
 	}
@@ -394,6 +466,17 @@ func (c *streamingMarkdownCache) extend(stable string, proseMeasure int, tableMe
 	lines = append(lines, tailLines...)
 	c.tailResume = resume
 	return trimMarkdownDisplayBlankEdges(lines), true
+}
+
+func streamingHeadDeltaAtBlankBoundary(delta string) bool {
+	if delta == "" {
+		return false
+	}
+	first := delta
+	if end := strings.IndexByte(delta, '\n'); end >= 0 {
+		first = delta[:end]
+	}
+	return strings.TrimSpace(first) == ""
 }
 
 func streamingMarkdownRawLines(stable string) []string {

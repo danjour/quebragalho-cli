@@ -88,7 +88,7 @@ func TestGrepWalkStopsMidWalkOnCancelledContext(t *testing.T) {
 	const allowed = 5
 	ctx := &countingCancelContext{Context: context.Background(), remaining: allowed}
 	files := 0
-	err = walkGrepFiles(ctx, resolvedRoot, root, nil, readExcluder{}, func(string) error {
+	err = walkGrepFilesWithPattern(ctx, resolvedRoot, root, "", nil, readExcluder{}, func(string) error {
 		files++
 		return nil
 	})
@@ -117,10 +117,10 @@ func TestGrepScanStopsMidFileOnCancelledContext(t *testing.T) {
 	const allowed = 5
 	ctx := &countingCancelContext{Context: context.Background(), remaining: allowed}
 	matches := 0
-	err = scanGrepFile(ctx, resolvedRoot, false, file, presenceGrepLineMatcher(compiled), func(grepMatch) bool {
+	err = scanGrepFileWithStop(ctx, resolvedRoot, false, file, presenceGrepLineMatcher(compiled), func(grepMatch) bool {
 		matches++
 		return true
-	})
+	}, errGrepLimitReached)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -138,7 +138,7 @@ func TestScanGlobStopsMidWalkOnCancelledContext(t *testing.T) {
 
 	const allowed = 5
 	ctx := &countingCancelContext{Context: context.Background(), remaining: allowed}
-	matches, err := scanGlob(ctx, root, root, matcher, false, readExcluder{})
+	matches, err := scanGlobWithPattern(ctx, root, root, "", matcher, false, readExcluder{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

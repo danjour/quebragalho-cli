@@ -715,6 +715,8 @@ func (m model) applyProviderLoginDone(msg providerLoginDoneMsg) (tea.Model, tea.
 }
 
 func (m model) activateConnectedProvider(result providerconnect.Result, label string) (tea.Model, tea.Cmd) {
+	m.invalidateModelPickerDiscovery(result.Name)
+	m.invalidateDevinModelPrices()
 	label = firstNonEmptyString(label, result.Name)
 	connected := "Provedor conectado: " + label + " · " + providerMethodLabel(result.Method)
 	if m.pending {
@@ -790,6 +792,8 @@ func (m model) startProviderDisconnect() (model, tea.Cmd) {
 func (m model) applyProviderDisconnectDone(msg providerDisconnectDoneMsg) (tea.Model, tea.Cmd) {
 	label := providerStatusLabel(msg.status)
 	if msg.err == nil {
+		m.invalidateModelPickerDiscovery(msg.status.Name)
+		m.invalidateDevinModelPrices()
 		m = m.applyProviderSnapshot(msg.snapshot)
 		m.savedProviders = removeSavedProvider(m.savedProviders, msg.status.Name)
 		if m.isActiveProfileName(msg.status.Name) {
