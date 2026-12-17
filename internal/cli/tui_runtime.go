@@ -265,7 +265,7 @@ func (b *tuiRuntimeBundle) buildRunnerAndSandbox() error {
 }
 
 func (b *tuiRuntimeBundle) registerSpecialists() error {
-	specialistRuntime, err := registerSpecialistTools(b.registry, b.workspaceRoot, b.resolved.Swarm.MaxTeamSize, b.deps)
+	specialistRuntime, err := registerSpecialistTools(b.registry, b.workspaceRoot, b.resolved.Swarm.MaxTeamSize, b.deps, b.resolved.Providers)
 	if err != nil {
 		return errors.New("failed to initialize specialist tools: " + err.Error())
 	}

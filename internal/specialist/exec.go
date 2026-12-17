@@ -19,9 +19,13 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
 const (
@@ -40,6 +44,7 @@ type LaunchBackgroundFunc func(binaryPath string, args []string, outputFile stri
 type BackgroundManagerFunc func() (*background.Manager, error)
 
 type Executor struct {
+	ConfiguredProviders   func() ([]config.ProviderProfile, error)
 	NewSessionID          NewSessionIDFunc
 	WritePromptFile       WritePromptFileFunc
 	PromptFileMaxSize     int
@@ -59,6 +64,7 @@ type BuildArgsInput struct {
 	Prompt                string
 	ParentSessionID       string
 	ParentToolUseID       string
+	ExplicitModel         string
 	TaskRoleModel         string
 	ParentModel           string
 	ParentReasoningEffort string
@@ -90,6 +96,7 @@ type TaskParameters struct {
 	Name            string
 	Prompt          string
 	Description     string
+	Model           string
 	RunInBackground bool
 	Resume          string
 	Manifest        *Manifest
@@ -197,6 +204,13 @@ func (executor Executor) Run(ctx context.Context, params TaskParameters, options
 	if strings.TrimSpace(params.Prompt) == "" {
 		return ExecResult{}, fmt.Errorf("specialist prompt is required")
 	}
+	if strings.TrimSpace(params.Model) != "" && strings.TrimSpace(params.Resume) == "" {
+		canonical, err := executor.validateExplicitModel(params.Model)
+		if err != nil {
+			return ExecResult{}, err
+		}
+		params.Model = canonical
+	}
 	if strings.TrimSpace(params.Resume) != "" {
 		if params.RunInBackground {
 			return ExecResult{}, fmt.Errorf("specialist resume cannot run in background")
@@ -229,7 +243,7 @@ func (executor Executor) BuildArgs(input BuildArgsInput) (BuildArgsResult, error
 
 	args := []string{"exec", "--init-session-id", sessionID}
 	args = append(args, promptArgs...)
-	args = appendModelArgs(args, input.Manifest, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
+	args = appendModelArgs(args, input.Manifest, input.ExplicitModel, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
 	args = append(args, "--auto", memberAwareAutonomy(input.PermissionMode, input.MemberAutonomy), "--output-format", "stream-json")
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
@@ -321,6 +335,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 		Prompt:                params.Prompt,
 		ParentSessionID:       options.ParentSessionID,
 		ParentToolUseID:       options.ToolCallID,
+		ExplicitModel:         params.Model,
 		TaskRoleModel:         options.TaskRoleModel,
 		ParentModel:           options.ParentModel,
 		ParentReasoningEffort: options.ParentReasoningEffort,
@@ -661,10 +676,14 @@ func (executor Executor) cleanupBackgroundPromptFile(taskID string, promptFile s
 	cleanupPromptFile(promptFile)
 }
 
-func appendModelArgs(args []string, manifest Manifest, taskRoleModel string, parentModel string, parentReasoningEffort string) []string {
+func appendModelArgs(args []string, manifest Manifest, explicitModel string, taskRoleModel string, parentModel string, parentReasoningEffort string) []string {
 	manifestModel := strings.TrimSpace(manifest.Metadata.Model)
+	explicit := strings.TrimSpace(explicitModel)
 	roleModel := strings.TrimSpace(taskRoleModel)
-	resolvedModel := manifestModel
+	resolvedModel := explicit
+	if resolvedModel == "" {
+		resolvedModel = manifestModel
+	}
 	if resolvedModel == "" {
 		resolvedModel = roleModel
 	}
@@ -676,13 +695,125 @@ func appendModelArgs(args []string, manifest Manifest, taskRoleModel string, par
 	}
 
 	reasoningEffort := strings.TrimSpace(manifest.Metadata.ReasoningEffort)
-	if reasoningEffort == "" && manifestModel == "" && roleModel == "" {
+	if reasoningEffort == "" && explicit == "" && manifestModel == "" && roleModel == "" {
 		reasoningEffort = strings.TrimSpace(parentReasoningEffort)
 	}
 	if reasoningEffort != "" {
 		args = append(args, "--reasoning-effort", reasoningEffort)
 	}
 	return args
+}
+
+func (executor Executor) configuredProviders() ([]config.ProviderProfile, error) {
+	if executor.ConfiguredProviders != nil {
+		return executor.ConfiguredProviders()
+	}
+	workspaceRoot := ""
+	if dir := strings.TrimSpace(executor.Paths.ProjectDir); dir != "" {
+		workspaceRoot = filepath.Dir(filepath.Dir(filepath.Clean(dir)))
+	}
+	options, err := config.DefaultResolveOptions(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	options.ProjectUntrusted = true
+	if workspaceRoot != "" {
+		if trusted, trustErr := workspacetrust.IsTrusted(workspaceRoot); trustErr == nil && trusted {
+			options.ProjectUntrusted = false
+		}
+	}
+	resolved, err := config.Resolve(options)
+	if err != nil {
+		return nil, err
+	}
+	return resolved.Providers, nil
+}
+
+func configuredProviderNames(providers []config.ProviderProfile) []string {
+	names := make([]string, 0, len(providers))
+	for _, profile := range providers {
+		if name := strings.TrimSpace(profile.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (executor Executor) validateExplicitModel(raw string) (string, error) {
+	providers, err := executor.configuredProviders()
+	if err != nil {
+		return "", fmt.Errorf("model %q: não consegui ler os provedores configurados: %w", strings.TrimSpace(raw), err)
+	}
+	available := configuredProviderNames(providers)
+	list := "(nenhum provedor configurado)"
+	if len(available) > 0 {
+		list = strings.Join(available, ", ")
+	}
+	head, rest, ok := providermodelref.Cut(raw)
+	if !ok {
+		return "", fmt.Errorf("model deve ser \"<provedor>/<modelo>\" (recebi %q). Provedores configurados: %s", strings.TrimSpace(raw), list)
+	}
+	for _, profile := range providers {
+		name := strings.TrimSpace(profile.Name)
+		if name != "" && strings.EqualFold(head, name) {
+			return name + "/" + rest, nil
+		}
+	}
+	for _, profile := range providers {
+		name := strings.TrimSpace(profile.Name)
+		catalogID := strings.TrimSpace(profile.CatalogID)
+		if name != "" && catalogID != "" && strings.EqualFold(head, catalogID) {
+			return name + "/" + rest, nil
+		}
+	}
+	return "", fmt.Errorf("provedor %q não configurado. Provedores configurados: %s. Use model=\"<provedor>/<modelo>\"", head, list)
+}
+
+func (executor Executor) providerModelHint() string {
+	providers, err := executor.configuredProviders()
+	if err != nil || len(providers) == 0 {
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg (ex.: \"codex-agent/gpt-6.3-astra\")."
+	}
+	parts := make([]string, 0, len(providers))
+	for _, profile := range providers {
+		name := strings.TrimSpace(profile.Name)
+		if name == "" {
+			continue
+		}
+		examples := []string{}
+		add := func(value string) {
+			value = strings.TrimSpace(value)
+			if value == "" || len(examples) >= 3 {
+				return
+			}
+			for _, existing := range examples {
+				if existing == value {
+					return
+				}
+			}
+			examples = append(examples, value)
+		}
+		add(profile.Model)
+		if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+			add(descriptor.DefaultModel)
+			if descriptor.ID == providercatalog.QGID {
+				if registry, regErr := modelregistry.DefaultRegistry(); regErr == nil {
+					for _, entry := range registry.List(modelregistry.ListOptions{}) {
+						add(entry.ID)
+					}
+				}
+			}
+		}
+		if len(examples) == 0 {
+			parts = append(parts, name)
+		} else {
+			parts = append(parts, name+": "+strings.Join(examples, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg."
+	}
+	return "Modelo do subagente como \"<provedor>/<modelo>\". Provedores configurados: " + strings.Join(parts, "; ") + "."
 }
 
 func resolvedToolAllowlist(manifest Manifest) ([]string, error) {
