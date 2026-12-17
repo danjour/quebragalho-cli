@@ -16,12 +16,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
 const (
@@ -40,6 +45,7 @@ type LaunchBackgroundFunc func(binaryPath string, args []string, outputFile stri
 type BackgroundManagerFunc func() (*background.Manager, error)
 
 type Executor struct {
+	ConfiguredProviders   func() ([]config.ProviderProfile, error)
 	NewSessionID          NewSessionIDFunc
 	WritePromptFile       WritePromptFileFunc
 	PromptFileMaxSize     int
@@ -59,6 +65,7 @@ type BuildArgsInput struct {
 	Prompt                string
 	ParentSessionID       string
 	ParentToolUseID       string
+	ExplicitModel         string
 	TaskRoleModel         string
 	ParentModel           string
 	ParentReasoningEffort string
@@ -67,6 +74,7 @@ type BuildArgsInput struct {
 	Cwd                   string
 	PermissionMode        string
 	MemberAutonomy        bool
+	SubagentAutoApprove   bool
 }
 
 type BuildResumeArgsInput struct {
@@ -90,6 +98,7 @@ type TaskParameters struct {
 	Name            string
 	Prompt          string
 	Description     string
+	Model           string
 	RunInBackground bool
 	Resume          string
 	Manifest        *Manifest
@@ -105,6 +114,7 @@ type TaskRunOptions struct {
 	Cwd                   string
 	PermissionMode        string
 	MemberAutonomy        bool
+	SubagentAutoApprove   bool
 	Progress              func(streamjson.Event)
 }
 
@@ -171,8 +181,9 @@ func manifestIsReadOnly(manifest Manifest) bool {
 }
 
 type ExecResult struct {
-	Result    tools.Result
-	SessionID string
+	Result       tools.Result
+	SessionID    string
+	ChangedFiles []string
 }
 
 type ChildRunResult struct {
@@ -196,6 +207,13 @@ func (executor Executor) Run(ctx context.Context, params TaskParameters, options
 	}
 	if strings.TrimSpace(params.Prompt) == "" {
 		return ExecResult{}, fmt.Errorf("specialist prompt is required")
+	}
+	if strings.TrimSpace(params.Model) != "" && strings.TrimSpace(params.Resume) == "" {
+		canonical, err := executor.validateExplicitModel(params.Model)
+		if err != nil {
+			return ExecResult{}, err
+		}
+		params.Model = canonical
 	}
 	if strings.TrimSpace(params.Resume) != "" {
 		if params.RunInBackground {
@@ -229,10 +247,13 @@ func (executor Executor) BuildArgs(input BuildArgsInput) (BuildArgsResult, error
 
 	args := []string{"exec", "--init-session-id", sessionID}
 	args = append(args, promptArgs...)
-	args = appendModelArgs(args, input.Manifest, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
+	args = appendModelArgs(args, input.Manifest, input.ExplicitModel, input.TaskRoleModel, input.ParentModel, input.ParentReasoningEffort)
 	args = append(args, "--auto", memberAwareAutonomy(input.PermissionMode, input.MemberAutonomy), "--output-format", "stream-json")
 	if permMode := childPermissionModeFlag(input.PermissionMode); permMode != "" {
 		args = append(args, "--permission-mode", permMode)
+	}
+	if input.SubagentAutoApprove {
+		args = append(args, "--subagent-auto-approve")
 	}
 	toolAllowlist, err := resolvedToolAllowlist(input.Manifest)
 	if err != nil {
@@ -321,6 +342,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 		Prompt:                params.Prompt,
 		ParentSessionID:       options.ParentSessionID,
 		ParentToolUseID:       options.ToolCallID,
+		ExplicitModel:         params.Model,
 		TaskRoleModel:         options.TaskRoleModel,
 		ParentModel:           options.ParentModel,
 		ParentReasoningEffort: options.ParentReasoningEffort,
@@ -329,6 +351,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 		Cwd:                   options.Cwd,
 		PermissionMode:        options.PermissionMode,
 		MemberAutonomy:        options.MemberAutonomy,
+		SubagentAutoApprove:   options.SubagentAutoApprove,
 	})
 	if err != nil {
 		return ExecResult{}, err
@@ -552,6 +575,7 @@ func (executor Executor) runBuiltArgs(ctx context.Context, built BuildArgsResult
 	}
 	executor.recordSpecialistStart(accounting)
 	run, err := executor.runChild(ctx, built.SessionID, binaryPath, built.Args, progress)
+	executor.recordChildModel(built.SessionID, built.Args)
 	if run.PID > 0 {
 		accounting.PID = run.PID
 	}
@@ -565,9 +589,37 @@ func (executor Executor) runBuiltArgs(ctx context.Context, built BuildArgsResult
 	rolledUp := executor.rollUpSpecialistUsage(accounting, summary)
 	executor.recordSpecialistStop(accounting, summary, summary.Status, summary.ExitCode, nil, rolledUp)
 	return ExecResult{
-		Result:    BuildFinalResult(run.Events, run.Stderr, run.ExitCode, run.Signal),
-		SessionID: built.SessionID,
+		Result:       BuildFinalResult(run.Events, run.Stderr, run.ExitCode, run.Signal),
+		SessionID:    built.SessionID,
+		ChangedFiles: summary.ChangedFiles,
 	}, nil
+}
+
+func (executor Executor) recordChildModel(sessionID string, args []string) {
+	model := ""
+	for index, arg := range args {
+		if arg == "--model" && index+1 < len(args) {
+			if _, rest, ok := providermodelref.Cut(args[index+1]); ok {
+				model = rest
+			} else {
+				model = args[index+1]
+			}
+			break
+		}
+	}
+	model = strings.TrimSpace(model)
+	if model == "" || !sessions.ValidSessionID(sessionID) {
+		return
+	}
+	store := executor.SessionStore
+	if store == nil {
+		store = sessions.NewStore(sessions.StoreOptions{})
+	}
+	session, err := store.Get(sessionID)
+	if err != nil || session == nil || strings.TrimSpace(session.ModelID) != "" {
+		return
+	}
+	_, _ = store.UpdateModel(sessionID, model)
 }
 
 func availableSpecialistList(result LoadResult) string {
@@ -661,10 +713,14 @@ func (executor Executor) cleanupBackgroundPromptFile(taskID string, promptFile s
 	cleanupPromptFile(promptFile)
 }
 
-func appendModelArgs(args []string, manifest Manifest, taskRoleModel string, parentModel string, parentReasoningEffort string) []string {
+func appendModelArgs(args []string, manifest Manifest, explicitModel string, taskRoleModel string, parentModel string, parentReasoningEffort string) []string {
 	manifestModel := strings.TrimSpace(manifest.Metadata.Model)
+	explicit := strings.TrimSpace(explicitModel)
 	roleModel := strings.TrimSpace(taskRoleModel)
-	resolvedModel := manifestModel
+	resolvedModel := explicit
+	if resolvedModel == "" {
+		resolvedModel = manifestModel
+	}
 	if resolvedModel == "" {
 		resolvedModel = roleModel
 	}
@@ -676,13 +732,323 @@ func appendModelArgs(args []string, manifest Manifest, taskRoleModel string, par
 	}
 
 	reasoningEffort := strings.TrimSpace(manifest.Metadata.ReasoningEffort)
-	if reasoningEffort == "" && manifestModel == "" && roleModel == "" {
+	if reasoningEffort == "" && explicit == "" && manifestModel == "" && roleModel == "" {
 		reasoningEffort = strings.TrimSpace(parentReasoningEffort)
 	}
 	if reasoningEffort != "" {
 		args = append(args, "--reasoning-effort", reasoningEffort)
 	}
 	return args
+}
+
+func (executor Executor) configuredProviders() ([]config.ProviderProfile, []config.RecentModelEntry, error) {
+	if executor.ConfiguredProviders != nil {
+		providers, err := executor.ConfiguredProviders()
+		return providers, nil, err
+	}
+	workspaceRoot := ""
+	if dir := strings.TrimSpace(executor.Paths.ProjectDir); dir != "" {
+		workspaceRoot = filepath.Dir(filepath.Dir(filepath.Clean(dir)))
+	}
+	options, err := config.DefaultResolveOptions(workspaceRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	options.ProjectUntrusted = true
+	if workspaceRoot != "" {
+		if trusted, trustErr := workspacetrust.IsTrusted(workspaceRoot); trustErr == nil && trusted {
+			options.ProjectUntrusted = false
+		}
+	}
+	resolved, err := config.Resolve(options)
+	if err != nil {
+		return nil, nil, err
+	}
+	return resolved.Providers, resolved.Preferences.RecentModels, nil
+}
+
+func normalizeNaturalName(value string) string {
+	var builder strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			builder.WriteRune(r)
+		}
+	}
+	return builder.String()
+}
+
+func normalizeModelID(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), "-")
+}
+
+func recentModelsForProfile(profile config.ProviderProfile, recents []config.RecentModelEntry) []string {
+	candidates := map[string]struct{}{}
+	for _, candidate := range providerNameCandidates(profile) {
+		if normalized := normalizeNaturalName(candidate); normalized != "" {
+			candidates[normalized] = struct{}{}
+		}
+	}
+	models := []string{}
+	for _, entry := range recents {
+		model := strings.TrimSpace(entry.Model)
+		if model == "" {
+			continue
+		}
+		if _, ok := candidates[normalizeNaturalName(entry.Provider)]; ok {
+			models = append(models, model)
+		}
+	}
+	return models
+}
+
+func providerDisplayLabel(profile config.ProviderProfile) string {
+	name := strings.TrimSpace(profile.Name)
+	if name == "" {
+		return ""
+	}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && strings.TrimSpace(descriptor.Name) != "" && strings.TrimSpace(descriptor.Name) != name {
+		return name + " (" + strings.TrimSpace(descriptor.Name) + ")"
+	}
+	return name
+}
+
+func configuredProviderLabels(providers []config.ProviderProfile) string {
+	labels := make([]string, 0, len(providers))
+	for _, profile := range providers {
+		if label := providerDisplayLabel(profile); label != "" {
+			labels = append(labels, label)
+		}
+	}
+	if len(labels) == 0 {
+		return "(nenhum provedor configurado)"
+	}
+	return strings.Join(labels, ", ")
+}
+
+func providerNameCandidates(profile config.ProviderProfile) []string {
+	candidates := []string{profile.Name, profile.CatalogID}
+	addDescriptor := func(descriptor providercatalog.Descriptor) {
+		candidates = append(candidates, descriptor.ID, descriptor.Name)
+		candidates = append(candidates, descriptor.Aliases...)
+		candidates = append(candidates, strings.TrimSuffix(descriptor.ID, "-agent"))
+	}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+		addDescriptor(descriptor)
+	}
+	if descriptor, ok := providercatalog.Get(profile.Name); ok {
+		addDescriptor(descriptor)
+	}
+	candidates = append(candidates, strings.TrimSuffix(strings.TrimSpace(profile.CatalogID), "-agent"))
+	candidates = append(candidates, strings.TrimSuffix(strings.TrimSpace(profile.Name), "-agent"))
+	return candidates
+}
+
+func resolveConfiguredProvider(head string, providers []config.ProviderProfile) (config.ProviderProfile, bool, bool) {
+	collect := func(matches func(config.ProviderProfile) bool) []config.ProviderProfile {
+		found := []config.ProviderProfile{}
+		seen := map[string]struct{}{}
+		for _, profile := range providers {
+			name := strings.TrimSpace(profile.Name)
+			if name == "" || !matches(profile) {
+				continue
+			}
+			key := strings.ToLower(name)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			found = append(found, profile)
+		}
+		return found
+	}
+	exact := collect(func(profile config.ProviderProfile) bool {
+		return strings.EqualFold(head, strings.TrimSpace(profile.Name))
+	})
+	if len(exact) == 1 {
+		return exact[0], false, true
+	}
+	if len(exact) > 1 {
+		return config.ProviderProfile{}, true, false
+	}
+	normalized := normalizeNaturalName(head)
+	if normalized == "" {
+		return config.ProviderProfile{}, false, false
+	}
+	matched := collect(func(profile config.ProviderProfile) bool {
+		for _, candidate := range providerNameCandidates(profile) {
+			if candidate = strings.TrimSpace(candidate); candidate != "" && normalizeNaturalName(candidate) == normalized {
+				return true
+			}
+		}
+		return false
+	})
+	if len(matched) == 1 {
+		return matched[0], false, true
+	}
+	return config.ProviderProfile{}, len(matched) > 1, false
+}
+
+type knownProviderModel struct {
+	id    string
+	names []string
+}
+
+func knownProviderModels(profile config.ProviderProfile, recents []config.RecentModelEntry) []knownProviderModel {
+	isQG := providercatalog.NormalizeID(profile.CatalogID) == providercatalog.QGID || providercatalog.NormalizeID(profile.Name) == providercatalog.QGID
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok && descriptor.ID == providercatalog.QGID {
+		isQG = true
+	}
+	models := []knownProviderModel{}
+	seen := map[string]struct{}{}
+	add := func(id string, names ...string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		key := normalizeNaturalName(id)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		all := append([]string{id}, names...)
+		models = append(models, knownProviderModel{id: id, names: all})
+	}
+	if isQG {
+		if registry, err := modelregistry.DefaultRegistry(); err == nil {
+			for _, entry := range registry.List(modelregistry.ListOptions{}) {
+				if !entry.ConversationUsable() {
+					continue
+				}
+				names := append([]string{entry.DisplayName, entry.APIModel}, entry.Aliases...)
+				add(entry.ID, names...)
+			}
+		}
+		add(profile.Model)
+		for _, recent := range recentModelsForProfile(profile, recents) {
+			add(recent)
+		}
+		return models
+	}
+	add(profile.Model)
+	for _, recent := range recentModelsForProfile(profile, recents) {
+		add(recent)
+	}
+	if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+		if descriptor.DefaultModel != "" && descriptor.DefaultModel != providercatalog.AgentDefaultModel {
+			add(descriptor.DefaultModel)
+		}
+		if descriptor.OAuth != nil {
+			for _, id := range descriptor.OAuth.Models {
+				add(id)
+			}
+		}
+	}
+	return models
+}
+
+func resolveProviderModel(profile config.ProviderProfile, recents []config.RecentModelEntry, model string) (string, error) {
+	model = strings.TrimSpace(model)
+	models := knownProviderModels(profile, recents)
+	for _, known := range models {
+		if strings.EqualFold(model, known.id) {
+			return known.id, nil
+		}
+	}
+	normalized := normalizeNaturalName(model)
+	matched := []string{}
+	seen := map[string]struct{}{}
+	if normalized != "" {
+		for _, known := range models {
+			for _, name := range known.names {
+				if strings.TrimSpace(name) != "" && normalizeNaturalName(name) == normalized {
+					if _, dup := seen[known.id]; !dup {
+						seen[known.id] = struct{}{}
+						matched = append(matched, known.id)
+					}
+					break
+				}
+			}
+		}
+	}
+	if len(matched) == 1 {
+		return matched[0], nil
+	}
+	return normalizeModelID(model), nil
+}
+
+func (executor Executor) validateExplicitModel(raw string) (string, error) {
+	providers, recents, err := executor.configuredProviders()
+	if err != nil {
+		return "", fmt.Errorf("model %q: não consegui ler os provedores configurados: %w", strings.TrimSpace(raw), err)
+	}
+	list := configuredProviderLabels(providers)
+	head, rest, ok := providermodelref.Cut(raw)
+	if !ok {
+		return "", fmt.Errorf("model deve ser \"<provedor>/<modelo>\" (recebi %q). Provedores configurados: %s", strings.TrimSpace(raw), list)
+	}
+	profile, ambiguous, found := resolveConfiguredProvider(head, providers)
+	if ambiguous {
+		return "", fmt.Errorf("provedor %q é ambíguo: casa com mais de um provedor configurado (%s). Use o id exato do provedor em model=\"<provedor>/<modelo>\"", head, list)
+	}
+	if !found {
+		return "", fmt.Errorf("provedor %q não configurado. Provedores configurados: %s. Use model=\"<provedor>/<modelo>\" (o provedor aceita o id ou nomes naturais, como o nome de exibição)", head, list)
+	}
+	model, err := resolveProviderModel(profile, recents, rest)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(profile.Name) + "/" + model, nil
+}
+
+func (executor Executor) providerModelHint() string {
+	suffix := "A lista de modelos é só um exemplo não exaustivo: um modelo fora da lista NÃO é recusado — o nome natural é normalizado (minúsculas, espaços viram hífen, ex.: \"muse ember 1.1\" → \"muse-ember-1.1\") e repassado ao provedor, que decide se existe; então tente chamar em vez de concluir que um modelo não existe só porque ele não aparece na lista. Se o provedor não existir, aí sim a chamada falha."
+	providers, recents, err := executor.configuredProviders()
+	if err != nil || len(providers) == 0 {
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg (ex.: \"codex-agent/gpt-6.3-astra\", \"quebragalho/muse ember 1.1\"). O provedor aceita o id ou nomes naturais (ex.: \"quebragalho\", \"Quebra Galho\", \"qg\", \"claude\" para claude-agent, \"codex\" para codex-agent). " + suffix
+	}
+	parts := make([]string, 0, len(providers))
+	for _, profile := range providers {
+		label := providerDisplayLabel(profile)
+		if label == "" {
+			continue
+		}
+		examples := []string{}
+		add := func(value string) {
+			value = strings.TrimSpace(value)
+			if value == "" || value == providercatalog.AgentDefaultModel || len(examples) >= 5 {
+				return
+			}
+			for _, existing := range examples {
+				if existing == value {
+					return
+				}
+			}
+			examples = append(examples, value)
+		}
+		add(profile.Model)
+		for _, recent := range recentModelsForProfile(profile, recents) {
+			add(recent)
+		}
+		if descriptor, ok := providercatalog.Get(profile.CatalogID); ok {
+			add(descriptor.DefaultModel)
+			if descriptor.ID == providercatalog.QGID {
+				if registry, regErr := modelregistry.DefaultRegistry(); regErr == nil {
+					for _, entry := range registry.List(modelregistry.ListOptions{}) {
+						add(entry.ID)
+					}
+				}
+			}
+		}
+		if len(examples) == 0 {
+			parts = append(parts, label)
+		} else {
+			parts = append(parts, label+": "+strings.Join(examples, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return "Modelo do subagente como \"<provedor>/<modelo>\", usando um provedor configurado no qg. " + suffix
+	}
+	return "Modelo do subagente como \"<provedor>/<modelo>\". Provedores configurados: " + strings.Join(parts, "; ") + ". O provedor aceita o id ou nomes naturais (nome de exibição e variações de caixa, espaços e hífens, ex.: \"quebragalho\", \"Quebra Galho\", \"qg\", \"claude\" para claude-agent, \"codex\" para codex-agent, \"antigravity\", \"devin\") e o modelo aceita o id exato ou o nome natural (ex.: \"muse ember 1.1\"). " + suffix
 }
 
 func resolvedToolAllowlist(manifest Manifest) ([]string, error) {

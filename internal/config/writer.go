@@ -443,6 +443,13 @@ func setLocalControlToggle(path string, update func(*LocalControlConfig)) (FileC
 	})
 }
 
+func SetAccountAutoSwitch(path string, value string) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		cfg.Preferences.AccountAutoSwitch = NormalizeAccountAutoSwitch(value)
+		return nil
+	})
+}
+
 func SetAutoCompactLimit(path string, limit int) (FileConfig, error) {
 	return updateConfigFile(path, func(cfg *FileConfig) error {
 		cfg.Preferences.AutoCompactLimit = NormalizeAutoCompactLimit(limit)

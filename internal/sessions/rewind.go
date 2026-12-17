@@ -150,6 +150,85 @@ func (store *Store) TruncateEvents(sessionID string, keepThroughSequence int) er
 	return store.truncateEventsLocked(sessionID, keepThroughSequence, false)
 }
 
+func (store *Store) ReplaceTailEvents(sessionID string, keepThroughSequence int, inputs []AppendEventInput) ([]Event, error) {
+	if !ValidSessionID(sessionID) {
+		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	prepared, err := prepareAppendEventInputs(inputs)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := store.lockSession(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return store.replaceTailEventsLocked(sessionID, keepThroughSequence, prepared)
+}
+
+func (store *Store) replaceTailEventsLocked(sessionID string, keepThroughSequence int, prepared []preparedAppendEvent) ([]Event, error) {
+	events, err := store.ReadEvents(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	session, err := store.readMetadata(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	var lines [][]byte
+	head := deriveTruncateHead(events, keepThroughSequence)
+	nextSequence := head.eventCount + 1
+	for _, ev := range events {
+		if ev.Sequence > keepThroughSequence {
+			continue
+		}
+		data, err := json.Marshal(ev)
+		if err != nil {
+			return nil, fmt.Errorf("encode kept event: %w", err)
+		}
+		lines = append(lines, data)
+	}
+	appended := make([]Event, 0, len(prepared))
+	for index, input := range prepared {
+		ev := Event{
+			ID:        fmt.Sprintf("%s:%d", sessionID, nextSequence+index),
+			SessionID: sessionID,
+			Sequence:  nextSequence + index,
+			Type:      input.Type,
+			CreatedAt: store.timestamp(),
+			Payload:   input.Payload,
+		}
+		data, err := json.Marshal(ev)
+		if err != nil {
+			return nil, fmt.Errorf("encode qg session event: %w", err)
+		}
+		lines = append(lines, data)
+		appended = append(appended, ev)
+	}
+	var encoded []byte
+	if len(lines) > 0 {
+		encoded = append(bytes.Join(lines, []byte{'\n'}), '\n')
+	}
+	path := store.eventsPath(sessionID)
+	if err := store.writeFileAtomicSync(path, encoded, 0o600); err != nil {
+		return nil, fmt.Errorf("write replaced events: %w", err)
+	}
+	session.EventCount = head.eventCount
+	session.LastEventType = head.lastEventType
+	if len(appended) > 0 {
+		last := appended[len(appended)-1]
+		session.EventCount = last.Sequence
+		session.LastEventType = last.Type
+		session.UpdatedAt = last.CreatedAt
+	} else {
+		session.UpdatedAt = store.timestamp()
+	}
+	if err := store.writeMetadata(session); err != nil {
+		return nil, err
+	}
+	return appended, nil
+}
+
 type truncateHead struct {
 	eventCount    int
 	lastEventType EventType

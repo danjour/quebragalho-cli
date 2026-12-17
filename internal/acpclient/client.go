@@ -246,6 +246,9 @@ type Client struct {
 	permMu      sync.Mutex
 	permHandler func(context.Context, PermissionRequest) (PermissionChoice, error)
 	permTurnCtx context.Context
+	quotaMu     sync.Mutex
+	quota       QuotaSnapshot
+	quotaAt     time.Time
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -457,7 +460,26 @@ func (c *Client) Unauthenticated() bool {
 
 func (c *Client) handleQuotaUpdate(params json.RawMessage) {
 	var snapshot QuotaSnapshot
-	_ = json.Unmarshal(params, &snapshot)
+	if err := json.Unmarshal(params, &snapshot); err != nil {
+		return
+	}
+	c.storeQuota(snapshot)
+}
+
+func (c *Client) storeQuota(snapshot QuotaSnapshot) {
+	c.quotaMu.Lock()
+	c.quota = snapshot
+	c.quotaAt = time.Now()
+	c.quotaMu.Unlock()
+}
+
+func (c *Client) LatestQuota() (QuotaSnapshot, time.Time, bool) {
+	c.quotaMu.Lock()
+	defer c.quotaMu.Unlock()
+	if c.quotaAt.IsZero() {
+		return QuotaSnapshot{}, time.Time{}, false
+	}
+	return c.quota, c.quotaAt, true
 }
 
 func (c *Client) QuotaStatus(ctx context.Context) (QuotaSnapshot, error) {
@@ -465,6 +487,7 @@ func (c *Client) QuotaStatus(ctx context.Context) (QuotaSnapshot, error) {
 	if err := c.call(ctx, "quota/status", map[string]any{}, &snapshot); err != nil {
 		return QuotaSnapshot{}, err
 	}
+	c.storeQuota(snapshot)
 	return snapshot, nil
 }
 

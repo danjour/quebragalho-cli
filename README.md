@@ -169,7 +169,11 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   `qg providers accounts rename claude-agent trabalho Pessoal` muda só o nome
   exibido da conta, e
   `qg providers accounts remove claude-agent trabalho --yes` apaga a pasta da conta
-  (sem `--yes`, mostra o que seria removido). No macOS, o login do Claude também deixa
+  (sem `--yes`, mostra o que seria removido). A preferência de usuário
+  `accountAutoSwitch` (no seu `config.json`, nunca no config de projeto; escolha em
+  `/config` → “Troca automática de conta”: desligada, ao chegar em 98% ou ao chegar em
+  100%) faz o qg trocar sozinho para a próxima conta conectada do mesmo cliente quando
+  a cota da conta em uso chega ao limite escolhido, sem sair da sessão. No macOS, o login do Claude também deixa
   uma entrada no Keychain, que a remoção não apaga. Contas múltiplas ainda não são
   suportadas para o Devin.
 - `qg providers list` (ou só `qg providers`) mostra cada perfil com o estado: conectado,
@@ -215,7 +219,10 @@ Para retomar em outro modelo, junte `-m` (`qg -m <modelo> --continue <id>`):
 o modelo pedido vence o gravado na sessão, e o qg avisa da troca ao abrir.
 
 Nos painéis de modelo e esforço, Enter salva a escolha como padrão, `s` aplica
-só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão.
+só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão
+
+e Shift+↑/Shift+↓ para subir e descer um nível de raciocínio na sessão,
+sem perder o que você está digitando.
 
 Também dá para fazer um pedido sem abrir a interface:
 
@@ -225,6 +232,35 @@ qg exec "Explique os testes deste projeto"
 
 `qg models` lista os modelos disponíveis. `qg --help` mostra os comandos do
 terminal, incluindo as opções para usar o QG em scripts.
+
+## Subagentes em outros provedores
+
+O modelo principal pode delegar uma tarefa a um subagente rodando em outro
+provedor ou modelo configurado no qg. É só pedir, por exemplo: "use um
+subagente da conta Codex para revisar isto" ou "use subagentes do qg no
+modelo `glm-5.2`".
+
+Por baixo, a ferramenta `Task` aceita o parâmetro opcional `model` no formato
+`<provedor>/<modelo>` (ex.: `codex-agent/gpt-6.3-astra`, `qg/glm-5.2`,
+`claude-agent/haiku`). Sem `model`, vale o modelo do manifesto do especialista,
+depois o papel `task` da configuração, depois o modelo da sessão principal.
+Fora do qg, o mesmo subagente fica disponível para clientes oficiais pelo
+servidor MCP `qg serve --mcp --subagents`, que expõe só a ferramenta
+`subagent`. O `--permission-mode` desse servidor define o poder do subagente:
+`plan` e `spec-draft` são só leitura; `ask`, `auto` e `member-auto` rodam como
+no modo automático — o subagente edita arquivos na pasta e roda comandos sob
+as regras do sandbox, e a aprovação acontece quando o cliente aprova a
+chamada da ferramenta `subagent`; `unsafe` roda em bypass, com o mesmo poder
+do pai.
+
+Recomendação: deixe o sandbox ligado (`sandbox.enabled` na configuração)
+quando usar subagentes. Com ele ligado, escrita e comandos do subagente
+ficam presos à pasta de trabalho. Com o sandbox desligado, um aprovador
+automático libera escrita dentro da pasta e comandos comuns, e nega
+`sudo`/`su`/`doas`, shell aninhado (`bash -c`, `eval`), escrita ou cópia
+para fora da pasta, rede e comandos destrutivos; mas um programa qualquer
+(por exemplo `python3 -c ...`) ainda pode alcançar arquivos fora da
+pasta, porque nada isola o processo.
 
 ## Veja funcionando
 

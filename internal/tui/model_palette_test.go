@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -355,7 +356,7 @@ func TestPaletteAndLadderFitRequiredWidths(t *testing.T) {
 			}
 			for _, want := range map[string][]string{
 				"palette": {"modelo", "nível automático · Tab", "busque por nome", "Enter usar", "Alt+f favoritar", "Esc fechar"},
-				"ladder":  {"Nível", "aceita de", "usar sempre", "Esc fechar"},
+				"ladder":  {"Nível", "aceita de", "Ctrl+D padrão", "Esc fechar"},
 			}[name] {
 				assertContains(t, rendered, want)
 			}
@@ -449,7 +450,7 @@ func TestTabLadderSessionAndDefaultApply(t *testing.T) {
 				next, _ := m.Update(testKeyAltText("s"))
 				m = next.(model)
 			} else {
-				m = paletteKey(m, testKey(tea.KeyEnter))
+				m = paletteKey(m, testKeyCtrl('d'))
 			}
 			if m.picker != nil {
 				t.Fatal("ladder apply must close the picker")
@@ -458,8 +459,20 @@ func TestTabLadderSessionAndDefaultApply(t *testing.T) {
 				t.Fatalf("ladder apply failed: %s %s", m.modelName, m.reasoningEffort)
 			}
 			after, _ := os.ReadFile(m.userConfigPath)
-			if session && string(after) != string(before) {
-				t.Fatal("session ladder apply wrote defaults")
+			if session {
+				var beforeCfg, afterCfg config.FileConfig
+				if err := json.Unmarshal(before, &beforeCfg); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(after, &afterCfg); err != nil {
+					t.Fatal(err)
+				}
+				if afterCfg.Providers[0].Model != beforeCfg.Providers[0].Model {
+					t.Fatal("session ladder apply changed the persisted default model")
+				}
+				if len(afterCfg.Preferences.ReasoningEfforts) != len(beforeCfg.Preferences.ReasoningEfforts) {
+					t.Fatal("session ladder apply changed persisted effort defaults")
+				}
 			}
 			if !session && !strings.Contains(string(after), marked) {
 				t.Fatalf("default ladder apply did not save the model: %s", after)

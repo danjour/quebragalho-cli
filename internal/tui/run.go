@@ -16,6 +16,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
 )
 
@@ -171,10 +172,16 @@ func writeFarewell(w io.Writer, final tea.Model) {
 	}
 	if m.snapshotWriter != nil && m.sessionStore != nil && m.activeSession.SessionID != "" && len(m.continuation.messages) > 0 && m.continuation.sessionID == m.activeSession.SessionID {
 		seq := m.activeSession.EventCount
+		recordedProvider := firstNonEmptyString(m.activeSession.Provider, m.activeSession.ProviderName)
 		if meta, err := m.sessionStore.Get(m.activeSession.SessionID); err == nil && meta != nil {
 			seq = meta.EventCount
+			recordedProvider = firstNonEmptyString(meta.Provider, meta.ProviderName, recordedProvider)
 		}
-		if m.snapshotWriter.Queue(buildContinuationSnapshot(m.activeSession.SessionID, m.continuation.modelID, m.providerName, string(m.reasoningEffort), m.continuation.goalKey, seq, m.continuation.messages, m.continuation.loadedTools), m.continuation.runID) {
+		filtered := sessions.FilterContinuationForModel(m.continuation.messages, m.continuation.modelID, m.modelName)
+		if recordedProvider != "" && !strings.EqualFold(recordedProvider, strings.TrimSpace(m.providerName)) {
+			filtered = sessions.FilterContinuationForProviderSwitch(filtered)
+		}
+		if m.snapshotWriter.Queue(buildContinuationSnapshot(m.activeSession.SessionID, m.modelName, m.providerName, string(m.reasoningEffort), m.continuation.goalKey, seq, filtered, m.continuation.loadedTools), m.continuation.runID) {
 			m.snapshotWriter.Flush(2 * time.Second)
 		}
 	}

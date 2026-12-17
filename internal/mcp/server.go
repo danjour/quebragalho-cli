@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -42,6 +43,9 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 		scope:         resolvedOptions.Scope,
 	}
 
+	loopCtx, loopCancel := context.WithCancel(ctx)
+	defer loopCancel()
+
 	type readResult struct {
 		message rpcMessage
 		err     error
@@ -53,7 +57,7 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 			message, err := reader.read()
 			select {
 			case reads <- readResult{message: message, err: err}:
-			case <-ctx.Done():
+			case <-loopCtx.Done():
 				return
 			}
 			if err != nil {
@@ -62,21 +66,93 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 		}
 	}()
 
+	var mu sync.Mutex
+	inFlight := map[string]context.CancelFunc{}
+	var calls sync.WaitGroup
+	callErrors := make(chan error, 1)
+	requestKey := func(id any) string {
+		raw, err := json.Marshal(id)
+		if err != nil {
+			return ""
+		}
+		return string(raw)
+	}
+	cancelInFlight := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, cancel := range inFlight {
+			cancel()
+		}
+	}
+	finishCalls := func(cancel bool) error {
+		if cancel {
+			cancelInFlight()
+		}
+		calls.Wait()
+		select {
+		case err := <-callErrors:
+			return err
+		default:
+			return nil
+		}
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
+			_ = finishCalls(true)
 			return ctx.Err()
 		case result, ok := <-reads:
 			if !ok {
-				return nil
+				return finishCalls(false)
 			}
 			if result.err != nil {
 				if errors.Is(result.err, io.EOF) {
-					return nil
+					return finishCalls(false)
 				}
+				_ = finishCalls(true)
 				return result.err
 			}
-			if err := server.handle(ctx, result.message); err != nil {
+			message := result.message
+			if message.Method == "notifications/cancelled" {
+				var params struct {
+					RequestID any `json:"requestId"`
+				}
+				if err := json.Unmarshal(message.Params, &params); err == nil && params.RequestID != nil {
+					mu.Lock()
+					if cancel, found := inFlight[requestKey(params.RequestID)]; found {
+						cancel()
+					}
+					mu.Unlock()
+				}
+				continue
+			}
+			if message.Method == "tools/call" && message.ID != nil {
+				callCtx, cancel := context.WithCancel(loopCtx)
+				key := requestKey(message.ID)
+				mu.Lock()
+				inFlight[key] = cancel
+				mu.Unlock()
+				calls.Add(1)
+				go func() {
+					defer calls.Done()
+					defer cancel()
+					defer func() {
+						mu.Lock()
+						delete(inFlight, key)
+						mu.Unlock()
+					}()
+					if err := server.handle(callCtx, message); err != nil {
+						select {
+						case callErrors <- err:
+						default:
+						}
+					}
+				}()
+				continue
+			}
+			if err := server.handle(loopCtx, message); err != nil {
+				_ = finishCalls(true)
 				return err
 			}
 		}
@@ -144,6 +220,9 @@ func (server toolServer) handle(ctx context.Context, message rpcMessage) error {
 		})
 	case "tools/call":
 		result, err := server.callTool(ctx, message.Params)
+		if ctx.Err() != nil {
+			return nil
+		}
 		if err != nil {
 			return server.writeError(message.ID, jsonRPCInvalidParams, err.Error())
 		}

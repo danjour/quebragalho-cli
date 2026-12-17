@@ -91,6 +91,7 @@ type execOptions struct {
 	skipPermissionsUnsafe bool
 	permissionMode        string
 	permissionJudge       bool
+	subagentAutoApprove   bool
 	allowEscalation       bool
 	selfCorrect           bool
 	megaBrain             bool
@@ -569,6 +570,11 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			}
 			sessionRecorder.append(sessions.EventUsage, payload)
 		},
+	}
+	if options.subagentAutoApprove && resolved.Sandbox.Enabled != nil && !*resolved.Sandbox.Enabled {
+		agentOptions.OnPermissionRequest = func(ctx context.Context, request agent.PermissionRequest) (agent.PermissionDecision, error) {
+			return subagentAutoApproveRequestInWorkspace(ctx, request, workspaceRoot)
+		}
 	}
 	agentPrompt := prompt
 	persistContinuation := preparedSession.Store != nil &&

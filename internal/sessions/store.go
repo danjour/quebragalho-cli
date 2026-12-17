@@ -94,37 +94,39 @@ type Goal struct {
 }
 
 type Metadata struct {
-	SessionID           string      `json:"sessionId"`
-	SessionKind         SessionKind `json:"sessionKind,omitempty"`
-	Title               string      `json:"title,omitempty"`
-	Cwd                 string      `json:"cwd,omitempty"`
-	ModelID             string      `json:"modelId,omitempty"`
-	Provider            string      `json:"provider,omitempty"`
-	ProviderName        string      `json:"providerName,omitempty"` // Configured profile, not the transport in Provider.
-	Tag                 string      `json:"tag,omitempty"`
-	Depth               int         `json:"depth,omitempty"`
-	ParentSessionID     string      `json:"parentSessionId,omitempty"`
-	RootSessionID       string      `json:"rootSessionId,omitempty"`
-	AgentName           string      `json:"agentName,omitempty"`
-	TaskID              string      `json:"taskId,omitempty"`
-	ForkedFromEventID   string      `json:"forkedFromEventId,omitempty"`
-	ForkedFromSequence  int         `json:"forkedFromSequence,omitempty"`
-	SpawnedFromEventID  string      `json:"spawnedFromEventId,omitempty"`
-	SpawnedFromSequence int         `json:"spawnedFromSequence,omitempty"`
-	SpecID              string      `json:"specId,omitempty"`
-	SpecFilePath        string      `json:"specFilePath,omitempty"`
-	SpecStatus          SpecStatus  `json:"specStatus,omitempty"`
-	SpecDraftModelID    string      `json:"specDraftModelId,omitempty"`
-	SpecDraftReasoning  string      `json:"specDraftReasoning,omitempty"`
-	SpecUserComment     string      `json:"specUserComment,omitempty"`
-	SpecRejectReason    string      `json:"specRejectReason,omitempty"`
-	SpecSourceSessionID string      `json:"specSourceSessionId,omitempty"`
-	SpecImplSessionID   string      `json:"specImplSessionId,omitempty"`
-	Goal                *Goal       `json:"goal,omitempty"`
-	CreatedAt           string      `json:"createdAt"`
-	UpdatedAt           string      `json:"updatedAt"`
-	EventCount          int         `json:"eventCount"`
-	LastEventType       EventType   `json:"lastEventType,omitempty"`
+	SessionID           string            `json:"sessionId"`
+	SessionKind         SessionKind       `json:"sessionKind,omitempty"`
+	Title               string            `json:"title,omitempty"`
+	Cwd                 string            `json:"cwd,omitempty"`
+	ModelID             string            `json:"modelId,omitempty"`
+	Provider            string            `json:"provider,omitempty"`
+	ProviderName        string            `json:"providerName,omitempty"` // Configured profile, not the transport in Provider.
+	ReasoningEffort     string            `json:"reasoningEffort,omitempty"`
+	ProviderAccounts    map[string]string `json:"providerAccounts,omitempty"`
+	Tag                 string            `json:"tag,omitempty"`
+	Depth               int               `json:"depth,omitempty"`
+	ParentSessionID     string            `json:"parentSessionId,omitempty"`
+	RootSessionID       string            `json:"rootSessionId,omitempty"`
+	AgentName           string            `json:"agentName,omitempty"`
+	TaskID              string            `json:"taskId,omitempty"`
+	ForkedFromEventID   string            `json:"forkedFromEventId,omitempty"`
+	ForkedFromSequence  int               `json:"forkedFromSequence,omitempty"`
+	SpawnedFromEventID  string            `json:"spawnedFromEventId,omitempty"`
+	SpawnedFromSequence int               `json:"spawnedFromSequence,omitempty"`
+	SpecID              string            `json:"specId,omitempty"`
+	SpecFilePath        string            `json:"specFilePath,omitempty"`
+	SpecStatus          SpecStatus        `json:"specStatus,omitempty"`
+	SpecDraftModelID    string            `json:"specDraftModelId,omitempty"`
+	SpecDraftReasoning  string            `json:"specDraftReasoning,omitempty"`
+	SpecUserComment     string            `json:"specUserComment,omitempty"`
+	SpecRejectReason    string            `json:"specRejectReason,omitempty"`
+	SpecSourceSessionID string            `json:"specSourceSessionId,omitempty"`
+	SpecImplSessionID   string            `json:"specImplSessionId,omitempty"`
+	Goal                *Goal             `json:"goal,omitempty"`
+	CreatedAt           string            `json:"createdAt"`
+	UpdatedAt           string            `json:"updatedAt"`
+	EventCount          int               `json:"eventCount"`
+	LastEventType       EventType         `json:"lastEventType,omitempty"`
 }
 
 type CreateInput struct {
@@ -135,6 +137,8 @@ type CreateInput struct {
 	ModelID             string
 	Provider            string
 	ProviderName        string
+	ProviderAccounts    map[string]string
+	ReasoningEffort     string
 	Tag                 string
 	Depth               int
 	ParentSessionID     string
@@ -158,26 +162,31 @@ type CreateInput struct {
 }
 
 type ForkInput struct {
-	SessionID   string
-	SessionKind SessionKind
-	Title       string
-	Cwd         string
-	ModelID     string
-	Provider    string
-	Tag         string
+	SessionID        string
+	SessionKind      SessionKind
+	Title            string
+	Cwd              string
+	ModelID          string
+	Provider         string
+	ProviderName     string
+	ReasoningEffort  string
+	ProviderAccounts map[string]string
+	Tag              string
 }
 
 type ChildInput struct {
-	SessionID string
-	Title     string
-	Cwd       string
-	ModelID   string
-	Provider  string
-	Tag       string
-	Depth     int
-	AgentName string
-	TaskID    string
-	Prompt    string
+	SessionID       string
+	Title           string
+	Cwd             string
+	ModelID         string
+	Provider        string
+	ProviderName    string
+	ReasoningEffort string
+	Tag             string
+	Depth           int
+	AgentName       string
+	TaskID          string
+	Prompt          string
 }
 
 type TreeNode struct {
@@ -277,6 +286,8 @@ func (store *Store) Create(input CreateInput) (Metadata, error) {
 		ModelID:             strings.TrimSpace(input.ModelID),
 		Provider:            strings.TrimSpace(input.Provider),
 		ProviderName:        strings.TrimSpace(input.ProviderName),
+		ProviderAccounts:    cloneProviderAccounts(input.ProviderAccounts),
+		ReasoningEffort:     strings.TrimSpace(input.ReasoningEffort),
 		Tag:                 strings.TrimSpace(input.Tag),
 		Depth:               input.Depth,
 		ParentSessionID:     strings.TrimSpace(input.ParentSessionID),
@@ -449,6 +460,9 @@ func (store *Store) Fork(parentSessionID string, input ForkInput) (Metadata, err
 		Cwd:                envstr.FirstNonEmpty(input.Cwd, parent.Cwd),
 		ModelID:            envstr.FirstNonEmpty(input.ModelID, parent.ModelID),
 		Provider:           envstr.FirstNonEmpty(input.Provider, parent.Provider),
+		ProviderName:       envstr.FirstNonEmpty(input.ProviderName, parent.ProviderName),
+		ProviderAccounts:   cloneProviderAccounts(firstNonEmptyProviderAccounts(input.ProviderAccounts, parent.ProviderAccounts)),
+		ReasoningEffort:    envstr.FirstNonEmpty(input.ReasoningEffort, parent.ReasoningEffort),
 		Tag:                input.Tag,
 		ParentSessionID:    parent.SessionID,
 		RootSessionID:      envstr.FirstNonEmpty(parent.RootSessionID, parent.SessionID),
@@ -750,6 +764,101 @@ func (store *Store) UpdateModel(sessionID string, modelID string) (Metadata, err
 		return Metadata{}, err
 	}
 	return store.reconcileMetadata(sessionID, session), nil
+}
+
+func (store *Store) UpdateProviderAccounts(sessionID string, accounts map[string]string) (Metadata, error) {
+	if !ValidSessionID(sessionID) {
+		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	unlock, err := store.lockSession(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	defer unlock()
+
+	session, err := store.readMetadata(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	cleaned := cloneProviderAccounts(accounts)
+	if providerAccountsEqual(session.ProviderAccounts, cleaned) {
+		return store.reconcileMetadata(sessionID, session), nil
+	}
+	session.ProviderAccounts = cleaned
+	if err := store.writeMetadata(session); err != nil {
+		return Metadata{}, err
+	}
+	return store.reconcileMetadata(sessionID, session), nil
+}
+
+func (store *Store) UpdateModelSelection(sessionID string, provider string, providerName string, modelID string, reasoningEffort string) (Metadata, error) {
+	if !ValidSessionID(sessionID) {
+		return Metadata{}, fmt.Errorf("invalid qg session id %q", sessionID)
+	}
+	unlock, err := store.lockSession(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	defer unlock()
+
+	session, err := store.readMetadata(sessionID)
+	if err != nil {
+		return Metadata{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerName = strings.TrimSpace(providerName)
+	modelID = strings.TrimSpace(modelID)
+	reasoningEffort = strings.TrimSpace(reasoningEffort)
+	if session.Provider == provider && session.ProviderName == providerName && session.ModelID == modelID && session.ReasoningEffort == reasoningEffort {
+		return store.reconcileMetadata(sessionID, session), nil
+	}
+	session.Provider = provider
+	session.ProviderName = providerName
+	session.ModelID = modelID
+	session.ReasoningEffort = reasoningEffort
+	if err := store.writeMetadata(session); err != nil {
+		return Metadata{}, err
+	}
+	return store.reconcileMetadata(sessionID, session), nil
+}
+
+func cloneProviderAccounts(accounts map[string]string) map[string]string {
+	if len(accounts) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(accounts))
+	for key, value := range accounts {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key != "" && value != "" {
+			out[key] = value
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func firstNonEmptyProviderAccounts(values ...map[string]string) map[string]string {
+	for _, value := range values {
+		if len(value) > 0 {
+			return value
+		}
+	}
+	return nil
+}
+
+func providerAccountsEqual(left map[string]string, right map[string]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for key, value := range left {
+		if right[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func (store *Store) ReadEvents(sessionID string) ([]Event, error) {

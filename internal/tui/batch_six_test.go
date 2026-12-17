@@ -33,7 +33,7 @@ func TestBatchSixEffortPanelDraftAndScope(t *testing.T) {
 	m.userConfigPath = filepath.Join(t.TempDir(), "config.json")
 	m = batchSixOpen(m, "/effort")
 	got := plainRender(t, m.pickerOverlay(120))
-	for _, want := range []string{"aceita de baixo a máximo", "automático", "o modelo decide quanto pensar", "muito alto", "máximo", "usar sempre", "só nesta sessão"} {
+	for _, want := range []string{"aceita de baixo a máximo", "automático", "o modelo decide quanto pensar", "muito alto", "máximo", "Ctrl+D padrão", "só nesta sessão"} {
 		assertContains(t, got, want)
 	}
 	m = batchSixKey(m, tea.KeyRight, "")
@@ -57,7 +57,8 @@ func TestBatchSixEffortPanelDraftAndScope(t *testing.T) {
 	}
 	m = batchSixOpen(m, "/effort")
 	m = batchSixKey(m, tea.KeyRight, "")
-	m = batchSixKey(m, tea.KeyEnter, "")
+	next, _ = m.Update(testKeyCtrl('d'))
+	m = next.(model)
 	data, err := os.ReadFile(m.userConfigPath)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestBatchSixModelPanelLiveDetails(t *testing.T) {
 	info.Capabilities.Tools = true
 	m.picker = m.newModelPicker()
 	got := plainRender(t, m.pickerOverlay(120))
-	for _, want := range []string{"Muse Spark", "R$ 1,65", "saída R$ 5,00", "bônus", "ferramentas", "raciocínio", "nível", "sessão"} {
+	for _, want := range []string{"Muse Spark", "R$ 1,65", "saída R$ 5,00", "bônus", "ferramentas", "raciocínio", "nível", "Ctrl+D padrão"} {
 		assertContains(t, got, want)
 	}
 	assertNotContains(t, got, "1. Muse Spark")
@@ -138,7 +139,7 @@ func TestEmptyQGPickerOpensInPanelMode(t *testing.T) {
 		t.Fatalf("empty picker items = %d, want 0", len(m.picker.items))
 	}
 	got := plainRender(t, m.pickerOverlay(100))
-	for _, want := range []string{"busque por nome", "Nenhum modelo correspondente", "Tab nível", "Enter usar", "Alt+s sessão"} {
+	for _, want := range []string{"busque por nome", "Nenhum modelo correspondente", "Tab nível", "Enter usar", "Ctrl+D padrão"} {
 		assertContains(t, got, want)
 	}
 	assertNotContains(t, got, "Enter selecionar")
@@ -194,14 +195,27 @@ func TestBatchSixModelScopeAndEffortRestart(t *testing.T) {
 				next, _ := m.Update(testKeyAltText("s"))
 				m = next.(model)
 			} else {
-				m = batchSixKey(m, tea.KeyEnter, "")
+				next, _ := m.Update(testKeyCtrl('d'))
+				m = next.(model)
 			}
 			if m.modelName != info.ID || m.reasoningEffort != "low" || m.picker != nil {
 				t.Fatalf("selection failed %s %s", m.modelName, m.reasoningEffort)
 			}
 			after, _ := os.ReadFile(m.userConfigPath)
-			if session && string(after) != string(before) {
-				t.Fatal("session changed persisted settings")
+			if session {
+				var beforeCfg, afterCfg config.FileConfig
+				if err := json.Unmarshal(before, &beforeCfg); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(after, &afterCfg); err != nil {
+					t.Fatal(err)
+				}
+				if afterCfg.Providers[0].Model != beforeCfg.Providers[0].Model {
+					t.Fatal("session changed persisted default model")
+				}
+				if len(afterCfg.Preferences.ReasoningEfforts) != len(beforeCfg.Preferences.ReasoningEfforts) {
+					t.Fatal("session changed persisted effort defaults")
+				}
 			}
 			if !session {
 				var cfg config.FileConfig
@@ -282,7 +296,8 @@ func TestBatchSixEffortFailureAndCancelPreserveDefaults(t *testing.T) {
 	m.userConfigPath = t.TempDir()
 	m = batchSixOpen(m, "/effort")
 	m = batchSixKey(m, tea.KeyRight, "")
-	m = batchSixKey(m, tea.KeyEnter, "")
+	next, _ := m.Update(testKeyCtrl('d'))
+	m = next.(model)
 	assertContains(t, m.transientNotice.text, "falha ao salvar")
 	assertNotContains(t, m.transientNotice.text, "Padrão salvo")
 }

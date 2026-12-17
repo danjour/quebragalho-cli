@@ -374,8 +374,8 @@ func (m model) modelPaletteOverlay(width int) string {
 		}
 	}
 	content = append(content, paletteHints(inner,
-		[]string{"Enter", "Alt+s", "Tab", "Alt+f", "Esc"},
-		[]string{"usar", "sessão", "nível", "favoritar", "fechar"})...)
+		[]string{"Enter", "Ctrl+D", "Tab", "Alt+f", "Esc"},
+		[]string{"usar", "padrão", "nível", "favoritar", "fechar"})...)
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 
@@ -442,8 +442,8 @@ func (m model) effortLadderOverlay(width int) string {
 		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), m.ladderHint(item), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
 	}
 	content = append(content, paletteHints(inner,
-		[]string{"↑/↓", "Enter", "s", "Esc"},
-		[]string{"mover", "usar sempre", "só nesta sessão", "fechar"})...)
+		[]string{"↑/↓", "Enter", "Ctrl+D", "s", "Esc"},
+		[]string{"mover", "usar", "padrão", "só nesta sessão", "fechar"})...)
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 

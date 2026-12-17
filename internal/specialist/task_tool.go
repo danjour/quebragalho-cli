@@ -43,6 +43,10 @@ func (tool *TaskTool) Parameters() tools.Schema {
 				Type:        "string",
 				Description: "Short label for the child session.",
 			},
+			"model": {
+				Type:        "string",
+				Description: tool.executor.providerModelHint(),
+			},
 			"run_in_background": {
 				Type:        "boolean",
 				Description: "Run the specialist in the background and return a task_id immediately.",
@@ -126,6 +130,10 @@ func parseTaskParameters(args map[string]any) (TaskParameters, error) {
 	if err != nil {
 		return TaskParameters{}, err
 	}
+	model, err := optionalTaskString(args, "model")
+	if err != nil {
+		return TaskParameters{}, err
+	}
 	resume, err := optionalTaskString(args, "resume")
 	if err != nil {
 		return TaskParameters{}, err
@@ -138,6 +146,7 @@ func parseTaskParameters(args map[string]any) (TaskParameters, error) {
 		Name:            strings.TrimSpace(name),
 		Prompt:          strings.TrimSpace(prompt),
 		Description:     strings.TrimSpace(description),
+		Model:           strings.TrimSpace(model),
 		RunInBackground: runInBackground,
 		Resume:          strings.TrimSpace(resume),
 	}

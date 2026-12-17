@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -62,7 +63,7 @@ func TestSpecTransitionRefusesWithoutMutating(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "illegal transition") {
 		t.Fatalf("error = %q, want illegal transition", err)
 	}
-	if session != before {
+	if !reflect.DeepEqual(session, before) {
 		t.Fatalf("illegal transition mutated state: %#v", session)
 	}
 	session2 := Metadata{SessionID: "s", SessionKind: SessionKindSpecDraft, SpecStatus: SpecStatusApproved, SpecImplSessionID: "impl-1"}
@@ -70,7 +71,7 @@ func TestSpecTransitionRefusesWithoutMutating(t *testing.T) {
 	if _, err := transitionSpecRecord(&session2, RecordSpecInput{SpecStatus: SpecStatusRejected}, SpecStatusRejected); err == nil {
 		t.Fatal("approved+impl -> rejected must fail")
 	}
-	if session2 != before2 {
+	if !reflect.DeepEqual(session2, before2) {
 		t.Fatalf("illegal transition mutated state: %#v", session2)
 	}
 }

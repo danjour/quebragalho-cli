@@ -50,12 +50,15 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	}
 
 	fork, err := m.sessionStore.Fork(m.activeSession.SessionID, sessions.ForkInput{
-		SessionKind: sessions.SessionKindSide,
-		Title:       btwTitle(m.activeSession.Title),
-		Cwd:         m.cwd,
-		ModelID:     m.modelName,
-		Provider:    m.providerName,
-		Tag:         btwSessionTag,
+		SessionKind:      sessions.SessionKindSide,
+		Title:            btwTitle(m.activeSession.Title),
+		Cwd:              m.cwd,
+		ModelID:          m.modelName,
+		Provider:         m.providerName,
+		ProviderName:     m.providerIdentityName(),
+		ReasoningEffort:  string(m.reasoningEffort),
+		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
+		Tag:              btwSessionTag,
 	})
 	if err != nil {
 		return m.appendSystemNotice("Could not open BTW conversation: " + err.Error()), nil
@@ -120,6 +123,13 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.pendingPermission = nil
 	side.pendingAskUser = nil
 	side.pendingSpecReview = nil
+	side.accountAutoSwitchChecking = false
+	side.accountAutoSwitchResumePending = false
+	side.accountAutoSwitchDeferred = nil
+	side.accountAutoSwitchTried = nil
+	side.accountSwitchRetryRunID = 0
+	side.accountSwitchContinuePartial = ""
+	side.accountSwitchContinueStartSeq = 0
 	side.queuedMessages = nil
 	side.interleave = &interleaveBuffer{}
 	side.lastPrompt = ""
@@ -259,6 +269,12 @@ func (m model) routeBTWParentMessage(msg tea.Msg) (model, tea.Cmd, bool) {
 			return m, nil, false
 		}
 		return m.routeBTWMessageToParent(msg)
+	}
+	if switchMsg, ok := msg.(accountAutoSwitchMsg); ok {
+		if switchMsg.sessionID != "" && switchMsg.sessionID == m.btw.parent.activeSession.SessionID && switchMsg.sessionID != m.activeSession.SessionID {
+			return m.routeBTWMessageToParent(msg)
+		}
+		return m, nil, false
 	}
 	runID, ok := btwMessageRunID(msg)
 	if !ok || runID <= 0 || runID >= m.btw.sideRunIDBase {

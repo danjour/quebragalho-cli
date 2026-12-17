@@ -325,6 +325,51 @@ func (m model) completeSuggestion() model {
 	return m
 }
 
+func (m model) suggestionDraftPrefix() (composerState, []composerPastePreview, bool) {
+	state := m.currentComposerState()
+	runes := []rune(state.text)
+	cursor := clamp(state.cursor, 0, len(runes))
+	start := len(runes)
+	for start > 0 && runes[start-1] != ' ' && runes[start-1] != '\t' && runes[start-1] != '\n' {
+		start--
+	}
+	end := len(runes)
+	if start >= end || runes[start] != '/' {
+		return composerState{}, nil, false
+	}
+	if strings.TrimSpace(string(runes[:start])) == "" {
+		return composerState{}, nil, false
+	}
+	remaining := append(append([]rune{}, runes[:start]...), runes[end:]...)
+	removed := end - start
+	newCursor := cursor
+	switch {
+	case cursor > end:
+		newCursor = cursor - removed
+	case cursor > start:
+		newCursor = start
+	}
+	var previews []composerPastePreview
+	for _, preview := range validComposerPastePreviews(state, m.composerPastePreviews) {
+		switch {
+		case preview.end <= start:
+		case preview.start >= end:
+			preview.start -= removed
+			preview.end -= removed
+		case preview.start < start:
+			preview.end = start
+		default:
+			continue
+		}
+		if preview.start >= preview.end {
+			continue
+		}
+		previews = append(previews, preview)
+	}
+	normalizeComposerPastePreviews(previews)
+	return composerState{text: string(remaining), cursor: newCursor}, previews, true
+}
+
 func (m model) completeFileSuggestion(chosen string, trailingSpace bool) model {
 	state := m.fileSuggestionComposerState()
 	query := extractPathQuery(state.text, state.cursor)
@@ -677,7 +722,43 @@ func (m model) dismissSuggestions() model {
 			m = m.replaceComposerRangeWithPastePreviews(state, query.StartIndex, query.EndIndex, "")
 		}
 	} else {
-		m.clearComposer()
+		state := m.fileSuggestionComposerState()
+		runes := []rune(state.text)
+		cursor := clamp(state.cursor, 0, len(runes))
+		start := cursor
+		for start > 0 && runes[start-1] != ' ' && runes[start-1] != '\t' && runes[start-1] != '\n' {
+			start--
+		}
+		end := cursor
+		for end < len(runes) && runes[end] != ' ' && runes[end] != '\t' && runes[end] != '\n' {
+			end++
+		}
+		if start < end && runes[start] == '/' {
+			removed := end - start
+			next := composerState{text: string(append(append([]rune{}, runes[:start]...), runes[end:]...)), cursor: start}
+			var previews []composerPastePreview
+			for _, preview := range validComposerPastePreviews(state, m.composerPastePreviews) {
+				switch {
+				case preview.end <= start:
+				case preview.start >= end:
+					preview.start -= removed
+					preview.end -= removed
+				case preview.start < start:
+					preview.end = start
+				default:
+					continue
+				}
+				if preview.start >= preview.end {
+					continue
+				}
+				previews = append(previews, preview)
+			}
+			normalizeComposerPastePreviews(previews)
+			m.setComposerState(next)
+			m.composerPastePreviews = previews
+		} else {
+			m.clearComposer()
+		}
 	}
 	m.suggestions = nil
 	m.suggestionIdx = 0

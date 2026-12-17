@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -67,6 +69,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 	if normalized == "auto" {
 		m.reasoningEffort = ""
 		m.requestedEffort = ""
+		m = m.persistSessionModelSelection()
 		return m, m.effortStatusCard("auto", "Auto é a preferência local: não envia reasoning_effort. O esforço aplicado pelo servidor não é informado.")
 	}
 
@@ -85,6 +88,7 @@ func (m model) handleEffortCommand(args string) (model, string) {
 
 	m.reasoningEffort = requested
 	m.requestedEffort = ""
+	m = m.persistSessionModelSelection()
 	return m, m.effortStatusCard(string(requested), "Preferência de nível de raciocínio salva nesta sessão.")
 }
 
@@ -243,10 +247,215 @@ func (m model) cycleReasoningEffort() (model, tea.Cmd) {
 	next := reasoningEffortIndex(efforts, m.currentEffort()) + 1
 	if next == len(efforts) {
 		m.reasoningEffort = ""
+		m = m.persistSessionModelSelection()
 		return m, nil
 	}
 	m.reasoningEffort = efforts[next]
+	m = m.persistSessionModelSelection()
 	return m, nil
+}
+
+func (m model) stepReasoningEffort(delta int) (model, tea.Cmd) {
+	efforts := m.panelReasoningEfforts()
+	if len(efforts) == 0 {
+		return m, nil
+	}
+	m.requestedEffort = ""
+	index := reasoningEffortIndex(efforts, m.currentEffort())
+	if delta > 0 {
+		if index+1 >= len(efforts) {
+			return m, nil
+		}
+		m.reasoningEffort = efforts[index+1]
+		return m, nil
+	}
+	if index <= 0 {
+		if index == 0 {
+			m.reasoningEffort = ""
+		}
+		return m, nil
+	}
+	m.reasoningEffort = efforts[index-1]
+	return m, nil
+}
+
+func (m model) effortCommandDraft(input string, command parsedCommand) (parsedCommand, composerState, []composerPastePreview, bool) {
+	if command.kind != commandEffort && command.kind != commandModel && command.kind != commandConfig {
+		return command, composerState{}, nil, false
+	}
+	trimmed := strings.TrimLeftFunc(input, unicode.IsSpace)
+	lead := utf8.RuneCountInString(input[:strings.Index(input, trimmed)])
+	trimmedRunes := []rune(trimmed)
+	firstEnd := len(trimmedRunes)
+	for i, r := range trimmedRunes {
+		if r == '\n' {
+			firstEnd = i
+			break
+		}
+	}
+	hasNewline := firstEnd < len(trimmedRunes)
+	firstLine := trimmedRunes[:firstEnd]
+	rest := ""
+	if hasNewline {
+		rest = string(trimmedRunes[firstEnd+1:])
+	}
+	fields := strings.Fields(string(firstLine))
+	if len(fields) == 0 {
+		return command, composerState{}, nil, false
+	}
+	name := fields[0]
+	afterName := firstLine[len([]rune(name)):]
+	spaces := 0
+	for spaces < len(afterName) && (afterName[spaces] == ' ' || afterName[spaces] == '\t') {
+		spaces++
+	}
+	argRunes := afterName[spaces:]
+	argStart := len([]rune(name)) + spaces
+	arg := string(argRunes)
+	offset := lead + len(firstLine) + 1
+	remainder := rest
+	switch command.kind {
+	case commandEffort:
+		if arg == "" || effortArgRecognized(arg) {
+			if !hasNewline {
+				return command, composerState{}, nil, false
+			}
+		} else if level, consumed, ok := splitEffortLevelWord(arg); ok {
+			remStart := consumed
+			for remStart < len(argRunes) && (argRunes[remStart] == ' ' || argRunes[remStart] == '\t') {
+				remStart++
+			}
+			if remStart < len(argRunes) {
+				remainder = string(argRunes[remStart:])
+				if hasNewline {
+					remainder += "\n" + rest
+				}
+				offset = lead + argStart + remStart
+			} else if !hasNewline {
+				return command, composerState{}, nil, false
+			}
+			arg = level
+		} else {
+			remainder = arg
+			if hasNewline {
+				remainder += "\n" + rest
+			}
+			offset = lead + argStart
+			arg = ""
+		}
+	case commandConfig:
+		lowerArg := strings.ToLower(arg)
+		if arg == "" || lowerArg == "recaps on" || lowerArg == "recaps off" {
+			if !hasNewline {
+				return command, composerState{}, nil, false
+			}
+		} else if phrase, consumed, ok := splitConfigPhrase(lowerArg); ok {
+			remStart := consumed
+			for remStart < len(argRunes) && (argRunes[remStart] == ' ' || argRunes[remStart] == '\t') {
+				remStart++
+			}
+			if remStart < len(argRunes) {
+				remainder = string(argRunes[remStart:])
+				if hasNewline {
+					remainder += "\n" + rest
+				}
+				offset = lead + argStart + remStart
+			} else if !hasNewline {
+				return command, composerState{}, nil, false
+			}
+			arg = phrase
+		} else {
+			remainder = arg
+			if hasNewline {
+				remainder += "\n" + rest
+			}
+			offset = lead + argStart
+			arg = ""
+		}
+	default:
+		if !hasNewline {
+			return command, composerState{}, nil, false
+		}
+	}
+	if strings.TrimSpace(remainder) == "" {
+		return command, composerState{}, nil, false
+	}
+	command.text = arg
+	orig := m.currentComposerState()
+	remainLen := utf8.RuneCountInString(remainder)
+	state := composerState{text: remainder, cursor: clamp(orig.cursor-offset, 0, remainLen)}
+	var previews []composerPastePreview
+	for _, preview := range validComposerPastePreviews(orig, m.composerPastePreviews) {
+		preview.start -= offset
+		preview.end -= offset
+		if preview.start < 0 {
+			preview.start = 0
+		}
+		if preview.end > remainLen {
+			preview.end = remainLen
+		}
+		if preview.start >= preview.end {
+			continue
+		}
+		previews = append(previews, preview)
+	}
+	normalizeComposerPastePreviews(previews)
+	return command, state, previews, true
+}
+
+func effortArgRecognized(arg string) bool {
+	normalized := strings.TrimSpace(strings.ToLower(canonicalEffortInput(strings.TrimSpace(arg))))
+	return normalized == "auto" || normalized == "list" || modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(normalized))
+}
+
+func splitEffortLevelWord(arg string) (string, int, bool) {
+	candidates := []string{"muito alto", "automático", "automatico", "persistente", "minimal", "persistent", "mínimo", "minimo", "máximo", "maximo", "medium", "médio", "medio", "baixo", "ultra", "xhigh", "alto", "auto", "list", "none", "high", "max", "low"}
+	runes := []rune(arg)
+	lower := []rune(strings.ToLower(arg))
+	for _, candidate := range candidates {
+		cand := []rune(candidate)
+		if len(lower) <= len(cand) || len(runes) < len(cand) {
+			continue
+		}
+		match := true
+		for i, r := range cand {
+			if lower[i] != r {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if next := lower[len(cand)]; next == ' ' || next == '\t' || next == '\n' {
+			return string(runes[:len(cand)]), len(cand), true
+		}
+	}
+	return "", 0, false
+}
+
+func splitConfigPhrase(lowerArg string) (string, int, bool) {
+	runes := []rune(lowerArg)
+	for _, candidate := range []string{"recaps on", "recaps off"} {
+		cand := []rune(candidate)
+		if len(runes) <= len(cand) {
+			continue
+		}
+		match := true
+		for i, r := range cand {
+			if runes[i] != r {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if next := runes[len(cand)]; next == ' ' || next == '\t' || next == '\n' {
+			return candidate, len(cand), true
+		}
+	}
+	return "", 0, false
 }
 
 func reasoningEffortAllowed(efforts []modelregistry.ReasoningEffort, want modelregistry.ReasoningEffort) bool {

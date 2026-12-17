@@ -66,6 +66,13 @@ func (m model) handleCancelConfirmExpired(msg cancelConfirmExpiredMsg) (tea.Mode
 	return m, nil
 }
 
+func (m model) handleClearConfirmExpired(msg clearConfirmExpiredMsg) (tea.Model, tea.Cmd) {
+	if msg.seq == m.clearConfirmSeq {
+		m.clearConfirmActive = false
+	}
+	return m, nil
+}
+
 func (m model) handleSendNowDrainTimeout(msg sendNowDrainTimeoutMsg) (tea.Model, tea.Cmd) {
 	if !m.drainSendNowTimeout(msg.seq) {
 		return m, nil

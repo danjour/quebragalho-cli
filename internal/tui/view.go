@@ -290,6 +290,9 @@ func (m model) statusLine(width int) string {
 		if m.cancelConfirmActive {
 			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width)
 		}
+		if m.clearConfirmActive {
+			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width)
+		}
 		if dictation := m.dictationStatusChip(); dictation != "" {
 			return fitStyledLine(prefix+btwChip+dictation, width)
 		}
@@ -304,6 +307,8 @@ func (m model) statusLine(width int) string {
 		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(ctrlCExitConfirmText)
 	} else if m.cancelConfirmActive {
 		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escCancelConfirmText)
+	} else if m.clearConfirmActive {
+		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escClearConfirmText)
 	} else if m.dictation.downloading && (m.dictation.downloadStatus != "" || m.dictation.downloadLabel != "") {
 		left = prefix + btwChip + qgTheme.accent.Render("⬇ ") + qgTheme.muted.Render(m.dictationDownloadBarText(width, prefix, btwChip))
 	} else if dictation := m.dictationStatusChip(); dictation != "" && m.dictation.active() {
@@ -317,7 +322,7 @@ func (m model) statusLine(width int) string {
 			left += separator + qgTheme.muted.Render(summary)
 		}
 	}
-	if !m.exitConfirmActive && !m.cancelConfirmActive {
+	if !m.exitConfirmActive && !m.cancelConfirmActive && !m.clearConfirmActive {
 		if goalSummary := m.goalFooterSummary(); goalSummary != "" {
 			left += separator + qgTheme.accent.Render("◎ ") + qgTheme.muted.Render(goalSummary)
 		}
@@ -770,7 +775,7 @@ func (m model) pickerOverlay(width int) string {
 			if m.picker.accountConfirm {
 				footer = qgTheme.faint.Render("Enter excluir   Esc cancelar")
 			} else {
-				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
+				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+P padrão   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
 			}
 		}
 	case pickerConfig:
@@ -1126,7 +1131,7 @@ func (m model) modelPickerOverlay(width int) string {
 		}
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	footer := "↑/↓ mover   Enter selecionar   Ctrl+F favoritar   Esc fechar"
+	footer := "↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"
 	lines = append(lines, fillPaletteLine(qgTheme.faint.Render(footer), innerWidth, transparentSurface))
 	title := strings.TrimSpace(m.picker.title)
 	if title == "" {
@@ -1176,7 +1181,7 @@ func modelPickerOverlayWidth(terminalWidth int, picker *commandPicker) int {
 	}
 	target := lipgloss.Width("Escolher modelo")
 	target = maxInt(target, lipgloss.Width("  buscar > nome do modelo..."))
-	target = maxInt(target, lipgloss.Width("↑/↓ mover   Enter selecionar   Ctrl+F favoritar   Esc fechar"))
+	target = maxInt(target, lipgloss.Width("↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"))
 	target = maxInt(target, lipgloss.Width("  Usando a lista interna"))
 	if picker != nil {
 		for _, item := range picker.items {

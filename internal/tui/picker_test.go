@@ -706,7 +706,7 @@ func TestActiveProviderPickerShowsPersistenceFailure(t *testing.T) {
 	}
 
 	started := time.Now()
-	updated, _ := m.choosePicker()
+	updated, _ := m.Update(testKeyCtrl('d'))
 	elapsed := time.Since(started)
 	next := updated.(model)
 
@@ -732,7 +732,7 @@ func TestActiveProviderPickerShowsPersistenceFailure(t *testing.T) {
 	}
 }
 
-func TestTypedModelCommandShowsPersistenceFailure(t *testing.T) {
+func TestTypedModelCommandIsSessionScopedDespiteUnwritableConfig(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
 	root := t.TempDir()
 	blockedParent := filepath.Join(root, "not-a-directory")
@@ -763,11 +763,11 @@ func TestTypedModelCommandShowsPersistenceFailure(t *testing.T) {
 	if next.modelName != "glm-5.3" {
 		t.Fatalf("in-session switch was lost: model=%q", next.modelName)
 	}
-	if !strings.Contains(next.transientNotice.text, "não salvo (") {
-		t.Fatalf("notice = %q, want persistence failure", next.transientNotice.text)
+	if strings.Contains(next.transientNotice.text, "não salvo (") {
+		t.Fatalf("notice = %q, want a session-scoped switch without a persistence attempt", next.transientNotice.text)
 	}
-	if next.transientNotice.tone != transientNoticeWarning {
-		t.Fatalf("notice tone = %v, want warning", next.transientNotice.tone)
+	if next.transientNotice.tone != transientNoticeSuccess {
+		t.Fatalf("notice tone = %v, want success", next.transientNotice.tone)
 	}
 }
 

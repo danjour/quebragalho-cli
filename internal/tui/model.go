@@ -58,6 +58,9 @@ const ctrlCExitConfirmText = "Pressione Ctrl+C de novo para sair"
 const escCancelConfirmDuration = 3 * time.Second
 const escCancelConfirmText = "Pressione Esc de novo para cancelar"
 
+const escClearConfirmDuration = 1500 * time.Millisecond
+const escClearConfirmText = "Esc de novo para limpar"
+
 const dragEdgeScrollInterval = 70 * time.Millisecond
 const dragEdgeScrollStep = 1
 
@@ -73,9 +76,15 @@ type model struct {
 	gitBranch                       string
 	providerName                    string
 	modelName                       string
+	defaultProviderName             string
+	defaultModelName                string
+	defaultProviderProfile          config.ProviderProfile
+	defaultReasoningEffort          modelregistry.ReasoningEffort
 	modelCatalog                    modelregistry.Registry
 	providerProfile                 config.ProviderProfile
 	savedProviders                  []config.ProviderProfile
+	defaultProviderAccount          string
+	providerAccounts                map[string]string
 	provider                        qgruntime.Provider
 	allowEscalation                 bool
 	newProvider                     func(config.ProviderProfile) (qgruntime.Provider, error)
@@ -133,6 +142,16 @@ type model struct {
 	accountStatusID                 string
 	accountLogin                    *accountLoginPending
 	accountLoginSeq                 int
+	accountAutoSwitch               string
+	accountAutoSwitchSeq            int
+	accountAutoSwitchChecking       bool
+	accountAutoSwitchDeferred       *accountAutoSwitchMsg
+	accountAutoSwitchNotified       map[string]bool
+	accountAutoSwitchTried          map[string]bool
+	accountAutoSwitchResumePending  bool
+	accountSwitchRetryRunID         int
+	accountSwitchContinuePartial    string
+	accountSwitchContinueStartSeq   int
 	usageTracker                    *usage.Tracker
 	cacheDrops                      []cacheDrop
 	cacheCalls                      []cacheCall
@@ -358,6 +377,8 @@ type model struct {
 	exitConfirmSeq            int
 	cancelConfirmActive       bool
 	cancelConfirmSeq          int
+	clearConfirmActive        bool
+	clearConfirmSeq           int
 	edgeScrollDelta           int
 	edgeScrollSeq             int
 	edgeScrollMouseX          int
@@ -441,6 +462,10 @@ type exitConfirmExpiredMsg struct {
 }
 
 type cancelConfirmExpiredMsg struct {
+	seq int
+}
+
+type clearConfirmExpiredMsg struct {
 	seq int
 }
 
@@ -947,6 +972,7 @@ func newModel(ctx context.Context, options Options) model {
 		modelRoles:                  config.CloneModelRoles(options.ModelRoles),
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
+		accountAutoSwitch:           config.NormalizeAccountAutoSwitch(options.AccountAutoSwitch),
 		pasteCollapse:               options.PasteCollapse,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
@@ -1021,6 +1047,11 @@ func newModel(ctx context.Context, options Options) model {
 	case "auto", modelregistry.ReasoningEffortNone:
 		m.reasoningEffort = ""
 	}
+	m.defaultProviderAccount = options.ProviderProfile.Account
+	m.defaultProviderName = m.providerName
+	m.defaultModelName = m.modelName
+	m.defaultProviderProfile = m.providerProfile
+	m.defaultReasoningEffort = m.reasoningEffort
 	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)
@@ -1263,6 +1294,14 @@ func (m model) disarmCancelConfirmation() model {
 	return m
 }
 
+func (m model) disarmClearConfirmation() model {
+	if m.clearConfirmActive {
+		m.clearConfirmActive = false
+		m.clearConfirmSeq++
+	}
+	return m
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(flushedMsg); ok {
 		m.printInFlight = false
@@ -1381,6 +1420,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleExitConfirmExpired(msg)
 	case cancelConfirmExpiredMsg:
 		return m.handleCancelConfirmExpired(msg)
+	case clearConfirmExpiredMsg:
+		return m.handleClearConfirmExpired(msg)
 	case sendNowDrainTimeoutMsg:
 		return m.handleSendNowDrainTimeout(msg)
 	case leaderExpiredMsg:
@@ -1433,6 +1474,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case videoFramesMsg:
 		return m.handleVideoFrames(msg)
 	case tea.PasteMsg:
+		m = m.disarmClearConfirmation()
 		m.konamiReset()
 		if m.konami.clip != nil {
 			// Interrupt the video and process the paste normally; dropping
@@ -1555,10 +1597,14 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if !keyIs(msg, tea.KeyEsc) {
 			m = m.disarmCancelConfirmation()
+			m = m.disarmClearConfirmation()
 		}
 		if m.helpOverlay {
 			if keyText(msg) == "?" || keyText(msg) == "q" || keyIs(msg, tea.KeyEsc) || keyIs(msg, tea.KeyEnter) || keyCtrl(msg, 'c') {
 				m.helpOverlay = false
+				if keyIs(msg, tea.KeyEsc) {
+					m = m.disarmClearConfirmation()
+				}
 			}
 			m.burstCount = 0
 			return m, nil
@@ -1566,11 +1612,17 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.leaderHelpOverlay {
 			if keyText(msg) == "?" || keyText(msg) == "q" || keyIs(msg, tea.KeyEsc) || keyIs(msg, tea.KeyEnter) || keyCtrl(msg, 'c') {
 				m.leaderHelpOverlay = false
+				if keyIs(msg, tea.KeyEsc) {
+					m = m.disarmClearConfirmation()
+				}
 			}
 			m.burstCount = 0
 			return m, nil
 		}
 		if next, cmd, handled := m.handlePanelKey(msg); handled {
+			if keyIs(msg, tea.KeyEsc) {
+				next = next.disarmClearConfirmation()
+			}
 			return next, cmd
 		}
 		if keyCtrl(msg, 'c') && !m.dictation.active() && m.voiceSetupPickerOpen() {
@@ -1633,7 +1685,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleVoiceCapturePress(msg)
 		case keyIs(msg, tea.KeyEsc):
 			wasConfirmingCancel := m.pending && m.cancelConfirmActive
+			wasConfirmingClear := m.clearConfirmActive
 			m = m.disarmCancelConfirmation()
+			m = m.disarmClearConfirmation()
 			if m.dictation.active() && !wasConfirmingCancel {
 				return m.cancelDictation()
 			}
@@ -1732,6 +1786,18 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return cancelConfirmExpiredMsg{seq: seq}
 				})
 			}
+			if m.composerValue() != "" {
+				if wasConfirmingClear {
+					m.clearComposer()
+					return m, nil
+				}
+				m.clearConfirmActive = true
+				m.clearConfirmSeq++
+				seq := m.clearConfirmSeq
+				return m, tea.Tick(escClearConfirmDuration, func(time.Time) tea.Msg {
+					return clearConfirmExpiredMsg{seq: seq}
+				})
+			}
 			m.clearComposer()
 			return m, nil
 		case keyIs(msg, tea.KeyEnter) && (keySuper(msg, tea.KeyEnter) || keyCtrl(msg, tea.KeyEnter)):
@@ -1793,6 +1859,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m.toggleModelFavorite(), nil
 			}
+		case keyCtrl(msg, 'd') && m.picker != nil && (m.picker.kind == pickerModel || m.picker.kind == pickerEffort):
+			if m.modelPickerIsLoading() {
+				return m, nil
+			}
+			return m.choosePickerAsDefault()
 		case keyText(msg) == "?" && !keyAlt(msg) && !keyHasMod(msg, tea.ModCtrl):
 			if m.composerValue() == "" && m.noBlockingModal() && !m.transcriptDetailed && !m.subchat.active && !m.suggestionsActive() {
 				m.helpOverlay = true
@@ -1868,6 +1939,12 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if next, cmd, ok := m.moveModalSelection(-1); ok {
 				return next, cmd
 			}
+			if m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
+			}
+			if m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
 			if m.composerValue() != "" {
 				break
 			}
@@ -1883,11 +1960,43 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if next, cmd, ok := m.moveModalSelection(1); ok {
 				return next, cmd
 			}
+			if m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return true }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
+			if m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }) && m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
+			}
 			if m.composerValue() != "" {
 				break
 			}
 			m = m.clearHover()
 			return m.scrollChat(-1), nil
+		case m.keyMatch(m.keyBindings.increaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }):
+			if m.transcriptDetailed {
+				return m, nil
+			}
+			if m.suggestionsActive() {
+				break
+			}
+			if next, cmd, ok := m.moveModalSelection(-1); ok {
+				return next, cmd
+			}
+			if m.noBlockingModal() {
+				return m.stepReasoningEffort(1)
+			}
+		case m.keyMatch(m.keyBindings.decreaseReasoningEffort, msg, func(tea.KeyMsg) bool { return false }):
+			if m.transcriptDetailed {
+				return m, nil
+			}
+			if m.suggestionsActive() {
+				break
+			}
+			if next, cmd, ok := m.moveModalSelection(1); ok {
+				return next, cmd
+			}
+			if m.noBlockingModal() {
+				return m.stepReasoningEffort(-1)
+			}
 		case keyIs(msg, tea.KeyDown):
 			if m.transcriptDetailed {
 				m = m.clearHover()
@@ -2199,6 +2308,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyAccountLoginLine(msg)
 	case accountLoginDoneMsg:
 		return m.applyAccountLoginDone(msg)
+	case accountAutoSwitchMsg:
+		return m.applyAccountAutoSwitchMsg(msg)
 	case providerConnectDoneMsg:
 		return m.applyProviderConnectDone(msg)
 	case providerDisconnectDoneMsg:
@@ -3687,9 +3798,65 @@ func permissionDecisionReason(decision permissionDecision) string {
 	}
 }
 
+func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
+	if m.picker == nil || m.modelPickerIsLoading() {
+		return m, nil
+	}
+	picker := m.picker
+	item, ok := picker.current()
+	if !ok {
+		return m, nil
+	}
+	if picker.kind == pickerModel {
+		m.clearModelPickerLoadState()
+	}
+	m.picker = nil
+	var cmd tea.Cmd
+	switch picker.kind {
+	case pickerModel:
+		previousProvider, previousModel := m.providerName, m.modelName
+		text := ""
+		var switchPersistErr error
+		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, true)
+		if m.providerName != previousProvider {
+			cmd = m.activeProviderDiscoveryCmd()
+		}
+		if m.providerName != previousProvider || m.modelName != previousModel {
+			m = m.announceEffortSubstitution()
+			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
+			if switchPersistErr == nil && strings.TrimSpace(m.userConfigPath) != "" {
+				if saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name); checkErr != nil {
+					notice, tone = m.modelAppliedNotice()+" · falha ao salvar padrão: "+checkErr.Error(), transientNoticeWarning
+				} else if !saved {
+					notice, tone = m.modelAppliedNotice()+" · provedor não cadastrado; modelo não salvo como padrão", transientNoticeWarning
+				}
+			}
+			return m.showTransientNoticeInline(notice, tone), cmd
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		return m, cmd
+	case pickerEffort:
+		previous := m.reasoningEffort
+		text := ""
+		m, text = m.handleEffortCommand(item.Value)
+		if m.reasoningEffort != previous {
+			if strings.TrimSpace(m.userConfigPath) != "" {
+				if _, err := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference()); err != nil {
+					return m.showTransientNoticeInline("Aplicado à sessão; falha ao salvar padrão: "+err.Error(), transientNoticeWarning), cmd
+				}
+				m.defaultReasoningEffort = m.reasoningEffort
+			}
+			return m.showTransientNoticeInline("Padrão salvo", transientNoticeSuccess), cmd
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		return m, cmd
+	}
+	return m, nil
+}
+
 func (m model) choosePicker() (tea.Model, tea.Cmd) {
 	if m.picker != nil && (m.picker.kind == pickerEffort || (m.picker.kind == pickerModel && m.picker.panel)) {
-		return m.applyPanelChoice(true)
+		return m.applyPanelChoice(false)
 	}
 	if m.modelPickerIsLoading() {
 		return m, nil
@@ -3712,7 +3879,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		previousProvider, previousModel := m.providerName, m.modelName
 		text := ""
 		var switchPersistErr error
-		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, true)
+		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, false)
 		if m.providerName != previousProvider {
 			cmd = m.activeProviderDiscoveryCmd()
 		}
@@ -3814,6 +3981,15 @@ func (m model) chooseSuggestion() (tea.Model, tea.Cmd) {
 	wasDirectory := m.selectedSuggestionIsDirectory()
 	requiresInput := m.selectedCommandSuggestionRequiresInput()
 	selectedIsSkill := m.selectedSuggestionIsSkill()
+	var draftState composerState
+	var draftPreviews []composerPastePreview
+	restorePrefix := false
+	if !wasFiles && !selectedIsSkill && !requiresInput && len(m.suggestions) > 0 {
+		idx := clampInt(m.suggestionIdx, 0, len(m.suggestions)-1)
+		if def, ok := resolveCommand(m.suggestions[idx].Name); ok && (def.kind == commandEffort || def.kind == commandModel || def.kind == commandConfig) {
+			draftState, draftPreviews, restorePrefix = m.suggestionDraftPrefix()
+		}
+	}
 	next := m.completeSuggestion()
 	if !wasFiles {
 		next.resetComposerFromInput()
@@ -3826,7 +4002,14 @@ func (m model) chooseSuggestion() (tea.Model, tea.Cmd) {
 		if requiresInput || selectedIsSkill {
 			return next, nil
 		}
-		return next.handleSubmit()
+		nextModel, cmd := next.handleSubmit()
+		if restorePrefix {
+			restored := nextModel.(model)
+			restored.setComposerState(draftState)
+			restored.composerPastePreviews = draftPreviews
+			return restored, cmd
+		}
+		return nextModel, cmd
 	}
 	return next, nil
 }
@@ -3883,14 +4066,21 @@ func (m model) handleSubmit() (tea.Model, tea.Cmd) {
 			return blocked, nil
 		}
 	}
+	command, draftState, draftPreviews, restoreDraft := m.effortCommandDraft(input, command)
 	m.rememberInput(input)
 	m.clearComposer()
 	m.clearSuggestions()
 	if command.kind != commandEmpty {
 		m.chatScrollOffset = 0
 	}
-
-	return m.dispatchCommand(command)
+	next, cmd := m.dispatchCommand(command)
+	if restoreDraft {
+		restored := next.(model)
+		restored.setComposerState(draftState)
+		restored.composerPastePreviews = draftPreviews
+		return restored, cmd
+	}
+	return next, cmd
 }
 
 func (m model) handleEnterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -4653,6 +4843,9 @@ func (m model) completeVideoFrames(msg videoFramesMsg) (model, tea.Cmd) {
 }
 
 func (m model) launchQueuedMessageIfReady() (model, tea.Cmd) {
+	if m.accountAutoSwitchResumePending {
+		return m, nil
+	}
 	if m.pending || m.exiting || m.pendingPermission != nil || m.pendingAskUser != nil || m.pendingSpecReview != nil {
 		return m, nil
 	}
