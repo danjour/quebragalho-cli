@@ -338,7 +338,13 @@ func State(catalogID string, account Account) (bool, string) {
 	}
 	switch strings.TrimSpace(catalogID) {
 	case "claude-agent":
-		data, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+		path := filepath.Join(home, ".claude.json")
+		if IsSistema(account.ID) && strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")) == "" {
+			if userHome, err := os.UserHomeDir(); err == nil {
+				path = filepath.Join(userHome, ".claude.json")
+			}
+		}
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return false, ""
 		}
