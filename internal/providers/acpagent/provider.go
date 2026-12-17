@@ -587,9 +587,15 @@ func (p *Provider) applyPermissionMode(ctx context.Context, client *acpclient.Cl
 }
 
 func isOfferedQGSubagent(cwd string, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) bool {
-	isSubagent := (strings.TrimSpace(req.MCPServer) == "qg" && strings.TrimSpace(req.MCPTool) == "subagent") ||
-		strings.TrimSpace(req.Name) == "mcp__qg__subagent" ||
-		strings.TrimSpace(req.Title) == "mcp__qg__subagent"
+	mcpServer := strings.TrimSpace(req.MCPServer)
+	mcpTool := strings.TrimSpace(req.MCPTool)
+	var isSubagent bool
+	if mcpServer != "" || mcpTool != "" {
+		isSubagent = mcpServer == "qg" && mcpTool == "subagent"
+	} else {
+		isSubagent = strings.TrimSpace(req.Name) == "mcp__qg__subagent" ||
+			strings.TrimSpace(req.Title) == "mcp__qg__subagent"
+	}
 	if !isSubagent {
 		return false
 	}
@@ -602,7 +608,7 @@ func isOfferedQGSubagent(cwd string, request qgruntime.CompletionRequest, req ac
 }
 
 func (p *Provider) decidePermission(ctx context.Context, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
-	if isOfferedQGSubagent(p.sessionCwd(), request, req) {
+	if !(strings.TrimSpace(request.PermissionMode) == "ask" && request.OnPermissionRequest != nil) && isOfferedQGSubagent(p.sessionCwd(), request, req) {
 		return acpclient.PermissionAllowOnce, nil
 	}
 	switch strings.TrimSpace(request.PermissionMode) {
