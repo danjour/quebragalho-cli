@@ -383,7 +383,15 @@ func (m model) applyAccountSwitch(catalogID string, account agentaccounts.Accoun
 	return m.applyAccountSwitchWithProfile(m.switchableActiveProfile(), catalogID, account, false)
 }
 
+func (m model) applyAccountSwitchQuiet(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
+	return m.applyAccountSwitchWithProfileQuiet(m.switchableActiveProfile(), catalogID, account, false, true)
+}
+
 func (m model) applyAccountSwitchWithProfile(nextProfile config.ProviderProfile, catalogID string, account agentaccounts.Account, cross bool) (model, tea.Cmd) {
+	return m.applyAccountSwitchWithProfileQuiet(nextProfile, catalogID, account, cross, false)
+}
+
+func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderProfile, catalogID string, account agentaccounts.Account, cross bool, quiet bool) (model, tea.Cmd) {
 	if m.pending {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
 		return m, nil
@@ -450,7 +458,9 @@ func (m model) applyAccountSwitchWithProfile(nextProfile config.ProviderProfile,
 	if persistErr != nil {
 		text += " Não foi possível salvar a escolha: " + persistErr.Error()
 	}
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+	if !quiet {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+	}
 	return m, m.activeProviderDiscoveryCmd()
 }
 

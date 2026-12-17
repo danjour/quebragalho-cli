@@ -23,6 +23,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
@@ -130,6 +131,10 @@ type Provider struct {
 	idle     *time.Timer
 	cleanups sync.WaitGroup
 	closed   bool
+
+	commandQuotaMu sync.Mutex
+	commandQuota   providerquota.Snapshot
+	commandQuotaAt time.Time
 }
 
 var _ qgruntime.Provider = (*Provider)(nil)

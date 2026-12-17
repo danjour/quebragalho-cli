@@ -9,6 +9,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/usage"
 )
@@ -214,6 +215,36 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.pending = false
+	autoTurnProduced := strings.TrimSpace(m.streamingTextString()) != "" || strings.Contains(m.streamingReasoningString(), "→ ") || msg.turnTools > 0
+	for _, row := range msg.rows {
+		if row.kind == rowAssistant || row.kind == rowToolCall || row.kind == rowToolResult || row.kind == rowSpecialist || (row.kind == rowReasoning && strings.Contains(row.text, "→ ")) {
+			autoTurnProduced = true
+		}
+	}
+	autoTurnUserText := m.lastPrompt
+	if strings.TrimSpace(autoTurnUserText) == "" {
+		autoTurnUserText = m.lastHumanPrompt
+	}
+	autoTurnWasRetry := msg.runID != 0 && m.accountSwitchRetryRunID == msg.runID
+	autoContinueOrigPartial := m.accountSwitchContinuePartial
+	autoContinueStartSeq := m.accountSwitchContinueStartSeq
+	autoTurnPartial := strings.TrimRight(m.streamingTextString(), "\n")
+	if strings.TrimSpace(autoTurnPartial) == "" {
+		var partialBuilder strings.Builder
+		for _, row := range msg.rows {
+			if row.kind == rowAssistant {
+				partialBuilder.WriteString(row.text)
+			}
+		}
+		autoTurnPartial = partialBuilder.String()
+	}
+	if autoTurnWasRetry {
+		m.accountSwitchRetryRunID = 0
+		m.accountSwitchContinuePartial = ""
+		m.accountSwitchContinueStartSeq = 0
+		autoTurnPartial = autoContinueOrigPartial + autoTurnPartial
+	}
+	autoTurnLimit := msg.err != nil && acpagent.IsUsageLimitText(msg.err.Error())
 	m.subagents.settleRun(m.now())
 	m = m.disarmCancelConfirmation()
 	if m.runCancel != nil {
@@ -252,6 +283,22 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	for _, row := range sessionRows {
 		m.transcript = appendTranscriptRow(m.transcript, row)
 	}
+	if msg.err == nil && autoTurnWasRetry && strings.TrimSpace(autoContinueOrigPartial) != "" {
+		for i := len(msg.rows) - 1; i >= 0; i-- {
+			if msg.rows[i].kind == rowAssistant && msg.rows[i].final {
+				msg.rows[i].text = autoContinueOrigPartial + msg.rows[i].text
+				break
+			}
+		}
+		for i := len(m.transcript) - 1; i >= 0; i-- {
+			if m.transcript[i].kind == rowAssistant && strings.TrimSpace(m.transcript[i].text) == strings.TrimSpace(autoContinueOrigPartial) {
+				m.transcript = append(m.transcript[:i], m.transcript[i+1:]...)
+				m.flushed = max(0, m.flushed-1)
+				m.altScreenSettledWidth = 0
+				break
+			}
+		}
+	}
 	for _, row := range msg.rows {
 		if row.kind == rowReasoning {
 			m.streamingReasoning = nil
@@ -279,9 +326,13 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		})
 	}
 	if msg.continuation != nil && msg.continuation.sessionID != "" && msg.continuation.sessionID == m.activeSession.SessionID && len(msg.continuation.messages) > 0 {
-		m.continuation = *msg.continuation
+		cont := *msg.continuation
+		if msg.err == nil && autoTurnWasRetry && strings.TrimSpace(autoContinueOrigPartial) != "" {
+			m, cont.messages = m.accountAutoMergeContinue(cont.messages, autoContinueOrigPartial, autoContinueStartSeq)
+		}
+		m.continuation = cont
 		if m.snapshotWriter != nil {
-			m.snapshotWriter.Queue(buildContinuationSnapshot(msg.continuation.sessionID, msg.continuation.modelID, m.providerName, string(m.reasoningEffort), msg.continuation.goalKey, m.activeSession.EventCount, msg.continuation.messages, msg.continuation.loadedTools), msg.continuation.runID)
+			m.snapshotWriter.Queue(buildContinuationSnapshot(msg.continuation.sessionID, msg.continuation.modelID, m.providerName, string(m.reasoningEffort), msg.continuation.goalKey, m.activeSession.EventCount, cont.messages, cont.loadedTools), msg.continuation.runID)
 		}
 	}
 	if m.runCompletionWarning != nil {
@@ -333,6 +384,8 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		m = m.advanceLoop(loopID, loopFinalAnswer, msg.err)
 		m, loopTickCmd = m.ensureLoopTick()
 	}
+	var autoSwitchCmd tea.Cmd
+	m, autoSwitchCmd = m.accountAutoSwitchAtTurnEnd(accountAutoTurn{err: msg.err, limit: autoTurnLimit, produced: autoTurnProduced, userText: autoTurnUserText, wasRetry: autoTurnWasRetry, partialText: autoTurnPartial})
 	hadQueuedMessage := len(m.queuedMessages) > 0 ||
 		(m.interleave != nil && m.interleave.pendingCount() > 0)
 	next, queuedCmd := m.launchQueuedMessageIfReady()
@@ -349,7 +402,7 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		next, goalCmd = next.launchGoalContinuationIfReady()
 	}
 	prRefreshCmd := next.prRefreshCmd()
-	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd)
+	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd, autoSwitchCmd)
 }
 
 func (m model) handlePlanUpdate(msg planUpdateMsg) (tea.Model, tea.Cmd) {

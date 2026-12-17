@@ -11,23 +11,24 @@ import (
 )
 
 const (
-	configRowProvider    = "provedor"
-	configRowModel       = "modelo"
-	configRowRoles       = "roles"
-	configRowEffort      = "nivel"
-	configRowAutoCompact = "autocompact"
-	configRowPermission  = "permissao"
-	configRowJudge       = "juiz-permissoes"
-	configRowDesktop     = "desktop"
-	configRowBrowser     = "browser"
-	configRowVoice       = "voz"
-	configRowSTT         = "ditado"
-	configRowTheme       = "tema"
-	configRowStatusline  = "statusline"
-	configRowStyle       = "estilo"
-	configRowRecaps      = "recaps"
-	configRowMCP         = "mcp"
-	configRowAPIKey      = "chave-api"
+	configRowProvider          = "provedor"
+	configRowModel             = "modelo"
+	configRowRoles             = "roles"
+	configRowEffort            = "nivel"
+	configRowAutoCompact       = "autocompact"
+	configRowAccountAutoSwitch = "troca-conta"
+	configRowPermission        = "permissao"
+	configRowJudge             = "juiz-permissoes"
+	configRowDesktop           = "desktop"
+	configRowBrowser           = "browser"
+	configRowVoice             = "voz"
+	configRowSTT               = "ditado"
+	configRowTheme             = "tema"
+	configRowStatusline        = "statusline"
+	configRowStyle             = "estilo"
+	configRowRecaps            = "recaps"
+	configRowMCP               = "mcp"
+	configRowAPIKey            = "chave-api"
 )
 
 func ligadoDesligado(v bool) string {
@@ -45,6 +46,7 @@ func (m model) newConfigPicker() *commandPicker {
 		{Group: "MODELO", Label: "Papéis de modelo (roles)", Value: configRowRoles, Meta: m.configRolesValue()},
 		{Group: "MODELO", Label: "Nível de raciocínio", Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
 		{Group: "MODELO", Label: "Resumir conversa a partir de", Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
+		{Group: "MODELO", Label: "Troca automática de conta", Value: configRowAccountAutoSwitch, Meta: m.configAccountAutoSwitchValue()},
 		{Group: "EXECUÇÃO", Label: "Modo de permissão", Value: configRowPermission, Meta: permissionLabel, Detail: "Shift+Tab alterna"},
 		{Group: "EXECUÇÃO", Label: "Juiz de permissões", Value: configRowJudge, Meta: m.permissionJudgeDisplayValue()},
 		{Group: "EXECUÇÃO", Label: "Controle do computador", Value: configRowDesktop, Meta: ligadoDesligado(m.desktopControlEnabled)},
@@ -142,6 +144,14 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 			m = m.appendSystemNotice("Resumo ao voltar: falha ao salvar: " + err.Error())
 		} else {
 			m = m.showTransientNoticeInline("Resumo ao voltar "+ligadoDesligado(m.recapsEnabled)+".", transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
+	case configRowAccountAutoSwitch:
+		m.accountAutoSwitch = nextAccountAutoSwitch(m.accountAutoSwitch)
+		if err := m.persistAccountAutoSwitch(); err != nil {
+			m = m.appendSystemNotice("Troca automática de conta: falha ao salvar: " + err.Error())
+		} else {
+			m = m.showTransientNoticeInline("Troca automática de conta: "+m.configAccountAutoSwitchValue()+".", transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowJudge:

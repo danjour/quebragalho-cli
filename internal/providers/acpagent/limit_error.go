@@ -12,6 +12,18 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 )
 
+func FormatLimitResetPT(t time.Time) string {
+	return formatLimitResetPT(t)
+}
+
+func IsUsageLimitText(text string) bool {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	if isUsageLimitMessage(lower) {
+		return true
+	}
+	return strings.Contains(lower, "limite") && strings.Contains(lower, "atingido")
+}
+
 func (p *Provider) limitText(message string) (string, bool) {
 	lower := strings.ToLower(strings.TrimSpace(message))
 	if !isUsageLimitMessage(lower) {

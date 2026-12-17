@@ -308,6 +308,9 @@ func mergeConfig(dst *FileConfig, src FileConfig) {
 	if src.Preferences.AutoCompactLimit != 0 {
 		dst.Preferences.AutoCompactLimit = NormalizeAutoCompactLimit(src.Preferences.AutoCompactLimit)
 	}
+	if strings.TrimSpace(src.Preferences.AccountAutoSwitch) != "" {
+		dst.Preferences.AccountAutoSwitch = NormalizeAccountAutoSwitch(src.Preferences.AccountAutoSwitch)
+	}
 	dst.Preferences.PasteCollapse = dst.Preferences.PasteCollapse.merge(src.Preferences.PasteCollapse)
 	mergeLocalControlConfig(&dst.LocalControl, src.LocalControl)
 	mergeKeyBindings(&dst.KeyBindings, src.KeyBindings)

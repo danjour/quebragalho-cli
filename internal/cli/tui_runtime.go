@@ -431,6 +431,7 @@ func (b *tuiRuntimeBundle) run() int {
 		ModelRoles:            config.CloneModelRoles(b.resolved.Preferences.Roles),
 		CompactionModel:       b.resolved.Preferences.CompactionModel,
 		AutoCompactLimit:      b.resolved.Preferences.AutoCompactLimit,
+		AccountAutoSwitch:     b.resolved.Preferences.AccountAutoSwitch,
 		PasteCollapse:         b.resolved.Preferences.PasteCollapse,
 		StatusLine:            b.resolved.StatusLine,
 		StatusLineWarning: func() string {
