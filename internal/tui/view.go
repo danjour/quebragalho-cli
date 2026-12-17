@@ -290,6 +290,9 @@ func (m model) statusLine(width int) string {
 		if m.cancelConfirmActive {
 			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width)
 		}
+		if m.clearConfirmActive {
+			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width)
+		}
 		if dictation := m.dictationStatusChip(); dictation != "" {
 			return fitStyledLine(prefix+btwChip+dictation, width)
 		}
@@ -304,6 +307,8 @@ func (m model) statusLine(width int) string {
 		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(ctrlCExitConfirmText)
 	} else if m.cancelConfirmActive {
 		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escCancelConfirmText)
+	} else if m.clearConfirmActive {
+		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escClearConfirmText)
 	} else if m.dictation.downloading && (m.dictation.downloadStatus != "" || m.dictation.downloadLabel != "") {
 		left = prefix + btwChip + qgTheme.accent.Render("⬇ ") + qgTheme.muted.Render(m.dictationDownloadBarText(width, prefix, btwChip))
 	} else if dictation := m.dictationStatusChip(); dictation != "" && m.dictation.active() {
@@ -317,7 +322,7 @@ func (m model) statusLine(width int) string {
 			left += separator + qgTheme.muted.Render(summary)
 		}
 	}
-	if !m.exitConfirmActive && !m.cancelConfirmActive {
+	if !m.exitConfirmActive && !m.cancelConfirmActive && !m.clearConfirmActive {
 		if goalSummary := m.goalFooterSummary(); goalSummary != "" {
 			left += separator + qgTheme.accent.Render("◎ ") + qgTheme.muted.Render(goalSummary)
 		}

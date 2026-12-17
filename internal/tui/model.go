@@ -58,6 +58,9 @@ const ctrlCExitConfirmText = "Pressione Ctrl+C de novo para sair"
 const escCancelConfirmDuration = 3 * time.Second
 const escCancelConfirmText = "Pressione Esc de novo para cancelar"
 
+const escClearConfirmDuration = 1500 * time.Millisecond
+const escClearConfirmText = "Esc de novo para limpar"
+
 const dragEdgeScrollInterval = 70 * time.Millisecond
 const dragEdgeScrollStep = 1
 
@@ -358,6 +361,8 @@ type model struct {
 	exitConfirmSeq            int
 	cancelConfirmActive       bool
 	cancelConfirmSeq          int
+	clearConfirmActive        bool
+	clearConfirmSeq           int
 	edgeScrollDelta           int
 	edgeScrollSeq             int
 	edgeScrollMouseX          int
@@ -441,6 +446,10 @@ type exitConfirmExpiredMsg struct {
 }
 
 type cancelConfirmExpiredMsg struct {
+	seq int
+}
+
+type clearConfirmExpiredMsg struct {
 	seq int
 }
 
@@ -1263,6 +1272,14 @@ func (m model) disarmCancelConfirmation() model {
 	return m
 }
 
+func (m model) disarmClearConfirmation() model {
+	if m.clearConfirmActive {
+		m.clearConfirmActive = false
+		m.clearConfirmSeq++
+	}
+	return m
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(flushedMsg); ok {
 		m.printInFlight = false
@@ -1381,6 +1398,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleExitConfirmExpired(msg)
 	case cancelConfirmExpiredMsg:
 		return m.handleCancelConfirmExpired(msg)
+	case clearConfirmExpiredMsg:
+		return m.handleClearConfirmExpired(msg)
 	case sendNowDrainTimeoutMsg:
 		return m.handleSendNowDrainTimeout(msg)
 	case leaderExpiredMsg:
@@ -1433,6 +1452,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case videoFramesMsg:
 		return m.handleVideoFrames(msg)
 	case tea.PasteMsg:
+		m = m.disarmClearConfirmation()
 		m.konamiReset()
 		if m.konami.clip != nil {
 			// Interrupt the video and process the paste normally; dropping
@@ -1555,10 +1575,14 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if !keyIs(msg, tea.KeyEsc) {
 			m = m.disarmCancelConfirmation()
+			m = m.disarmClearConfirmation()
 		}
 		if m.helpOverlay {
 			if keyText(msg) == "?" || keyText(msg) == "q" || keyIs(msg, tea.KeyEsc) || keyIs(msg, tea.KeyEnter) || keyCtrl(msg, 'c') {
 				m.helpOverlay = false
+				if keyIs(msg, tea.KeyEsc) {
+					m = m.disarmClearConfirmation()
+				}
 			}
 			m.burstCount = 0
 			return m, nil
@@ -1566,11 +1590,17 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.leaderHelpOverlay {
 			if keyText(msg) == "?" || keyText(msg) == "q" || keyIs(msg, tea.KeyEsc) || keyIs(msg, tea.KeyEnter) || keyCtrl(msg, 'c') {
 				m.leaderHelpOverlay = false
+				if keyIs(msg, tea.KeyEsc) {
+					m = m.disarmClearConfirmation()
+				}
 			}
 			m.burstCount = 0
 			return m, nil
 		}
 		if next, cmd, handled := m.handlePanelKey(msg); handled {
+			if keyIs(msg, tea.KeyEsc) {
+				next = next.disarmClearConfirmation()
+			}
 			return next, cmd
 		}
 		if keyCtrl(msg, 'c') && !m.dictation.active() && m.voiceSetupPickerOpen() {
@@ -1633,7 +1663,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleVoiceCapturePress(msg)
 		case keyIs(msg, tea.KeyEsc):
 			wasConfirmingCancel := m.pending && m.cancelConfirmActive
+			wasConfirmingClear := m.clearConfirmActive
 			m = m.disarmCancelConfirmation()
+			m = m.disarmClearConfirmation()
 			if m.dictation.active() && !wasConfirmingCancel {
 				return m.cancelDictation()
 			}
@@ -1730,6 +1762,18 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				seq := m.cancelConfirmSeq
 				return m, tea.Tick(escCancelConfirmDuration, func(time.Time) tea.Msg {
 					return cancelConfirmExpiredMsg{seq: seq}
+				})
+			}
+			if m.composerValue() != "" {
+				if wasConfirmingClear {
+					m.clearComposer()
+					return m, nil
+				}
+				m.clearConfirmActive = true
+				m.clearConfirmSeq++
+				seq := m.clearConfirmSeq
+				return m, tea.Tick(escClearConfirmDuration, func(time.Time) tea.Msg {
+					return clearConfirmExpiredMsg{seq: seq}
 				})
 			}
 			m.clearComposer()
