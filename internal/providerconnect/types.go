@@ -59,6 +59,7 @@ type AgentRequest struct {
 	Name      string
 	// AuthMethod picks one of the client's login methods when it offers several.
 	AuthMethod string
+	Account    string
 	Activate   bool
 }
 

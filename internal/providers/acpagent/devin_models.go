@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 )
 
 const devinModelsMaxOutput = 4 << 20
@@ -143,6 +145,10 @@ func ModelsFromCommand(ctx context.Context, options Options, modelsArgs []string
 	env := options.Env
 	if env == nil {
 		env = os.Environ()
+	}
+	env, err = agentaccounts.Env(options.ProviderID, options.Account, env)
+	if err != nil {
+		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, path, modelsArgs...)
 	cmd.Env = ScrubEnv(env)

@@ -201,7 +201,19 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	probe, err := s.options.ProbeAgent(ctx, acpagent.Options{Spec: spec, LookPath: s.options.LookPath}, spec.AuthMethod)
+	account := strings.TrimSpace(request.Account)
+	if strings.EqualFold(account, "sistema") || strings.EqualFold(account, "system") {
+		account = ""
+	}
+	if account == "" {
+		for _, existing := range previous.Providers {
+			if strings.EqualFold(strings.TrimSpace(existing.Name), name) {
+				account = strings.TrimSpace(existing.Account)
+				break
+			}
+		}
+	}
+	probe, err := s.options.ProbeAgent(ctx, acpagent.Options{Spec: spec, LookPath: s.options.LookPath, Account: account}, spec.AuthMethod)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Result{}, ctxErr
@@ -214,6 +226,7 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 		Model:           descriptor.DefaultModel,
 		AuthMethod:      config.AuthMethodAgent,
 		AgentAuthMethod: probe.AuthMethod,
+		Account:         account,
 	}
 	keptChoice := false
 	for _, existing := range previous.Providers {

@@ -23,7 +23,7 @@ func (m model) devinModelPricesCmd() tea.Cmd {
 	if m.devinPricesLoaded && (m.devinPricesLoadedAt.IsZero() || time.Since(m.devinPricesLoadedAt) < modelPickerDiscoveryTTL) {
 		return nil
 	}
-	spec, args, format, ok := m.devinModelsCommand()
+	spec, args, format, account, ok := m.devinModelsCommand()
 	if !ok {
 		return nil
 	}
@@ -35,7 +35,7 @@ func (m model) devinModelPricesCmd() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		options := acpagent.Options{Spec: spec, Cwd: cwd}
+		options := acpagent.Options{Spec: spec, Cwd: cwd, Account: account}
 		prices, err := acpagent.ModelsFromCommand(ctx, options, args, format)
 		if err != nil {
 			return devinModelPricesMsg{err: err}
@@ -48,7 +48,7 @@ func (m model) devinModelPricesCmd() tea.Cmd {
 	}
 }
 
-func (m model) devinModelsCommand() (acpagent.Spec, []string, string, bool) {
+func (m model) devinModelsCommand() (acpagent.Spec, []string, string, string, bool) {
 	for _, source := range m.modelPickerProviders() {
 		descriptor, ok := m.descriptorForProfile(source.profile)
 		if !ok || descriptor.Agent == nil {
@@ -58,15 +58,15 @@ func (m model) devinModelsCommand() (acpagent.Spec, []string, string, bool) {
 			continue
 		}
 		if len(descriptor.Agent.ModelsArgs) == 0 || strings.TrimSpace(descriptor.Agent.ModelsFormat) == "" {
-			return acpagent.Spec{}, nil, "", false
+			return acpagent.Spec{}, nil, "", "", false
 		}
 		spec, err := acpagent.SpecFor(descriptor, source.profile.AgentAuthMethod)
 		if err != nil {
 			continue
 		}
-		return spec, append([]string{}, descriptor.Agent.ModelsArgs...), strings.TrimSpace(descriptor.Agent.ModelsFormat), true
+		return spec, append([]string{}, descriptor.Agent.ModelsArgs...), strings.TrimSpace(descriptor.Agent.ModelsFormat), source.profile.Account, true
 	}
-	return acpagent.Spec{}, nil, "", false
+	return acpagent.Spec{}, nil, "", "", false
 }
 
 func (m model) applyDevinModelPrices(msg devinModelPricesMsg) model {

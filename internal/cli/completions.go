@@ -58,6 +58,13 @@ var completionRoot = completionNode{
 			{names: []string{"add"}}, {names: []string{"check"}}, {names: []string{"use"}},
 			{names: []string{"remove", "rm"}}, {names: []string{"rename"}}, {names: []string{"setup"}},
 			{names: []string{"detect"}}, {names: []string{"models"}},
+			{names: []string{"accounts"}, children: []completionNode{
+				{names: []string{"list", "ls"}, flags: []string{"--json", "-h", "--help"}},
+				{names: []string{"add"}, flags: []string{"--no-login", "-h", "--help"}},
+				{names: []string{"login"}, flags: []string{"-h", "--help"}},
+				{names: []string{"use"}, flags: []string{"-h", "--help"}},
+				{names: []string{"remove", "rm"}, flags: []string{"--yes", "-h", "--help"}},
+			}},
 		}},
 		{names: []string{"doctor"}},
 		{names: []string{"context"}},

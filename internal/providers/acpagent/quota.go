@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 )
 
@@ -133,6 +134,10 @@ func QuotaFromCommand(ctx context.Context, options Options, usageArgs []string, 
 	env := options.Env
 	if env == nil {
 		env = os.Environ()
+	}
+	env, err = agentaccounts.Env(options.ProviderID, options.Account, env)
+	if err != nil {
+		return providerquota.Snapshot{}, err
 	}
 	cmd := exec.CommandContext(ctx, path, usageArgs...)
 	cmd.Env = ScrubEnv(env)

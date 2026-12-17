@@ -116,7 +116,7 @@ func fetchProviderQuotaEntry(parent context.Context, ref officialClientRef) (ent
 		}
 		ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 		defer cancel()
-		snap, err := acpagent.QuotaFromCommand(ctx, acpagent.Options{Spec: spec}, append([]string{}, agent.UsageArgs...), strings.TrimSpace(agent.UsageFormat))
+		snap, err := acpagent.QuotaFromCommand(ctx, acpagent.Options{Spec: spec, Account: ref.Profile.Account}, append([]string{}, agent.UsageArgs...), strings.TrimSpace(agent.UsageFormat))
 		if err != nil {
 			entry.NoInfo = true
 		} else {
@@ -132,7 +132,7 @@ func fetchProviderQuotaEntry(parent context.Context, ref officialClientRef) (ent
 	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	snap, err := acpagent.QuotaFromACP(ctx, acpagent.Options{Spec: spec, Model: strings.TrimSpace(ref.Profile.Model)})
+	snap, err := acpagent.QuotaFromACP(ctx, acpagent.Options{Spec: spec, Model: strings.TrimSpace(ref.Profile.Model), Account: ref.Profile.Account})
 	if err != nil {
 		if errors.Is(err, acpagent.ErrQuotaUnsupported) {
 			entry.NoInfo = true

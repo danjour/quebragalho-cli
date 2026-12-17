@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
@@ -83,6 +84,7 @@ type Options struct {
 	// LookPath resolves Command; exec.LookPath by default.
 	LookPath func(string) (string, error)
 	Model    string
+	Account  string
 }
 
 // NotInstalledError means the official client is not on PATH.
@@ -416,6 +418,10 @@ func startClient(ctx context.Context, options Options) (*acpclient.Client, acpcl
 	env := options.Env
 	if env == nil {
 		env = os.Environ()
+	}
+	env, err = agentaccounts.Env(options.ProviderID, options.Account, env)
+	if err != nil {
+		return nil, acpclient.InitializeResult{}, err
 	}
 	client, err := acpclient.Start(acpclient.Launch{Command: path, Args: options.Args, Env: ScrubEnv(env), Dir: cwd})
 	if err != nil {

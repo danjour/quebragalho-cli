@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
@@ -312,6 +314,10 @@ func buildOfficialInstallCmd(catalogID string) (*exec.Cmd, string, error) {
 }
 
 func buildOfficialLoginCmd(catalogID string) (*exec.Cmd, error) {
+	return buildOfficialLoginCmdForAccount(catalogID, "")
+}
+
+func buildOfficialLoginCmdForAccount(catalogID string, account string) (*exec.Cmd, error) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
 		return nil, errors.New("provedor desconhecido")
@@ -326,7 +332,15 @@ func buildOfficialLoginCmd(catalogID string) (*exec.Cmd, error) {
 		}
 		return nil, errors.New("comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH")
 	}
-	return exec.Command(loginPath, descriptor.Agent.LoginArgs...), nil
+	cmd := exec.Command(loginPath, descriptor.Agent.LoginArgs...)
+	if strings.TrimSpace(account) != "" {
+		env, err := agentaccounts.Env(catalogID, account, os.Environ())
+		if err != nil {
+			return nil, err
+		}
+		cmd.Env = env
+	}
+	return cmd, nil
 }
 
 func providerMethodLabel(method providerconnect.Method) string {
@@ -639,7 +653,14 @@ func (m model) failProviderConnect(method providerconnect.Method, err error) (te
 	state := m.providerPanel
 	if method == providerconnect.MethodAgent && !state.agentLoginRetried && providerconnect.IsLoginRequired(err) {
 		if descriptor, ok := providercatalog.Get(state.option.CatalogID); ok && descriptor.Agent != nil && descriptor.Agent.LoginCommand != "" {
-			cmd, cmdErr := buildOfficialLoginCmd(state.option.CatalogID)
+			account := ""
+			for _, profile := range append([]config.ProviderProfile{m.providerProfile}, m.savedProviders...) {
+				if providercatalog.NormalizeID(profile.CatalogID) == providercatalog.NormalizeID(state.option.CatalogID) && strings.TrimSpace(profile.Account) != "" {
+					account = profile.Account
+					break
+				}
+			}
+			cmd, cmdErr := buildOfficialLoginCmdForAccount(state.option.CatalogID, account)
 			if cmdErr != nil {
 				state.step = state.keyFlowStep()
 				state.key = ""

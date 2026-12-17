@@ -334,6 +334,7 @@ func mergeProjectConfig(dst *FileConfig, src FileConfig) error {
 		}
 		provider.APIKeyStored = false
 		provider.AuthMethod = ""
+		provider.Account = ""
 		candidate, existing, found := providerMergeCandidate(*dst, provider)
 		if err := validateProjectProviderMerge(provider, candidate); err != nil {
 			return err
@@ -661,6 +662,9 @@ func mergeProfile(base ProviderProfile, next ProviderProfile) ProviderProfile {
 	}
 	if next.AgentAuthMethod != "" {
 		base.AgentAuthMethod = next.AgentAuthMethod
+	}
+	if next.Account != "" {
+		base.Account = next.Account
 	}
 	return base
 }

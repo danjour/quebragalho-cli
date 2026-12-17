@@ -40,7 +40,7 @@ func New(profile config.ProviderProfile, options Options) (qgruntime.Provider, e
 		if err != nil {
 			return nil, fmt.Errorf("provider %s: %w", profile.Name, err)
 		}
-		return acpagent.New(acpagent.Options{Spec: spec, Model: profile.Model})
+		return acpagent.New(acpagent.Options{Spec: spec, Model: profile.Model, Account: profile.Account})
 	case config.ProviderKindOpenAI, config.ProviderKindOpenAICompatible:
 		return openai.New(openai.Options{
 			APIKey:                profile.APIKey,

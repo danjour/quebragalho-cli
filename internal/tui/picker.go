@@ -292,7 +292,7 @@ func (m model) modelPickerProviders() []modelPickerSource {
 			continue
 		}
 		seen[strings.ToLower(name)] = true
-		sources = append(sources, modelPickerSource{profile: profile, key: name})
+		sources = append(sources, modelPickerSource{profile: profile, key: profileDiscoveryKey(profile)})
 	}
 	counts := map[string]int{}
 	for index := range sources {
@@ -309,7 +309,19 @@ func (m model) modelPickerProviders() []modelPickerSource {
 	return sources
 }
 
+func profileDiscoveryKey(profile config.ProviderProfile) string {
+	name := strings.TrimSpace(profile.Name)
+	account := strings.TrimSpace(profile.Account)
+	if name == "" || account == "" || strings.EqualFold(account, "sistema") || strings.EqualFold(account, "system") {
+		return name
+	}
+	return name + "\x00" + account
+}
+
 func (m model) activeProfileKey() string {
+	if key := profileDiscoveryKey(m.providerProfile); key != "" {
+		return key
+	}
 	return firstNonEmptyString(m.providerProfile.Name, m.providerName, m.providerProfile.CatalogID)
 }
 
@@ -322,7 +334,7 @@ func (m model) isActiveProfileName(name string) bool {
 }
 
 func (m model) liveModelsForProfile(profile config.ProviderProfile, aliases ...string) []providermodeldiscovery.Model {
-	for _, key := range append([]string{profile.Name}, aliases...) {
+	for _, key := range append([]string{profileDiscoveryKey(profile), profile.Name}, aliases...) {
 		if models := m.modelPickerLiveByProvider[strings.TrimSpace(key)]; strings.TrimSpace(key) != "" && len(models) > 0 {
 			return models
 		}
@@ -542,7 +554,7 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 			return func() tea.Msg {
 				ctx, cancel := context.WithTimeout(parentAgent, 8*time.Second)
 				defer cancel()
-				models, current, thought, err := acpagent.DiscoverModels(ctx, acpagent.Options{Spec: spec, Cwd: cwd, Model: strings.TrimSpace(profile.Model)})
+				models, current, thought, err := acpagent.DiscoverModels(ctx, acpagent.Options{Spec: spec, Cwd: cwd, Model: strings.TrimSpace(profile.Model), Account: profile.Account})
 				if err != nil {
 					return modelPickerModelsDiscoveredMsg{profile: key, err: err}
 				}
