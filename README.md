@@ -165,7 +165,9 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   `qg providers accounts list` mostra a conta `sistema` (login padrão) e as contas salvas,
   com estado e e-mail quando conhecido; `qg providers accounts use claude-agent trabalho`
   faz o perfil passar a usar essa conta (`use ... sistema` volta ao padrão);
-  `qg providers accounts login claude-agent trabalho` entra de novo na conta, e
+  `qg providers accounts login claude-agent trabalho` entra de novo na conta,
+  `qg providers accounts rename claude-agent trabalho Pessoal` muda só o nome
+  exibido da conta, e
   `qg providers accounts remove claude-agent trabalho --yes` apaga a pasta da conta
   (sem `--yes`, mostra o que seria removido). No macOS, o login do Claude também deixa
   uma entrada no Keychain, que a remoção não apaga. Contas múltiplas ainda não são

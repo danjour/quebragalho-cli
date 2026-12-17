@@ -63,6 +63,7 @@ var completionRoot = completionNode{
 				{names: []string{"add"}, flags: []string{"--no-login", "-h", "--help"}},
 				{names: []string{"login"}, flags: []string{"-h", "--help"}},
 				{names: []string{"use"}, flags: []string{"-h", "--help"}},
+				{names: []string{"rename"}, flags: []string{"-h", "--help"}},
 				{names: []string{"remove", "rm"}, flags: []string{"--yes", "-h", "--help"}},
 			}},
 		}},

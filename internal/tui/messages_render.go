@@ -43,7 +43,7 @@ func (m model) handleSpinnerTick(msg spinner.TickMsg) (tea.Model, tea.Cmd) {
 			m.subchat.pollReload(m.sessionStore, m.now())
 		}
 	}
-	if !m.pending && !m.compactInFlight && !m.doctorInFlight {
+	if !m.pending && !m.compactInFlight && !m.doctorInFlight && m.accountLogin == nil {
 		if m.sidebarHasAgents() && !m.reducedMotion {
 			var cmd tea.Cmd
 			m.spinner, cmd = m.spinner.Update(msg)

@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -23,13 +27,41 @@ const accountAddValue = "__add__"
 
 const accountSwitchPendingText = "A troca de conta vale a partir da próxima mensagem; espere a resposta atual terminar."
 
-type accountNamePrompt struct{}
+type accountNamePrompt struct {
+	rename    bool
+	catalogID string
+	account   agentaccounts.Account
+}
+
+type accountLoginProc struct {
+	lines    chan string
+	waited   chan struct{}
+	finished chan struct{}
+	stop     chan struct{}
+	err      error
+}
 
 type accountLoginPending struct {
-	catalogID   string
-	profileName string
-	account     agentaccounts.Account
-	seq         int
+	catalogID    string
+	profileName  string
+	account      agentaccounts.Account
+	seq          int
+	created      bool
+	wasActive    bool
+	providerName string
+	hasCode      bool
+	code         string
+	sentCodes    []string
+	url          string
+	lastLine     string
+	stdin        io.WriteCloser
+	cancel       context.CancelFunc
+	proc         *accountLoginProc
+}
+
+type accountLoginLineMsg struct {
+	seq  int
+	line string
 }
 
 type accountLoginDoneMsg struct {
@@ -47,6 +79,98 @@ func (m model) activeAccountCatalog() (string, bool) {
 		return id, true
 	}
 	return "", false
+}
+
+var officialAccountProviderIDs = []string{"claude-agent", "codex-agent", "gemini-agent", "grok-agent", "antigravity-agent", "devin-agent"}
+
+func accountProviderName(catalogID string) string {
+	if descriptor, ok := providercatalog.Get(catalogID); ok {
+		return descriptor.Name
+	}
+	return catalogID
+}
+
+func officialAccountProviderByArg(arg string) (string, bool) {
+	normalized := providercatalog.NormalizeID(arg)
+	if normalized == "" {
+		return "", false
+	}
+	for _, id := range officialAccountProviderIDs {
+		descriptor, ok := providercatalog.Get(id)
+		if !ok {
+			continue
+		}
+		candidates := []string{descriptor.ID, descriptor.Name, strings.TrimSuffix(descriptor.ID, "-agent")}
+		candidates = append(candidates, descriptor.Aliases...)
+		for _, candidate := range candidates {
+			if providercatalog.NormalizeID(candidate) == normalized {
+				return descriptor.ID, true
+			}
+		}
+	}
+	return "", false
+}
+
+func profileMatchesCatalog(profile config.ProviderProfile, catalogID string) bool {
+	if providercatalog.NormalizeID(profile.CatalogID) == providercatalog.NormalizeID(catalogID) && providercatalog.NormalizeID(catalogID) != "" {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(profile.Name), strings.TrimSpace(catalogID)) {
+		return true
+	}
+	if descriptor, ok := providercatalog.Get(catalogID); ok && strings.EqualFold(strings.TrimSpace(profile.Name), descriptor.Name) {
+		return true
+	}
+	return false
+}
+
+func (m model) savedProfileForCatalog(catalogID string) (config.ProviderProfile, bool) {
+	for _, profile := range m.savedProviders {
+		if profileMatchesCatalog(profile, catalogID) {
+			return profile, true
+		}
+	}
+	return config.ProviderProfile{}, false
+}
+
+func (m model) activeAccountProviderID() string {
+	if descriptor, ok := m.activeProviderDescriptor(); ok {
+		for _, id := range officialAccountProviderIDs {
+			if descriptor.ID == id {
+				return descriptor.ID
+			}
+		}
+	}
+	catalogID := providercatalog.NormalizeID(m.providerProfile.CatalogID)
+	for _, id := range officialAccountProviderIDs {
+		if catalogID == id {
+			return catalogID
+		}
+	}
+	return ""
+}
+
+func (m model) accountInUseName(catalogID string) (string, bool) {
+	profile, ok := m.savedProfileForCatalog(catalogID)
+	if !ok {
+		if activeID, supported := m.activeAccountCatalog(); supported && activeID == catalogID {
+			profile = m.providerProfile
+			ok = true
+		} else if m.activeAccountProviderID() == catalogID {
+			profile = m.providerProfile
+			ok = true
+		}
+	}
+	if !ok {
+		return "", false
+	}
+	if agentaccounts.IsSistema(profile.Account) {
+		return "sistema", true
+	}
+	if account, found := resolveAccountArg(catalogID, strings.TrimSpace(profile.Account)); found {
+		return displayValue(account.Name, account.ID), true
+	}
+	return strings.TrimSpace(profile.Account), true
 }
 
 func accountEntries(catalogID string) ([]agentaccounts.Account, error) {
@@ -121,13 +245,54 @@ func accountPickerItem(catalogID string, account agentaccounts.Account, current 
 	return pickerItem{Label: label, Value: account.ID, Meta: meta}
 }
 
+func (m model) openAccountProviderPicker(preselect string) (model, tea.Cmd) {
+	activeID := m.activeAccountProviderID()
+	items := make([]pickerItem, 0, len(officialAccountProviderIDs))
+	selected := 0
+	for index, catalogID := range officialAccountProviderIDs {
+		descriptor, ok := providercatalog.Get(catalogID)
+		if !ok {
+			continue
+		}
+		meta := ""
+		if agentaccounts.Supported(catalogID) {
+			count := 0
+			if stored, err := agentaccounts.List(catalogID); err == nil {
+				count = len(stored)
+			}
+			meta = fmt.Sprintf("%d contas", count)
+			if name, found := m.accountInUseName(catalogID); found {
+				meta += " · em uso: " + name
+			}
+		} else {
+			meta = "várias contas ainda não suportadas"
+		}
+		if catalogID == activeID {
+			meta += " · ativo"
+		}
+		if (preselect != "" && catalogID == preselect) || (preselect == "" && catalogID == activeID) {
+			selected = len(items)
+			_ = index
+		}
+		items = append(items, pickerItem{Label: descriptor.Name, Value: catalogID, Meta: meta, Provider: catalogID})
+	}
+	m.picker = &commandPicker{kind: pickerAccount, title: "Contas · escolher provedor", items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 1}
+	m.clearSuggestions()
+	return m, nil
+}
+
 func (m model) openAccountPicker(catalogID string) (model, tea.Cmd) {
 	entries, err := accountEntries(catalogID)
 	if err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
 		return m, nil
 	}
-	currentID := m.currentAccountID()
+	currentID := "sistema"
+	if activeID, ok := m.activeAccountCatalog(); ok && activeID == catalogID {
+		currentID = m.currentAccountID()
+	} else if profile, ok := m.savedProfileForCatalog(catalogID); ok && !agentaccounts.IsSistema(profile.Account) {
+		currentID = strings.TrimSpace(profile.Account)
+	}
 	items := make([]pickerItem, 0, len(entries)+1)
 	selected := 0
 	for _, account := range entries {
@@ -138,22 +303,32 @@ func (m model) openAccountPicker(catalogID string) (model, tea.Cmd) {
 		items = append(items, accountPickerItem(catalogID, account, current))
 	}
 	items = append(items, pickerItem{Label: "Adicionar conta…", Value: accountAddValue})
-	m.picker = &commandPicker{kind: pickerAccount, title: "Escolher conta", items: items, allItems: append([]pickerItem{}, items...), selected: selected}
+	m.picker = &commandPicker{kind: pickerAccount, title: "Contas do " + accountProviderName(catalogID), items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 2, accountCatalogID: catalogID}
 	m.clearSuggestions()
 	return m, nil
 }
 
 func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd) {
-	catalogID, ok := m.activeAccountCatalog()
-	if !ok {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
-		return m, nil
-	}
 	if m.pending {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
 		return m, nil
 	}
 	arg := strings.TrimSpace(command.text)
+	if arg != "" {
+		if catalogID, found := officialAccountProviderByArg(arg); found {
+			if !agentaccounts.Supported(catalogID) {
+				next, _ := m.openAccountProviderPicker(catalogID)
+				next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "várias contas ainda não suportadas para " + accountProviderName(catalogID)})
+				return next, nil
+			}
+			return m.openAccountPicker(catalogID)
+		}
+	}
+	catalogID, ok := m.activeAccountCatalog()
+	if !ok {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+		return m, nil
+	}
 	if arg != "" {
 		account, found := resolveAccountArg(catalogID, arg)
 		if !found {
@@ -162,7 +337,7 @@ func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd
 		}
 		return m.switchOrLoginAccount(catalogID, account)
 	}
-	return m.openAccountPicker(catalogID)
+	return m.openAccountProviderPicker("")
 }
 
 func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
@@ -170,22 +345,53 @@ func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Acco
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
 		return m, nil
 	}
+	activeID, hasActive := m.activeAccountCatalog()
+	if !hasActive || activeID != catalogID {
+		if !agentaccounts.IsSistema(account.ID) {
+			if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
+				if _, ok := m.savedProfileForCatalog(catalogID); !ok {
+					m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conecte o %s primeiro com /connect.", accountProviderName(catalogID))})
+					return m, nil
+				}
+				name := displayValue(account.Name, account.ID)
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s está desconectada; iniciando o login antes da troca.", name)})
+				return m.startAccountLogin(catalogID, account, false)
+			}
+		}
+		return m.applyAccountSwitchCross(catalogID, account)
+	}
 	if !agentaccounts.IsSistema(account.ID) {
 		if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
 			name := displayValue(account.Name, account.ID)
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s está desconectada; iniciando o login antes da troca.", name)})
-			return m.startAccountLogin(catalogID, account)
+			return m.startAccountLogin(catalogID, account, false)
 		}
 	}
 	return m.applyAccountSwitch(catalogID, account)
 }
 
+func (m model) applyAccountSwitchCross(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
+	profile, ok := m.savedProfileForCatalog(catalogID)
+	if !ok {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conecte o %s primeiro com /connect.", accountProviderName(catalogID))})
+		return m, nil
+	}
+	return m.applyAccountSwitchWithProfile(profile, catalogID, account, true)
+}
+
 func (m model) applyAccountSwitch(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
+	return m.applyAccountSwitchWithProfile(m.switchableActiveProfile(), catalogID, account, false)
+}
+
+func (m model) applyAccountSwitchWithProfile(nextProfile config.ProviderProfile, catalogID string, account agentaccounts.Account, cross bool) (model, tea.Cmd) {
+	if m.pending {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		return m, nil
+	}
 	if m.newProvider == nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nProvedor não pode ser reconstruído nesta sessão."})
 		return m, nil
 	}
-	nextProfile := m.switchableActiveProfile()
 	if strings.TrimSpace(nextProfile.CatalogID) == "" {
 		nextProfile.CatalogID = catalogID
 	}
@@ -195,6 +401,11 @@ func (m model) applyAccountSwitch(catalogID string, account agentaccounts.Accoun
 		nextProfile.Account = account.ID
 	}
 	nextProfile = m.profileWithCredential(nextProfile)
+	if cross && strings.TrimSpace(nextProfile.Model) == "" {
+		if descriptor, ok := providercatalog.Get(catalogID); ok {
+			nextProfile.Model = descriptor.DefaultModel
+		}
+	}
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
@@ -206,6 +417,14 @@ func (m model) applyAccountSwitch(catalogID string, account agentaccounts.Accoun
 		return m, nil
 	}
 	modelID := displayValue(m.modelName, nextProfile.Model)
+	if cross {
+		modelID = firstNonEmptyString(strings.TrimSpace(nextProfile.Model), metadata.APIModel)
+		if modelID == "" {
+			if descriptor, ok := providercatalog.Get(catalogID); ok {
+				modelID = descriptor.DefaultModel
+			}
+		}
+	}
 	m, err = m.applySwitchedProvider(nextProfile, metadata, nextProvider, modelID)
 	if err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
@@ -221,7 +440,9 @@ func (m model) applyAccountSwitch(catalogID string, account agentaccounts.Accoun
 	name := displayValue(account.Name, account.ID)
 	_, email := agentaccounts.State(catalogID, account)
 	text := ""
-	if email != "" {
+	if cross {
+		text = fmt.Sprintf("Agora usando %s com a conta %s.", accountProviderName(catalogID), name)
+	} else if email != "" {
 		text = fmt.Sprintf("Conta trocada para %s (%s). A próxima mensagem usa essa conta.", name, email)
 	} else {
 		text = fmt.Sprintf("Conta trocada para %s. A próxima mensagem usa essa conta.", name)
@@ -255,7 +476,29 @@ func (m model) persistSelectedAccount(profile config.ProviderProfile) (bool, err
 	return true, nil
 }
 
-func (m model) startAccountLogin(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
+func accountLoginLineCmd(seq int, lines chan string, proc *accountLoginProc) tea.Cmd {
+	return func() tea.Msg {
+		line, ok := <-lines
+		if !ok {
+			return accountLoginDoneMsg{seq: seq, err: proc.err}
+		}
+		return accountLoginLineMsg{seq: seq, line: line}
+	}
+}
+
+func extractAccountLoginURL(line string) string {
+	index := strings.Index(line, "https://")
+	if index < 0 {
+		return ""
+	}
+	rest := line[index:]
+	if cut := strings.IndexAny(rest, " \t\r\n\"'<>\")"); cut >= 0 {
+		rest = rest[:cut]
+	}
+	return strings.TrimSpace(rest)
+}
+
+func (m model) startAccountLogin(catalogID string, account agentaccounts.Account, created bool) (model, tea.Cmd) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nprovedor desconhecido"})
@@ -263,17 +506,101 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 	}
 	m.accountLoginSeq++
 	seq := m.accountLoginSeq
-	m.accountLogin = &accountLoginPending{catalogID: catalogID, profileName: strings.TrimSpace(m.switchableActiveProfile().Name), account: account, seq: seq}
+	activeID, hasActive := m.activeAccountCatalog()
+	pending := &accountLoginPending{catalogID: catalogID, profileName: strings.TrimSpace(m.switchableActiveProfile().Name), account: account, seq: seq, created: created, wasActive: hasActive && activeID == catalogID, providerName: descriptor.Name}
+	m.accountLogin = pending
+	m.picker = nil
+	parent := m.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
 	if strings.TrimSpace(descriptor.Agent.LoginCommand) != "" {
-		cmd, err := buildOfficialLoginCmdForAccount(catalogID, account.ID)
+		loginPath, err := exec.LookPath(descriptor.Agent.LoginCommand)
+		if err != nil {
+			m.accountLogin = nil
+			message := err.Error()
+			if descriptor.Agent.LoginHint != "" {
+				message = descriptor.Agent.LoginHint
+			} else {
+				message = "comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH"
+			}
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + message})
+			return m, nil
+		}
+		env, err := agentaccounts.Env(catalogID, account.ID, os.Environ())
 		if err != nil {
 			m.accountLogin = nil
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
 			return m, nil
 		}
-		return m, tea.ExecProcess(cmd, func(execErr error) tea.Msg {
-			return accountLoginDoneMsg{seq: seq, catalogID: catalogID, accountID: account.ID, err: execErr}
-		})
+		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+		cmd := exec.CommandContext(ctx, loginPath, descriptor.Agent.LoginArgs...)
+		cmd.Env = env
+		cmd.WaitDelay = 2 * time.Second
+		execution.ConfigureProcessGroup(cmd)
+		cmd.Cancel = func() error { return execution.KillProcessTree(cmd.Process.Pid) }
+		stdinPipe, err := cmd.StdinPipe()
+		if err != nil {
+			cancel()
+			m.accountLogin = nil
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			return m, nil
+		}
+		readPipe, writePipe, err := os.Pipe()
+		if err != nil {
+			cancel()
+			m.accountLogin = nil
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			return m, nil
+		}
+		cmd.Stdout = writePipe
+		cmd.Stderr = writePipe
+		if err := cmd.Start(); err != nil {
+			cancel()
+			_ = readPipe.Close()
+			_ = writePipe.Close()
+			m.accountLogin = nil
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			return m, nil
+		}
+		_ = writePipe.Close()
+		lines := make(chan string, 64)
+		proc := &accountLoginProc{lines: lines, waited: make(chan struct{}), finished: make(chan struct{}), stop: make(chan struct{})}
+		pending.proc = proc
+		pending.stdin = stdinPipe
+		pending.cancel = cancel
+		pending.hasCode = true
+		go func() {
+			scanner := bufio.NewScanner(readPipe)
+			scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		loop:
+			for scanner.Scan() {
+				select {
+				case lines <- scanner.Text():
+				case <-proc.stop:
+					break loop
+				}
+			}
+			<-proc.finished
+			close(lines)
+		}()
+		go func() {
+			proc.err = cmd.Wait()
+			if cmd.Process != nil {
+				accountLoginKillSobras(cmd.Process.Pid)
+			}
+			close(proc.waited)
+			time.Sleep(400 * time.Millisecond)
+			_ = readPipe.Close()
+			close(proc.stop)
+			close(proc.finished)
+		}()
+		m.spinnerTicking = true
+		lineCmd := accountLoginLineCmd(seq, lines, proc)
+		if m.reducedMotion {
+			return m, lineCmd
+		}
+		return m, tea.Batch(lineCmd, m.spinner.Tick)
 	}
 	spec, err := acpagent.SpecFor(descriptor, descriptor.Agent.AuthMethod)
 	if err != nil {
@@ -287,16 +614,49 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
 		return m, nil
 	}
-	parent := m.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	return m, func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
-		defer cancel()
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+	pending.cancel = cancel
+	m.spinnerTicking = true
+	probeCmd := func() tea.Msg {
 		_, err := acpagent.Probe(ctx, acpagent.Options{Spec: spec, LookPath: exec.LookPath, Account: account.ID, Env: env}, spec.AuthMethod)
 		return accountLoginDoneMsg{seq: seq, catalogID: catalogID, accountID: account.ID, err: err}
 	}
+	if m.reducedMotion {
+		return m, probeCmd
+	}
+	return m, tea.Batch(probeCmd, m.spinner.Tick)
+}
+
+func (m model) applyAccountLoginLine(msg accountLoginLineMsg) (tea.Model, tea.Cmd) {
+	pending := m.accountLogin
+	if pending == nil || pending.seq != msg.seq || pending.proc == nil {
+		return m, nil
+	}
+	if url := extractAccountLoginURL(msg.line); url != "" {
+		pending.url = url
+	}
+	trimmed := strings.TrimSpace(msg.line)
+	if trimmed != "" && extractAccountLoginURL(trimmed) == "" {
+		pending.lastLine = redaction.RedactString(trimmed, redaction.Options{ExtraSecretValues: pending.sentCodes})
+	}
+	return m, accountLoginLineCmd(msg.seq, pending.proc.lines, pending.proc)
+}
+
+func (m model) finishAccountLoginPending() (model, *accountLoginPending) {
+	pending := m.accountLogin
+	if pending == nil {
+		return m, nil
+	}
+	m.accountLogin = nil
+	if pending.stdin != nil {
+		_ = pending.stdin.Close()
+		pending.stdin = nil
+	}
+	if pending.cancel != nil {
+		pending.cancel()
+		pending.cancel = nil
+	}
+	return m, pending
 }
 
 func (m model) applyAccountLoginDone(msg accountLoginDoneMsg) (tea.Model, tea.Cmd) {
@@ -304,48 +664,195 @@ func (m model) applyAccountLoginDone(msg accountLoginDoneMsg) (tea.Model, tea.Cm
 	if pending == nil || pending.seq != msg.seq {
 		return m, nil
 	}
-	m.accountLogin = nil
+	catalogID := pending.catalogID
+	accountID := displayValue(pending.account.ID, msg.accountID)
+	if msg.catalogID == "" {
+		msg.catalogID = catalogID
+	}
+	if msg.accountID == "" {
+		msg.accountID = accountID
+	}
+	m, _ = m.finishAccountLoginPending()
 	if msg.err != nil {
 		text := fmt.Sprintf("Login da conta %s não concluído: %s. A pasta da conta foi mantida; para tentar de novo rode /conta %s.", displayValue(pending.account.Name, msg.accountID), redaction.RedactString(msg.err.Error(), redaction.Options{}), msg.accountID)
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
 	}
-	if activeCatalogID, ok := m.activeAccountCatalog(); !ok || activeCatalogID != msg.catalogID || strings.TrimSpace(m.switchableActiveProfile().Name) != pending.profileName {
-		text := fmt.Sprintf("Login da conta %s concluído. O provedor ativo mudou; para usar essa conta rode /conta %s.", displayValue(pending.account.Name, pending.account.ID), msg.accountID)
+	account, err := agentaccounts.Get(catalogID, msg.accountID)
+	if err != nil {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		return m, nil
+	}
+	if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
+		text := fmt.Sprintf("Login da conta %s não concluído: o cliente terminou sem concluir o login. A pasta da conta foi mantida; para tentar de novo rode /conta %s.", displayValue(account.Name, account.ID), msg.accountID)
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
+	}
+	if pending.wasActive {
+		if activeCatalogID, ok := m.activeAccountCatalog(); !ok || activeCatalogID != catalogID || strings.TrimSpace(m.switchableActiveProfile().Name) != pending.profileName {
+			text := fmt.Sprintf("Login da conta %s concluído. O provedor ativo mudou; para usar essa conta rode /conta %s.", displayValue(pending.account.Name, pending.account.ID), msg.accountID)
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+			return m, nil
+		}
 	}
 	if m.pending {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
 		return m, nil
 	}
-	account, err := agentaccounts.Get(msg.catalogID, msg.accountID)
-	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+	if pending.wasActive {
+		return m.applyAccountSwitch(catalogID, account)
+	}
+	if _, ok := m.savedProfileForCatalog(catalogID); ok {
+		return m.applyAccountSwitchCross(catalogID, account)
+	}
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Login da conta %s concluído. Conecte o %s primeiro com /connect.", displayValue(account.Name, account.ID), accountProviderName(catalogID))})
+	return m, nil
+}
+
+func (m model) cancelAccountLogin() (model, tea.Cmd) {
+	pending := m.accountLogin
+	if pending == nil {
 		return m, nil
 	}
-	return m.applyAccountSwitch(msg.catalogID, account)
+	catalogID := pending.catalogID
+	account := pending.account
+	created := pending.created
+	proc := pending.proc
+	m.accountLoginSeq++
+	m, _ = m.finishAccountLoginPending()
+	if proc != nil && proc.waited != nil {
+		select {
+		case <-proc.waited:
+		case <-time.After(3 * time.Second):
+		}
+	}
+	name := displayValue(account.Name, account.ID)
+	if created {
+		if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
+			if err := agentaccounts.Remove(catalogID, account.ID); err == nil {
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conexão cancelada; a conta %s não foi criada.", name)})
+				return m, nil
+			}
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conexão cancelada; a conta %s não foi criada.", name)})
+			return m, nil
+		}
+	}
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Login cancelado; a conta %s continua desconectada.", name)})
+	return m, nil
+}
+
+func (m model) handleAccountLoginKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	pending := m.accountLogin
+	if pending == nil {
+		return m, nil
+	}
+	switch {
+	case keyIs(msg, tea.KeyEsc), keyCtrl(msg, 'c'):
+		return m.cancelAccountLogin()
+	case keyIs(msg, tea.KeyEnter):
+		if pending.hasCode && pending.stdin != nil {
+			code := pending.code
+			if code != "" {
+				pending.sentCodes = append(pending.sentCodes, code)
+			}
+			_, _ = pending.stdin.Write([]byte(code + "\n"))
+			pending.code = ""
+		}
+		return m, nil
+	case keyBackspace(msg):
+		pending.code = dropLastRune(pending.code)
+	case keyCtrl(msg, 'u'):
+		pending.code = ""
+	case keyPrintable(msg):
+		if pending.hasCode {
+			pending.code += keyText(msg)
+		}
+	}
+	return m, nil
+}
+
+func (m model) accountLoginPanelView(width int) string {
+	pending := m.accountLogin
+	if pending == nil {
+		return ""
+	}
+	if width <= 0 {
+		width = defaultStartupWidth
+	}
+	overlayWidth := minInt(width, pickerOverlayMaxWidth)
+	if overlayWidth < pickerOverlayMinWidth {
+		overlayWidth = width
+	}
+	innerWidth := maxInt(1, overlayWidth-4)
+	lines := []string{}
+	lines = append(lines, qgTheme.accent.Render(m.spinnerGlyph())+" "+qgTheme.ink.Render("Abrimos o navegador para você entrar."))
+	if pending.url != "" {
+		lines = append(lines, "", qgTheme.muted.Render("Se não abriu, use este link:"))
+		for _, line := range wrapPlainText(pending.url, innerWidth) {
+			lines = append(lines, qgTheme.accent.Render(line))
+		}
+	}
+	if pending.lastLine != "" {
+		lines = append(lines, "")
+		for _, line := range wrapPlainText(pending.lastLine, innerWidth) {
+			lines = append(lines, qgTheme.muted.Render(line))
+		}
+	}
+	if pending.hasCode {
+		lines = append(lines, "", qgTheme.muted.Render("Se o site mostrar um código, cole aqui e aperte Enter"))
+		code := pending.code
+		if code == "" {
+			code = " "
+		}
+		lines = append(lines, qgTheme.ink.Render("> "+code))
+	}
+	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)), qgTheme.faint.Render("Enter enviar código   Esc cancelar"))
+	title := fmt.Sprintf("Conectando conta %s · %s", displayValue(pending.account.Name, pending.account.ID), pending.providerName)
+	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
 
 func (m model) openAccountNamePrompt() model {
+	catalogID := ""
+	if m.picker != nil && m.picker.accountCatalogID != "" {
+		catalogID = m.picker.accountCatalogID
+	} else if activeID, ok := m.activeAccountCatalog(); ok {
+		catalogID = activeID
+	}
+	return m.openAccountNamePromptFor(catalogID)
+}
+
+func (m model) openAccountNamePromptFor(catalogID string) model {
 	m.clearComposer()
 	m.input.SetValue("")
 	m.input.CursorEnd()
-	m.accountNamePrompt = &accountNamePrompt{}
+	m.accountNamePrompt = &accountNamePrompt{catalogID: catalogID}
+	return m
+}
+
+func (m model) openAccountRenamePrompt(catalogID string, account agentaccounts.Account) model {
+	m.clearComposer()
+	m.input.SetValue(displayValue(account.Name, account.ID))
+	m.input.CursorEnd()
+	m.accountNamePrompt = &accountNamePrompt{rename: true, catalogID: catalogID, account: account}
 	return m
 }
 
 func (m model) handleAccountNamePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case keyIs(msg, tea.KeyEsc), keyCtrl(msg, 'c'):
+		prompt := m.accountNamePrompt
 		m.accountNamePrompt = nil
 		m.clearComposer()
+		if prompt != nil && prompt.catalogID != "" {
+			return m.openAccountPicker(prompt.catalogID)
+		}
 		return m, nil
 	case keyIs(msg, tea.KeyEnter):
+		prompt := m.accountNamePrompt
 		name := m.input.Value()
 		m.accountNamePrompt = nil
 		m.clearComposer()
-		return m.submitAccountName(name)
+		return m.submitAccountNamePrompt(prompt, name)
 	default:
 		var cmd tea.Cmd
 		m.input, cmd = m.input.Update(msg)
@@ -354,16 +861,48 @@ func (m model) handleAccountNamePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) submitAccountName(name string) (model, tea.Cmd) {
-	catalogID, ok := m.activeAccountCatalog()
-	if !ok {
+	return m.submitAccountNamePrompt(&accountNamePrompt{}, name)
+}
+
+func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (model, tea.Cmd) {
+	if prompt == nil {
+		prompt = &accountNamePrompt{}
+	}
+	catalogID := prompt.catalogID
+	if catalogID == "" {
+		activeID, ok := m.activeAccountCatalog()
+		if !ok {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+			return m, nil
+		}
+		catalogID = activeID
+	}
+	if !agentaccounts.Supported(catalogID) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
 		return m, nil
+	}
+	if m.pending && !prompt.rename {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		return m, nil
+	}
+	name = strings.TrimSpace(name)
+	if prompt.rename {
+		if name == "" {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nInforme um nome para a conta."})
+			return m.openAccountPicker(catalogID)
+		}
+		renamed, err := agentaccounts.Rename(catalogID, prompt.account.ID, name)
+		if err != nil {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			return m.openAccountPicker(catalogID)
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta renomeada para %s.", displayValue(renamed.Name, renamed.ID))})
+		return m.openAccountPicker(catalogID)
 	}
 	if m.pending {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
 		return m, nil
 	}
-	name = strings.TrimSpace(name)
 	if name == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nInforme um nome para a nova conta."})
 		return m, nil
@@ -374,7 +913,7 @@ func (m model) submitAccountName(name string) (model, tea.Cmd) {
 		return m, nil
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s criada; iniciando o login.", displayValue(account.Name, account.ID))})
-	return m.startAccountLogin(catalogID, account)
+	return m.startAccountLogin(catalogID, account, true)
 }
 
 func (m model) accountNamePromptView(width int) string {
@@ -394,11 +933,135 @@ func (m model) accountNamePromptView(width int) string {
 		nil,
 		composerDimRange{},
 	)
+	title := "Nova conta"
+	footer := "Enter adicionar e entrar   Esc cancelar"
+	if m.accountNamePrompt != nil && m.accountNamePrompt.rename {
+		title = "Renomear conta"
+		footer = "Enter renomear   Esc cancelar"
+	}
 	lines := append(strings.Split(line, "\n"),
 		qgTheme.line.Render(strings.Repeat("─", innerWidth)),
-		qgTheme.faint.Render("Enter adicionar e entrar   Esc cancelar"),
+		qgTheme.faint.Render(footer),
 	)
-	return styledBlockFillTitle(width, "Nova conta", lines, qgTheme.lineStrong, lipgloss.NewStyle())
+	return styledBlockFillTitle(width, title, lines, qgTheme.lineStrong, lipgloss.NewStyle())
+}
+
+func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
+	picker := m.picker
+	if picker == nil || picker.kind != pickerAccount {
+		return m, nil, false
+	}
+	if keyCtrl(msg, 'c') {
+		m.picker = nil
+		return m, nil, true
+	}
+	if keyIs(msg, tea.KeyEsc) {
+		if picker.accountConfirm {
+			picker.accountConfirm = false
+			picker.accountConfirmID = ""
+			return m, nil, true
+		}
+		if picker.accountLevel == 2 {
+			next, _ := m.openAccountProviderPicker("")
+			return next, nil, true
+		}
+		m.picker = nil
+		return m, nil, true
+	}
+	if picker.accountLevel != 2 {
+		if keyCtrl(msg, 'r') || keyCtrl(msg, 'd') {
+			return m, nil, true
+		}
+		return m, nil, false
+	}
+	catalogID := picker.accountCatalogID
+	if catalogID == "" {
+		if activeID, ok := m.activeAccountCatalog(); ok {
+			catalogID = activeID
+		}
+	}
+	if picker.accountConfirm {
+		if keyIs(msg, tea.KeyEnter) {
+			accountID := picker.accountConfirmID
+			picker.accountConfirm = false
+			picker.accountConfirmID = ""
+			if accountID == "" {
+				if item, ok := picker.current(); ok {
+					accountID = item.Value
+				}
+			}
+			account, found := resolveAccountArg(catalogID, accountID)
+			if !found {
+				next, _ := m.openAccountPicker(catalogID)
+				return next, nil, true
+			}
+			next, cmd := m.deleteAccount(catalogID, account)
+			return next, cmd, true
+		}
+		return m, nil, true
+	}
+	if !keyCtrl(msg, 'r') && !keyCtrl(msg, 'd') {
+		return m, nil, false
+	}
+	item, ok := picker.current()
+	if !ok || item.Value == accountAddValue {
+		return m, nil, true
+	}
+	account, found := resolveAccountArg(catalogID, item.Value)
+	if !found {
+		return m, nil, true
+	}
+	if agentaccounts.IsSistema(account.ID) {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("A conta sistema é o login padrão do %s; não dá para renomear nem excluir.", accountProviderName(catalogID))})
+		return m, nil, true
+	}
+	if keyCtrl(msg, 'r') {
+		m.picker = nil
+		return m.openAccountRenamePrompt(catalogID, account), nil, true
+	}
+	picker.accountConfirm = true
+	picker.accountConfirmID = account.ID
+	return m, nil, true
+}
+
+func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
+	if agentaccounts.IsSistema(account.ID) {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("A conta sistema é o login padrão do %s; não dá para renomear nem excluir.", accountProviderName(catalogID))})
+		return m.openAccountPicker(catalogID)
+	}
+	activeID, hasActive := m.activeAccountCatalog()
+	isSessionAccount := hasActive && activeID == catalogID && strings.EqualFold(account.ID, m.currentAccountID())
+	var switchCmd tea.Cmd
+	if isSessionAccount {
+		if m.pending {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+			return m.openAccountPicker(catalogID)
+		}
+		sistema, err := agentaccounts.DefaultAccount(catalogID)
+		if err != nil {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			return m.openAccountPicker(catalogID)
+		}
+		next, cmd := m.applyAccountSwitch(catalogID, sistema)
+		m = next
+		switchCmd = cmd
+	}
+	for index := range m.savedProviders {
+		if profileMatchesCatalog(m.savedProviders[index], catalogID) && strings.EqualFold(strings.TrimSpace(m.savedProviders[index].Account), account.ID) {
+			m.savedProviders[index].Account = ""
+			_, _ = m.persistSelectedAccount(m.savedProviders[index])
+		}
+	}
+	if err := agentaccounts.Remove(catalogID, account.ID); err != nil {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		next, _ := m.openAccountPicker(catalogID)
+		return next, switchCmd
+	}
+	if runtime.GOOS == "darwin" && catalogID == "claude-agent" {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida."})
+	}
+	next, _ := m.openAccountPicker(catalogID)
+	return next, switchCmd
 }
 
 func (m model) accountStatusLabel() string {

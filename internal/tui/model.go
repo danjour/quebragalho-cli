@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
@@ -1180,7 +1181,7 @@ func (m model) prRefreshCmd() tea.Cmd {
 func (m model) noBlockingModal() bool {
 	return m.promptPhase() == PromptNone &&
 		m.mcpAddWizard == nil && m.mcpManager == nil && m.picker == nil && m.providerPanel == nil &&
-		m.sttKeyPrompt == nil && m.autoCompactPrompt == nil && m.renamePrompt == nil && m.accountNamePrompt == nil && m.terminalAttach == nil
+		m.sttKeyPrompt == nil && m.autoCompactPrompt == nil && m.renamePrompt == nil && m.accountNamePrompt == nil && m.accountLogin == nil && m.terminalAttach == nil
 }
 
 func (m model) quit() (tea.Model, tea.Cmd) {
@@ -1516,6 +1517,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.setup.visible {
 			return m.handleSetupKey(msg)
 		}
+		if m.accountLogin != nil {
+			return m.handleAccountLoginKey(msg)
+		}
 		if m.sttKeyPrompt != nil {
 			return m.handleSTTKeyPromptKey(msg)
 		}
@@ -1533,6 +1537,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.accountNamePrompt != nil {
 			return m.handleAccountNamePromptKey(msg)
+		}
+		if next, cmd, handled := m.handleAccountPickerKey(msg); handled {
+			return next, cmd
 		}
 		if m.statuslinePending != nil {
 			return m.handleStatuslinePendingKey(msg)
@@ -2185,6 +2192,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyProviderInstallDone(msg)
 	case providerLoginDoneMsg:
 		return m.applyProviderLoginDone(msg)
+	case accountLoginLineMsg:
+		return m.applyAccountLoginLine(msg)
 	case accountLoginDoneMsg:
 		return m.applyAccountLoginDone(msg)
 	case providerConnectDoneMsg:
@@ -2278,6 +2287,7 @@ func (m model) transcriptView() string {
 	mcpAddOverlay := m.mcpAddWizardOverlay(width)
 	mcpOverlay := m.mcpManagerOverlay(width)
 	pickerOverlay := m.pickerOverlay(width)
+	accountLoginOverlay := m.accountLoginPanelView(width)
 	sttKeyOverlay := m.sttKeyPromptOverlay(width)
 	providerOverlay := m.providerPanelOverlay(width)
 	autoCompactOverlay := m.autoCompactPromptOverlay(width)
@@ -2288,6 +2298,8 @@ func (m model) transcriptView() string {
 		viewportOverlay = terminalAttachOverlay
 	case sttKeyOverlay != "":
 		viewportOverlay = sttKeyOverlay
+	case accountLoginOverlay != "":
+		viewportOverlay = accountLoginOverlay
 	case providerOverlay != "":
 		viewportOverlay = providerOverlay
 	case autoCompactOverlay != "":
@@ -3753,13 +3765,26 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 	case pickerRoleModel:
 		return m.chooseRoleModelItem(item)
 	case pickerAccount:
-		if item.Value == accountAddValue {
-			return m.openAccountNamePrompt(), nil
+		if picker.accountLevel == 1 {
+			catalogID := item.Value
+			if !agentaccounts.Supported(catalogID) {
+				m.picker = picker
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "várias contas ainda não suportadas para " + accountProviderName(catalogID)})
+				return m, nil
+			}
+			return m.openAccountPicker(catalogID)
 		}
-		catalogID, ok := m.activeAccountCatalog()
-		if !ok {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
-			return m, nil
+		catalogID := picker.accountCatalogID
+		if catalogID == "" {
+			activeID, ok := m.activeAccountCatalog()
+			if !ok {
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+				return m, nil
+			}
+			catalogID = activeID
+		}
+		if item.Value == accountAddValue {
+			return m.openAccountNamePromptFor(catalogID), nil
 		}
 		account, found := resolveAccountArg(catalogID, item.Value)
 		if !found {
@@ -4542,7 +4567,7 @@ func (m *model) ensureSpinnerTick() tea.Cmd {
 	if m.spinnerTicking || m.reducedMotion {
 		return nil
 	}
-	if !m.sidebarHasAgents() {
+	if !m.sidebarHasAgents() && m.accountLogin == nil {
 		return nil
 	}
 	m.spinnerTicking = true

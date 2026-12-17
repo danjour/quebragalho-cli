@@ -834,6 +834,7 @@ func writeProvidersHelp(w io.Writer) error {
   qg providers accounts add <catalog-id> <nome> [--no-login]
   qg providers accounts login <catalog-id> <conta>
   qg providers accounts use <catalog-id> <conta|sistema>
+  qg providers accounts rename <catalog-id> <conta> <novo-nome>
   qg providers accounts remove <catalog-id> <conta> [--yes]
 
 Inspeciona perfis de provedor e descritores do catálogo sem imprimir

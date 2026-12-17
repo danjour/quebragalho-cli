@@ -85,6 +85,10 @@ type commandPicker struct {
 	header           string
 	voiceFirstUse    bool
 	keepsFlagModel   bool
+	accountLevel     int
+	accountCatalogID string
+	accountConfirm   bool
+	accountConfirmID string
 }
 
 func (p *commandPicker) wrappedHeader(innerWidth int) []string {

@@ -60,6 +60,12 @@ func (m model) routePaste(content string) (tea.Model, tea.Cmd) {
 	m = m.disarmCancelConfirmation()
 	m.lastCharTime = m.now()
 	m.composerCursorVisible = true
+	if m.accountLogin != nil {
+		if content != "" && m.accountLogin.hasCode {
+			m.accountLogin.code += sanitizeComposerInput(content)
+		}
+		return m, nil
+	}
 	if m.autoCompactPrompt != nil {
 		if content != "" {
 			m.autoCompactPrompt.appendInput(strings.TrimSpace(content))

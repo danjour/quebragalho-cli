@@ -755,9 +755,24 @@ func (m model) pickerOverlay(width int) string {
 	if compact {
 		return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 	}
+	if m.picker.kind == pickerAccount && m.picker.accountConfirm {
+		confirmName := m.picker.accountConfirmID
+		if account, found := resolveAccountArg(m.picker.accountCatalogID, confirmName); found {
+			confirmName = displayValue(account.Name, account.ID)
+		}
+		lines = append(lines, qgTheme.muted.Render(fmt.Sprintf("Excluir a conta %s do %s? O login salvo nela será apagado.", confirmName, accountProviderName(m.picker.accountCatalogID))))
+	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
 	footer := qgTheme.faint.Render("↑/↓ mover   Enter selecionar   Esc fechar")
 	switch m.picker.kind {
+	case pickerAccount:
+		if m.picker.accountLevel == 2 {
+			if m.picker.accountConfirm {
+				footer = qgTheme.faint.Render("Enter excluir   Esc cancelar")
+			} else {
+				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
+			}
+		}
 	case pickerConfig:
 		footer = renderConfigPickerFooter(innerWidth)
 	case pickerSession:
