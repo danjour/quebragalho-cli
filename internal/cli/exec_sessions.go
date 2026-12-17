@@ -13,15 +13,20 @@ import (
 )
 
 type execSessionRecorder struct {
-	prepared sessions.PreparedExec
-	lastSeq  int
-	err      error
+	prepared              sessions.PreparedExec
+	lastSeq               int
+	err                   error
+	deferredUsage         []sessions.AppendEventInput
+	deferFirstCheckpoint  bool
+	pendingCheckpoint     *sessions.ContinuationSnapshot
+	firstCheckpointStored bool
 }
 
 func newExecSessionRecorder(prepared sessions.PreparedExec) execSessionRecorder {
 	return execSessionRecorder{
-		prepared: prepared,
-		lastSeq:  prepared.Session.EventCount,
+		prepared:             prepared,
+		lastSeq:              prepared.Session.EventCount,
+		deferFirstCheckpoint: prepared.Mode == sessions.ModeNew,
 	}
 }
 
@@ -131,16 +136,39 @@ func (recorder *execSessionRecorder) append(eventType sessions.EventType, payloa
 	if recorder.err != nil || recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return
 	}
-	event, err := recorder.prepared.Store.AppendEvent(recorder.prepared.Session.SessionID, sessions.AppendEventInput{
-		Type:    eventType,
-		Payload: payload,
-	})
+	input := sessions.AppendEventInput{Type: eventType, Payload: payload}
+	if eventType == sessions.EventUsage {
+		recorder.deferredUsage = append(recorder.deferredUsage, input)
+		return
+	}
+	inputs := append(recorder.deferredUsage, input)
+	recorder.deferredUsage = nil
+	recorder.appendInputs(inputs)
+}
+
+func (recorder *execSessionRecorder) flushDeferredUsage() {
+	if recorder.err != nil || len(recorder.deferredUsage) == 0 {
+		return
+	}
+	if recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
+		recorder.deferredUsage = nil
+		return
+	}
+	inputs := recorder.deferredUsage
+	recorder.deferredUsage = nil
+	recorder.appendInputs(inputs)
+}
+
+func (recorder *execSessionRecorder) appendInputs(inputs []sessions.AppendEventInput) {
+	events, err := recorder.prepared.Store.AppendEvents(recorder.prepared.Session.SessionID, inputs)
 	if err != nil {
 		recorder.err = err
 		return
 	}
-	if event.Sequence > recorder.lastSeq {
-		recorder.lastSeq = event.Sequence
+	for _, event := range events {
+		if event.Sequence > recorder.lastSeq {
+			recorder.lastSeq = event.Sequence
+		}
 	}
 }
 
@@ -151,6 +179,42 @@ func (recorder *execSessionRecorder) saveContinuation(modelID, provider, effort 
 	if len(messages) == 0 {
 		return
 	}
+	confirmed := sessions.ConfirmedContinuationPrefix(messages)
+	if len(confirmed) == 0 {
+		return
+	}
+	snap := sessions.ContinuationSnapshot{
+		SessionID:       recorder.prepared.Session.SessionID,
+		ModelID:         modelID,
+		Provider:        provider,
+		ReasoningEffort: effort,
+		EventSeq:        recorder.lastSeq,
+		Messages:        append([]qgruntime.Message(nil), confirmed...),
+		LoadedTools:     append([]string(nil), loadedTools...),
+	}
+	if recorder.deferFirstCheckpoint && !recorder.firstCheckpointStored {
+		recorder.pendingCheckpoint = &snap
+		recorder.firstCheckpointStored = true
+		return
+	}
+	recorder.deferFirstCheckpoint = false
+	recorder.pendingCheckpoint = nil
+	_ = recorder.prepared.Store.Continuations().Write(snap)
+}
+
+func (recorder *execSessionRecorder) saveContinuationFinal(modelID, provider, effort string, messages []qgruntime.Message, loadedTools []string) {
+	if recorder.err != nil || recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
+		return
+	}
+	if !sessions.IsResumableKind(recorder.prepared.Session.SessionKind) || len(messages) == 0 {
+		return
+	}
+	recorder.flushDeferredUsage()
+	if recorder.err != nil {
+		return
+	}
+	recorder.deferFirstCheckpoint = false
+	recorder.pendingCheckpoint = nil
 	repaired := sessions.RepairOrphanToolCalls(messages)
 	_ = recorder.prepared.Store.Continuations().Write(sessions.ContinuationSnapshot{
 		SessionID:       recorder.prepared.Session.SessionID,
@@ -164,6 +228,8 @@ func (recorder *execSessionRecorder) saveContinuation(modelID, provider, effort 
 }
 
 func (recorder *execSessionRecorder) invalidateContinuation() {
+	recorder.pendingCheckpoint = nil
+	recorder.deferFirstCheckpoint = false
 	if recorder.prepared.Store == nil || recorder.prepared.Session.SessionID == "" {
 		return
 	}
@@ -171,6 +237,7 @@ func (recorder *execSessionRecorder) invalidateContinuation() {
 }
 
 func (recorder *execSessionRecorder) warnIfRecordingFailed(stderr io.Writer, format execOutputFormat) {
+	recorder.flushDeferredUsage()
 	if recorder.err != nil {
 		if format == execOutputJSON || format == execOutputStreamJSON {
 			fmt.Fprintf(stderr, "[qg] WARNING: session not fully recorded: %v\n", recorder.err)

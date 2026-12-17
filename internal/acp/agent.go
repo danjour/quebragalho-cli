@@ -375,6 +375,8 @@ func (a *Agent) handleSessionList(_ context.Context, params json.RawMessage) (an
 		}
 	}
 	result := ListSessionsResult{Sessions: make([]SessionInfo, 0, len(items))}
+	resolvedRoots := map[string]string{}
+	failedRoots := map[string]bool{}
 	for _, item := range items {
 		if strings.TrimSpace(item.Cwd) == "" {
 			continue
@@ -382,9 +384,18 @@ func (a *Agent) handleSessionList(_ context.Context, params json.RawMessage) (an
 		if !filepath.IsAbs(item.Cwd) {
 			continue
 		}
-		itemRoot, err := a.deps.ResolveWorkspaceRoot(item.Cwd)
-		if err != nil {
+		if failedRoots[item.Cwd] {
 			continue
+		}
+		itemRoot, ok := resolvedRoots[item.Cwd]
+		if !ok {
+			root, err := a.deps.ResolveWorkspaceRoot(item.Cwd)
+			if err != nil {
+				failedRoots[item.Cwd] = true
+				continue
+			}
+			itemRoot = root
+			resolvedRoots[item.Cwd] = root
 		}
 		if cwd != "" && !sameWorkspace(itemRoot, cwd) {
 			continue
