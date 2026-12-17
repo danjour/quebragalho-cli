@@ -248,8 +248,14 @@ func TestEscWithoutSuggestionsClearsInputAsBefore(t *testing.T) {
 
 	updated, _ := m.Update(testKey(tea.KeyEsc))
 	m = updated.(model)
+	if m.input.Value() != "hello" {
+		t.Fatalf("first Esc with no suggestions should keep input, got %q", m.input.Value())
+	}
+
+	updated, _ = m.Update(testKey(tea.KeyEsc))
+	m = updated.(model)
 	if m.input.Value() != "" {
-		t.Fatalf("Esc with no suggestions should clear input, got %q", m.input.Value())
+		t.Fatalf("second Esc with no suggestions should clear input, got %q", m.input.Value())
 	}
 }
 

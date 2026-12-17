@@ -903,6 +903,12 @@ func mergeKeyBindings(dst *KeyBindingsConfig, src KeyBindingsConfig) {
 	if src.CycleReasoning != "" {
 		dst.CycleReasoning = src.CycleReasoning
 	}
+	if src.IncreaseReasoningEffort != "" {
+		dst.IncreaseReasoningEffort = src.IncreaseReasoningEffort
+	}
+	if src.DecreaseReasoningEffort != "" {
+		dst.DecreaseReasoningEffort = src.DecreaseReasoningEffort
+	}
 	if src.TogglePlan != "" {
 		dst.TogglePlan = src.TogglePlan
 	}

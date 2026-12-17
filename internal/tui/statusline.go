@@ -117,7 +117,7 @@ func (m model) customMissingNoticesLine(lines []config.StatusLineLine, sep strin
 	if !statuslineHasField(lines, "voice") && m.dictationDownloadActive() {
 		parts = append(parts, qgTheme.accent.Render("⬇ ")+qgTheme.muted.Render(m.dictationDownloadBarText(width, "  ", "")))
 	}
-	if !statuslineHasField(lines, "loop") && !m.exitConfirmActive && !m.cancelConfirmActive {
+	if !statuslineHasField(lines, "loop") && !m.exitConfirmActive && !m.cancelConfirmActive && !m.clearConfirmActive {
 		if loopSummary := m.loopFooterSummary(); loopSummary != "" {
 			parts = append(parts, qgTheme.accent.Render("↻ ")+qgTheme.muted.Render(loopSummary))
 		}
@@ -156,6 +156,8 @@ func (m model) customConfirmHintLine(width int) (string, bool) {
 		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(text), width), true
 	case m.cancelConfirmActive:
 		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width), true
+	case m.clearConfirmActive:
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width), true
 	default:
 		return "", false
 	}

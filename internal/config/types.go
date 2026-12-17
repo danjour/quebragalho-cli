@@ -186,11 +186,13 @@ func (p PreferencesConfig) AccountAutoSwitchThreshold() int {
 type KeyBindingDef string
 
 type KeyBindingsConfig struct {
-	ToggleDetailed KeyBindingDef `json:"toggleDetailed,omitempty"`
-	ToggleMouse    KeyBindingDef `json:"toggleMouse,omitempty"`
-	CycleReasoning KeyBindingDef `json:"cycleReasoning,omitempty"`
-	TogglePlan     KeyBindingDef `json:"togglePlan,omitempty"`
-	ToggleSidebar  KeyBindingDef `json:"toggleSidebar,omitempty"`
+	ToggleDetailed          KeyBindingDef `json:"toggleDetailed,omitempty"`
+	ToggleMouse             KeyBindingDef `json:"toggleMouse,omitempty"`
+	CycleReasoning          KeyBindingDef `json:"cycleReasoning,omitempty"`
+	IncreaseReasoningEffort KeyBindingDef `json:"increaseReasoningEffort,omitempty"`
+	DecreaseReasoningEffort KeyBindingDef `json:"decreaseReasoningEffort,omitempty"`
+	TogglePlan              KeyBindingDef `json:"togglePlan,omitempty"`
+	ToggleSidebar           KeyBindingDef `json:"toggleSidebar,omitempty"`
 }
 
 type STTProviderKind string

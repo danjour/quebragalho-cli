@@ -219,7 +219,10 @@ Para retomar em outro modelo, junte `-m` (`qg -m <modelo> --continue <id>`):
 o modelo pedido vence o gravado na sessão, e o qg avisa da troca ao abrir.
 
 Nos painéis de modelo e esforço, Enter salva a escolha como padrão, `s` aplica
-só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão.
+só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão
+
+e Shift+↑/Shift+↓ para subir e descer um nível de raciocínio na sessão,
+sem perder o que você está digitando.
 
 Também dá para fazer um pedido sem abrir a interface:
 
