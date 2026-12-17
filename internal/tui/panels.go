@@ -311,8 +311,12 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 	if p.kind == pickerEffort {
+		if keyCtrl(key, 'd') {
+			next, cmd := m.applyPanelChoice(true)
+			return next, cmd, true
+		}
 		if keyIs(key, tea.KeyEnter) || strings.EqualFold(keyText(key), "s") {
-			next, cmd := m.applyPanelChoice(keyIs(key, tea.KeyEnter))
+			next, cmd := m.applyPanelChoice(false)
 			return next, cmd, true
 		}
 		if keyIs(key, tea.KeyLeft) || keyIs(key, tea.KeyRight) {
@@ -355,8 +359,12 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	}
-	if keyIs(key, tea.KeyEnter) {
+	if keyCtrl(key, 'd') {
 		next, cmd := m.applyPanelChoice(true)
+		return next, cmd, true
+	}
+	if keyIs(key, tea.KeyEnter) {
+		next, cmd := m.applyPanelChoice(false)
 		return next, cmd, true
 	}
 	if keyIs(key, tea.KeyLeft) || keyIs(key, tea.KeyRight) {
@@ -448,6 +456,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 	if persist && m.userConfigPath != "" && err == nil {
 		_, err = config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference())
 	}
+	m = m.persistSessionModelSelection()
 	m.picker = nil
 	m.clearModelPickerLoadState()
 	notice := "Aplicado só nesta sessão"

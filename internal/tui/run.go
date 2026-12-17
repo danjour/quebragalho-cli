@@ -16,6 +16,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
 )
 
@@ -174,7 +175,8 @@ func writeFarewell(w io.Writer, final tea.Model) {
 		if meta, err := m.sessionStore.Get(m.activeSession.SessionID); err == nil && meta != nil {
 			seq = meta.EventCount
 		}
-		if m.snapshotWriter.Queue(buildContinuationSnapshot(m.activeSession.SessionID, m.continuation.modelID, m.providerName, string(m.reasoningEffort), m.continuation.goalKey, seq, m.continuation.messages, m.continuation.loadedTools), m.continuation.runID) {
+		filtered := sessions.FilterContinuationForModel(m.continuation.messages, m.continuation.modelID, m.modelName)
+		if m.snapshotWriter.Queue(buildContinuationSnapshot(m.activeSession.SessionID, m.modelName, m.providerName, string(m.reasoningEffort), m.continuation.goalKey, seq, filtered, m.continuation.loadedTools), m.continuation.runID) {
 			m.snapshotWriter.Flush(2 * time.Second)
 		}
 	}

@@ -382,7 +382,7 @@ func relativeAge(timestamp string, now time.Time) string {
 }
 
 func (m model) handleModelCommand(args string) (model, string, error) {
-	next, text, _, err := m.handleModelCommandScope(args, true)
+	next, text, _, err := m.handleModelCommandScope(args, false)
 	return next, text, err
 }
 
@@ -470,7 +470,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		{Provider: previousProviderName, Model: previousModel},
 		{Provider: m.providerName, Model: target.modelID},
 	}
-	if !persist || errors.Is(persistErr, config.ErrLockUnavailable) {
+	if errors.Is(persistErr, config.ErrLockUnavailable) {
 		m, _ = m.updateRecentModels(recent...)
 	} else {
 		m = m.recordRecentModels(recent...)
@@ -480,6 +480,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		m.requestedEffort = ""
 		m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	}
+	m = m.persistSessionModelSelection()
 	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
 	if resetEffort {
 		effortLine += " (preferência sem suporte redefinida)"
@@ -574,7 +575,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		{Provider: previousProviderName, Model: previousModel},
 		{Provider: m.providerName, Model: modelID},
 	}
-	if !persist || errors.Is(persistErr, config.ErrLockUnavailable) {
+	if errors.Is(persistErr, config.ErrLockUnavailable) {
 		m, _ = m.updateRecentModels(recent...)
 	} else {
 		m = m.recordRecentModels(recent...)
@@ -585,6 +586,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		m.requestedEffort = ""
 		m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
 	}
+	m = m.persistSessionModelSelection()
 	summary := m.displayModelID(modelID) + " · " + m.providerName
 	if resetEffort {
 		summary += " · nível automático (redefinido)"

@@ -73,6 +73,10 @@ type model struct {
 	gitBranch                       string
 	providerName                    string
 	modelName                       string
+	defaultProviderName             string
+	defaultModelName                string
+	defaultProviderProfile          config.ProviderProfile
+	defaultReasoningEffort          modelregistry.ReasoningEffort
 	modelCatalog                    modelregistry.Registry
 	providerProfile                 config.ProviderProfile
 	savedProviders                  []config.ProviderProfile
@@ -1021,6 +1025,10 @@ func newModel(ctx context.Context, options Options) model {
 	case "auto", modelregistry.ReasoningEffortNone:
 		m.reasoningEffort = ""
 	}
+	m.defaultProviderName = m.providerName
+	m.defaultModelName = m.modelName
+	m.defaultProviderProfile = m.providerProfile
+	m.defaultReasoningEffort = m.reasoningEffort
 	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)
@@ -1793,6 +1801,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m.toggleModelFavorite(), nil
 			}
+		case keyCtrl(msg, 'd') && m.picker != nil && (m.picker.kind == pickerModel || m.picker.kind == pickerEffort):
+			if m.modelPickerIsLoading() {
+				return m, nil
+			}
+			return m.choosePickerAsDefault()
 		case keyText(msg) == "?" && !keyAlt(msg) && !keyHasMod(msg, tea.ModCtrl):
 			if m.composerValue() == "" && m.noBlockingModal() && !m.transcriptDetailed && !m.subchat.active && !m.suggestionsActive() {
 				m.helpOverlay = true
@@ -3687,9 +3700,64 @@ func permissionDecisionReason(decision permissionDecision) string {
 	}
 }
 
+func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
+	if m.picker == nil || m.modelPickerIsLoading() {
+		return m, nil
+	}
+	picker := m.picker
+	item, ok := picker.current()
+	if !ok {
+		return m, nil
+	}
+	if picker.kind == pickerModel {
+		m.clearModelPickerLoadState()
+	}
+	m.picker = nil
+	var cmd tea.Cmd
+	switch picker.kind {
+	case pickerModel:
+		previousProvider, previousModel := m.providerName, m.modelName
+		text := ""
+		var switchPersistErr error
+		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, true)
+		if m.providerName != previousProvider {
+			cmd = m.activeProviderDiscoveryCmd()
+		}
+		if m.providerName != previousProvider || m.modelName != previousModel {
+			m = m.announceEffortSubstitution()
+			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
+			if switchPersistErr == nil && strings.TrimSpace(m.userConfigPath) != "" {
+				if saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name); checkErr != nil {
+					notice, tone = m.modelAppliedNotice()+" · falha ao salvar padrão: "+checkErr.Error(), transientNoticeWarning
+				} else if !saved {
+					notice, tone = m.modelAppliedNotice()+" · provedor não cadastrado; modelo não salvo como padrão", transientNoticeWarning
+				}
+			}
+			return m.showTransientNoticeInline(notice, tone), cmd
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		return m, cmd
+	case pickerEffort:
+		previous := m.reasoningEffort
+		text := ""
+		m, text = m.handleEffortCommand(item.Value)
+		if m.reasoningEffort != previous {
+			if strings.TrimSpace(m.userConfigPath) != "" {
+				if _, err := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference()); err != nil {
+					return m.showTransientNoticeInline("Aplicado à sessão; falha ao salvar padrão: "+err.Error(), transientNoticeWarning), cmd
+				}
+			}
+			return m.showTransientNoticeInline("Padrão salvo", transientNoticeSuccess), cmd
+		}
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
+		return m, cmd
+	}
+	return m, nil
+}
+
 func (m model) choosePicker() (tea.Model, tea.Cmd) {
 	if m.picker != nil && (m.picker.kind == pickerEffort || (m.picker.kind == pickerModel && m.picker.panel)) {
-		return m.applyPanelChoice(true)
+		return m.applyPanelChoice(false)
 	}
 	if m.modelPickerIsLoading() {
 		return m, nil
@@ -3712,7 +3780,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		previousProvider, previousModel := m.providerName, m.modelName
 		text := ""
 		var switchPersistErr error
-		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, true)
+		m, text, _, switchPersistErr = m.switchPickerModel(item.OwnerProvider, item.Value, false)
 		if m.providerName != previousProvider {
 			cmd = m.activeProviderDiscoveryCmd()
 		}

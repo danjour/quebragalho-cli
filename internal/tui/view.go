@@ -1126,7 +1126,7 @@ func (m model) modelPickerOverlay(width int) string {
 		}
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	footer := "↑/↓ mover   Enter selecionar   Ctrl+F favoritar   Esc fechar"
+	footer := "↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"
 	lines = append(lines, fillPaletteLine(qgTheme.faint.Render(footer), innerWidth, transparentSurface))
 	title := strings.TrimSpace(m.picker.title)
 	if title == "" {
@@ -1176,7 +1176,7 @@ func modelPickerOverlayWidth(terminalWidth int, picker *commandPicker) int {
 	}
 	target := lipgloss.Width("Escolher modelo")
 	target = maxInt(target, lipgloss.Width("  buscar > nome do modelo..."))
-	target = maxInt(target, lipgloss.Width("↑/↓ mover   Enter selecionar   Ctrl+F favoritar   Esc fechar"))
+	target = maxInt(target, lipgloss.Width("↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"))
 	target = maxInt(target, lipgloss.Width("  Usando a lista interna"))
 	if picker != nil {
 		for _, item := range picker.items {

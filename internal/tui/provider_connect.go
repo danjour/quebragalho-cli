@@ -773,7 +773,7 @@ func (m model) useProviderRow() (model, tea.Cmd) {
 		return m.showTransientNoticeInline(label+" já é o provedor ativo.", transientNoticeInfo), nil
 	}
 	previousProvider := m.providerName
-	next, text, switched, persistErr := m.switchSavedProviderScope(row.Name, row.Model, true)
+	next, text, switched, persistErr := m.switchSavedProviderScope(row.Name, row.Model, false)
 	if !switched {
 		state.status = strings.TrimPrefix(text, "Modelo\n")
 		return next, nil
