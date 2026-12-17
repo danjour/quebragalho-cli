@@ -46,10 +46,6 @@ func newPermissionJudgeForModel(resolved config.ResolvedConfig, model string) ag
 	return permissionjudge.New(account, model)
 }
 
-func subagentAutoApproveRequest(ctx context.Context, request agent.PermissionRequest) (agent.PermissionDecision, error) {
-	return subagentAutoApproveRequestInWorkspace(ctx, request, "")
-}
-
 func subagentAutoApproveRequestInWorkspace(_ context.Context, request agent.PermissionRequest, workspaceRoot string) (agent.PermissionDecision, error) {
 	deny := agent.PermissionDecision{Action: agent.PermissionDecisionDeny, Reason: request.Reason}
 	if request.Block != nil || request.SandboxEscalation || request.Risk.Level == sandbox.RiskCritical {
