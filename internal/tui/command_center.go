@@ -612,6 +612,7 @@ func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadat
 	m.invalidateDevinModelPrices()
 	m.activeProviderDisconnected = false
 	m.providerProfile = nextProfile
+	m = m.refreshAccountStatusName()
 	m.provider = nextProvider
 	m.providerName = displayValue(nextProfile.Name, string(metadata.ProviderKind))
 	m.modelName = modelID

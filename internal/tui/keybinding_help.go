@@ -60,6 +60,7 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 				{"Clicar no especialista", "entra na subsessão dele"},
 				{"\u2191 / Esc (numa subsessão)", "volta para o chat principal"},
 				{"Ctrl+F (no /model)", "alterna o modelo destacado como favorito"},
+				{"Ctrl+R/D (no /conta)", "renomeia / exclui a conta destacada"},
 				{"Clicar na ferramenta", "expande / recolhe a saída dela"},
 				{"Botão direito", "cola a área de transferência"},
 			},
@@ -87,7 +88,6 @@ func (m model) renderKeybindingHelpLines(innerWidth int) []string {
 			lines = append(lines, formatKeybindingLine(binding, keyColumn, innerWidth))
 		}
 	}
-	lines = append(lines, "")
 	lines = append(lines, qgTheme.faint.Render(keybindingHelpFooter))
 	return lines
 }

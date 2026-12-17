@@ -371,6 +371,24 @@ func SetProviderModel(path string, name string, model string) (FileConfig, error
 	})
 }
 
+func SetProviderAccount(path string, name string, account string) (FileConfig, error) {
+	return updateExistingConfigFile(path, func() error {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return fmt.Errorf("provider name is required")
+		}
+		return nil
+	}, func(cfg *FileConfig) error {
+		for index := range cfg.Providers {
+			if strings.EqualFold(cfg.Providers[index].Name, name) {
+				cfg.Providers[index].Account = strings.TrimSpace(account)
+				return nil
+			}
+		}
+		return fmt.Errorf("provider %q not found", name)
+	})
+}
+
 func SetFavoriteModels(path string, models []string) (FileConfig, error) {
 	return updateConfigFile(path, func(cfg *FileConfig) error {
 		cfg.Preferences.FavoriteModels = normalizeFavoriteModels(models)

@@ -1,0 +1,194 @@
+package acpagent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
+)
+
+func (p *Provider) limitText(message string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if !isUsageLimitMessage(lower) {
+		return "", false
+	}
+	fragment, window := limitWindowFromMessage(lower)
+	quando := limitFallbackQuando(message)
+	if reset, meterWindow := p.quotaResetForLimit(window); !reset.IsZero() {
+		quando = formatLimitResetPT(reset)
+		if fragment == "" {
+			fragment = limitWindowFragment(meterWindow)
+		}
+	}
+	if fragment == "" {
+		fragment = "de uso"
+	}
+	provider := strings.TrimSpace(p.options.Name)
+	if provider == "" {
+		provider = strings.TrimSpace(p.options.ProviderID)
+	}
+	text := fmt.Sprintf("Limite %s desta conta do %s atingido.", fragment, provider)
+	if quando != "" {
+		text += " Volta " + quando + "."
+	}
+	text += " Use /conta para trocar de conta."
+	return text, true
+}
+
+func (p *Provider) isUsageLimitError(err error) bool {
+	var rpc *acpclient.Error
+	if !errors.As(err, &rpc) {
+		return false
+	}
+	return isUsageLimitMessage(strings.ToLower(strings.TrimSpace(rpc.Message)))
+}
+
+func isUsageLimitMessage(lower string) bool {
+	if strings.Contains(lower, "context") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit") {
+		return false
+	}
+	if strings.Contains(lower, "hit your") && strings.Contains(lower, "limit") {
+		return true
+	}
+	for _, needle := range []string{"usage limit", "quota exceeded", "insufficient_quota"} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return strings.Contains(lower, "limit") && (strings.Contains(lower, "reached") || strings.Contains(lower, "exceeded"))
+}
+
+func limitWindowFromMessage(lower string) (string, string) {
+	switch {
+	case strings.Contains(lower, "weekly") || strings.Contains(lower, "per week") || strings.Contains(lower, "this week"):
+		return "semanal", "P7D"
+	case strings.Contains(lower, "5 hour") || strings.Contains(lower, "5-hour") || strings.Contains(lower, "five hour") || strings.Contains(lower, "5h "):
+		return "de 5 horas", "PT5H"
+	case strings.Contains(lower, "daily") || strings.Contains(lower, "per day"):
+		return "", "P1D"
+	}
+	return "", ""
+}
+
+func limitWindowFragment(window string) string {
+	switch strings.ToUpper(strings.TrimSpace(window)) {
+	case "P7D", "P1W":
+		return "semanal"
+	case "PT5H":
+		return "de 5 horas"
+	}
+	return ""
+}
+
+func limitFallbackQuando(message string) string {
+	lower := strings.ToLower(message)
+	index := strings.Index(lower, "reset")
+	if index < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(message[index+len("reset"):])
+	rest = strings.TrimPrefix(rest, "s")
+	rest = strings.TrimSpace(rest)
+	rest = strings.TrimPrefix(rest, "at ")
+	rest = strings.TrimSpace(rest)
+	rest = strings.Trim(rest, "·:-–—")
+	rest = strings.TrimSpace(rest)
+	rest = strings.TrimSuffix(rest, ".")
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return ""
+	}
+	return "às " + rest
+}
+
+func formatLimitResetPT(t time.Time) string {
+	local := t.Local()
+	now := time.Now()
+	hm := local.Format("15:04")
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	resetDay := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
+	switch diff := int(resetDay.Sub(today).Hours() / 24); diff {
+	case 0:
+		return "hoje às " + hm
+	case 1:
+		return "amanhã às " + hm
+	}
+	return limitWeekdayPT(local.Weekday()) + ", " + local.Format("02/01") + " às " + hm
+}
+
+func limitWeekdayPT(day time.Weekday) string {
+	switch day {
+	case time.Monday:
+		return "segunda-feira"
+	case time.Tuesday:
+		return "terça-feira"
+	case time.Wednesday:
+		return "quarta-feira"
+	case time.Thursday:
+		return "quinta-feira"
+	case time.Friday:
+		return "sexta-feira"
+	case time.Saturday:
+		return "sábado"
+	default:
+		return "domingo"
+	}
+}
+
+func (p *Provider) quotaResetForLimit(window string) (time.Time, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var snapshot providerquota.Snapshot
+	var err error
+	if descriptor, ok := providercatalog.Get(p.options.ProviderID); ok && descriptor.Agent != nil && len(descriptor.Agent.UsageArgs) > 0 && strings.TrimSpace(descriptor.Agent.UsageFormat) != "" {
+		snapshot, err = QuotaFromCommand(ctx, p.options, append([]string(nil), descriptor.Agent.UsageArgs...), strings.TrimSpace(descriptor.Agent.UsageFormat))
+	} else {
+		snapshot, err = QuotaFromACP(ctx, p.options)
+	}
+	if err != nil {
+		return time.Time{}, ""
+	}
+	now := time.Now()
+	want := strings.ToUpper(strings.TrimSpace(window))
+	var fallback *providerquota.Meter
+	var exhausted *providerquota.Meter
+	for poolIndex := range snapshot.Pools {
+		for meterIndex := range snapshot.Pools[poolIndex].Meters {
+			meter := &snapshot.Pools[poolIndex].Meters[meterIndex]
+			if meter.Disabled || meter.ResetsAt.IsZero() || !meter.ResetsAt.Local().After(now) {
+				continue
+			}
+			if want != "" && strings.EqualFold(strings.TrimSpace(meter.Window), want) {
+				return meter.ResetsAt, meter.Window
+			}
+			if exhausted == nil && isExhaustedMeter(meter) {
+				exhausted = meter
+			}
+			if fallback == nil {
+				fallback = meter
+			}
+		}
+	}
+	if exhausted != nil {
+		return exhausted.ResetsAt, exhausted.Window
+	}
+	if fallback != nil {
+		return fallback.ResetsAt, fallback.Window
+	}
+	return time.Time{}, ""
+}
+
+func isExhaustedMeter(meter *providerquota.Meter) bool {
+	if meter == nil {
+		return false
+	}
+	if meter.UsedPercent != nil && *meter.UsedPercent >= 100 {
+		return true
+	}
+	return meter.Remaining != nil && *meter.Remaining == 0
+}

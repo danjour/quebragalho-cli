@@ -62,6 +62,8 @@ func runProvidersAccounts(args []string, stdout io.Writer, stderr io.Writer, dep
 		return runProvidersAccountsLogin(rest, stdout, stderr, deps)
 	case "use":
 		return runProvidersAccountsUse(rest, stdout, stderr, deps)
+	case "rename":
+		return runProvidersAccountsRename(rest, stdout, stderr, deps)
 	case "remove", "rm":
 		return runProvidersAccountsRemove(rest, stdout, stderr, deps)
 	default:
@@ -454,6 +456,47 @@ func profileNames(profiles []config.ProviderProfile) []string {
 	return names
 }
 
+func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	parsed, err := parseProvidersAccountsArgs(args)
+	if err != nil {
+		return writeExecUsageError(stderr, err.Error())
+	}
+	if parsed.help {
+		if err := writeProvidersAccountsHelp(stdout); err != nil {
+			return exitCrash
+		}
+		return exitSuccess
+	}
+	if len(parsed.positional) != 3 {
+		return writeExecUsageError(stderr, "uso: qg providers accounts rename <catalog-id> <conta> <novo-nome>")
+	}
+	descriptor, err := accountsCatalogID(parsed.positional[0])
+	if err != nil {
+		return writeExecUsageError(stderr, err.Error())
+	}
+	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
+		return writeExecUsageError(stderr, "a conta sistema não pode ser renomeada")
+	}
+	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
+	if err != nil {
+		if errors.Is(err, agentaccounts.ErrNotFound) {
+			return writeExecUsageError(stderr, err.Error())
+		}
+		return writeAppError(stderr, err.Error(), exitCrash)
+	}
+	renamed, err := agentaccounts.Rename(descriptor.ID, account.ID, parsed.positional[2])
+	if err != nil {
+		if errors.Is(err, agentaccounts.ErrNotFound) {
+			return writeExecUsageError(stderr, err.Error())
+		}
+		return writeAppError(stderr, err.Error(), exitCrash)
+	}
+	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) de %s renomeada para %s\n", account.Name, account.ID, descriptor.Name, renamed.Name); err != nil {
+		return exitCrash
+	}
+	return exitSuccess
+}
+
 func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	parsed, err := parseProvidersAccountsArgs(args)
 	if err != nil {
@@ -484,8 +527,23 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 	using := make([]config.ProviderProfile, 0)
-	for _, profile := range profilesForCatalog(profiles, descriptor.ID) {
+	seenUsing := map[string]bool{}
+	for _, profile := range profiles {
+		key := strings.ToLower(strings.TrimSpace(profile.Name))
+		if seenUsing[key] {
+			continue
+		}
+		catalogID := providercatalog.NormalizeID(profile.CatalogID)
+		if catalogID == "" {
+			if found, ok := providercatalog.Get(profile.Name); ok && found.Agent != nil {
+				catalogID = found.ID
+			}
+		}
+		if catalogID != descriptor.ID && !strings.EqualFold(strings.TrimSpace(profile.Name), descriptor.ID) {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(profile.Account), account.ID) {
+			seenUsing[key] = true
 			using = append(using, profile)
 		}
 	}
@@ -542,6 +600,7 @@ func writeProvidersAccountsHelp(w io.Writer) error {
   qg providers accounts add <catalog-id> <nome> [--no-login]
   qg providers accounts login <catalog-id> <conta>
   qg providers accounts use <catalog-id> <conta|sistema>
+  qg providers accounts rename <catalog-id> <conta> <novo-nome>
   qg providers accounts remove <catalog-id> <conta> [--yes]
 
 Contas nomeadas por cliente oficial (claude-agent, codex-agent e
@@ -554,7 +613,8 @@ List mostra a conta sistema e as contas salvas de cada cliente, com o estado
 (conectada ou desconectada), o e-mail quando conhecido e a conta em uso.
 Add cria a pasta da conta e entra com o cliente oficial apontado para ela;
 --no-login só cria a pasta. Login entra de novo numa conta existente. Use
-define qual conta o perfil do cliente usa (sistema volta ao padrão). Remove
+define qual conta o perfil do cliente usa (sistema volta ao padrão). Rename
+muda só o nome exibido da conta, sem mudar a pasta dela. Remove
 apaga a pasta da conta (exige --yes) e volta os perfis que a usavam para a
 conta sistema.
 

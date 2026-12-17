@@ -276,6 +276,69 @@ func Add(catalogID, name string) (Account, error) {
 	return account, nil
 }
 
+func Rename(catalogID, id string, novoNome string) (Account, error) {
+	if !Supported(catalogID) {
+		return Account{}, unsupportedError(catalogID)
+	}
+	if IsSistema(id) {
+		return Account{}, errors.New("a conta sistema não pode ser renomeada")
+	}
+	if !validID(id) {
+		return Account{}, notFoundError(catalogID, id)
+	}
+	account, err := Get(catalogID, id)
+	if err != nil {
+		return Account{}, err
+	}
+	novoNome = strings.TrimSpace(novoNome)
+	novoID := Slug(novoNome)
+	if novoID == "" {
+		return Account{}, fmt.Errorf("nome de conta inválido %q: use letras, números ou hífens", novoNome)
+	}
+	if novoID == "sistema" || novoID == "system" {
+		return Account{}, fmt.Errorf("nome de conta %q é reservado (a conta padrão é \"sistema\")", novoNome)
+	}
+	stored, err := List(catalogID)
+	if err != nil {
+		return Account{}, err
+	}
+	for _, other := range stored {
+		if !strings.EqualFold(other.ID, account.ID) && strings.EqualFold(other.Name, novoNome) {
+			return Account{}, fmt.Errorf("conta %q (%s) já existe para %s", novoID, novoNome, catalogID)
+		}
+	}
+	data, err := json.MarshalIndent(accountFile{ID: account.ID, Name: novoNome, Created: account.Created}, "", "  ")
+	if err != nil {
+		return Account{}, err
+	}
+	data = append(data, '\n')
+	dir, err := catalogDir(catalogID)
+	if err != nil {
+		return Account{}, err
+	}
+	accountDir := filepath.Join(dir, account.ID)
+	tmp, err := os.CreateTemp(accountDir, ".account-*.tmp")
+	if err != nil {
+		return Account{}, err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return Account{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return Account{}, err
+	}
+	if err := os.Rename(tmpPath, filepath.Join(accountDir, "account.json")); err != nil {
+		_ = os.Remove(tmpPath)
+		return Account{}, err
+	}
+	account.Name = novoNome
+	return account, nil
+}
+
 func Remove(catalogID, id string) error {
 	if !Supported(catalogID) {
 		return unsupportedError(catalogID)
