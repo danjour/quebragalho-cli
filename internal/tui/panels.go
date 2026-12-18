@@ -383,6 +383,9 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		return next, cmd, true
 	}
 	if keyIs(key, tea.KeyLeft) || keyIs(key, tea.KeyRight) {
+		if p.fusionStep == 1 {
+			return m, nil, true
+		}
 		delta := 1
 		if keyIs(key, tea.KeyLeft) {
 			delta = -1

@@ -1402,7 +1402,113 @@ func (m model) toggleModelFavorite() model {
 
 func (m model) rebuiltModelPicker() *commandPicker {
 	if m.picker != nil && m.picker.fusionStep > 0 {
-		return m.picker
+		old := m.picker
+		var main *commandPicker
+		if old.panel {
+			main = m.currentModelPicker()
+		} else {
+			main = m.newModelPicker()
+		}
+		if main == nil {
+			return nil
+		}
+		main.effort = old.effort
+		sources := main.allItems
+		if len(sources) == 0 {
+			sources = main.items
+		}
+		findFusion := func(match func(pickerItem) bool) (pickerItem, bool) {
+			for _, item := range sources {
+				if len(item.fusionItems) == 0 {
+					continue
+				}
+				if match(item) {
+					return item, true
+				}
+				for _, combo := range item.fusionItems {
+					if match(combo) {
+						return item, true
+					}
+				}
+			}
+			return pickerItem{}, false
+		}
+		restoreSelected := func(next *commandPicker) {
+			current, ok := old.current()
+			if !ok {
+				return
+			}
+			for index, item := range next.items {
+				if item.Value == current.Value && strings.EqualFold(item.OwnerProvider, current.OwnerProvider) {
+					next.selected = index
+					return
+				}
+			}
+		}
+		ownerMatches := func(a, b string) bool {
+			return strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" || strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+		}
+		if old.fusionStep == 1 {
+			if old.resume == nil {
+				return main
+			}
+			chosen, ok := old.resume.current()
+			if !ok {
+				return main
+			}
+			fusionItem, found := findFusion(func(candidate pickerItem) bool {
+				return strings.TrimSpace(candidate.Value) != "" && strings.EqualFold(strings.TrimSpace(candidate.Value), strings.TrimSpace(chosen.Value)) && ownerMatches(candidate.OwnerProvider, chosen.OwnerProvider)
+			})
+			if !found {
+				return main
+			}
+			next := openDevinFusionLeadPicker(main, fusionItem)
+			if next == main {
+				return main
+			}
+			next.effort = old.effort
+			restoreSelected(next)
+			return next
+		}
+		if old.resume == nil {
+			return main
+		}
+		leadItem, ok := old.resume.current()
+		if !ok || strings.TrimSpace(leadItem.Label) == "" {
+			return main
+		}
+		lead := strings.TrimSpace(leadItem.Label)
+		fusionItem, found := findFusion(func(candidate pickerItem) bool {
+			comboLead, _, ok := parseDevinFusionLabel(candidate.Label)
+			return ok && strings.EqualFold(stripDevinFusionLeadLevel(comboLead), lead) && ownerMatches(candidate.OwnerProvider, leadItem.OwnerProvider)
+		})
+		if !found {
+			return main
+		}
+		leadPicker := openDevinFusionLeadPicker(main, fusionItem)
+		if leadPicker == main {
+			return main
+		}
+		leadPicker.effort = old.effort
+		var chosenLead pickerItem
+		foundLead := false
+		for _, item := range leadPicker.items {
+			if strings.EqualFold(strings.TrimSpace(item.Label), lead) && ownerMatches(item.OwnerProvider, leadItem.OwnerProvider) {
+				chosenLead = item
+				foundLead = true
+				break
+			}
+		}
+		if !foundLead {
+			return main
+		}
+		next := openDevinFusionHelperPicker(leadPicker, chosenLead)
+		if next == leadPicker {
+			return main
+		}
+		next.effort = old.effort
+		restoreSelected(next)
+		return next
 	}
 	if m.picker != nil && m.picker.kind == pickerRoleModel {
 		return m.newRoleModelPicker(m.pendingRoleName)
