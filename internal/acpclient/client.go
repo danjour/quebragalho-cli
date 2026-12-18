@@ -630,6 +630,8 @@ type PermissionRequest struct {
 	Title      string
 	Kind       string
 	Detail     string
+	MCPServer  string
+	MCPTool    string
 	Options    []PermissionOption
 }
 
@@ -697,6 +699,20 @@ func permissionDetail(params permissionParams) string {
 	return strings.TrimSpace(params.ToolCall.Title)
 }
 
+func permissionMCPNames(params permissionParams) (string, string) {
+	if len(params.ToolCall.RawInput) == 0 {
+		return "", ""
+	}
+	var raw struct {
+		ServerName string `json:"ServerName"`
+		ToolName   string `json:"ToolName"`
+	}
+	if err := json.Unmarshal(params.ToolCall.RawInput, &raw); err != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(raw.ServerName), strings.TrimSpace(raw.ToolName)
+}
+
 type permissionSession struct {
 	handler func(context.Context, PermissionRequest) (PermissionChoice, error)
 	turnCtx context.Context
@@ -745,12 +761,15 @@ func (c *Client) answerPermission(msg message) {
 		c.enqueuePermission(msg.ID, nil, PermissionCancelled)
 		return
 	}
+	mcpServer, mcpTool := permissionMCPNames(params)
 	req := PermissionRequest{
 		ToolCallID: params.ToolCall.ToolCallID,
 		Name:       params.ToolCall.Name,
 		Title:      params.ToolCall.Title,
 		Kind:       params.ToolCall.Kind,
 		Detail:     permissionDetail(params),
+		MCPServer:  mcpServer,
+		MCPTool:    mcpTool,
 		Options:    params.Options,
 	}
 	c.permMu.Lock()

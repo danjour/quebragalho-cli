@@ -622,7 +622,31 @@ func (p *Provider) applyPermissionMode(ctx context.Context, client *acpclient.Cl
 	notApplied()
 }
 
+func isOfferedQGSubagent(cwd string, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) bool {
+	mcpServer := strings.TrimSpace(req.MCPServer)
+	mcpTool := strings.TrimSpace(req.MCPTool)
+	var isSubagent bool
+	if mcpServer != "" || mcpTool != "" {
+		isSubagent = mcpServer == "qg" && mcpTool == "subagent"
+	} else {
+		isSubagent = strings.TrimSpace(req.Name) == "mcp__qg__subagent" ||
+			strings.TrimSpace(req.Title) == "mcp__qg__subagent"
+	}
+	if !isSubagent {
+		return false
+	}
+	for _, server := range subagentServers(cwd, request) {
+		if server.Name == "qg" {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Provider) decidePermission(ctx context.Context, request qgruntime.CompletionRequest, req acpclient.PermissionRequest) (acpclient.PermissionChoice, error) {
+	if (strings.TrimSpace(request.PermissionMode) != "ask" || request.OnPermissionRequest == nil) && isOfferedQGSubagent(p.sessionCwd(), request, req) {
+		return acpclient.PermissionAllowOnce, nil
+	}
 	switch strings.TrimSpace(request.PermissionMode) {
 	case "plan", "spec-draft":
 		return acpclient.PermissionRejectOnce, nil
