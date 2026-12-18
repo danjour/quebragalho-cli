@@ -3,14 +3,40 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
+## 0.0.31 — 2026-12-17
 
 ### Novidades
 
+- Várias contas por cliente oficial (Claude, Codex e Antigravity). Use `/conta` no TUI: escolha o provedor, depois a conta, ou "Adicionar conta…" para entrar com outra. O login é o do próprio cliente, feito dentro do TUI, e dá para desistir com Esc ou Ctrl+C. Cada conta fica numa pasta própria; dá para renomear (Ctrl+R), excluir (Ctrl+D) e marcar como padrão (Ctrl+P). Pela linha de comando: `qg providers accounts add|login|use|rename|remove`. O `qg acp` também oferece a conta como opção da sessão.
+- Troca automática de conta: com `accountAutoSwitch` em `98` ou `100` (em `/config`), quando a conta atinge esse uso do limite, o qg passa para a próxima conta com cota, na ordem do `/conta`, e continua a mesma conversa do ponto onde parou. Nunca troca no meio de uma resposta. Ainda não vale para `qg exec` e `qg acp`.
+- Modelo e conta passam a valer por sessão: trocar em uma sessão não muda outra sessão aberta. A conta padrão continua sendo a das sessões novas.
+- Subagentes em qualquer provedor conectado: peça, por exemplo, "use subagentes quebragalho/gpt-6-luna" e o modelo principal delega para outro provedor ou modelo. Com um cliente oficial como modelo principal (Claude, Codex, Antigravity), o qg oferece a ferramenta `subagent` para ele. Os subagentes seguem o modo de permissão da sessão: `plan` só lê; `ask`, `auto` e `member-auto` editam e rodam comandos como no modo automático; com permissões ignoradas, eles também ignoram. O resultado de cada subagente lista os arquivos que ele mudou.
+- Os clientes oficiais usam as próprias ferramentas de arquivo e terminal sob as permissões do qg: no modo aprovação, o pedido aparece para você aprovar; em `plan`, é recusado.
+- `Shift+↑` e `Shift+↓` sobem e descem o nível de raciocínio da sessão, com os níveis do modelo atual (atalhos configuráveis em `increaseReasoningEffort` e `decreaseReasoningEffort`).
 - Papéis de modelo (roles): escolha o modelo de novas delegações com `qg roles set task <modelo|provedor/modelo>` ou `/roles` no TUI (também em `/config`). A escolha vale para `Task` e `swarm_spawn`, exceto quando o especialista fixa o próprio modelo. Retomar uma Task mantém o provedor e o modelo originais. A preferência fica em `modelRoles` na raiz do `config.json` do usuário, para que versões anteriores não a apaguem ao salvar outras opções.
 - `qg --yolo` e `qg exec --yolo` são atalhos para `--dangerously-skip-permissions`: abrem a TUI ou executam uma vez sem pedir confirmação, com acesso total ao computador e sem isolamento. No `qg exec`, a forma curta continua recusada com `--plan`, como a longa.
 - A aba do terminal passa a exibir `✦ qg` junto com a pasta atual e o título da sessão, mudando o indicador quando o agente está trabalhando ou aguardando sua resposta. Com `TEA_TRACE` ativo, a aba mostra apenas o indicador e `qg`, sem a pasta nem o título da sessão.
 - A barra superior do TUI exibe agora uma mini versão em pixel-art verde-limão do mascote junto com `quebragalho qg` ao lado da branch e do PR (com fallback compacto `✦ qg` em terminais estreitos, baixos ou sem cor), mantendo a identidade visível durante toda a conversa e também fora de repositórios Git.
+
+### Correções
+
+- Mudar o nível de raciocínio pelo composer (`/effort` na mesma linha ou numa linha nova, aceitando uma sugestão de comando ou fechando a lista de sugestões com Esc) não apaga mais o texto que você estava escrevendo.
+- Com texto no composer, o primeiro Esc só mostra um aviso; o segundo Esc, em até 1,5 s, limpa o texto.
+- Quando um cliente oficial tem uma permissão negada e termina sem resposta, o qg para e avisa qual permissão foi negada, em vez de repetir a tarefa. E no máximo três voltas seguidas sem texto e sem ação encerram a execução.
+- O Antigravity consegue chamar os subagentes do qg; antes o pedido de permissão da ferramenta era recusado e nenhum subagente rodava.
+- Em `qg acp`, uma resposta que só anuncia o próximo passo ("Vou ler o arquivo:") não encerra mais o turno: o qg pede para o modelo continuar, como no `qg exec` (desligue com `preferences.acpCompletionGate: false`). Turnos incompletos voltam como `max_turn_requests`, e a sessão retomada recupera o contexto completo.
+- O rastreamento de mudanças em pastas grandes não esconde mais todas as mudanças quando passa do limite de arquivos, nem marca arquivos como modificados sem que tenham mudado.
+- `qg exec -r` e as trocas de modelo e de nível no `qg acp` não travam mais esperando um catálogo de modelos lento ou fora do ar.
+
+### Desempenho
+
+- O TUI fica mais leve em conversas longas e ao mostrar markdown chegando aos poucos, e não repete consultas caras aos provedores a cada quadro. Na aba Provedores do `/usage`, cada cliente aparece assim que responde.
+- A partida do qg e a busca de ferramentas fazem menos trabalho; o servidor MCP padrão conecta em segundo plano.
+- Os clientes oficiais reaproveitam o mesmo processo entre turnos, e o `qg exec` grava menos no disco a cada turno.
+
+### Mudanças
+
+- O Gemini CLI (`gemini-agent`) sai das listas de login do `/conta`, do `/connect` e das mensagens de ajuda, para não ser confundido com o Antigravity. Quem já usa o `gemini-agent` continua funcionando.
 
 ## 0.0.30 — 2026-12-16
 
