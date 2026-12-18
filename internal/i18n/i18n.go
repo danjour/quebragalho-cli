@@ -12,6 +12,9 @@ type Lang string
 const (
 	PTBR Lang = "pt-BR"
 	EN   Lang = "en"
+	JA   Lang = "ja"
+	KO   Lang = "ko"
+	ZHCN Lang = "zh-CN"
 )
 
 type Key string
@@ -25,6 +28,9 @@ func init() {
 var catalogs = map[Lang]map[Key]string{
 	PTBR: {},
 	EN:   {},
+	JA:   {},
+	KO:   {},
+	ZHCN: {},
 }
 
 func Language() Lang {
@@ -50,20 +56,22 @@ func langFromValue(value string) (Lang, bool) {
 	if code == "" {
 		return "", false
 	}
-	if code == "pt" {
-		return PTBR, true
-	}
-	return EN, true
+	return langFromCode(code), true
 }
 
 func langFromCode(code string) Lang {
-	if code == "pt" {
+	switch code {
+	case "", "pt":
 		return PTBR
+	case "ja":
+		return JA
+	case "ko":
+		return KO
+	case "zh":
+		return ZHCN
+	default:
+		return EN
 	}
-	if code == "" {
-		return PTBR
-	}
-	return EN
 }
 
 func T(key Key, args ...any) string {
