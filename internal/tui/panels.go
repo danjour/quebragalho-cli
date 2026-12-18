@@ -594,7 +594,7 @@ func (m model) usagePanelOverlay(width int) string {
 				percent := float64(used) / float64(window) * 100
 				value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", percent), "0"), ".")
 				pctText := value
-				if i18n.Language() != i18n.EN {
+				if i18n.Language() == i18n.PTBR {
 					pctText = strings.ReplaceAll(value, ".", ",")
 				}
 				lines = append(lines, i18n.T("tui.final.usage.windowUse", pctText, formatUsageTokens(used), formatUsageTokens(window)))

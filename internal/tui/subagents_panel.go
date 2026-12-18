@@ -589,7 +589,7 @@ func formatPanelTokens(n int64) string {
 }
 
 func panelDecimalSep() string {
-	if i18n.Language() == i18n.EN {
+	if i18n.Language() != i18n.PTBR {
 		return "."
 	}
 	return ","

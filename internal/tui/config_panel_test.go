@@ -508,4 +508,16 @@ func TestConfigLanguageOptionsCJK(t *testing.T) {
 			t.Errorf("configLanguageValue(setting=%q, detected=%q) = %q, want %q", tc.setting, tc.detected, got, tc.want)
 		}
 	}
+
+	prev := i18n.Language()
+	defer i18n.SetLanguage(prev)
+	for _, lang := range []i18n.Lang{i18n.JA, i18n.KO, i18n.ZHCN} {
+		i18n.SetLanguage(lang)
+		if got := cacheDecimalSep(); got != "." {
+			t.Errorf("cacheDecimalSep() in %s = %q, want %q", lang, got, ".")
+		}
+		if got := panelDecimalSep(); got != "." {
+			t.Errorf("panelDecimalSep() in %s = %q, want %q", lang, got, ".")
+		}
+	}
 }
