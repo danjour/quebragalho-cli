@@ -624,7 +624,7 @@ func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
 	}
 	volta := ""
 	if !reset.IsZero() {
-		volta = i18n.T("tui.final.account.volta", acpagent.FormatLimitResetPT(reset))
+		volta = i18n.T("tui.final.account.volta", acpagent.FormatLimitReset(reset))
 	}
 	if msg.hasHit && msg.hit.HasPct {
 		return i18n.T("tui.final.account.noAccountPct", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), volta)

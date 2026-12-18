@@ -163,6 +163,10 @@ func formatTokenCount(n int) string {
 	if n < 0 {
 		n = -n
 	}
+	sep := byte('.')
+	if i18n.Language() == i18n.EN {
+		sep = ','
+	}
 	digits := strconv.Itoa(n)
 	if len(digits) <= 3 {
 		return digits
@@ -172,13 +176,13 @@ func formatTokenCount(n int) string {
 	if first > 0 {
 		b.WriteString(digits[:first])
 		if len(digits) > first {
-			b.WriteByte(',')
+			b.WriteByte(sep)
 		}
 	}
 	for i := first; i < len(digits); i += 3 {
 		b.WriteString(digits[i : i+3])
 		if i+3 < len(digits) {
-			b.WriteByte(',')
+			b.WriteByte(sep)
 		}
 	}
 	return b.String()

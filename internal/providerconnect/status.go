@@ -61,7 +61,7 @@ func (v *credentialView) status(profile config.ProviderProfile, active bool) Pro
 // still signed in is only known by starting it, which connecting does.
 func (v *credentialView) agentState(descriptor providercatalog.Descriptor) (State, string) {
 	if _, err := v.service.options.LookPath(descriptor.Agent.Command); err != nil {
-		return StateMissing, i18n.T(i18n.ProviderconnectStatusAgentMissing, descriptor.Agent.Command, descriptor.Agent.InstallHint)
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusAgentMissing, descriptor.Agent.Command, descriptor.Agent.InstallHintText())
 	}
 	return StateConnected, ""
 }

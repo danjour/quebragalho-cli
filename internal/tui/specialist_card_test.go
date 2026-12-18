@@ -136,10 +136,10 @@ func TestFormatTokenCount(t *testing.T) {
 	}{
 		{0, "0"},
 		{100, "100"},
-		{1000, "1,000"},
-		{1840, "1,840"},
-		{5210, "5,210"},
-		{1000000, "1,000,000"},
+		{1000, "1.000"},
+		{1840, "1.840"},
+		{5210, "5.210"},
+		{1000000, "1.000.000"},
 	}
 	for _, tt := range tests {
 		if got := formatTokenCount(tt.input); got != tt.want {
@@ -303,7 +303,7 @@ func TestRenderSpecialistSummary(t *testing.T) {
 	if !strings.Contains(got, "1 done") {
 		t.Errorf("summary should contain completed count, got %q", got)
 	}
-	if !strings.Contains(got, "7,050") {
+	if !strings.Contains(got, "7.050") {
 		t.Errorf("summary should contain total tokens, got %q", got)
 	}
 	if strings.Contains(got, "error") {

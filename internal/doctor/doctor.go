@@ -177,7 +177,7 @@ func agentConfigCheck(profile config.ProviderProfile) Check {
 	}
 	if _, err := lookPath(descriptor.Agent.Command); err != nil {
 		return check("provider.config", "Provider config", StatusFail,
-			fmt.Sprintf("Provider %s signs in through %s, but the command %q was not found. To install it: %s.", providerName(profile), descriptor.Name, descriptor.Agent.Command, descriptor.Agent.InstallHint), details)
+			fmt.Sprintf("Provider %s signs in through %s, but the command %q was not found. To install it: %s.", providerName(profile), descriptor.Name, descriptor.Agent.Command, descriptor.Agent.InstallHintText()), details)
 	}
 	return check("provider.config", "Provider config", StatusPass,
 		fmt.Sprintf("Provider config loaded for %s; the login is held by %s, not by qg.", providerName(profile), descriptor.Name), details)
