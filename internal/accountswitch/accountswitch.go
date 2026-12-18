@@ -68,13 +68,13 @@ func matchesCurrent(account agentaccounts.Account, currentID string) bool {
 	return strings.EqualFold(strings.TrimSpace(account.ID), trimmed) || strings.EqualFold(strings.TrimSpace(account.Name), trimmed) || strings.EqualFold(agentaccounts.Slug(account.Name), trimmed)
 }
 
-func CurrentReached(ctx context.Context, catalogID string, currentID string, threshold int, probe Probe) (Hit, bool) {
+func CurrentReached(ctx context.Context, catalogID string, currentID string, threshold int, probe Probe) (Hit, bool, error) {
 	if !agentaccounts.Supported(catalogID) || (threshold != 98 && threshold != 100) || probe == nil {
-		return Hit{}, false
+		return Hit{}, false, nil
 	}
 	entries, err := Entries(catalogID)
 	if err != nil {
-		return Hit{}, false
+		return Hit{}, false, fmt.Errorf("consultar contas: %w", err)
 	}
 	account := agentaccounts.Account{ID: strings.TrimSpace(currentID)}
 	if agentaccounts.IsSistema(currentID) {
@@ -90,9 +90,10 @@ func CurrentReached(ctx context.Context, catalogID string, currentID string, thr
 	snapshot, probeErr := probe(probeCtx, account)
 	cancel()
 	if probeErr != nil {
-		return Hit{}, false
+		return Hit{}, false, fmt.Errorf("verificar limite da conta atual: %w", probeErr)
 	}
-	return Reached(snapshot, threshold)
+	hit, reached := Reached(snapshot, threshold)
+	return hit, reached, nil
 }
 
 func DisplayName(catalogID string, currentID string) string {

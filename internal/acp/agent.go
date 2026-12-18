@@ -479,9 +479,13 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	var autoProbe accountswitch.Probe
 	autoTried := map[string]bool{}
 	var autoNotices []string
+	autoSelection := account
 	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) {
 		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
-		if hit, reached := acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe); reached {
+		hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
+		if probeErr != nil {
+			autoNotices = append(autoNotices, fmt.Sprintf("pré-checagem de conta falhou: %v", probeErr))
+		} else if reached {
 			chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
 			if !found {
 				reset := hit.ResetsAt
@@ -502,12 +506,17 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			} else {
 				resolved.Provider.Account = chosen.ID
 			}
-			sess.setAccount(acpAutoAccountValue(chosen.ID), autoCatalogID)
 			nextProvider, err := a.providerForTurn(sess, resolved.Provider)
 			if err != nil {
-				return "", RPCError(codeInternalError, "provider: "+err.Error())
+				return "", RPCError(codeInternalError, "provider ao trocar para "+chosenName+": "+err.Error())
 			}
 			provider = nextProvider
+			if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
+				autoSelection = acpAutoAccountValue(chosen.ID)
+			} else {
+				currentAccount, _ := sess.accountState()
+				autoSelection = currentAccount
+			}
 			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
 			autoNotices = append(autoNotices, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 		}
@@ -558,7 +567,10 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 	gate := resolved.Preferences.ACPCompletionGate
 	var autoAttemptText strings.Builder
+	var autoAttemptTextCurrent strings.Builder
+	var autoAttemptToolText strings.Builder
 	autoAttemptTools := 0
+	autoClientTools := 0
 	opts := agent.Options{
 		RequireCompletionSignal: gate == nil || *gate,
 		ContextWindow:           windowFor(resolved.Provider.Model),
@@ -584,11 +596,19 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		Images:          images,
 		OnText: func(text string) {
 			autoAttemptText.WriteString(text)
+			autoAttemptTextCurrent.WriteString(text)
 			note.text(text)
 		},
-		OnReasoning: note.thought,
+		OnReasoning: func(text string) {
+			if strings.HasPrefix(text, "→") {
+				autoClientTools++
+				autoAttemptToolText.WriteString(text)
+			}
+			note.thought(text)
+		},
 		OnToolCall: func(call agent.ToolCall) {
 			autoAttemptTools++
+			autoAttemptToolText.WriteString(call.Name + "\n")
 			queue(toolCallEvent(call))
 			note.toolCall(call)
 		},
@@ -605,15 +625,32 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 
 	agentPrompt, baseSeq, snapshotAtEnd := a.prepareContinuation(sess, userText, &opts)
+	if autoProbe != nil {
+		opts.OnStepMessages = func([]qgruntime.Message, []string) {
+			autoAttemptTextCurrent.Reset()
+			autoAttemptToolText.Reset()
+		}
+	}
 	var result agent.Result
 	var runErr error
 	autoMergedPartial := ""
+	autoHadProgress := false
+	var autoContinuation []qgruntime.Message
+	var autoContinuationLoaded []string
 	attemptPrompt := agentPrompt
 	attemptOpts := opts
 	for {
 		autoAttemptText.Reset()
+		autoAttemptTextCurrent.Reset()
+		autoAttemptToolText.Reset()
 		autoAttemptTools = 0
+		autoClientTools = 0
+		clientToolsBefore := acpClientToolEvents(provider)
 		result, runErr = a.deps.RunAgent(ctx, attemptPrompt, provider, attemptOpts)
+		clientToolsDelta := acpClientToolEvents(provider) - clientToolsBefore
+		if clientToolsDelta < 0 {
+			clientToolsDelta = 0
+		}
 		if runErr == nil {
 			if autoMergedPartial != "" {
 				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
@@ -623,12 +660,20 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		if autoThreshold == 0 || autoProbe == nil || ctx.Err() != nil || !acpagent.IsUsageLimitText(runErr.Error()) {
 			break
 		}
-		partial := strings.TrimRight(autoAttemptText.String(), "\n")
-		attemptTools := autoAttemptTools
+		partialTotal := strings.TrimRight(autoAttemptText.String(), "\n")
+		partial := strings.TrimRight(autoAttemptTextCurrent.String(), "\n")
+		clientTools := autoClientTools
+		if clientToolsDelta > clientTools {
+			clientTools = clientToolsDelta
+		}
+		attemptTools := autoAttemptTools + clientTools
 		chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
 		if !found {
 			reset := earliest
-			if hit, reached := acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe); reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
+			hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
+			if probeErr != nil {
+				note.text("\n\n[qg warning] " + fmt.Sprintf("pré-checagem de conta falhou: %v", probeErr) + "\n")
+			} else if reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
 				reset = hit.ResetsAt
 			}
 			note.text("\n\n[qg warning] " + acpAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset) + "\n")
@@ -644,29 +689,56 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		} else {
 			resolved.Provider.Account = chosen.ID
 		}
-		sess.setAccount(acpAutoAccountValue(chosen.ID), autoCatalogID)
 		nextProvider, switchErr := a.providerForTurn(sess, resolved.Provider)
 		if switchErr != nil {
+			runErr = fmt.Errorf("trocar de conta para %s: %w", chosenName, switchErr)
 			break
 		}
 		provider = nextProvider
+		if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
+			autoSelection = acpAutoAccountValue(chosen.ID)
+		} else {
+			currentAccount, _ := sess.accountState()
+			autoSelection = currentAccount
+		}
+		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
 		note.text("\n\n[qg warning] " + fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName) + "\n")
-		if partial != "" {
-			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partial)
+		if partialTotal != "" {
+			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partialTotal)
 		}
-		if (partial == "" && attemptTools == 0) || len(result.Messages) == 0 {
+		if partialTotal != "" || attemptTools > 0 {
+			autoHadProgress = true
+			continuation := append([]qgruntime.Message(nil), result.Messages...)
+			if len(continuation) == 0 {
+				continuation = append(continuation, autoContinuation...)
+				if len(autoContinuation) == 0 {
+					continuation = append(continuation, opts.Continuation...)
+					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleUser, Content: agentPrompt})
+				}
+				fallbackText := partial
+				if fallbackText == "" {
+					fallbackText = partialTotal
+				}
+				if fallbackText != "" {
+					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
+				} else if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
+				}
+			} else if partial != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			autoContinuation = continuation
+			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)
+		}
+		if !autoHadProgress {
 			attemptPrompt = agentPrompt
 			attemptOpts = opts
 			continue
 		}
-		continuation := append([]qgruntime.Message(nil), result.Messages...)
-		if partial != "" {
-			continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
-		}
 		attemptOpts = opts
-		attemptOpts.Continuation = continuation
-		attemptOpts.LoadedDeferredTools = result.LoadedDeferredTools
+		attemptOpts.Continuation = autoContinuation
+		attemptOpts.LoadedDeferredTools = autoContinuationLoaded
 		attemptPrompt = accountswitch.ContinueInstruction
 	}
 	if result.FinalAnswer != "" {
@@ -694,13 +766,26 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	return reason, nil
 }
 
-func acpCurrentHit(ctx context.Context, provider qgruntime.Provider, profile config.ProviderProfile, catalogID string, threshold int, probe accountswitch.Probe) (accountswitch.Hit, bool) {
+func (a *Agent) acpCurrentHit(ctx context.Context, provider qgruntime.Provider, profile config.ProviderProfile, catalogID string, threshold int, probe accountswitch.Probe) (accountswitch.Hit, bool, error) {
 	if p, ok := provider.(*acpagent.Provider); ok {
 		if snapshot, has := p.LatestQuota(ctx); has {
-			return accountswitch.Reached(snapshot, threshold)
+			hit, reached := accountswitch.Reached(snapshot, threshold)
+			if !reached || hit.ResetsAt.IsZero() || hit.ResetsAt.After(a.now()) {
+				return hit, reached, nil
+			}
+			if probe == nil {
+				return hit, reached, nil
+			}
 		}
 	}
 	return accountswitch.CurrentReached(ctx, catalogID, profile.Account, threshold, probe)
+}
+
+func acpClientToolEvents(provider qgruntime.Provider) int {
+	if p, ok := provider.(*acpagent.Provider); ok {
+		return p.ClientToolEvents()
+	}
+	return 0
 }
 
 func acpAutoAccountValue(id string) string {
@@ -1470,6 +1555,32 @@ func (s *acpSession) currentMode() agent.PermissionMode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mode
+}
+
+func (s *acpSession) confirmAccount(expected string, value string, catalogID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.account
+	catalogIDCurrent := s.accountCatalogID
+	if catalogIDCurrent == "" {
+		catalogIDCurrent = s.efforts.profile.CatalogID
+	}
+	if current == "" && agentaccounts.Supported(catalogIDCurrent) {
+		current = strings.TrimSpace(s.efforts.profile.Account)
+		if agentaccounts.IsSistema(current) {
+			current = "sistema"
+		} else {
+			current = strings.ToLower(current)
+		}
+	}
+	if current != expected {
+		return false
+	}
+	s.account = value
+	if catalogID != "" {
+		s.accountCatalogID = catalogID
+	}
+	return true
 }
 
 func (s *acpSession) setAccount(value, catalogID string) {
