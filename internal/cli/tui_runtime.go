@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
@@ -147,6 +148,7 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 		}
 	}
 	b.resolved = resolved
+	i18n.SetLanguage(i18n.Resolve(resolved.Preferences.Language, b.deps.getenv))
 	return nil
 }
 
@@ -413,6 +415,7 @@ func (b *tuiRuntimeBundle) run() int {
 		Version:               version,
 		Theme:                 b.theme,
 		SavedTheme:            b.resolved.Preferences.Theme,
+		Language:              b.resolved.Preferences.Language,
 		SavedResponseStyle:    b.resolved.Preferences.ResponseStyle,
 		UpdateNotice:          updateNotice,
 		UpdateNoticeStateFile: updateNoticeState,

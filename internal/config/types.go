@@ -120,6 +120,7 @@ type PreferencesConfig struct {
 	FavoriteModels    []string           `json:"favoriteModels,omitempty"`
 	RecentModels      []RecentModelEntry `json:"recentModels,omitempty"`
 	Theme             string             `json:"theme,omitempty"`
+	Language          string             `json:"language,omitempty"`
 	ResponseStyle     string             `json:"responseStyle,omitempty"`
 	Recaps            *bool              `json:"recaps,omitempty"`
 	CompactionModel   string             `json:"compactionModel,omitempty"`

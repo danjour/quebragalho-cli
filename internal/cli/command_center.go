@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -45,7 +46,7 @@ func runConfig(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	if exitCode != exitSuccess {
 		return exitCode
 	}
-	summary := summarizeConfig(resolved)
+	summary := summarizeConfig(resolved, deps.getenv)
 	if options.json {
 		if err := writePrettyJSON(stdout, summary); err != nil {
 			return exitCrash
@@ -142,7 +143,7 @@ func runProviders(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 			fmt.Fprintln(stderr, "aviso:", warning)
 		}
 	}
-	summary := summarizeConfig(resolved)
+	summary := summarizeConfig(resolved, deps.getenv)
 	statuses, err := newProviderConnector(deps).ProfileStatuses(resolved.Providers, resolved.ActiveProvider)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
@@ -306,8 +307,11 @@ func parseCommandCenterArgs(args []string, allowModelFilters bool, allowProvider
 	return options, false, nil
 }
 
-func summarizeConfig(resolved config.ResolvedConfig) configSummary {
+func summarizeConfig(resolved config.ResolvedConfig, getenv func(string) string) configSummary {
+	lang := i18n.Resolve(resolved.Preferences.Language, getenv)
+	i18n.SetLanguage(lang)
 	summary := qgcommands.ConfigSnapshotFromResolved(resolved)
+	summary.Language = string(lang)
 	logins := oauthLoggedInProviders()
 	if len(logins) > 0 {
 		for index := range summary.Providers {
@@ -367,6 +371,7 @@ func formatConfigSummary(summary configSummary) string {
 		"runtime: " + summary.Runtime,
 		"active provider: " + displayCLIValue(summary.ActiveProvider, "none"),
 		fmt.Sprintf("max turns: %d", summary.MaxTurns),
+		"language: " + displayCLIValue(summary.Language, "pt-BR"),
 		"providers:",
 	}
 	if len(summary.Providers) == 0 {

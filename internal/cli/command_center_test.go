@@ -908,7 +908,7 @@ func TestProvidersListMarksOAuthLoginProviders(t *testing.T) {
 			{Name: "corp", CatalogID: "qg", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://corp.example.com/v1", Model: "corp-model"},
 		},
 	}
-	summary := summarizeConfig(resolved)
+	summary := summarizeConfig(resolved, os.Getenv)
 	byName := map[string]providerSummary{}
 	for _, provider := range summary.Providers {
 		byName[provider.Name] = provider

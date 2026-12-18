@@ -3,6 +3,8 @@ package dictation
 import (
 	"slices"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func LanguageRank(v ModelVariant, lang string) int {
@@ -22,24 +24,7 @@ func LanguageRank(v ModelVariant, lang string) int {
 }
 
 func LanguageFromLocale(locale string) string {
-	s := strings.TrimSpace(locale)
-	if i := strings.IndexByte(s, '.'); i >= 0 {
-		s = s[:i]
-	}
-	if i := strings.IndexByte(s, '@'); i >= 0 {
-		s = s[:i]
-	}
-	if i := strings.IndexAny(s, "_-"); i >= 0 {
-		s = s[:i]
-	}
-	s = strings.ToLower(s)
-	if len(s) != 2 {
-		return ""
-	}
-	if s[0] < 'a' || s[0] > 'z' || s[1] < 'a' || s[1] > 'z' {
-		return ""
-	}
-	return s
+	return i18n.LanguageFromLocale(locale)
 }
 
 func DictationLanguage(configured string) string {

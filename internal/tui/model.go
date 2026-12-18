@@ -22,6 +22,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	internalmcp "github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
@@ -178,6 +179,8 @@ type model struct {
 	requestedEffort                 modelregistry.ReasoningEffort
 	effortNoticeShown               string
 	responseStyle                   string
+	language                        string
+	detectedLanguage                i18n.Lang
 	attachmentRenderers             []*termimage.ImageRenderer
 	mediaRenderers                  []*termimage.ImageRenderer
 	keyBindings                     keyBindings
@@ -1012,6 +1015,8 @@ func newModel(ctx context.Context, options Options) model {
 		reasoningEffort:             options.ReasoningEffort,
 		requestedEffort:             options.ReasoningEffort,
 		responseStyle:               defaultedResponseStyle(firstNonEmptyString(options.ResponseStyle, options.SavedResponseStyle)),
+		language:                    normalizeLanguageSetting(options.Language),
+		detectedLanguage:            i18n.Resolve("", os.Getenv),
 		keyBindings:                 resolvedKeyBindings,
 		themeMode:                   resolveThemeMode(options.Theme, os.Getenv("QG_THEME"), options.SavedTheme),
 		hasDarkBg:                   true,

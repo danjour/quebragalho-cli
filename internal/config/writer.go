@@ -464,6 +464,13 @@ func SetTheme(path string, theme string) (FileConfig, error) {
 	})
 }
 
+func SetLanguage(path string, value string) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		cfg.Preferences.Language = strings.TrimSpace(value)
+		return nil
+	})
+}
+
 func SetResponseStyle(path string, style string) (FileConfig, error) {
 	return updateConfigFile(path, func(cfg *FileConfig) error {
 		cfg.Preferences.ResponseStyle = strings.TrimSpace(style)
