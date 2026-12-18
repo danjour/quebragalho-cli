@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -30,7 +31,7 @@ type TokenAuthenticator struct {
 func NewTokenAuthenticator(token string) (*TokenAuthenticator, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return nil, errors.New("remote: é necessário um token de autenticação não vazio")
+		return nil, errors.New(i18n.T(i18n.RemoteAuthTokenRequired))
 	}
 	return &TokenAuthenticator{token: token}, nil
 }
@@ -53,11 +54,11 @@ func TokenFromEnv() (string, error) {
 		}
 		t := strings.TrimSpace(string(data))
 		if t == "" {
-			return "", errors.New("remote: o arquivo de token está vazio")
+			return "", errors.New(i18n.T(i18n.RemoteTokenFileEmpty))
 		}
 		return t, nil
 	}
-	return "", fmt.Errorf("remote: defina %s ou %s", EnvToken, EnvTokenFile)
+	return "", fmt.Errorf("%s", i18n.T(i18n.RemoteTokenEnvUndefined, EnvToken, EnvTokenFile))
 }
 
 type Attestation interface {

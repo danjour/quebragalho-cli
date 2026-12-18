@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type Client struct {
@@ -45,7 +47,7 @@ func (c *Client) handshake() error {
 		return err
 	}
 	if reply.Type != CtrlHelloOK {
-		return fmt.Errorf("daemon: handshake rejeitado: %s", reply.Message)
+		return fmt.Errorf("%s", i18n.T(i18n.DaemonHandshakeRejected, reply.Message))
 	}
 	return nil
 }
@@ -80,13 +82,13 @@ func (c *Client) streamLoop(onLine func(string)) error {
 			}
 		case CtrlEnd:
 			if msg.Message != "" {
-				return fmt.Errorf("daemon: execução interrompida: %s", msg.Message)
+				return fmt.Errorf("%s", i18n.T(i18n.DaemonExecutionInterrupted, msg.Message))
 			}
 			return nil
 		case CtrlError:
 			return fmt.Errorf("daemon: %s", msg.Message)
 		default:
-			return fmt.Errorf("daemon: mensagem inesperada %q", msg.Type)
+			return fmt.Errorf("%s", i18n.T(i18n.DaemonUnexpectedMessage, msg.Type))
 		}
 	}
 }
@@ -103,7 +105,7 @@ func (c *Client) Status() (*StatusReport, error) {
 		return nil, fmt.Errorf("daemon: %s", msg.Message)
 	}
 	if msg.Type != CtrlStatusResult || msg.Status == nil {
-		return nil, fmt.Errorf("daemon: resposta de status inesperada %q", msg.Type)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.DaemonUnexpectedStatusReply, msg.Type))
 	}
 	return msg.Status, nil
 }

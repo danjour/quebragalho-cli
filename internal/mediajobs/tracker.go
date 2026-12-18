@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/pathjail"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -29,7 +30,7 @@ type PermanentError struct {
 
 func (e *PermanentError) Error() string {
 	if e == nil || e.Err == nil {
-		return "mediajobs: erro definitivo do gateway"
+		return i18n.T(i18n.MediajobsPermanentFallback)
 	}
 	return e.Err.Error()
 }
@@ -257,7 +258,7 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	if !ok || entry.done {
 		t.mu.Unlock()
 		if !ok {
-			return fmt.Errorf("mediajobs: job %q desconhecido", id)
+			return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelUnknown, id))
 		}
 		return nil
 	}
@@ -271,10 +272,10 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	if err != nil {
 		var permanent *PermanentError
 		if errors.As(err, &permanent) {
-			t.finishWith(id, EventFailed, fmt.Sprintf("O gateway recusou o vídeo (job %s): %v. Nada foi cobrado; a reserva voltou ao saldo.", id, err))
+			t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayRefused, id, err))
 			return nil
 		}
-		return fmt.Errorf("mediajobs: não foi possível confirmar o estado do vídeo (job %s): %v; o vídeo segue sendo acompanhado", id, err)
+		return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelConfirmStateFailed, id, err))
 	}
 	normalized := strings.ToLower(strings.TrimSpace(status))
 	if normalized == "completed" {
@@ -285,17 +286,17 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	}
 	switch normalized {
 	case "failed":
-		t.finishWith(id, EventFailed, fmt.Sprintf("O gateway não conseguiu gerar o vídeo (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
-		return fmt.Errorf("mediajobs: o vídeo (job %s) já havia falhado", id)
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayFailed, id))
+		return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelAlreadyFailed, id))
 	case "expired":
-		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo expirou no gateway antes do download (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
-		return fmt.Errorf("mediajobs: o vídeo (job %s) já havia expirado", id)
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayExpired, id))
+		return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelAlreadyExpired, id))
 	case "cancelled":
-		t.finishWith(id, EventCancelled, fmt.Sprintf("Geração do vídeo cancelada (job %s); a reserva foi devolvida.", id))
-		return fmt.Errorf("mediajobs: o vídeo (job %s) já estava cancelado", id)
+		t.finishWith(id, EventCancelled, i18n.T(i18n.MediajobsEventCancelled, id))
+		return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelAlreadyCancelled, id))
 	}
 	if normalized != "queued" && normalized != "running" {
-		return fmt.Errorf("mediajobs: não foi possível confirmar um estado cancelável para o vídeo (job %s, estado %q); o vídeo segue sendo acompanhado", id, normalized)
+		return fmt.Errorf("%s", i18n.T(i18n.MediajobsCancelUnconfirmableState, id, normalized))
 	}
 
 	t.mu.Lock()
@@ -337,7 +338,7 @@ func (t *Tracker) Cancel(ctx context.Context, id string) error {
 	t.mu.Unlock()
 
 	cancel()
-	t.emit(t.eventFor(entry, EventCancelled, fmt.Sprintf("Geração do vídeo cancelada (job %s); a reserva foi devolvida.", id)))
+	t.emit(t.eventFor(entry, EventCancelled, i18n.T(i18n.MediajobsEventCancelled, id)))
 	return nil
 }
 
@@ -493,7 +494,7 @@ func (t *Tracker) noteFailure(ctx context.Context, id string, err error) bool {
 	patient := time.Since(entry.lastGood) < t.giveUpAfter
 	t.mu.Unlock()
 	if isPermanent {
-		t.finishWith(id, EventFailed, fmt.Sprintf("O gateway recusou o vídeo (job %s): %v. Nada foi cobrado; a reserva voltou ao saldo.", id, err))
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayRefused, id, err))
 		return false
 	}
 	if patient {
@@ -511,9 +512,9 @@ func (t *Tracker) noteFailure(ctx context.Context, id string, err error) bool {
 	delete(t.jobs, id)
 	t.mu.Unlock()
 	if cancelErr != nil {
-		t.emit(t.eventFor(entry, EventFailed, fmt.Sprintf("Não foi possível acompanhar o vídeo (job %s): sem resposta do gateway. O cancelamento de melhor esforço falhou (%v); o vídeo pode ainda ser gerado e cobrado.", id, cancelErr)))
+		t.emit(t.eventFor(entry, EventFailed, i18n.T(i18n.MediajobsEventTrackingLostCancelFailed, id, cancelErr)))
 	} else {
-		t.emit(t.eventFor(entry, EventFailed, fmt.Sprintf("Não foi possível acompanhar o vídeo (job %s): sem resposta do gateway. Enviei um cancelamento de melhor esforço; se ele não passou, o vídeo pode ainda ser gerado e cobrado.", id)))
+		t.emit(t.eventFor(entry, EventFailed, i18n.T(i18n.MediajobsEventTrackingLostCancelSent, id)))
 	}
 	return false
 }
@@ -546,13 +547,13 @@ func (t *Tracker) applyStatus(id, status string, progress int) bool {
 		t.finishCompleted(id)
 		return false
 	case "failed":
-		t.finishWith(id, EventFailed, fmt.Sprintf("O gateway não conseguiu gerar o vídeo (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayFailed, id))
 		return false
 	case "expired":
-		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo expirou no gateway antes do download (job %s). Nada foi cobrado; a reserva voltou ao saldo.", id))
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventGatewayExpired, id))
 		return false
 	case "cancelled":
-		t.finishWith(id, EventCancelled, fmt.Sprintf("Geração do vídeo cancelada (job %s); a reserva foi devolvida.", id))
+		t.finishWith(id, EventCancelled, i18n.T(i18n.MediajobsEventCancelled, id))
 		return false
 	default:
 	}
@@ -613,13 +614,13 @@ func (t *Tracker) runDownload(id string) {
 	defer t.wg.Done()
 	file, err := t.downloadIntoTemp(id)
 	if err != nil {
-		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo foi gerado e cobrado, mas o download falhou (job %s): %v. Tente de novo mais tarde.", id, err))
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventDownloadFailed, id, err))
 		return
 	}
 	rel, abs, err := t.saveMP4(id, file)
 	_ = os.Remove(file)
 	if err != nil {
-		t.finishWith(id, EventFailed, fmt.Sprintf("O vídeo foi gerado e cobrado, mas não foi salvo (job %s): %v.", id, err))
+		t.finishWith(id, EventFailed, i18n.T(i18n.MediajobsEventSaveFailed, id, err))
 		return
 	}
 	t.mu.Lock()
@@ -644,11 +645,11 @@ func (t *Tracker) runDownload(id string) {
 
 func (t *Tracker) downloadIntoTemp(id string) (string, error) {
 	if strings.TrimSpace(t.root) == "" {
-		return "", errors.New("pasta de trabalho indisponível")
+		return "", errors.New(i18n.T(i18n.MediajobsDownloadWorkdirUnavailable))
 	}
 	staging, err := os.CreateTemp("", "qg-video-*.mp4")
 	if err != nil {
-		return "", fmt.Errorf("não foi possível preparar o download: %v", err)
+		return "", errors.New(i18n.T(i18n.MediajobsDownloadPrepareFailed, err))
 	}
 	path := staging.Name()
 	t.setTempPath(id, path)
@@ -662,7 +663,7 @@ func (t *Tracker) downloadIntoTemp(id string) (string, error) {
 	if closeErr != nil {
 		_ = os.Remove(path)
 		t.setTempPath(id, "")
-		return "", fmt.Errorf("não foi possível fechar o download: %v", closeErr)
+		return "", errors.New(i18n.T(i18n.MediajobsDownloadCloseFailed, closeErr))
 	}
 	return path, nil
 }
@@ -670,17 +671,17 @@ func (t *Tracker) downloadIntoTemp(id string) (string, error) {
 func (t *Tracker) saveMP4(id, staged string) (string, string, error) {
 	src, err := os.Open(staged)
 	if err != nil {
-		return "", "", fmt.Errorf("não foi possível ler o download: %v", err)
+		return "", "", errors.New(i18n.T(i18n.MediajobsDownloadReadFailed, err))
 	}
 	defer func() { _ = src.Close() }()
 	if info, err := src.Stat(); err != nil {
-		return "", "", fmt.Errorf("não foi possível ler o download: %v", err)
+		return "", "", errors.New(i18n.T(i18n.MediajobsDownloadReadFailed, err))
 	} else if info.Size() == 0 {
-		return "", "", errors.New("o gateway devolveu o vídeo vazio")
+		return "", "", errors.New(i18n.T(i18n.MediajobsDownloadEmptyVideo))
 	}
 	root, err := os.OpenRoot(t.root)
 	if err != nil {
-		return "", "", fmt.Errorf("não foi possível abrir a pasta de trabalho: %v", err)
+		return "", "", errors.New(i18n.T(i18n.MediajobsDownloadOpenWorkdirFailed, err))
 	}
 	defer func() { _ = root.Close() }()
 	stem := time.Now().Format("2006-01-02") + "-" + tools.MediaFileSlug(t.promptOf(id))
@@ -695,24 +696,24 @@ func (t *Tracker) saveMP4(id, staged string) (string, string, error) {
 			if errors.Is(err, fs.ErrExist) {
 				continue
 			}
-			return "", "", fmt.Errorf("não foi possível reservar o arquivo: %v", err)
+			return "", "", errors.New(i18n.T(i18n.MediajobsDownloadReserveFailed, err))
 		}
 		t.setPartialPath(id, cleaned)
 		if _, err := io.Copy(file, &ctxReader{ctx: t.ctx, r: src}); err != nil {
 			_ = file.Close()
 			_ = root.Remove(cleaned)
 			t.setPartialPath(id, "")
-			return "", "", fmt.Errorf("falha ao salvar o arquivo: %v", err)
+			return "", "", errors.New(i18n.T(i18n.MediajobsDownloadSaveFailed, err))
 		}
 		if err := file.Close(); err != nil {
 			_ = root.Remove(cleaned)
 			t.setPartialPath(id, "")
-			return "", "", fmt.Errorf("falha ao salvar o arquivo: %v", err)
+			return "", "", errors.New(i18n.T(i18n.MediajobsDownloadSaveFailed, err))
 		}
 		t.setPartialPath(id, "")
 		return cleaned, filepath.Join(t.root, cleaned), nil
 	}
-	return "", "", errors.New("não há nome livre em qg-media para salvar")
+	return "", "", errors.New(i18n.T(i18n.MediajobsDownloadNoFreeName))
 }
 
 type ctxReader struct {

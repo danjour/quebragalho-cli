@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -67,7 +69,7 @@ func checkVideoSize(path string, maxBytes int64) error {
 		return fmt.Errorf("não foi possível ler o vídeo %s: %w", filepath.Base(path), err)
 	}
 	if info.Size() > maxBytes {
-		return fmt.Errorf("vídeo %s grande demais (%s, limite %s) para extrair quadros", filepath.Base(path), formatBytes(info.Size()), formatBytes(maxBytes))
+		return fmt.Errorf("%s", i18n.T(i18n.MediaVideoTooLarge, filepath.Base(path), formatBytes(info.Size()), formatBytes(maxBytes)))
 	}
 	return nil
 }
@@ -119,13 +121,13 @@ func probeFFprobe(ctx context.Context, ffprobePath, videoPath string) (VideoInfo
 	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
-			return VideoInfo{}, fmt.Errorf("leitura do vídeo %s: tempo esgotado ou cancelado", filepath.Base(videoPath))
+			return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoReadTimeout, filepath.Base(videoPath)))
 		}
-		return VideoInfo{}, compactExecError("ler a duração do vídeo", err)
+		return VideoInfo{}, compactExecError(i18n.MediaVideoReadDurationLabel, err)
 	}
 	var parsed ffprobeOutput
 	if err := json.Unmarshal(out, &parsed); err != nil {
-		return VideoInfo{}, fmt.Errorf("não foi possível ler a duração do vídeo: saída do ffprobe inválida")
+		return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoInvalidDurationOutput))
 	}
 	duration := firstPositiveDuration(parsed.Format.Duration)
 	if len(parsed.Streams) > 0 {
@@ -139,7 +141,7 @@ func probeFFprobe(ctx context.Context, ffprobePath, videoPath string) (VideoInfo
 	if duration > 0 {
 		return VideoInfo{DurationSec: duration}, nil
 	}
-	return VideoInfo{}, fmt.Errorf("não foi possível ler a duração do vídeo %s", filepath.Base(videoPath))
+	return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoDurationUnreadable, filepath.Base(videoPath)))
 }
 
 func firstPositiveDuration(text string) float64 {
@@ -157,7 +159,7 @@ var (
 
 func probeFFmpegFallback(ctx context.Context, ffmpegPath, videoPath string) (VideoInfo, error) {
 	if strings.TrimSpace(ffmpegPath) == "" {
-		return VideoInfo{}, fmt.Errorf("ffmpeg não encontrado para ler o vídeo %s", filepath.Base(videoPath))
+		return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoFFmpegNotFound, filepath.Base(videoPath)))
 	}
 	cmd := exec.CommandContext(ctx, ffmpegPath, "-i", videoPath)
 	cmd.WaitDelay = 10 * time.Second
@@ -166,7 +168,7 @@ func probeFFmpegFallback(ctx context.Context, ffmpegPath, videoPath string) (Vid
 	cmd.Stderr = &stderr
 	_ = cmd.Run()
 	if ctx.Err() != nil {
-		return VideoInfo{}, fmt.Errorf("leitura do vídeo %s: tempo esgotado ou cancelado", filepath.Base(videoPath))
+		return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoReadTimeout, filepath.Base(videoPath)))
 	}
 	text := stderr.String()
 	duration := 0.0
@@ -182,24 +184,25 @@ func probeFFmpegFallback(ctx context.Context, ffmpegPath, videoPath string) (Vid
 		height, _ = strconv.Atoi(match[2])
 	}
 	if duration <= 0 && (width <= 0 || height <= 0) {
-		return VideoInfo{}, fmt.Errorf("não foi possível ler o vídeo %s (formato não reconhecido?)", filepath.Base(videoPath))
+		return VideoInfo{}, fmt.Errorf("%s", i18n.T(i18n.MediaVideoUnrecognizedFormat, filepath.Base(videoPath)))
 	}
 	return VideoInfo{DurationSec: duration, Width: width, Height: height}, nil
 }
 
-func compactExecError(what string, err error) error {
+func compactExecError(what i18n.Key, err error) error {
 	if err == nil {
 		return nil
 	}
+	whatText := i18n.T(what)
 	if exitErr, ok := err.(*exec.ExitError); ok {
 		stderr := strings.TrimSpace(string(exitErr.Stderr))
 		if stderr != "" {
 			firstLine, _, _ := strings.Cut(stderr, "\n")
-			return fmt.Errorf("%s: %s", what, firstLine)
+			return fmt.Errorf("%s", i18n.T(i18n.MediaVideoCompactExit, whatText, firstLine))
 		}
-		return fmt.Errorf("%s: processo saiu com erro", what)
+		return fmt.Errorf("%s", i18n.T(i18n.MediaVideoCompactProcessFailed, whatText))
 	}
-	return fmt.Errorf("%s: tempo esgotado ou cancelado (%v)", what, err)
+	return fmt.Errorf("%s", i18n.T(i18n.MediaVideoCompactTimeout, whatText, err))
 }
 
 const VideoAttachTimeout = 3 * time.Minute
@@ -221,7 +224,7 @@ func ExtractAttachmentFrames(ctx context.Context, ffmpegPath, ffprobePath, path,
 		return nil, 0, err
 	}
 	if !animated {
-		return nil, 0, fmt.Errorf("GIF de 1 quadro: anexe como imagem normal")
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoGIFSingleFrame))
 	}
 	return ExtractGIFFrames(data, opts.MaxFrames, opts.MaxSide)
 }
@@ -257,14 +260,14 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 		return nil, 0, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, fmt.Errorf("extração de quadros cancelada antes de começar: tempo esgotado ou cancelado")
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoExtractCancelled))
 	}
 	info, err := Probe(ctx, ffmpegPath, ffprobePath, videoPath)
 	if err != nil {
 		return nil, 0, err
 	}
 	if info.DurationSec > opts.MaxDuration {
-		return nil, 0, fmt.Errorf("vídeo %s longo demais (%.0f s, limite %.0f s) para extrair quadros", filepath.Base(videoPath), info.DurationSec, opts.MaxDuration)
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoTooLong, filepath.Base(videoPath), info.DurationSec, opts.MaxDuration))
 	}
 	frames := opts.MaxFrames
 	fps := 0.0
@@ -298,13 +301,13 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return nil, 0, fmt.Errorf("extração de quadros do vídeo %s: tempo esgotado ou cancelado", filepath.Base(videoPath))
+			return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoExtractTimeout, filepath.Base(videoPath)))
 		}
 		firstLine, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		if firstLine == "" {
 			firstLine = err.Error()
 		}
-		return nil, 0, fmt.Errorf("extração de quadros do vídeo %s falhou: %s", filepath.Base(videoPath), firstLine)
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoExtractFailed, filepath.Base(videoPath), firstLine))
 	}
 
 	entries, err := os.ReadDir(outDir)
@@ -330,7 +333,7 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 		result = append(result, Frame{Data: data, TimestampSec: timestamp})
 	}
 	if len(result) == 0 {
-		return nil, 0, fmt.Errorf("ffmpeg não gerou quadros do vídeo %s", filepath.Base(videoPath))
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaVideoNoFramesGenerated, filepath.Base(videoPath)))
 	}
 	return result, info.DurationSec, nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
@@ -477,7 +478,7 @@ func (s *Service) dropOAuthLogin(name string) {
 func ConnectCommand(profile config.ProviderProfile) string {
 	descriptor, ok := providercatalog.Get(profile.CatalogID)
 	if !ok {
-		return "qg providers connect <catálogo>"
+		return i18n.T(i18n.ProviderconnectConnectPlaceholderCatalog)
 	}
 	command := "qg providers connect " + descriptor.ID
 	if descriptor.CustomBaseURL {
@@ -485,7 +486,7 @@ func ConnectCommand(profile config.ProviderProfile) string {
 	}
 	if name := strings.TrimSpace(profile.Name); name != "" && !strings.EqualFold(name, descriptor.ID) {
 		if oauth.ValidateProviderName(name) != nil {
-			name = "<nome>"
+			name = i18n.T(i18n.ProviderconnectConnectPlaceholderName)
 		}
 		command += " --name " + name
 	}

@@ -1,10 +1,10 @@
 package providerconnect
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
@@ -61,7 +61,7 @@ func (v *credentialView) status(profile config.ProviderProfile, active bool) Pro
 // still signed in is only known by starting it, which connecting does.
 func (v *credentialView) agentState(descriptor providercatalog.Descriptor) (State, string) {
 	if _, err := v.service.options.LookPath(descriptor.Agent.Command); err != nil {
-		return StateMissing, fmt.Sprintf("o cliente oficial não foi encontrado (%s); para instalar: %s", descriptor.Agent.Command, descriptor.Agent.InstallHint)
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusAgentMissing, descriptor.Agent.Command, descriptor.Agent.InstallHint)
 	}
 	return StateConnected, ""
 }
@@ -87,27 +87,27 @@ func (v *credentialView) usesOAuth(profile config.ProviderProfile, descriptor pr
 
 func (v *credentialView) oauthState(profile config.ProviderProfile) (State, string) {
 	if config.IsLegacyOpenAILogin(profile) {
-		return StateMissing, "login antigo desativado; reconecte com uma chave de API: " + ReconnectCommand(profile)
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusOAuthLegacy, ReconnectCommand(profile))
 	}
 	lookup := v.token(profile.Name)
 	switch {
 	case lookup.err != nil:
-		return StateMissing, "não foi possível ler os logins com a conta: " + redaction.ErrorMessage(lookup.err, redaction.Options{})
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusOAuthReadFailed, redaction.ErrorMessage(lookup.err, redaction.Options{}))
 	case !lookup.ok:
-		return StateMissing, "sem login com a conta; conecte de novo"
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusOAuthMissingLogin)
 	}
 	binding := lookup.token.Binding
 	if oauth.IsDeprecatedToken(binding) {
-		return StateMissing, "login antigo desativado; reconecte com uma chave de API: " + ReconnectCommand(profile)
+		return StateMissing, i18n.T(i18n.ProviderconnectStatusOAuthLegacy, ReconnectCommand(profile))
 	}
 	if binding == nil || strings.TrimSpace(binding.BaseURL) == "" {
-		return StateBindingError, "o login não está vinculado a um endereço; conecte de novo"
+		return StateBindingError, i18n.T(i18n.ProviderconnectStatusOAuthBindingMissing)
 	}
 	if baseURL := EffectiveBaseURL(profile); !binding.Allows(baseURL) {
-		return StateBindingError, fmt.Sprintf("o login vale para %q, mas o perfil aponta para %q; conecte de novo", binding.BaseURL, baseURL)
+		return StateBindingError, i18n.T(i18n.ProviderconnectStatusOAuthBindingMismatch, binding.BaseURL, baseURL)
 	}
 	if lookup.token.Expired(v.service.options.Now()) && strings.TrimSpace(lookup.token.RefreshToken) == "" {
-		return StateExpired, "o login expirou e não pode ser renovado; conecte de novo"
+		return StateExpired, i18n.T(i18n.ProviderconnectStatusOAuthExpired)
 	}
 	return StateConnected, ""
 }
@@ -126,7 +126,7 @@ func (v *credentialView) keyState(profile config.ProviderProfile) (State, string
 	}
 	withDefaults := WithCatalogDefaults(profile)
 	if withDefaults.EnvAPIKey(v.service.options.Getenv) != "" {
-		return StateConnected, "a chave vem de uma variável de ambiente"
+		return StateConnected, i18n.T(i18n.ProviderconnectStatusKeyFromEnv)
 	}
 	if storeDetail != "" {
 		return StateMissing, storeDetail
@@ -134,22 +134,22 @@ func (v *credentialView) keyState(profile config.ProviderProfile) (State, string
 	if !strings.EqualFold(strings.TrimSpace(profile.AuthMethod), config.AuthMethodAPIKey) && !credentialRequired(withDefaults) {
 		return StateConnected, ""
 	}
-	return StateMissing, "sem chave de API"
+	return StateMissing, i18n.T(i18n.ProviderconnectStatusKeyMissing)
 }
 
 func (v *credentialView) storedKey(name string) (bool, string) {
 	keys, err := v.keyStore()
 	if err != nil {
-		return false, "não foi possível abrir o cofre de credenciais: " + redaction.ErrorMessage(err, redaction.Options{})
+		return false, i18n.T(i18n.ProviderconnectStatusStoreOpenFailed, redaction.ErrorMessage(err, redaction.Options{}))
 	}
 	key, ok, err := keys.Get(name)
 	if err != nil {
-		return false, "não foi possível ler o cofre de credenciais: " + redaction.ErrorMessage(err, redaction.Options{})
+		return false, i18n.T(i18n.ProviderconnectStatusStoreReadFailed, redaction.ErrorMessage(err, redaction.Options{}))
 	}
 	if ok && strings.TrimSpace(key) != "" {
 		return true, ""
 	}
-	return false, "a chave salva não está mais no cofre de credenciais"
+	return false, i18n.T(i18n.ProviderconnectStatusStoreKeyGone)
 }
 
 func (v *credentialView) keyStore() (KeyStore, error) {

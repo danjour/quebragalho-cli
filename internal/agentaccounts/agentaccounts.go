@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
@@ -46,12 +47,12 @@ func Supported(catalogID string) bool {
 func unsupportedError(catalogID string) error {
 	catalogID = strings.TrimSpace(catalogID)
 	if catalogID == "devin-agent" {
-		return fmt.Errorf("contas múltiplas ainda não são suportadas para o Devin")
+		return errors.New(i18n.T(i18n.AgentaccountsUnsupportedDevin))
 	}
 	if catalogID == "" {
-		return errors.New("contas múltiplas ainda não são suportadas para este cliente")
+		return errors.New(i18n.T(i18n.AgentaccountsUnsupportedClient))
 	}
-	return fmt.Errorf("contas múltiplas ainda não são suportadas para %s", catalogID)
+	return errors.New(i18n.T(i18n.AgentaccountsUnsupported, catalogID))
 }
 
 func IsSistema(accountID string) bool {
@@ -65,7 +66,7 @@ func Root() (string, error) {
 		return "", err
 	}
 	if dataHome == "" {
-		return "", errors.New("não foi possível localizar a pasta de dados do usuário")
+		return "", errors.New(i18n.T(i18n.AgentaccountsDataDirNotFound))
 	}
 	return filepath.Join(dataHome, "qg", "accounts"), nil
 }
@@ -235,10 +236,10 @@ func Add(catalogID, name string) (Account, error) {
 	name = strings.TrimSpace(name)
 	id := Slug(name)
 	if id == "" {
-		return Account{}, fmt.Errorf("nome de conta inválido %q: use letras, números ou hífens", name)
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsInvalidName, name))
 	}
 	if id == "sistema" || id == "system" {
-		return Account{}, fmt.Errorf("nome de conta %q é reservado (a conta padrão é \"sistema\")", name)
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsReservedName, name))
 	}
 	dir, err := catalogDir(catalogID)
 	if err != nil {
@@ -246,7 +247,7 @@ func Add(catalogID, name string) (Account, error) {
 	}
 	accountDir := filepath.Join(dir, id)
 	if _, err := os.Stat(accountDir); err == nil {
-		return Account{}, fmt.Errorf("conta %q (%s) já existe para %s", id, name, catalogID)
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsAlreadyExists, id, name, catalogID))
 	} else if !os.IsNotExist(err) {
 		return Account{}, err
 	}
@@ -281,7 +282,7 @@ func Rename(catalogID, id string, novoNome string) (Account, error) {
 		return Account{}, unsupportedError(catalogID)
 	}
 	if IsSistema(id) {
-		return Account{}, errors.New("a conta sistema não pode ser renomeada")
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsSystemRenameForbidden))
 	}
 	if !validID(id) {
 		return Account{}, notFoundError(catalogID, id)
@@ -293,10 +294,10 @@ func Rename(catalogID, id string, novoNome string) (Account, error) {
 	novoNome = strings.TrimSpace(novoNome)
 	novoID := Slug(novoNome)
 	if novoID == "" {
-		return Account{}, fmt.Errorf("nome de conta inválido %q: use letras, números ou hífens", novoNome)
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsInvalidName, novoNome))
 	}
 	if novoID == "sistema" || novoID == "system" {
-		return Account{}, fmt.Errorf("nome de conta %q é reservado (a conta padrão é \"sistema\")", novoNome)
+		return Account{}, errors.New(i18n.T(i18n.AgentaccountsReservedName, novoNome))
 	}
 	stored, err := List(catalogID)
 	if err != nil {
@@ -304,7 +305,7 @@ func Rename(catalogID, id string, novoNome string) (Account, error) {
 	}
 	for _, other := range stored {
 		if !strings.EqualFold(other.ID, account.ID) && strings.EqualFold(other.Name, novoNome) {
-			return Account{}, fmt.Errorf("conta %q (%s) já existe para %s", novoID, novoNome, catalogID)
+			return Account{}, errors.New(i18n.T(i18n.AgentaccountsAlreadyExists, novoID, novoNome, catalogID))
 		}
 	}
 	data, err := json.MarshalIndent(accountFile{ID: account.ID, Name: novoNome, Created: account.Created}, "", "  ")
@@ -344,7 +345,7 @@ func Remove(catalogID, id string) error {
 		return unsupportedError(catalogID)
 	}
 	if IsSistema(id) {
-		return errors.New("a conta sistema não pode ser removida")
+		return errors.New(i18n.T(i18n.AgentaccountsSystemRemoveForbidden))
 	}
 	if !validID(id) {
 		return notFoundError(catalogID, id)
@@ -359,7 +360,7 @@ func Remove(catalogID, id string) error {
 	}
 	target := filepath.Join(dir, account.ID)
 	if !strings.HasPrefix(filepath.Clean(target), filepath.Clean(dir)+string(filepath.Separator)) {
-		return fmt.Errorf("caminho da conta %q é inválido", account.ID)
+		return errors.New(i18n.T(i18n.AgentaccountsInvalidPath, account.ID))
 	}
 	return os.RemoveAll(target)
 }

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
@@ -63,11 +64,9 @@ func (e Estimate) ApprovalText() (string, error) {
 		return "", fmt.Errorf("aprovação: preço em dólar inválido (%v)", err)
 	}
 	if e.Seconds > 0 {
-		return fmt.Sprintf("Gerar vídeo\nmodelo: %s (%s)\nduração: %ds\nresolução: %s\npreço: %s (%s)\nsaldo pago depois: %s",
-			e.DisplayName, e.ModelID, e.Seconds, e.Resolution, priceBRL, priceUSD, afterBRL), nil
+		return i18n.T(i18n.MediagenApprovalVideo, e.DisplayName, e.ModelID, e.Seconds, e.Resolution, priceBRL, priceUSD, afterBRL), nil
 	}
-	return fmt.Sprintf("Gerar imagem\nmodelo: %s (%s)\nresolução: %s\npreço: %s (%s)\nsaldo pago depois: %s",
-		e.DisplayName, e.ModelID, e.Resolution, priceBRL, priceUSD, afterBRL), nil
+	return i18n.T(i18n.MediagenApprovalImage, e.DisplayName, e.ModelID, e.Resolution, priceBRL, priceUSD, afterBRL), nil
 }
 
 func multiplyPrice(price string, seconds int) (string, bool) {

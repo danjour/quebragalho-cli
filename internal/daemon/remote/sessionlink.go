@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type SessionLink struct {
@@ -20,13 +22,13 @@ type SessionLink struct {
 
 func (l SessionLink) Validate() error {
 	if strings.TrimSpace(l.Address) == "" {
-		return errors.New("remote: o endereço do link de sessão é obrigatório")
+		return errors.New(i18n.T(i18n.RemoteSessionLinkAddressRequired))
 	}
 	if strings.TrimSpace(l.LinkID) == "" {
-		return errors.New("remote: o id do link de sessão é obrigatório")
+		return errors.New(i18n.T(i18n.RemoteSessionLinkIDRequired))
 	}
 	if strings.TrimSpace(l.RemotePath) == "" {
-		return errors.New("remote: o caminho remoto do link de sessão é obrigatório")
+		return errors.New(i18n.T(i18n.RemoteSessionLinkPathRequired))
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -104,7 +105,7 @@ func ResolveTarget(target string) (Target, error) {
 	case "windows-arm64":
 		return Target{Name: value, GOOS: "windows", GOARCH: "arm64", Platform: "windows", Arch: "arm64"}, nil
 	default:
-		return Target{}, fmt.Errorf("destino de atualização inválido %q: esperado um de linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, windows-arm64", target)
+		return Target{}, fmt.Errorf("%s", i18n.T(i18n.UpdateInvalidTarget, target))
 	}
 }
 
@@ -202,8 +203,8 @@ func Format(result Result) string {
 	legacy := result.installMethod == InstallMethodNpm && result.npmLegacy
 	if result.UpdateAvailable {
 		lines := []string{
-			fmt.Sprintf("[qg] Atualização disponível: %s -> %s", result.CurrentVersion, result.LatestVersion),
-			"Página da versão: " + result.ReleaseURL,
+			i18n.T(i18n.UpdateFormatAvailable, result.CurrentVersion, result.LatestVersion),
+			i18n.T(i18n.UpdateFormatReleasePage, result.ReleaseURL),
 		}
 		lines = appendAssetLines(lines, result.ReleaseAsset)
 		if legacy {
@@ -214,8 +215,8 @@ func Format(result Result) string {
 		return strings.Join(lines, "\n")
 	}
 	lines := []string{
-		fmt.Sprintf("[qg] já está na versão mais recente (%s)", result.CurrentVersion),
-		"Última versão: " + result.ReleaseURL,
+		i18n.T(i18n.UpdateFormatCurrent, result.CurrentVersion),
+		i18n.T(i18n.UpdateFormatLatestVersion, result.ReleaseURL),
 	}
 	lines = appendAssetLines(lines, result.ReleaseAsset)
 	if legacy {
@@ -225,9 +226,7 @@ func Format(result Result) string {
 }
 
 func legacyNpmGuidance(npmPrefix string) string {
-	return "Esta instalação vem do nome antigo do pacote npm, " + npmLegacyPackageName + ", que não recebe mais versões. " +
-		"`qg upgrade` troca para " + npmPackageName + ", e a chave salva e as configurações continuam. " +
-		"Para trocar à mão, rode `" + npmUninstallCommand(npmPrefix, npmLegacyPackageName) + "` e depois `" + npmInstallCommand(npmPrefix, npmPackageName) + "`."
+	return i18n.T(i18n.UpdateLegacyNpmGuidance, npmLegacyPackageName, npmPackageName, npmUninstallCommand(npmPrefix, npmLegacyPackageName), npmInstallCommand(npmPrefix, npmPackageName))
 }
 
 func appendAssetLines(lines []string, asset AssetCheck) []string {
@@ -235,11 +234,11 @@ func appendAssetLines(lines []string, asset AssetCheck) []string {
 		return lines
 	}
 	if target := releaseAssetTarget(asset); target != "" {
-		lines = append(lines, "Alvo da release: "+target)
+		lines = append(lines, i18n.T(i18n.UpdateFormatReleaseTarget, target))
 	}
-	lines = append(lines, "Asset da release: "+asset.ArchiveName)
+	lines = append(lines, i18n.T(i18n.UpdateFormatReleaseAsset, asset.ArchiveName))
 	if asset.ChecksumName != "" {
-		lines = append(lines, "Checksum do asset: "+asset.ChecksumName)
+		lines = append(lines, i18n.T(i18n.UpdateFormatReleaseChecksum, asset.ChecksumName))
 	}
 	return lines
 }
@@ -272,32 +271,32 @@ func upgradeGuidance(asset AssetCheck, sourceFlag string, installMethod InstallM
 	target := releaseAssetTarget(asset)
 	local := localReleaseTarget()
 	if target != "" && target != local {
-		guidance := "Baixe o asset verificado " + target + " da release e troque o binário do qg naquela máquina."
+		guidance := i18n.T(i18n.UpdateGuidanceCrossTarget, target)
 		if sourceFlag != "" {
-			guidance += " As URLs de download acima vêm da fonte personalizada selecionada por `" + sourceFlag + "`; `qg upgrade` sem a fonte não repete aquela fonte."
+			guidance += i18n.T(i18n.UpdateGuidanceCrossSource, sourceFlag)
 			if local != "" {
-				guidance += " Ele instala nesta máquina (" + local + ")."
+				guidance += i18n.T(i18n.UpdateGuidanceCrossInstallsHere, local)
 			}
 			return guidance
 		}
 		if local == "" {
 			return guidance
 		}
-		return guidance + " `qg upgrade` instala nesta máquina (" + local + ")."
+		return guidance + i18n.T(i18n.UpdateGuidanceCrossUpgradeInstallsHere, local)
 	}
 	if installMethod == InstallMethodHomebrew {
-		return "Esta instalação gerenciada pelo Homebrew é atualizada com `brew upgrade qg`. `qg upgrade` recusa aqui, porque trocar o binário do keg deixaria os registros do Homebrew descrevendo uma versão que não está mais instalada."
+		return i18n.T(i18n.UpdateGuidanceHomebrew)
 	}
 	if sourceFlag != "" {
 		if installMethod == InstallMethodNpm {
-			return "Esta instalação gerenciada pelo npm pode ser atualizada com `" + npmInstallCommand(npmPrefix, npmPackageName+"@"+latestVersion) + "`, que instala o pacote oficial do npm. A fonte personalizada `" + sourceFlag + "` afeta só a verificação da release e a decisão de atualizar, não a instalação pelo npm."
+			return i18n.T(i18n.UpdateGuidanceNpmSource, npmInstallCommand(npmPrefix, npmPackageName+"@"+latestVersion), sourceFlag)
 		}
-		return "Rode `qg upgrade " + sourceFlag + "` para instalar a partir da fonte usada nesta verificação; `qg upgrade` sem a fonte não repete aquela fonte explícita."
+		return i18n.T(i18n.UpdateGuidanceRunWithSource, sourceFlag)
 	}
 	if installMethod == InstallMethodNpm {
-		return "Esta instalação gerenciada pelo npm é atualizada com `qg upgrade`, que delega ao npm (`" + npmInstallCommand(npmPrefix, npmPackageName+"@"+latestVersion) + "`)."
+		return i18n.T(i18n.UpdateGuidanceNpmPlain, npmInstallCommand(npmPrefix, npmPackageName+"@"+latestVersion))
 	}
-	return "Rode `qg upgrade` para baixar, verificar e instalar a release mais recente."
+	return i18n.T(i18n.UpdateGuidanceGeneric)
 }
 
 func fetchRelease(ctx context.Context, endpoint string) (release Release, err error) {

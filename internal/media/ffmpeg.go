@@ -23,6 +23,7 @@ import (
 	"github.com/ulikunitz/xz"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const FFmpegVersion = "n8.1.3-27-g8dca1586f4"
@@ -81,22 +82,22 @@ func FFmpegMissingHint(goos, goarch string) string {
 	_, downloadable := FFmpegAssetFor(goos, goarch)
 	switch strings.TrimSpace(goos) {
 	case "darwin":
-		return "Instale com: brew install ffmpeg"
+		return i18n.T(i18n.MediaFFmpegHintDarwin)
 	case "windows":
 		if downloadable {
-			return "Baixe com: qg ffmpeg baixar (download único, ~115–170 MB) ou instale com: winget install Gyan.FFmpeg"
+			return i18n.T(i18n.MediaFFmpegHintWindowsDownload)
 		}
-		return "Instale com: winget install Gyan.FFmpeg"
+		return i18n.T(i18n.MediaFFmpegHintWindowsInstall)
 	case "linux":
 		if downloadable {
-			return "Baixe com: qg ffmpeg baixar (download único, ~115–135 MB) ou instale com: sudo apt install ffmpeg"
+			return i18n.T(i18n.MediaFFmpegHintLinuxDownload)
 		}
-		return "Instale com: sudo apt install ffmpeg"
+		return i18n.T(i18n.MediaFFmpegHintLinuxInstall)
 	default:
 		if downloadable {
-			return "Baixe com: qg ffmpeg baixar (download único)"
+			return i18n.T(i18n.MediaFFmpegHintDefaultDownload)
 		}
-		return "Instale o ffmpeg manualmente"
+		return i18n.T(i18n.MediaFFmpegHintManual)
 	}
 }
 
@@ -211,7 +212,7 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 	}
 	spec, ok := FFmpegAssetFor(goos, goarch)
 	if !ok {
-		return "", "", fmt.Errorf("ffmpeg automático não tem suporte para %s/%s; instale manualmente (no macOS: brew install ffmpeg)", goos, goarch)
+		return "", "", fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegUnsupportedPlatform, goos, goarch))
 	}
 
 	root := strings.TrimSpace(opts.Root)
@@ -293,7 +294,7 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 
 	ffmpegPath, ffprobePath := FFmpegManagedPaths(root, goos, goarch)
 	if !isExecutableFile(ffmpegPath) || !isExecutableFile(ffprobePath) {
-		return "", "", fmt.Errorf("pacote %s não trouxe ffmpeg+ffprobe executáveis", spec.FileName)
+		return "", "", fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegPackageMissingBinaries, spec.FileName))
 	}
 	return ffmpegPath, ffprobePath, nil
 }
@@ -301,11 +302,11 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 func requireSecureFFmpegURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("URL inválida para download do ffmpeg")
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegInvalidURL))
 	}
 	host := parsed.Hostname()
 	if parsed.Host == "" || host == "" {
-		return fmt.Errorf("URL sem host para download do ffmpeg: %s", parsed.Redacted())
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegURLNoHost, parsed.Redacted()))
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "https":
@@ -314,9 +315,9 @@ func requireSecureFFmpegURL(raw string) error {
 		if addr, err := netip.ParseAddr(host); strings.EqualFold(host, "localhost") || (err == nil && addr.Unmap().IsLoopback()) {
 			return nil
 		}
-		return fmt.Errorf("URL insegura recusada para download do ffmpeg (%s): http só é aceito para loopback em testes", parsed.Redacted())
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegInsecureURL, parsed.Redacted()))
 	default:
-		return fmt.Errorf("esquema de URL não suportado para download do ffmpeg: %s", parsed.Redacted())
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegUnsupportedScheme, parsed.Redacted()))
 	}
 }
 
@@ -338,23 +339,23 @@ func fetchAndVerify(ctx context.Context, client *http.Client, downloadURL, asset
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("baixar %s: HTTP %d", assetName, resp.StatusCode)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegDownloadHTTP, assetName, resp.StatusCode))
 	}
 	if resp.ContentLength > maxBytes {
-		return nil, fmt.Errorf("baixar %s: tamanho (%d bytes) excede o limite de %d bytes", assetName, resp.ContentLength, maxBytes)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegDownloadTooLarge, assetName, resp.ContentLength, maxBytes))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("ler download do %s: %w", assetName, err)
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("baixar %s: arquivo excede o limite de %d bytes", assetName, maxBytes)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegFileTooLarge, assetName, maxBytes))
 	}
 	sum := sha256.Sum256(data)
 	gotSHA := hex.EncodeToString(sum[:])
 	wantLower := strings.ToLower(strings.TrimSpace(expectedSHA256))
 	if len(gotSHA) != len(wantLower) || subtle.ConstantTimeCompare([]byte(gotSHA), []byte(wantLower)) != 1 {
-		return nil, fmt.Errorf("verificação SHA-256 falhou para %s: esperado %s, obtido %s", assetName, wantLower, gotSHA)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegChecksumFailed, assetName, wantLower, gotSHA))
 	}
 	return data, nil
 }
@@ -367,7 +368,7 @@ func extractFFmpegArchive(archive []byte, fileName, destDir, goos string) error 
 	case strings.HasSuffix(lower, ".tar.xz"):
 		return extractFFmpegTarXz(archive, destDir, goos)
 	default:
-		return fmt.Errorf("formato de pacote do ffmpeg não suportado: %s", fileName)
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegUnsupportedFormat, fileName))
 	}
 }
 
@@ -383,7 +384,7 @@ func matchArchiveBinary(entry, goos string) (string, bool) {
 
 func writeArchiveBinary(destDir, name string, data []byte) error {
 	if int64(len(data)) > defaultFFmpegMaxArchiveBytes {
-		return fmt.Errorf("binário %s no pacote excede o limite de %d bytes", name, defaultFFmpegMaxArchiveBytes)
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegBinaryTooLarge, name, defaultFFmpegMaxArchiveBytes))
 	}
 	destPath := filepath.Join(destDir, name)
 	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o755)
@@ -398,7 +399,7 @@ func writeArchiveBinary(destDir, name string, data []byte) error {
 		}
 		n, writeErr := out.Write(data)
 		if writeErr == nil && n != len(data) {
-			writeErr = fmt.Errorf("escrita incompleta (%d/%d bytes)", n, len(data))
+			writeErr = fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegIncompleteWrite, n, len(data)))
 		}
 		if writeErr != nil {
 			return fmt.Errorf("gravar executável %q: %w", name, writeErr)
@@ -446,7 +447,7 @@ func extractFFmpegZip(archive []byte, destDir, goos string) error {
 		found++
 	}
 	if found != 2 {
-		return fmt.Errorf("pacote zip não trouxe ffmpeg+ffprobe executáveis")
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegZipMissingBinaries))
 	}
 	return nil
 }
@@ -470,7 +471,7 @@ func extractFFmpegTarXz(archive []byte, destDir, goos string) error {
 			continue
 		}
 		if header.Size > defaultFFmpegMaxArchiveBytes {
-			return fmt.Errorf("entrada %s no pacote excede o limite", header.Name)
+			return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegEntryTooLarge, header.Name))
 		}
 		base, ok := matchArchiveBinary(header.Name, goos)
 		if !ok {
@@ -486,7 +487,7 @@ func extractFFmpegTarXz(archive []byte, destDir, goos string) error {
 		found++
 	}
 	if found != 2 {
-		return fmt.Errorf("pacote tar.xz não trouxe ffmpeg+ffprobe executáveis")
+		return fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegTarMissingBinaries))
 	}
 	return nil
 }
