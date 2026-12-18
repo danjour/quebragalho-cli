@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
@@ -146,15 +147,5 @@ func trustRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 }
 
 func writeTrustUsage(w io.Writer) {
-	_, _ = fmt.Fprint(w, `Uso:
-  qg trust                Confia na pasta de trabalho atual
-  qg trust list [--json]  Lista as raízes de pasta confiáveis
-  qg trust remove [--json] [path]
-                          Desconfia da pasta atual, ou de um caminho dado
-
-Confiar deixa o QG rodar hooks, plugins e servidores MCP do projeto da pasta
-(./.qg/hooks.json, ./.qg/plugins/, config MCP do projeto) e iniciar
-language servers para ela (rodam fora do ambiente isolado e podem
-executar código do projeto ao indexar). A confiança é exata por pasta.
-`)
+	_, _ = fmt.Fprint(w, helpText(i18n.CLIHelpTrust))
 }

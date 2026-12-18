@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
@@ -445,52 +446,6 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, prompt string) (strin
 }
 
 func writeLoginHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg login [--api-key-stdin]
-  qg login --device [--no-browser]
-  qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key-stdin]
-  qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]
-
-Valida uma chave de API do Quebra Galho em GET /v1/models e a salva no
-cofre de credenciais (provedor qg, ativado). Quando nenhuma chave é passada,
-ela é pedida no terminal, oculta em um TTY. --api-key-stdin lê a primeira
-linha da entrada padrão sem eco, útil quando ela vem de um cofre ou gerente
-de senhas.
-Se o cofre de credenciais estiver indisponível, a chave é gravada em
-config.json em texto puro e um aviso é mostrado.
-
-Não passe o valor da chave em --api-key: a flag continua aceita por
-compatibilidade, mas deixa a chave no histórico do shell e na lista de
-processos. Para execuções avulsas, prefira QG_API_KEY (ou
-QUEBRAGALHO_API_KEY) no ambiente; para login e setup, prefira a entrada
-padrão com --api-key-stdin.
-
---device inicia o fluxo device no navegador: aprove o código mostrado no
-link impresso e a chave de API da conta é buscada e salva automaticamente.
-O link abre no seu navegador; --no-browser só o imprime (SSH, headless).
-
---base-url usa outro endpoint compatível com OpenAI (gateway, proxy,
-OpenRouter, LiteLLM, Ollama…): a chave é validada em GET <url>/models e
-salva no cofre como o perfil --name, que passa a ficar ativo; o perfil qg
-não é alterado. A URL precisa ser https (http só para localhost e redes
-privadas) e não pode conter usuário:senha. --model define o modelo padrão
-do perfil, já que o modelo padrão do catálogo qg não existe em outro
-endpoint. Endpoints locais sem autenticação aceitam qualquer chave.
-
---oauth faz login OAuth (PKCE, callback em 127.0.0.1) em vez de colar uma
-chave: o provedor OAuth <perfil> vem das variáveis QG_OAUTH_<PERFIL>_CLIENT_ID,
-_AUTHORIZE_URL e _TOKEN_URL (ou _ISSUER_URL), e opcionalmente _CLIENT_SECRET
-e _SCOPES; "-" e "." no nome viram "_". O token é validado em GET
-<url>/models, guardado criptografado junto com o client_id e a URL do token, e
-renovado quando vence, a cada pedido, sem precisar das variáveis QG_OAUTH_*. O
-token só é usado na URL passada em --base-url (mude a URL e faça login de novo);
-`+"`qg auth logout <perfil>`"+` remove o login. Só o fluxo loopback é suportado;
---no-browser só imprime o link de autorização. Para conectar outros provedores
-com chave de API, use `+"`qg providers connect`"+` (veja `+"`qg providers --help`"+`).
-
-Precedência da chave em runtime: uma chave inline no perfil (ou uma chave
-passada só ao qg exec com --api-key-stdin) vale mais que QG_API_KEY (ou
-QUEBRAGALHO_API_KEY) do ambiente. A chave salva vem por último.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpLogin))
 	return err
 }

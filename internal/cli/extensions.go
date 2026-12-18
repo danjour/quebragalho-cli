@@ -9,6 +9,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -624,113 +625,41 @@ func parseMCPPositionalCommand(args []string) (mcpCommandOptions, []string, bool
 }
 
 func writePluginsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins <command>
-
-Comandos:
-  list                 Lista plugins locais do QG
-  info <id>            Mostra detalhes do plugin e metadados do lockfile
-  add <git-url|path>   Instala plugin (manifesto validado, fixado
-                       em plugins.lock)
-  remove <id>          Remove um plugin instalado e sua entrada do lockfile
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPlugins))
 	return err
 }
 
 func writePluginsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins list [flags]
-
-Opções:
-      --json    Imprime os dados de plugins locais em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginsList))
 	return err
 }
 
 func writeHooksHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg hooks <command>
-
-Comandos:
-  list      Lista hooks configurados do QG
-  add       Adiciona ou atualiza um hook
-  remove    Remove um hook por id
-  enable    Ativa um hook por id
-  disable   Desativa um hook por id
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooks))
 	return err
 }
 
 func writeHooksListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg hooks list [flags]
-
-Opções:
-      --json    Imprime a config de hooks em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooksList))
 	return err
 }
 
 func writeMCPHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp <command>
-
-Comandos:
-  add <server>      Adiciona ou atualiza um servidor MCP na config do usuário
-  remove <server>   Remove um servidor MCP da config do usuário
-  enable <server>   Ativa um servidor MCP da config do usuário
-  disable <server>  Desativa um servidor MCP da config do usuário
-  check <server>    Conecta a um servidor MCP e lista suas ferramentas
-  approve <server>  Aprova um servidor MCP de projeto para este projeto
-  list              Lista servidores MCP configurados ou ferramentas (--tools)
-  oauth             Gerencia credenciais OAuth de servidores MCP remotos
-  permissions       Gerencia permissões persistentes de ferramentas MCP
-  tools             Inspeciona ferramentas MCP configuradas
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCP))
 	return err
 }
 
 func writeMCPLegacyListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp list [flags]
-
-Opções:
-      --json     Imprime servidores ou ferramentas MCP em JSON
-      --tools    Conecta aos servidores ativos e lista ferramentas MCP
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPList))
 	return err
 }
 
 func writeMCPToolsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp tools <command>
-
-Comandos:
-  list    Lista ferramentas MCP configuradas
-
-Opções:
-      --json    Imprime ferramentas MCP em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPTools))
 	return err
 }
 
 func writeMCPPermissionsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp permissions <command>
-
-Comandos:
-  list                  Lista todas as permissões MCP persistentes
-  revoke <server> [<tool>] Revoga a permissão de um servidor ou ferramenta MCP
-  clear --confirm       Limpa todas as permissões MCP persistentes
-
-Opções:
-      --json       Imprime o resultado do comando em JSON
-      --confirm    Confirma a limpeza destrutiva
-  -h, --help       Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPPermissions))
 	return err
 }

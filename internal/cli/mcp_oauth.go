@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -225,17 +226,6 @@ func oauthConfigForServer(server mcp.Server) mcp.OAuthConfig {
 }
 
 func writeMCPOAuthHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp oauth <command>
-
-Comandos:
-  login <server>     Executa o fluxo OAuth e salva as credenciais do servidor
-  logout <server>    Apaga as credenciais OAuth salvas do servidor
-  status [server]    Mostra presença e expiração da credencial (nunca o token)
-
-Opções:
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPOAuth))
 	return err
 }

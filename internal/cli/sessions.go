@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -533,31 +534,6 @@ func redact(value string) string {
 }
 
 func writeSessionsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sessions <command> [flags]
-
-Comandos:
-  list                  Lista sessões locais do QG
-  children <id>         Lista sessões filhas diretas de uma sessão pai
-  lineage <id>          Mostra o caminho da linhagem da raiz até a sessão
-  tree <id>             Mostra a árvore de sessões filhas
-  rewind-plan <id>      Pré-visualiza eventos mantidos e descartados
-                        (voltar a um ponto anterior)
-  rewind <id>           Restaura arquivos da pasta de trabalho
-                        e trunca o log até o ponto de restauração
-  compact-plan <id>     Pré-visualiza eventos compactados e preservados
-
-Opções:
-      --json            Imprime a saída em JSON
-      --kind <kind>     Filtra a lista por fork, child, side,
-                        spec-draft, spec-impl
-      --sequence <n>    Sequência alvo (rewind-plan, rewind)
-      --event <id>      Evento alvo por id (rewind-plan, rewind)
-      --exclude-target  Descarta o evento alvo (rewind-plan, rewind)
-      --preserve-last <n> Mantém eventos recentes no compact-plan
-      --max-prompt-chars <n> Limite de caracteres da mensagem
-                             de resumo do compact-plan
-  -h, --help            Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSessions))
 	return err
 }

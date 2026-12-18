@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/media"
 )
 
@@ -131,18 +132,6 @@ func runFFmpegDownload(root, baseURL string, stdout io.Writer, stderr io.Writer)
 }
 
 func writeFFmpegHelp(w io.Writer) error {
-	_, err := fmt.Fprintf(w, `Uso:
-  qg ffmpeg [status|baixar] [--root DIR] [--base-url URL]
-
-Comandos:
-  status   Mostra o ffmpeg usado para extrair quadros de vídeo
-           (do sistema ou o build gerenciado) e sua versão
-  baixar   Baixa o build estático fixado (~115–170 MB, uma vez só),
-           com SHA-256 conferido: %s do BtbN (variante LGPL)
-
-Opções:
-      --root DIR     Pasta de instalação gerenciada (padrão: <config do qg>/tools/ffmpeg)
-      --base-url URL Espelho alternativo do release do upstream (padrão: github.com/BtbN)
-`, media.FFmpegVersion)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpFFmpeg, media.FFmpegVersion))
 	return err
 }

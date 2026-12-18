@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agenteval"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type agentEvalOptions struct {
@@ -387,34 +388,7 @@ func formatAgentEvalReport(report agentEvalReport) string {
 }
 
 func writeAgentEvalHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg eval --suite <path> [flags]
-  qg eval run --suite <path> [flags]
-  qg eval bench --suite <path> [flags] [--model <id>]
-      [--agent-command <argv...>]
-
-Valida suítes offline de eval, pontua uma pasta de trabalho existente ou
-compara um comando de agente com pastas de trabalho de referência.
-
-Opções:
-      --suite <path>          Arquivo JSON da suíte de eval
-      --task <id>             Executa uma tarefa (eval run ou eval bench)
-      --workspace <path>      Pasta de trabalho para pontuação local (só eval
-                              run, obrigatório)
-      --work-root <path>      Raiz para pastas de benchmark materializadas
-                              (só eval bench)
-      --model <id>            Modelo para matriz do eval bench; repetível
-      --models <ids>          Modelos separados por vírgula (bench)
-      --timeout <duration>    Timeout por tarefa (ex. 90s, 5m)
-      --keep-workspaces       Mantém pastas do benchmark (só bench)
-      --report-dir <path>     Grava agent-eval-report.json (eval run
-                              ou eval bench)
-      --agent-command <argv>  Comando do agente para bench; aceita {prompt},
-                              {workspace}, {task_id} e {model}; último, pois
-                              consome o resto dos argumentos
-      --json                  Imprime a saída em JSON
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpAgentEval))
 	return err
 }
 

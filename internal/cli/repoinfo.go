@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/repoinfo"
 )
 
@@ -189,13 +190,5 @@ func writeRepoInfoList(b *strings.Builder, label string, items []string) {
 }
 
 func writeRepoInfoHelp(w io.Writer) {
-	fmt.Fprint(w, `qg repo-info — caracteriza o repositório atual (só git local)
-
-Uso:
-  qg repo-info [--json] [--cwd <dir>]
-
-Opções:
-  --json        Emite a caracterização completa em JSON.
-  -C, --cwd     Executa em uma pasta diferente.
-`)
+	fmt.Fprint(w, helpText(i18n.CLIHelpRepoInfo))
 }

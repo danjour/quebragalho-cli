@@ -14,6 +14,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -859,78 +860,17 @@ func formatCommitResult(result qggit.CommitResult) string {
 }
 
 func writeWorktreesHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg worktrees prepare [flags] [name]
-  qg worktrees release [flags] <path>
-
-Prepara uma worktree git isolada para uma tarefa do QG.
-
-prepare trava a worktree que cria para a limpeza automática do QG nunca
-removê-la durante o uso. release destrava uma worktree criada pelo prepare,
-quando você termina, para a limpeza poder recuperá-la se ficar obsoleta.
-Se a pasta da worktree foi apagada à mão, rode release com -C apontando
-para o repositório de origem para limpar o lock órfão.
-
-Opções do prepare:
-      --name <name>       Nome da worktree (padrão: tarefa com timestamp)
-      --dir <path>        Pasta base das worktrees do QG
-  -C, --cwd <path>        Pasta do repositório de origem
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-
-Opções do release:
-  -C, --cwd <path>        Pasta do repositório de origem; necessária quando a
-                          pasta da worktree já foi apagada e você
-                          não está dentro do repositório de origem
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpWorktrees))
 	return err
 }
 
 func writeVerifyHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg verify [flags]
-
-Detecta e executa verificações locais da pasta de trabalho.
-
-Opções:
-  -C, --cwd <path>        Pasta de trabalho
-      --only <ids>        Executa só verificações com ids correspondentes
-      --timeout-ms <n>    Timeout por verificação em milissegundos
-      --attempts <n>      Executa um loop limitado de autoverificação
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpVerify))
 	return err
 }
 
 func writeChangesHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg changes inspect [flags]
-  qg changes commit [flags]
-  qg changes push [flags]
-  qg changes pr [flags]
-
-Inspeciona mudanças git locais, faz commit e push, e cria pull requests.
-
-Opções:
-  -C, --cwd <path>        Pasta de trabalho
-      --base <ref>        Compara com <ref>...HEAD em vez da árvore de trabalho
-      --diff-bytes <n>    Máximo de bytes de diff incluídos
-  -m, --message <text>    Mensagem de commit para `+"`qg changes commit`"+`
-      --dry-run           Prévia do commit/push sem alterar o git
-      --remote <name>     Remoto do push (padrão: upstream ou origin)
-      --force             Usa force-with-lease no push
-      --title <text>      Título do PR
-      --body <text>       Corpo do PR
-      --fill              Preenche título e corpo do PR pelos commits
-      --draft             Cria o PR como rascunho
-      --yes               Confirma o push para uma branch padrão/protegida
-  -a, --auto              Usa o LLM: commit gera a mensagem, push/pr nomeiam
-                          a branch autocriada (envia o diff ao provedor)
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpChanges))
 	return err
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -595,34 +596,6 @@ func accountDirOf(account agentaccounts.Account) string {
 }
 
 func writeProvidersAccountsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg providers accounts list [<catalog-id>] [--json]
-  qg providers accounts add <catalog-id> <nome> [--no-login]
-  qg providers accounts login <catalog-id> <conta>
-  qg providers accounts use <catalog-id> <conta|sistema>
-  qg providers accounts rename <catalog-id> <conta> <novo-nome>
-  qg providers accounts remove <catalog-id> <conta> [--yes]
-
-Contas nomeadas por cliente oficial (claude-agent, codex-agent e
-antigravity-agent): cada conta é uma pasta com o login daquele cliente, e o
-perfil conectado passa a usar essa conta. A conta sistema é o login padrão,
-sem pasta própria do qg. Contas múltiplas ainda não são suportadas para o
-Devin.
-
-List mostra a conta sistema e as contas salvas de cada cliente, com o estado
-(conectada ou desconectada), o e-mail quando conhecido e a conta em uso.
-Add cria a pasta da conta e entra com o cliente oficial apontado para ela;
---no-login só cria a pasta. Login entra de novo numa conta existente. Use
-define qual conta o perfil do cliente usa (sistema volta ao padrão). Rename
-muda só o nome exibido da conta, sem mudar a pasta dela. Remove
-apaga a pasta da conta (exige --yes) e volta os perfis que a usavam para a
-conta sistema.
-
-Opções:
-      --json                    Imprime a lista em JSON (list)
-      --no-login                Só cria a pasta da conta (add)
-      --yes                     Confirma a remoção da pasta da conta (remove)
-  -h, --help                    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpProvidersAccounts))
 	return err
 }

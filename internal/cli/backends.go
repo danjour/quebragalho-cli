@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
@@ -253,33 +254,11 @@ func backendDoctorStatusDisplay(status qgcommands.BackendDoctorStatus) string {
 }
 
 func writeBackendsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg backends [flags]
-  qg backends doctor [flags]
-
-Inspeciona o ciclo de vida dos backends de MCP, hook e plugin sem conectar a
-servidores MCP externos.
-
-Comandos:
-  doctor    Diagnostica a configuração dos backends de MCP, hook e plugin
-
-Opções:
-      --json    Imprime os dados do ciclo de vida dos backends em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpBackends))
 	return err
 }
 
 func writeBackendsDoctorHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg backends doctor [flags]
-
-Diagnostica a configuração dos backends de MCP, hook e plugin sem
-conectar a servidores MCP externos nem executar hooks/plugins.
-
-Opções:
-      --json    Imprime o diagnóstico dos backends em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpBackendsDoctor))
 	return err
 }

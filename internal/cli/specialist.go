@@ -8,6 +8,7 @@ import (
 	osexec "os/exec"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
 )
 
@@ -377,32 +378,7 @@ func runSpecialistPath(paths specialist.Paths, options specialistOptions, stdout
 }
 
 func writeSpecialistHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg specialist [command] [flags]
-
-Comandos:
-  list       Lista especialistas embutidos, do usuário e do projeto
-  show NAME  Mostra um perfil de especialista
-  create NAME
-             Cria um perfil de especialista do usuário
-  delete NAME
-             Apaga um perfil de especialista do usuário
-  edit NAME  Abre um perfil de especialista do usuário em $VISUAL ou $EDITOR
-  path       Mostra as pastas de especialistas
-  help       Mostra esta ajuda
-
-Opções:
-  --json                      Imprime a saída em JSON
-  --user                      Usa a pasta de especialistas do usuário (padrão)
-  --project                   Usa a pasta .qg/specialists do projeto
-  --description <text>        Descrição ao criar
-  --prompt <text>             Mensagem de sistema ao criar
-  --tools <list>              Ferramentas ao criar (ids/categorias)
-  --extends <name>            Especialista base ao criar
-  --model <model>             Modelo ao criar
-  --reasoning-effort <value>  Nível de raciocínio ao criar
-  --force                     Substitui o especialista existente ao criar
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSpecialist))
 	return err
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type roleSummary struct {
@@ -207,20 +208,6 @@ func formatRoleSummaries(items []roleSummary) string {
 }
 
 func writeRolesHelp(w io.Writer) error {
-	_, err := fmt.Fprintln(w, strings.TrimSpace(`
-Usage:
-  qg roles [list] [--json]
-  qg roles set <role> <model|provider/model> [--json]
-  qg roles unset <role> [--json]
-
-Roles disponíveis:
-  task   Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
-
-Exemplos:
-  qg roles
-  qg roles set task gpt-4o-mini
-  qg roles set task openrouter/openai/gpt-5.6-sol
-  qg roles unset task
-`))
+	_, err := fmt.Fprintln(w, helpText(i18n.CLIHelpRoles))
 	return err
 }

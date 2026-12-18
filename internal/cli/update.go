@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/update"
 )
 
@@ -195,26 +196,6 @@ func parseUpdateTarget(value string) (string, error) {
 }
 
 func writeUpdateHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg update --check [flags]
-  qg update --apply [flags]
-  qg upgrade [flags]
-
-Opções:
-      --check                 Verifica a release mais recente do GitHub
-                              sem instalar
-      --apply                 Baixa, verifica e instala a release mais recente
-      --json                  Imprime o resultado da atualização em JSON
-      --repo <owner/repo>     Repositório a usar sem endpoint informado
-                              (--check e --apply; ignorado como fonte de
-                              instalação por apply gerenciado pelo npm)
-      --endpoint <url|repo>   URL da API de releases ou slug owner/repo
-                              a usar (--check e --apply; ignorado como fonte
-                              de instalação por apply gerenciado pelo npm)
-      --timeout <duration>    Timeout da verificação de release (padrão 5s)
-      --target <platform>     Alvo de release a verificar com --check
-                              (ex. windows-x64); inválido com --apply
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpUpdate))
 	return err
 }

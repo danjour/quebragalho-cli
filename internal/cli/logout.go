@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -111,20 +112,7 @@ func runLogout(args []string, stdout, stderr io.Writer, deps appDeps) int {
 }
 
 func writeLogoutHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso: qg logout [--json]
-
-Remove a chave de API salva do Quebra Galho do cofre de credenciais, o
-marcador apiKeyStored, qualquer apiKey inline em config.json e tokens
-OAuth legados.
-O perfil continua em config.json; a próxima abertura interativa mostra o login.
-
-QG_API_KEY / QUEBRAGALHO_API_KEY no seu ambiente não são tocadas: remova-as
-você para sair por completo.
-
-Opções:
-      --json   Imprime o resultado em JSON
-  -h, --help   Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpLogout))
 	return err
 }
 

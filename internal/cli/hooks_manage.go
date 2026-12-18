@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -304,37 +305,11 @@ func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 }
 
 func writeHooksAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg hooks add <id> --event <event> --command <cmd> [flags]
-
-Eventos:
-  beforeTool, afterTool, sessionStart, sessionEnd,
-  specialistStart, specialistStop, permissionRequest, askUser
-
-Opções:
-      --event <event>        Evento do hook (obrigatório)
-      --command <cmd>        Comando a executar (obrigatório)
-      --name <name>          Nome legível do hook
-      --description <text>   Descrição do hook
-      --matcher <pattern>    Matcher de ferramenta (só beforeTool/afterTool)
-      --arg <value>          Argumento do comando (repetível)
-      --user                 Grava na config do usuário em vez da do projeto
-      --json                 Imprime o resultado do comando em JSON
-  -h, --help                 Mostra esta ajuda
-
-Hooks novos já nascem ativos; use `+"`qg hooks disable <id>`"+` para desativar.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooksAdd))
 	return err
 }
 
 func writeHooksTargetHelp(w io.Writer, command string) error {
-	_, err := fmt.Fprintf(w, `Uso:
-  qg hooks %s <id> [flags]
-
-Opções:
-      --user    Usa a config do usuário em vez da do projeto
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`, command)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooksTarget, command))
 	return err
 }

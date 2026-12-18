@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/cron"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -359,15 +360,5 @@ func promptExcerpt(p string) string {
 }
 
 func writeCronHelp(w io.Writer) {
-	fmt.Fprint(w, `qg cron — agenda tarefas do agente (primeiro plano, em arquivo)
-
-Uso:
-  qg cron add <cron-expr> [--prompt P|--recipe R] [--cwd D]
-      [--model M] [--run-now]
-  qg cron list [--json]
-  qg cron pause <id> | resume <id> | rm <id>
-  qg cron run [--once] [--catch-up] [id...]
-
-Expressão cron: 5 campos padrão "minute hour day-of-month month day-of-week".
-`)
+	fmt.Fprint(w, helpText(i18n.CLIHelpCron))
 }

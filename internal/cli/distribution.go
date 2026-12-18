@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
@@ -604,111 +605,46 @@ func shortHash(hash string) string {
 }
 
 func writeSkillAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill add <git-url|path> [flags]
-
-Instala uma skill de uma URL git ou caminho local na pasta de skills e
-registra um hash do conteúdo em skills.lock. O conteúdo baixado nunca é
-executado.
-
-Opções:
-  -f, --force    Sobrescreve uma skill instalada de outra origem
-      --json     Imprime o resultado da instalação em JSON
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillAdd))
 	return err
 }
 
 func writeSkillInfoHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill info <name> [--json]
-
-Mostra o frontmatter da skill mais a origem registrada e o hash fixado.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillInfo))
 	return err
 }
 
 func writeSkillRemoveHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill remove <name>
-
-Remove a pasta de uma skill instalada e sua entrada em skills.lock.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillRemove))
 	return err
 }
 
 func writePluginAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugin add <git-url|path> [flags]
-
-Instala um plugin de uma URL git ou caminho local. O manifesto é validado e um
-hash do conteúdo é registrado em plugins.lock. Nenhum script de
-instalação é executado; o plugin continua ativando pelo fluxo normal de
-permissão.
-
-Opções:
-  -f, --force    Sobrescreve um plugin instalado de outra origem
-      --json     Imprime o resultado da instalação em JSON
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginAdd))
 	return err
 }
 
 func writePluginRemoveHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugin remove <id>
-
-Remove a pasta de um plugin instalado e sua entrada em plugins.lock.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginRemove))
 	return err
 }
 
 func writePluginInfoHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins info <id> [flags]
-
-Opções:
-      --user    Só plugins do usuário (ignora ./.qg/plugins)
-      --json    Imprime os dados do plugin em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginInfo))
 	return err
 }
 
 func writeToolsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools <command>
-
-Comandos:
-  make <name>    Gera a estrutura inicial de plugin-tool na pasta toolbox
-  list           Lista plugin-tools na pasta toolbox
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpTools))
 	return err
 }
 
 func writeToolsMakeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools make <name> [flags]
-
-Gera a estrutura inicial de plugin-tool (manifesto e stub de entrada) na
-pasta toolbox. Após ativar o plugin, a ferramenta fica carregável.
-
-Opções:
-      --runtime <shell|node|python>   Linguagem do stub (padrão shell)
-      --description <text>            Descrição da ferramenta
-      --json                          Imprime o resultado da criação em JSON
-  -h, --help                          Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpToolsMake))
 	return err
 }
 
 func writeToolsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools list [flags]
-
-Opções:
-      --json    Imprime plugin-tools em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpToolsList))
 	return err
 }

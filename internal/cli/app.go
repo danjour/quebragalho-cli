@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/observability"
@@ -254,6 +256,35 @@ func defaultAppDeps() appDeps {
 	}
 }
 
+var helpLanguageOnce sync.Once
+
+func helpText(key i18n.Key, args ...any) string {
+	helpLanguageOnce.Do(func() {
+		i18n.SetLanguage(i18n.Resolve(helpUserLanguage(), os.Getenv))
+	})
+	return i18n.T(key, args...)
+}
+
+func helpUserLanguage() string {
+	path, err := config.DefaultUserConfigPath()
+	if err != nil || path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		Preferences struct {
+			Language string `json:"language"`
+		} `json:"preferences"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return ""
+	}
+	return cfg.Preferences.Language
+}
+
 func userAgent() string {
 	return "qg/" + version
 }
@@ -287,6 +318,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 
 	defer observability.Recover(observability.DefaultCrashDir(), "cli", stderr, &exitCode)
 	deps = fillAppDeps(deps)
+	i18n.SetLanguage(i18n.Resolve("", deps.getenv))
 
 	root, args, err := splitLeadingRootFlags(args)
 	if err != nil {
@@ -405,7 +437,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	case "-v", "--version", "version":
 		for _, a := range args[1:] {
 			if a == "-h" || a == "--help" {
-				if _, err := fmt.Fprintln(stdout, "Uso: qg version\n\nMostra a versão da CLI do QG. Não aceita flags."); err != nil {
+				if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIHelpVersion)); err != nil {
 					return 1
 				}
 				return 0
@@ -867,80 +899,7 @@ func writeUsageError(stderr io.Writer, message string) int {
 }
 
 func writeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Agente de codificação QG no terminal
-
-Uso:
-  qg [command]
-
-Comandos:
-  exec        Executa uma mensagem única no runtime do agente em Go
-  completions Gera scripts de completion para o shell
-  daemon      Gerencia o worker em segundo plano (start/stop/status/run/attach)
-  setup       Guia a configuração inicial do provedor
-  login       Salva e valida sua chave de API do Quebra Galho
-  logout      Remove as credenciais salvas do Quebra Galho
-  config      Inspeciona a configuração Go resolvida sem expor segredos
-  models      Lista as entradas do registro de modelos do QG
-  balance     Mostra o saldo atual da carteira do Quebra Galho
-  key         Mostra o perfil ativo da chave de API (alias: whoami)
-  whoami      Alias de key
-  providers   Conecta provedores (conta ou chave de API) e inspeciona os perfis
-  doctor      Verifica a saúde do backend de configuração e do provedor
-  context     Relata o uso do orçamento de contexto da pasta de trabalho
-  repo-map    Monta um mapa determinístico do repositório para o agente
-  search      Pesquisa eventos de sessão locais do QG
-  find        Alias de search
-  sessions    Inspeciona a linhagem das sessões locais do QG
-  spec        Revisa e aprova rascunhos salvos do modo spec
-  init        Investiga o repositório e gera um AGENTS.md
-  specialist  Gerencia perfis de especialista locais do QG
-  plugins     Inspeciona, instala e remove plugins locais do QG
-  backends    Inspeciona o ciclo de vida dos backends de MCP, hook e plugin
-  skills      Inspeciona, instala e remove skills locais do QG
-  tools       Gera a estrutura inicial e lista plugin-tools locais do QG
-  hooks       Inspeciona a configuração de hooks do QG
-  mcp         Gerencia as configurações do backend MCP
-  auth        Gerencia logins OAuth antigos (status, logout, refresh, reset)
-  sandbox     Inspeciona a política do ambiente isolado e permissões salvas
-  update      Verifica ou aplica atualizações do QG (exige --check ou --apply)
-  upgrade     Baixa, verifica e instala atualizações disponíveis da CLI QG
-  worktrees   Prepara worktrees git isoladas
-  verify      Detecta e executa verificações locais
-  trust       Confia na pasta de trabalho para hooks e MCP do projeto
-  eval        Valida suítes offline de eval de agentes
-  changes     Inspeciona mudanças git locais e faz commit
-  usage       Consulta tokens do gateway (relatório de uso = resumo local)
-  cron        Agenda tarefas do agente (primeiro plano, em arquivo)
-  repo-info   Caracteriza o repositório atual (só git local)
-  serve       Executa servidores de protocolo do QG
-  acp         Serve o Agent Client Protocol via stdio (backend de editor)
-  help        Mostra esta ajuda
-  version     Mostra a versão
-
-Opções:
-  -h, --help                     Mostra esta ajuda
-  -v, --version                  Mostra a versão
-  -p, --prompt                   Executa uma mensagem única
-  -c, --continue [id]            Abre o qg na conversa (sem id: mais
-                                 recente desta pasta; com id: aquela sessão)
-      --resume [id]              Retoma sessão (sem id: lista para escolher;
-                                 com id: aquela sessão)
-  -m, --model <model>            Abre o TUI neste modelo, só nesta sessão
-                                 (não muda o padrão do config)
-      --reasoning-effort <nível> Abre o TUI com este nível de raciocínio
-                                 (auto omite reasoning_effort)
-      --add-dir <path>           Permite escrita em pasta extra (repetível)
-      --allow-escalation         Permite escalar para um modelo
-                                 mais forte (escalate_model)
-      --no-browser               Mostra o link de login inicial sem abrir
-                                 o navegador (ou defina QG_NO_BROWSER=1)
-      --dangerously-skip-permissions
-                                 Abre o shell interativo sem confirmação;
-                                 os comandos rodam sem isolamento e com
-                                 acesso total ao computador (ativa !)
-      --skip-permissions-unsafe  Alias de --dangerously-skip-permissions
-      --yolo                     Alias de --dangerously-skip-permissions
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpRoot))
 	return err
 }
 
@@ -1321,90 +1280,7 @@ func writePromptRequired(stderr io.Writer) int {
 }
 
 func writeExecHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg exec [flags] [prompt]
-
-Executa uma mensagem única no runtime do agente em Go.
-
-Opções:
-  -f, --file <path>                  Lê o texto da mensagem de um arquivo
-      --image <path>                 Anexa imagem local (repetível; só modelos
-                                     de visão)
-      --add-dir <path>               Permite escrita em pasta extra (repetível)
-      --mode <name>                  Aplica um preset (smart ou mega-brain
-                                     experimental). Flags explícitas vencem
-  -m, --model <model>                Seleciona o modelo do provedor
-      --api-key-stdin                Lê a chave desta execução da primeira
-                                     linha da entrada padrão, sem eco (vale
-                                     mais que QG_API_KEY,
-                                     QUEBRAGALHO_API_KEY e a credencial salva)
-      --api-key <key>                Obsoleto: expõe a chave no histórico do
-                                     shell e na lista de processos; prefira
-                                     QG_API_KEY ou --api-key-stdin
-      --use-spec                     Rascunha uma spec e pausa para revisão
-      --spec-model <model>           Modelo do rascunho com --use-spec
-      --spec-reasoning-effort <effort>
-                                     Nível de raciocínio do rascunho
-                                     com --use-spec
-      --plan                         Modo só leitura: escrita e shell ocultas
-      --permission-mode <mode>       Permissão direta (plan, spec-draft, auto,
-                                     member, ask, unsafe). Vale mais que --auto;
-                                     prefira --plan / --auto no uso interativo.
-                                     Para filhos de especialista/swarm.
-      --max-turns <number>           Troca o máximo de turnos do loop do agente
-      --auto <low|medium|high>       Autonomia (high roda sem isolamento, sem
-                                     confirmar e com acesso total ao computador)
-      --enabled-tools <tools>        Expõe só estas ferramentas, por vírgula
-                                     ou espaço
-      --disabled-tools <tools>       Oculta estas ferramentas, por vírgula
-                                     ou espaço
-      --list-tools                   Lista ferramentas visíveis ao modelo e sai
-      --mcp-config <json|arquivo>    Soma servidores MCP só nesta execução
-                                     ({"mcpServers": {...}}; repetível). Nada
-                                     é gravado. Cabeçalhos aceitam ${VAR};
-                                     sem auth/oauth. Em auto e member não
-                                     conecta. Também lê QG_MCP_SERVERS
-      --profile <profile>            Aceita seleção legada de perfil de modelo
-  -r, --reasoning-effort <effort>    Nível de raciocínio (auto omite o campo)
-  -C, --cwd <path>                   Define a pasta de trabalho
-  -w, --worktree [name]              Roda em worktree git isolada
-      --worktree-dir <path>          Pasta base das worktrees criadas
-  -i, --input-format text|stream-json
-                                     Seleciona o formato de entrada da mensagem
-  -o, --output-format text|json|stream-json
-                                     Saída em texto, JSON ou JSONL com versão
-                                     de schema; "debug" é alias de stream-json
-      --prompt <prompt>              Passa o texto da mensagem como flag
-      --resume [id]                  Retoma sessão; sem id usa a mais recente
-      --fork <id>                    Faz fork de sessão para sessão nova
-      --calling-session-id <id>      Id da sessão pai do especialista
-      --calling-tool-use-id <id>     Id da chamada pai do especialista
-      --tag <tag>                    Anexa a tag do runtime à execução
-      --depth <number>               Profundidade do aninhamento do especialista
-      --session-title <text>         Define o título da sessão criada
-      --init-session-id <id>         Cria sessão de execução com este id
-      --dangerously-skip-permissions
-                                     Libera ferramentas sem confirmação;
-                                     comandos rodam sem isolamento e com
-                                     acesso total ao computador
-      --skip-permissions-unsafe      Alias de --dangerously-skip-permissions
-      --yolo                         Alias de --dangerously-skip-permissions
-      --allow-escalation             Permite escalar para um modelo
-                                     mais forte (escalate_model)
-      --self-correct                 Executa o loop de verificar e corrigir
-                                     após editar (autocorreção exige
-                                     --auto medium ou high)
-      --notify <off|bell|notify|both>
-                                     Troca o modo de notificação desta execução
-      --no-notify                    Desativa notificações desta execução
-      --no-completion-gate           Aceita resposta sem ferramenta como final
-                                     sem rebaixamento INCOMPLETE (chamadores
-                                     conversacionais com operador presente)
-      --permission-judge             Liga o juiz de permissões nesta execução
-                                     headless (exige sandbox.decisionModel na
-                                     configuração; sem a flag o juiz não roda
-                                     no exec)
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpExec))
 	return err
 }
 

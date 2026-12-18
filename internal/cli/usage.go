@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
@@ -379,33 +380,6 @@ func formatUSD(value float64) string {
 }
 
 func writeUsageHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg usage [--from <when> --to <when> --scope user|key] [--json]
-  qg usage report [flags]
-
-`+"`qg usage`"+` puro consulta o gateway (GET /v1/usage) das últimas 24 horas.
-input_tokens já inclui tokens de cache; total = input + output.
-
-Opções remotas:
-      --from <YYYY-MM-DD|RFC3339>  Início da janela (padrão: 24h do gateway)
-      --to <YYYY-MM-DD|RFC3339>    Fim da janela (intervalo máximo: 31 dias)
-      --scope <user|key>           Conta o uso da conta toda ou desta chave
-      --json                       Relatório legível por máquina
-  -h, --help                       Mostra esta ajuda
-
-`+"`qg usage report`"+` resume o uso de tokens e o custo reconstruído (estimado)
-a partir de eventos de uso de sessões locais persistidas do QG, mais uma
-estimativa de eficiência de LOC líquido da worktree.
-
-Opções do relatório:
-      --json                 Imprime o relatório em JSON
-      --days <number>        Inclui só os N dias mais recentes
-      --since <YYYY-MM-DD>    Inclui só eventos nesta data ou depois
-      --session <id>         Limita o relatório a uma sessão
-  -h, --help                 Mostra esta ajuda
-
-O custo é reconstruído dos metadados de modelo da sessão e é uma estimativa;
-o LOC líquido é um proxy de diff da worktree e vem marcado como estimativa.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpUsage))
 	return err
 }

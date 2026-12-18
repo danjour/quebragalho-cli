@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
 )
@@ -116,29 +117,11 @@ func parseSkillListArgs(args []string) (skillListOptions, bool, error) {
 }
 
 func writeSkillsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skills <command>
-
-Comandos:
-  list                 Lista as skills encontradas (pasta QG + ~/.agents/skills)
-  add <git-url|path>   Instala skill na pasta do QG (fixada
-                       por checksum em skills.lock)
-  info <name>          Mostra frontmatter, origem e hash fixado da skill
-  remove <name>        Remove skill e sua entrada do lockfile do QG
-
-list e info também pesquisam ~/.agents/skills quando existe (somente leitura).
-add e remove sempre usam a pasta de skills específica do QG.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkills))
 	return err
 }
 
 func writeSkillsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skills list [flags]
-
-Opções:
-      --json    Imprime as skills encontradas em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillsList))
 	return err
 }

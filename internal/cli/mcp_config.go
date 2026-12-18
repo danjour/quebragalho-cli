@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -490,14 +491,7 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 }
 
 func writeMCPApproveHelp(w io.Writer) int {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp approve [--yes] <server>
-
-Aprova um servidor MCP da camada de projeto para o projeto atual. A
-aprovação é lembrada por projeto e vale para o alvo exato aprovado:
-trocar command, args, url ou credencial exige aprovar de novo.
-Sem --yes, pede confirmação no terminal.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPApprove))
 	if err != nil {
 		return exitCrash
 	}
@@ -1196,52 +1190,21 @@ func replaceMCPWritableConfigFile(tmpPath string, path string) error {
 }
 
 func writeMCPAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp add <server> [flags] -- <command> [args...]
-  qg mcp add <server> --url <url> [flags]
-
-Opções:
-      --auth <auth>        Modo de auth de servidores remotos (ex. oauth)
-      --disabled           Salva o servidor como desativado
-      --env KEY=VALUE      Adiciona variável de ambiente stdio (repetível)
-      --header KEY=VALUE   Adiciona cabeçalho HTTP/SSE (repetível)
-      --json               Imprime o resultado do comando em JSON
-      --type <type>        Transporte MCP: stdio, http ou sse
-      --url <url>          URL do endpoint MCP remoto
-  -h, --help               Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPAdd))
 	return err
 }
 
 func writeMCPRemoveHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp remove <server> [flags]
-
-Opções:
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPRemove))
 	return err
 }
 
 func writeMCPToggleHelp(w io.Writer, commandName string) error {
-	_, err := fmt.Fprintf(w, `Uso:
-  qg mcp %s <server> [flags]
-
-Opções:
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`, commandName)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPToggle, commandName))
 	return err
 }
 
 func writeMCPCheckHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp check <server> [flags]
-
-Opções:
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPCheck))
 	return err
 }
