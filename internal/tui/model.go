@@ -322,6 +322,7 @@ type model struct {
 	altScreenSettledSpecialistRevision       int
 	altScreenSettledThemeRevision            int
 	altScreenSettledDetailed                 *transcriptDetailedSnapshot
+	layoutState                              *transcriptLayoutState
 
 	lastPrompt        string
 	lastPrompts       []string
@@ -1021,6 +1022,7 @@ func newModel(ctx context.Context, options Options) model {
 		usageTracker:                usageTracker,
 		transcript:                  initialTranscript(),
 		transcriptBodyHeights:       newTranscriptBodyHeightCache(defaultTranscriptBodyHeightCacheMaxEntries),
+		layoutState:                 newTranscriptLayoutState(),
 		transcriptInteraction:       &transcriptRenderInteraction{},
 		prService:                   prService,
 		prState:                     prService.GetState(),
@@ -2380,7 +2382,7 @@ func (m model) transcriptView() string {
 		childBodyItems := m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
 		footer := m.footerView(width)
 		if m.altScreen && m.height > 0 {
-			return m.scrollableTranscriptItemsView(navBar, childBodyItems, footer, width, "")
+			return m.scrollableTranscriptItemsView(navBar, childBodyItems, footer, width, "", false)
 		}
 		bodyLayout := layoutTranscriptBodyItems(childBodyItems)
 		body := navBar + "\n\n" + bodyLayout.String()
@@ -2452,7 +2454,7 @@ func (m model) transcriptView() string {
 
 	if m.altScreen && m.height > 0 {
 		header := m.pinnedTitleBar(width)
-		return m.scrollableTranscriptItemsView(header, bodyItems, footer, width, overlayForViewport)
+		return m.scrollableTranscriptItemsView(header, bodyItems, footer, width, overlayForViewport, false)
 	}
 
 	bodyLayout := layoutTranscriptBodyItems(bodyItems)
@@ -2696,8 +2698,12 @@ func (f transcriptFrameLayout) footerLineRect(line int) tuiRect {
 	}
 }
 
-func (m model) scrollableTranscriptItemsView(header string, items []transcriptBodyItem, footer string, width int, overlay string) string {
+func (m model) scrollableTranscriptItemsView(header string, items []transcriptBodyItem, footer string, width int, overlay string, detailed bool) string {
 	frame := m.scrollableTranscriptFrame(header, footer)
+	if body, window, ok := m.transcriptVirtualLayout(items, frame, width, detailed, m.transcriptSelection.active); ok {
+		m.placeMediaDraws(width, frame, items, body, window, overlay)
+		return m.renderScrollableTranscriptWindow(frame, body.lines, window, width, overlay)
+	}
 	metrics := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
 	window := transcriptViewportForLayout(metrics, frame, m.chatScrollOffset).window()
 	body := layoutVisibleTranscriptBodyItems(items, metrics, window)
@@ -2870,11 +2876,22 @@ func (m model) scrollChat(delta int) model {
 	if !m.altScreen || delta == 0 {
 		return m
 	}
-	viewport, ok := m.chatTranscriptViewport()
+	viewport, idx, ok := m.chatViewportWithIndex()
 	if !ok {
 		return m
 	}
 	m.chatScrollOffset = viewport.scroll(delta).offset
+	if idx != nil {
+		idx.anchorFromOffset(m.chatScrollOffset, viewport.height)
+		idx.ensureCore(m, viewport.height)
+		m.chatScrollOffset = idx.derivedOffset(viewport.height)
+		if m.chatScrollOffset == 0 {
+			m.chatBodyLines = 0
+		} else {
+			m.chatBodyLines = idx.total()
+		}
+		return m
+	}
 	if m.chatScrollOffset == 0 {
 		m.chatBodyLines = 0
 	}
@@ -2882,7 +2899,7 @@ func (m model) scrollChat(delta int) model {
 }
 
 func (m model) chatScrollMetrics() (int, int) {
-	viewport, ok := m.chatTranscriptViewport()
+	viewport, _, ok := m.chatViewportWithIndex()
 	if !ok {
 		return 0, 0
 	}
@@ -2890,37 +2907,57 @@ func (m model) chatScrollMetrics() (int, int) {
 }
 
 func (m model) chatTranscriptViewport() (transcriptViewport, bool) {
+	viewport, _, ok := m.chatViewportWithIndex()
+	return viewport, ok
+}
+
+func (m model) chatViewportWithIndex() (transcriptViewport, *transcriptLayoutIndex, bool) {
 	if !m.altScreen || m.height <= 0 {
-		return transcriptViewport{}, false
+		return transcriptViewport{}, nil, false
 	}
 	width := m.chatColumnWidth()
+	var header string
+	var items []transcriptBodyItem
+	var footer string
+	detailed := false
 	if m.subchat.active {
-		navBar := renderSubchatNavBar(m.subchat.childSessionTitle, width)
+		header = renderSubchatNavBar(m.subchat.childSessionTitle, width)
 		if panelNav, ok := m.renderSubchatPanelNavBar(width); ok {
-			navBar = panelNav
+			header = panelNav
 		}
-		items := m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
-		body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-		frame := m.scrollableTranscriptFrame(navBar, m.footerView(width))
-		return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+		items = m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
+		footer = m.footerView(width)
+	} else if m.transcriptDetailed {
+		detailed = true
+		items = m.transcriptBodyItems(width, "", true)
+		header = detailedTranscriptHeader(width) + "\n" + qgTheme.line.Render(strings.Repeat("-", width))
+		footer = m.detailedTranscriptFooter(width)
+	} else {
+		items = m.transcriptBodyItems(width, "", false)
+		header = m.pinnedTitleBar(width)
+		footer = m.footerView(width)
 	}
-	if m.transcriptDetailed {
-		items := m.transcriptBodyItems(width, "", true)
-		body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-		header := detailedTranscriptHeader(width) + "\n" + qgTheme.line.Render(strings.Repeat("-", width))
-		footer := m.detailedTranscriptFooter(width)
-		frame := m.scrollableTranscriptFrame(header, footer)
-		return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+	if viewport, idx, ok := m.transcriptLayoutIndexForViewport(header, items, footer, width, detailed); ok {
+		return viewport, idx, true
 	}
-	items := m.transcriptBodyItems(width, "", false)
 	body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-	frame := m.scrollableTranscriptFrame(m.pinnedTitleBar(width), m.footerView(width))
-	return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+	frame := m.scrollableTranscriptFrame(header, footer)
+	return transcriptViewportForLayout(body, frame, m.chatScrollOffset), nil, true
 }
 
 func (m model) syncChatScroll() model {
 	if !m.altScreen || m.chatScrollOffset <= 0 {
 		m.chatBodyLines = 0
+		return m
+	}
+	if viewport, idx, ok := m.chatViewportWithIndex(); ok && idx != nil {
+		derived := idx.derivedOffset(viewport.height)
+		m.chatScrollOffset = derived
+		if derived <= 0 {
+			m.chatBodyLines = 0
+		} else {
+			m.chatBodyLines = idx.total()
+		}
 		return m
 	}
 	current, maxOffset := m.chatScrollMetrics()

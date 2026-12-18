@@ -23,7 +23,7 @@ func (m model) detailedTranscriptView() string {
 	footer := m.detailedTranscriptFooter(width)
 
 	if m.altScreen && m.height > 0 {
-		return m.scrollableTranscriptItemsView(header, items, footer, width, "")
+		return m.scrollableTranscriptItemsView(header, items, footer, width, "", true)
 	}
 	layout := layoutTranscriptBodyItems(items)
 	return header + "\n" + layout.String() + "\n" + footer

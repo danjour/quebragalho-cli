@@ -266,6 +266,7 @@ func (m *model) resetFlushFrontier(divider string) {
 	m.altScreenSettledSpecialistRevision = 0
 	m.altScreenSettledThemeRevision = 0
 	m.altScreenSettledDetailed = nil
+	m.layoutState = newTranscriptLayoutState()
 	m.hover = hoverTarget{}
 	if divider != "" && m.flushedAny {
 		m.flushQueue = append(m.flushQueue, qgTheme.faint.Render(divider))
