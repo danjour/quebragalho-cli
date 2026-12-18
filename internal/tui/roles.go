@@ -115,31 +115,44 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 	}
 	if basePicker := m.newModelPicker(); basePicker != nil {
 		for _, item := range basePicker.allItems {
-			modelID := strings.TrimSpace(item.Value)
-			if modelID == "" {
-				continue
+			candidates := []pickerItem{item}
+			if len(item.fusionItems) > 0 {
+				candidates = item.fusionItems
 			}
-			owner := m.configuredProviderName(item.OwnerProvider)
-			modelRef := providermodelref.Format(owner, modelID)
-			if seen[modelRef] {
-				continue
+			for _, candidate := range candidates {
+				modelID := strings.TrimSpace(candidate.Value)
+				if modelID == "" {
+					continue
+				}
+				ownerName := candidate.OwnerProvider
+				if strings.TrimSpace(ownerName) == "" {
+					ownerName = item.OwnerProvider
+				}
+				owner := m.configuredProviderName(ownerName)
+				modelRef := providermodelref.Format(owner, modelID)
+				if seen[modelRef] {
+					continue
+				}
+				seen[modelRef] = true
+				group := candidate.Group
+				if candidate.Value == item.Value && item.Group != "" {
+					group = item.Group
+				}
+				if group == "" {
+					group = "MODELOS"
+				}
+				label := displayValue(candidate.Label, modelID)
+				if owner != "" && !strings.HasPrefix(strings.ToLower(label), strings.ToLower(owner)+"/") {
+					label = owner + "/" + label
+				}
+				items = append(items, pickerItem{
+					Group:  group,
+					Label:  label,
+					Value:  modelRef,
+					Meta:   candidate.Meta,
+					Detail: candidate.Detail,
+				})
 			}
-			seen[modelRef] = true
-			group := item.Group
-			if group == "" {
-				group = "MODELOS"
-			}
-			label := displayValue(item.Label, modelID)
-			if owner != "" && !strings.HasPrefix(strings.ToLower(label), strings.ToLower(owner)+"/") {
-				label = owner + "/" + label
-			}
-			items = append(items, pickerItem{
-				Group:  group,
-				Label:  label,
-				Value:  modelRef,
-				Meta:   item.Meta,
-				Detail: item.Detail,
-			})
 		}
 	}
 	if m.modelName != "" {

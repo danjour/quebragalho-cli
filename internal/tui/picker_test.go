@@ -447,7 +447,7 @@ func TestAssembleModelPickerItemsDedupesByProviderAndModelPairNotModelIDAlone(t 
 	}
 }
 
-func TestAssembleModelPickerItemsFavoritesDedupByModelIDAndHideFromOtherGroups(t *testing.T) {
+func TestAssembleModelPickerItemsFavoritesDedupByProviderAndModelPairAndHideFromOtherGroups(t *testing.T) {
 	m := model{favoriteModels: map[string]bool{"shared-model": true}}
 	recent := []pickerItem{
 		{Value: "shared-model", OwnerProvider: "provider-a"},
@@ -466,11 +466,15 @@ func TestAssembleModelPickerItemsFavoritesDedupByModelIDAndHideFromOtherGroups(t
 			favorites = append(favorites, item)
 		}
 	}
-	if len(favorites) != 1 {
-		t.Fatalf("expected exactly one Favorites row for shared-model, got %#v", favorites)
+	if len(favorites) != 3 {
+		t.Fatalf("expected one Favorites row per provider/model pair for shared-model, got %#v", favorites)
 	}
-	if favorites[0].OwnerProvider != "provider-a" {
-		t.Fatalf("expected surviving favorite to keep first-seen provider %q, got %#v", "provider-a", favorites[0])
+	favoriteOwners := map[string]bool{}
+	for _, item := range favorites {
+		favoriteOwners[item.OwnerProvider] = true
+	}
+	if !favoriteOwners["provider-a"] || !favoriteOwners["provider-b"] || !favoriteOwners["provider-c"] {
+		t.Fatalf("expected Favorites rows for provider-a, provider-b and provider-c, got %#v", favorites)
 	}
 	for _, item := range items {
 		if item.Group != "Favoritos" && item.Value == "shared-model" {

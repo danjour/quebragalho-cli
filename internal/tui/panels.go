@@ -190,6 +190,18 @@ func (m model) liveQGModelPicker() *commandPicker {
 	if len(items) == 0 {
 		return nil
 	}
+	if candidate := strings.TrimSpace(m.modelName); candidate != "" && !strings.EqualFold(candidate, "default") {
+		present := false
+		for _, item := range items {
+			if item.Value == candidate {
+				present = true
+				break
+			}
+		}
+		if !present {
+			items = append(items, pickerItem{Label: modelPickerDisplayName(candidate, ""), Value: candidate, OwnerProvider: m.providerName})
+		}
+	}
 	items, selected = orderLivePaletteItems(m, items)
 	items = append(items, m.secondaryModelPickerItems()...)
 	items, selected = m.promoteFavoriteItems(items, selected)

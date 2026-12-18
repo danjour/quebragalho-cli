@@ -296,7 +296,7 @@ func openDevinFusionLeadPicker(main *commandPicker, item pickerItem) *commandPic
 	for _, lead := range leads {
 		items = append(items, pickerItem{Group: item.Group, Label: lead, Value: lead, Provider: item.Provider, OwnerProvider: item.OwnerProvider, fusionItems: item.fusionItems})
 	}
-	return &commandPicker{kind: pickerModel, title: "Fusion · modelo principal", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: main.panel, resume: main, fusionStep: 1}
+	return &commandPicker{kind: pickerModel, title: "Fusion · modelo principal", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: main.panel, resume: main, effort: main.effort, fusionStep: 1}
 }
 
 func openDevinFusionHelperPicker(leadPicker *commandPicker, leadItem pickerItem) *commandPicker {
@@ -332,7 +332,7 @@ func openDevinFusionHelperPicker(leadPicker *commandPicker, leadItem pickerItem)
 	if len(items) == 0 {
 		return leadPicker
 	}
-	return &commandPicker{kind: pickerModel, title: "Fusion · ajudante", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: leadPicker.panel, resume: leadPicker, fusionStep: 2}
+	return &commandPicker{kind: pickerModel, title: "Fusion · ajudante", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: leadPicker.panel, resume: leadPicker, effort: leadPicker.effort, fusionStep: 2}
 }
 
 func (m model) advanceDevinFusionPicker() (model, bool) {
