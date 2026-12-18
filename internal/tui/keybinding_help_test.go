@@ -78,7 +78,7 @@ func TestHelpOverlayViewRendersGroupsAndKeys(t *testing.T) {
 		"Shift+Tab", "Ctrl+P", "Ctrl+O",
 		"entra na subsessão dele",
 		"Ctrl+X e letra", "/model",
-		keybindingHelpFooter,
+		keybindingHelpFooter(),
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("help overlay view missing %q, got:\n%s", want, view)

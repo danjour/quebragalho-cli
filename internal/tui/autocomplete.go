@@ -258,7 +258,7 @@ func matchCommandSuggestionsWithFilter(token string, include func(commandDefinit
 		if !commandHasPrefix(command, prefix) {
 			continue
 		}
-		out = append(out, commandSuggestion{Name: command.name, Desc: command.description})
+		out = append(out, commandSuggestion{Name: command.name, Desc: command.descriptionText()})
 		if len(out) >= maxCommandSuggestions {
 			break
 		}

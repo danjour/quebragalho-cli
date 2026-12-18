@@ -1163,7 +1163,7 @@ func TestImageCommandIsDiscoverable(t *testing.T) {
 func TestSlashHelpPTDescriptionsFit80Cells(t *testing.T) {
 	byName := map[string]string{}
 	for _, c := range commandDefinitions {
-		byName[c.name] = c.description
+		byName[c.name] = c.descriptionText()
 	}
 	if got := byName["/resume"]; got != "Lista sessões recentes ou mostra como retomar." {
 		t.Fatalf("/resume description = %q", got)
@@ -1180,8 +1180,8 @@ func TestSlashHelpPTDescriptionsFit80Cells(t *testing.T) {
 
 	grouped := formatGroupedCommandHelp()
 	for _, c := range commandDefinitions {
-		if !strings.Contains(grouped, c.description) {
-			t.Errorf("/help drops %s description %q", c.name, c.description)
+		if !strings.Contains(grouped, c.descriptionText()) {
+			t.Errorf("/help drops %s description %q", c.name, c.descriptionText())
 		}
 	}
 
@@ -1242,7 +1242,7 @@ func slashHelpRenderedRow(c commandDefinition) string {
 	if len(c.aliases) > 0 {
 		label += " (" + strings.Join(c.aliases, ", ") + ")"
 	}
-	return "  " + label + " — " + c.description
+	return "  " + label + " — " + c.descriptionText()
 }
 
 var slashHelpBaseCuts = map[int][]string{

@@ -259,8 +259,8 @@ func TestVoiceCommandDescriptionExplainsBothTerminalTiers(t *testing.T) {
 				wants = append(wants, "Ctrl+Space")
 			}
 			for _, want := range wants {
-				if !strings.Contains(command.description, want) {
-					t.Fatalf("voice command description = %q, want %q", command.description, want)
+				if !strings.Contains(command.descriptionText(), want) {
+					t.Fatalf("voice command description = %q, want %q", command.descriptionText(), want)
 				}
 			}
 			return
