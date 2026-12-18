@@ -242,10 +242,11 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 		report.pushChecked = true
 		if out, ok := githubCmdOutput(ctx, cwd, ghPath, 15*time.Second, "api", "repos/"+report.ownerRepo, "--jq", ".permissions.push"); ok {
 			v := strings.TrimSpace(out)
-			if v == "true" {
+			switch v {
+			case "true":
 				t := true
 				report.push = &t
-			} else if v == "false" {
+			case "false":
 				f := false
 				report.push = &f
 			}
@@ -426,7 +427,7 @@ func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, t
 	if msg.action == "login" && report.ghLoggedIn {
 		return m.appendSystemNotice(renderGitHubReport(report)), nil
 	}
-	if msg.action == "setup-git" && !(report.ghLoggedIn && report.remoteKind == "https" && !report.setupGit) {
+	if msg.action == "setup-git" && (!report.ghLoggedIn || report.remoteKind != "https" || report.setupGit) {
 		return m.appendSystemNotice(renderGitHubReport(report)), nil
 	}
 	action := msg.action
