@@ -957,6 +957,25 @@ func (m model) assembleModelPickerItems(recent []pickerItem, catalog []pickerIte
 						}
 					}
 				}
+				if insertAt == len(result) {
+					synthesizedQG := (hasDescriptor && strings.EqualFold(strings.TrimSpace(descriptor.ID), providercatalog.QGID)) || strings.EqualFold(strings.TrimSpace(owner), providercatalog.QGID) || strings.EqualFold(strings.TrimSpace(item.Provider), providercatalog.QGID)
+					for index := range result {
+						if result[index].Group == "Favoritos" {
+							continue
+						}
+						itemQG := strings.EqualFold(strings.TrimSpace(result[index].OwnerProvider), providercatalog.QGID) || strings.EqualFold(strings.TrimSpace(result[index].Provider), providercatalog.QGID)
+						before := false
+						if synthesizedQG != itemQG {
+							before = synthesizedQG
+						} else {
+							before = strings.ToLower(group) < strings.ToLower(result[index].Group)
+						}
+						if before {
+							insertAt = index
+							break
+						}
+					}
+				}
 				result = append(result, pickerItem{})
 				copy(result[insertAt+1:], result[insertAt:])
 				result[insertAt] = item
@@ -1448,6 +1467,14 @@ func (m model) rebuiltModelPicker() *commandPicker {
 		ownerMatches := func(a, b string) bool {
 			return strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" || strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 		}
+		selectMainFusionItem := func(fusionItem pickerItem) {
+			for index, item := range main.items {
+				if item.Value == fusionItem.Value && strings.EqualFold(item.OwnerProvider, fusionItem.OwnerProvider) {
+					main.selected = index
+					return
+				}
+			}
+		}
 		if old.fusionStep == 1 {
 			if old.resume == nil {
 				return main
@@ -1462,6 +1489,7 @@ func (m model) rebuiltModelPicker() *commandPicker {
 			if !found {
 				return main
 			}
+			selectMainFusionItem(fusionItem)
 			next := openDevinFusionLeadPicker(main, fusionItem)
 			if next == main {
 				return main
@@ -1485,6 +1513,7 @@ func (m model) rebuiltModelPicker() *commandPicker {
 		if !found {
 			return main
 		}
+		selectMainFusionItem(fusionItem)
 		leadPicker := openDevinFusionLeadPicker(main, fusionItem)
 		if leadPicker == main {
 			return main
@@ -1492,10 +1521,11 @@ func (m model) rebuiltModelPicker() *commandPicker {
 		leadPicker.effort = old.effort
 		var chosenLead pickerItem
 		foundLead := false
-		for _, item := range leadPicker.items {
+		for index, item := range leadPicker.items {
 			if strings.EqualFold(strings.TrimSpace(item.Label), lead) && ownerMatches(item.OwnerProvider, leadItem.OwnerProvider) {
 				chosenLead = item
 				foundLead = true
+				leadPicker.selected = index
 				break
 			}
 		}
