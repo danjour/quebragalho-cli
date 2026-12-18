@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -215,7 +216,7 @@ func (m model) titlePRSegment() string {
 }
 
 func (m model) composerTopBorder(width int) string {
-	model := displayValue(m.activeModelLabel(), "sem modelo")
+	model := displayValue(m.activeModelLabel(), i18n.T(i18n.KeyTUIViewNoModel))
 	availableWidth := width
 	rateSeg, rateWidth := m.composerRateSegment()
 	padding := " "
@@ -280,7 +281,7 @@ func (m model) statusLine(width int) string {
 	left := prefix + btwChip + qgTheme.accent.Render("●") + " " + modeStyle.Render(modeText)
 	left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render(m.statusEffort())
 	if account := m.accountStatusLabel(); account != "" {
-		left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render("conta "+account)
+		left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render(i18n.T(i18n.KeyTUIStatuslineAccount, account))
 	}
 
 	if tier == tierTiny {
@@ -369,17 +370,17 @@ func nextPermissionMode(mode agent.PermissionMode) agent.PermissionMode {
 func (m model) modeLabel() (string, lipgloss.Style) {
 	switch m.permissionMode {
 	case agent.PermissionModeAuto:
-		return "automático", qgTheme.modeAuto
+		return i18n.T(i18n.KeyTUIViewModeAuto), qgTheme.modeAuto
 	case agent.PermissionModeAsk:
-		return "aprovação", qgTheme.modeAsk
+		return i18n.T(i18n.KeyTUIViewModeAsk), qgTheme.modeAsk
 	case agent.PermissionModeUnsafe:
-		return "sem confirmação", qgTheme.modeUnsafe
+		return i18n.T(i18n.KeyTUIViewModeUnsafe), qgTheme.modeUnsafe
 	case agent.PermissionModePlan:
-		return "plano", qgTheme.modePlan
+		return i18n.T(i18n.KeyTUIViewModePlan), qgTheme.modePlan
 	default:
 		mode := strings.TrimSpace(string(m.permissionMode))
 		if mode == "" {
-			return "automático", qgTheme.modeAuto
+			return i18n.T(i18n.KeyTUIViewModeAuto), qgTheme.modeAuto
 		}
 		return mode, qgTheme.muted
 	}

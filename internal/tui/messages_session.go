@@ -2,12 +2,13 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"strings"
 )
 
 func (m model) handleSnapshotWriteFailed(msg snapshotWriteFailedMsg) (tea.Model, tea.Cmd) {
-	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: "Não consegui salvar o histórico exato desta conversa; ao retomar, o qg reconstruirá a partir do histórico salvo."})
+	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: i18n.T(i18n.KeyTUINoticeSnapshotWriteFailed)})
 	return m, nil
 }
 
@@ -28,7 +29,7 @@ func (m model) handleCompactResult(msg compactResultMsg) (tea.Model, tea.Cmd) {
 		m.activeSession = msg.activeSession
 		m.sessionEvents = append([]sessions.Event{}, msg.sessionEvents...)
 		m.transcript = append([]transcriptRow{}, msg.transcript...)
-		m.resetFlushFrontier("· compactado ·")
+		m.resetFlushFrontier(i18n.T(i18n.KeyTUISessionMarkerCompacted))
 		m = m.rewriteSnapshotFromEvents()
 	} else {
 		m.continuation = turnContinuation{}

@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
@@ -144,7 +144,7 @@ func pinnedLiteralName(text string) (string, bool) {
 }
 
 func pinnedSkillExitedNotice(name string) string {
-	return fmt.Sprintf("skill «%s» saiu da fila — escolha de novo pela lista para reenviar", name)
+	return i18n.T(i18n.KeyTUIQueueSkillLeft, name)
 }
 
 func (m model) queueMessage(text string) model {
@@ -266,7 +266,7 @@ func (m model) sendNowShortcut() string {
 }
 
 func (m model) queuedSendHint() string {
-	return m.sendNowShortcut() + " envia agora"
+	return i18n.T(i18n.KeyTUIQueueSendNow, m.sendNowShortcut())
 }
 
 func flattenQueueText(text string, width int) string {
@@ -320,6 +320,6 @@ func (m model) renderQueuedTranscriptBlock(width int) string {
 	for _, text := range queued {
 		lines = append(lines, renderSussurroRows(text, wrapWidth)...)
 	}
-	lines = append(lines, "   "+qgTheme.faint.Render(fmt.Sprintf("na fila (%d) — %s · ↑ edita a última", len(queued), m.queuedSendHint())))
+	lines = append(lines, "   "+qgTheme.faint.Render(i18n.T(i18n.KeyTUIQueueLine, len(queued), m.queuedSendHint())))
 	return strings.Join(lines, "\n")
 }

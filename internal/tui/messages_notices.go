@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 	"time"
 )
@@ -27,10 +28,10 @@ func (m model) handleUpdateCheckTick(msg updateCheckTickMsg) (tea.Model, tea.Cmd
 func (m model) handleTranscriptCopied(msg transcriptCopiedMsg) (tea.Model, tea.Cmd) {
 	m.copyStatusSeq++
 	if msg.err != nil {
-		m.copyStatus = "Falha ao copiar"
+		m.copyStatus = i18n.T(i18n.KeyTUINoticeCopyFailed)
 	} else {
 		m.transcriptSelection = transcriptSelectionState{}
-		m.copyStatus = "Copiado!"
+		m.copyStatus = i18n.T(i18n.KeyTUINoticeCopied)
 	}
 	seq := m.copyStatusSeq
 	return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {

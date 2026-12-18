@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -634,7 +635,7 @@ func renderCommandCardRow(text string, width int) string {
 				lines = append(lines, styled)
 			}
 		case isCommandCardActionsLine(trimmed):
-			lines = append(lines, qgTheme.accent.Render("ações: ")+qgTheme.ink.Render(strings.TrimSpace(commandCardActionsContent(trimmed))))
+			lines = append(lines, qgTheme.accent.Render(i18n.T(i18n.KeyTUICommandActionsPrefix)+" ")+qgTheme.ink.Render(strings.TrimSpace(commandCardActionsContent(trimmed))))
 		case isCommandCardHintLine(trimmed):
 			lines = append(lines, qgTheme.faint.Render(line))
 		case isIndentedCommandCardRow(line):
@@ -721,15 +722,18 @@ func styledCommandCardStatus(trimmed string) string {
 }
 
 func isCommandCardActionsLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "ações:")
+	return strings.HasPrefix(trimmed, "ações:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandActionsPrefix))
 }
 
 func commandCardActionsContent(trimmed string) string {
+	if prefix := i18n.T(i18n.KeyTUICommandActionsPrefix); strings.HasPrefix(trimmed, prefix) {
+		return strings.TrimPrefix(trimmed, prefix)
+	}
 	return strings.TrimPrefix(trimmed, "ações:")
 }
 
 func isCommandCardHintLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "dica:")
+	return strings.HasPrefix(trimmed, "dica:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandHintPrefix))
 }
 
 func renderMCPManagerCard(text string, width int) string {
@@ -846,7 +850,7 @@ func renderDoctorResultCard(text string, width int) string {
 			lines = append(lines, qgTheme.amber.Render(line))
 		case strings.HasPrefix(trimmed, "- [fail]"):
 			lines = append(lines, qgTheme.red.Render(line))
-		case strings.HasPrefix(trimmed, "dica:"):
+		case strings.HasPrefix(trimmed, "dica:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandHintPrefix)):
 			lines = append(lines, qgTheme.faint.Render(line))
 		case strings.HasPrefix(trimmed, "/") ||
 			strings.HasPrefix(trimmed, "WSL2") ||
@@ -1297,7 +1301,7 @@ func renderAskUserQuestionnaire(prompt pendingAskUserPrompt, input string, width
 				lines = append(lines, "     "+fill(qgTheme.faint).Render(question.OptionDescriptions[index]))
 			}
 		}
-		typeOwn := fmt.Sprintf("%d. %s", len(question.Options)+1, askUserTypeMyOwnLabel)
+		typeOwn := fmt.Sprintf("%d. %s", len(question.Options)+1, askUserTypeMyOwnText())
 		if cursor >= len(question.Options) {
 			lines = append(lines, fill(qgTheme.accent).Render("▸ ")+qgTheme.badge.Render(" "+typeOwn+" "))
 		} else {

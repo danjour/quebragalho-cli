@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -29,6 +30,18 @@ var workingStatusWords = []string{
 	"No capricho",
 	"Fuçando",
 	"Caprichando",
+}
+
+var workingStatusWordKeys = []i18n.Key{
+	i18n.KeyTUIWorkingWord0,
+	i18n.KeyTUIWorkingWord1,
+	i18n.KeyTUIWorkingWord2,
+	i18n.KeyTUIWorkingWord3,
+	i18n.KeyTUIWorkingWord4,
+	i18n.KeyTUIWorkingWord5,
+	i18n.KeyTUIWorkingWord6,
+	i18n.KeyTUIWorkingWord7,
+	i18n.KeyTUIWorkingWord8,
 }
 
 const workingWordSwapInterval = 3 * time.Second
@@ -56,11 +69,11 @@ func workingWordStartIndex(startedAt time.Time, runID int) int {
 
 func (m model) workingStatusWord() string {
 	if m.reducedMotion {
-		return workingStatusText
+		return i18n.T(i18n.KeyTUIWorkingWorking)
 	}
 	n := len(workingStatusWords)
 	if n == 0 {
-		return workingStatusText
+		return i18n.T(i18n.KeyTUIWorkingWorking)
 	}
 	seed := m.workingWordSeed
 	if seed < 0 || seed >= n {
@@ -74,11 +87,12 @@ func (m model) workingStatusWord() string {
 		}
 		slot = int(elapsed / workingWordSwapInterval)
 	}
-	word := workingStatusWords[(seed+slot)%n]
+	index := (seed + slot) % n
+	word := workingStatusWords[index]
 	if m.workingWordAscii() && word == workingFireWord {
-		return workingFireWordAscii
+		return i18n.T(i18n.KeyTUIWorkingFireASCII)
 	}
-	return word
+	return i18n.T(workingStatusWordKeys[index])
 }
 
 func (m model) workingWordAscii() bool {
@@ -154,7 +168,7 @@ func (m model) workingStatusIndicator() string {
 
 func (m model) workingStatusLabel() string {
 	if m.reducedMotion {
-		return qgTheme.ink.Render(workingStatusText)
+		return qgTheme.ink.Render(i18n.T(i18n.KeyTUIWorkingWorking))
 	}
 
 	word := m.workingStatusWord()

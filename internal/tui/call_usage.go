@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"math/big"
 	"strings"
 	"time"
@@ -105,7 +106,7 @@ func callUsageRow(runID, ordinal int, modelID string, event qgruntime.Usage, inf
 }
 
 func callCostText(row transcriptRow) string {
-	cost := "custo não informado"
+	cost := i18n.T(i18n.KeyTUIUsageCostNotReported)
 	if amount, ok := new(big.Rat).SetString(row.meta["amount"]); ok && amount.Sign() >= 0 {
 		switch row.meta["currency"] {
 		case "BRL":

@@ -2,14 +2,15 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) handleAttachmentOpenFailed(msg attachmentOpenFailedMsg) (tea.Model, tea.Cmd) {
-	return m.appendImageNotice("Não foi possível abrir o anexo: " + msg.err.Error()), nil
+	return m.appendImageNotice(i18n.T(i18n.KeyTUINoticeOpenAttachmentFailed, msg.err.Error())), nil
 }
 
 func (m model) handleFileLinkOpenFailed(msg fileLinkOpenFailedMsg) (tea.Model, tea.Cmd) {
-	return m.appendSystemNotice("Não foi possível abrir o arquivo: " + msg.err.Error()), nil
+	return m.appendSystemNotice(i18n.T(i18n.KeyTUINoticeOpenFileFailed, msg.err.Error())), nil
 }
 
 func (m model) handleAttachmentThumbnail(msg attachmentThumbnailMsg) (tea.Model, tea.Cmd) {

@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
@@ -146,14 +147,13 @@ func (m model) startNewSession() model {
 	m.lastImageOrigins = nil
 	m.lastDocuments = nil
 
-	note := "Nova sessão iniciada."
+	note := i18n.T(i18n.KeyTUISessionNewStarted)
 	if previousID != "" {
-		note = "Nova sessão iniciada. Sessão anterior salva como " + previousID +
-			" — retome quando quiser com /resume " + previousID + "."
+		note = i18n.T(i18n.KeyTUISessionNewStartedPrev, previousID)
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionClear})
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: note})
-	m.resetFlushFrontier("· nova sessão ·")
+	m.resetFlushFrontier(i18n.T(i18n.KeyTUISessionMarkerNew))
 	if updated, cleared := m.clearLoopsForSessionSwitch(); cleared > 0 {
 		m = updated
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
@@ -202,7 +202,7 @@ func (m model) restoreSessionProviderAccount(session *sessions.Metadata, resumeW
 	}
 	account, found := resolveAccountArg(catalogID, targetID)
 	if !found {
-		*resumeWarnings = append(*resumeWarnings, fmt.Sprintf("A conta %s gravada nesta sessão não está mais disponível; usando a conta padrão.", displayValue(targetID, "sistema")))
+		*resumeWarnings = append(*resumeWarnings, i18n.T(i18n.KeyTUISessionAccountUnavailable, displayValue(targetID, i18n.T(i18n.KeyTUISessionSystemAccount))))
 		account, found = resolveAccountArg(catalogID, m.defaultAccountForCatalog(catalogID))
 		if !found {
 			return m
@@ -353,7 +353,7 @@ func (m model) appendSessionEvents(events []pendingSessionEvent) (model, []trans
 	}
 	appended, err := m.sessionStore.AppendEvents(m.activeSession.SessionID, inputs)
 	if err != nil {
-		rows = append(rows, transcriptRow{kind: rowError, text: "erro ao gravar a sessão: " + err.Error()})
+		rows = append(rows, transcriptRow{kind: rowError, text: i18n.T(i18n.KeyTUISessionWriteFailed, err.Error())})
 		return m, rows
 	}
 	if len(appended) > 0 {
@@ -376,7 +376,7 @@ func (m model) appendSessionEventsTo(sessionID string, events []pendingSessionEv
 		inputs = append(inputs, sessions.AppendEventInput{Type: event.Type, Payload: event.Payload})
 	}
 	if _, err := m.sessionStore.AppendEvents(sessionID, inputs); err != nil {
-		rows = append(rows, transcriptRow{kind: rowError, text: "erro ao gravar a sessão: " + err.Error()})
+		rows = append(rows, transcriptRow{kind: rowError, text: i18n.T(i18n.KeyTUISessionWriteFailed, err.Error())})
 	}
 	return rows
 }
@@ -433,31 +433,31 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	keepModel := m.resumeKeepsFlagModel
 	m.resumeKeepsFlagModel = false
 	if m.compactInFlight {
-		return m, "Sessões\nCompactação em andamento. Retome a sessão quando ela terminar."
+		return m, i18n.T(i18n.KeyTUISessionResumeCompacting)
 	}
 	if m.sessionStore == nil {
-		return m, "Sessões\narmazenamento indisponível"
+		return m, i18n.T(i18n.KeyTUISessionResumeStoreUnavailable)
 	}
 
 	session, err := m.resolveResumeSession(args)
 	if err != nil {
-		return m, "Sessões\n" + err.Error()
+		return m, i18n.T(i18n.KeyTUISessionResumePrefix, err.Error())
 	}
 	if m.sessionLock == nil || m.sessionLock.SessionID() != session.SessionID {
 		lock, err := m.sessionStore.TryAcquireSessionLock(session.SessionID)
 		if err != nil {
 			var locked *sessions.SessionLockedError
 			if errors.As(err, &locked) {
-				return m, "Sessões\n" + locked.Error()
+				return m, i18n.T(i18n.KeyTUISessionResumePrefix, locked.Error())
 			}
-			return m, "Sessões\nerro: " + err.Error()
+			return m, i18n.T(i18n.KeyTUISessionResumeErrorPrefix, err.Error())
 		}
 		m.releaseSessionLock()
 		m.sessionLock = lock
 	}
 	rawUsageEvents, err := m.sessionStore.ReadEvents(session.SessionID)
 	if err != nil {
-		return m, "Sessões\nerro: " + err.Error()
+		return m, i18n.T(i18n.KeyTUISessionResumeErrorPrefix, err.Error())
 	}
 	events, rehydrateErr := sessions.RehydrateEvents(rawUsageEvents)
 	if rehydrateErr != nil {
@@ -497,13 +497,13 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	snap, snapErr := m.sessionStore.ReadContinuation(session.SessionID)
 	switch {
 	case snapErr != nil:
-		m = m.setReconstructedContinuation(events, "Histórico salvo inválido; retomada com o histórico salvo.")
+		m = m.setReconstructedContinuation(events, i18n.T(i18n.KeyTUISessionReconstructInvalid))
 	case snap == nil:
 		fork := session.SessionKind == sessions.SessionKindFork
 		if fork {
-			m = m.setReconstructedContinuation(events, "Sessão bifurcada: retomada com o histórico salvo; imagens e raciocínio anteriores não voltam.")
+			m = m.setReconstructedContinuation(events, i18n.T(i18n.KeyTUISessionReconstructFork))
 		} else {
-			m = m.setReconstructedContinuation(events, "Sessão antiga: retomada com o histórico salvo; imagens e raciocínio anteriores não voltam.")
+			m = m.setReconstructedContinuation(events, i18n.T(i18n.KeyTUISessionReconstructOld))
 		}
 	default:
 		fresh, _ := sessions.CheckContinuationFreshness(rawUsageEvents, snap)
@@ -512,7 +512,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		case sessions.ContExact:
 			m = m.loadExactSnapshot(session, snap, keepModel, &resumeWarnings)
 		default:
-			m = m.setReconstructedContinuation(events, "A conversa mudou desde o último salvamento; retomada com o histórico salvo.")
+			m = m.setReconstructedContinuation(events, i18n.T(i18n.KeyTUISessionReconstructChanged))
 		}
 	}
 	if !keepModel {
@@ -574,7 +574,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
 	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
-	m.resetFlushFrontier("· retomada ·")
+	m.resetFlushFrontier(i18n.T(i18n.KeyTUISessionMarkerResumed))
 	m = m.syncPeerIdentity()
 	return m, ""
 }
@@ -592,7 +592,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 	m.resumedExact = false
 	effectiveModel := m.modelName
 	if recorded := strings.TrimSpace(snap.ModelID); keepModel && recorded != "" && !strings.EqualFold(recorded, effectiveModel) {
-		*resumeWarnings = append(*resumeWarnings, fmt.Sprintf("sessão retomada no modelo %s (de --model), em vez do modelo gravado %s", effectiveModel, recorded))
+		*resumeWarnings = append(*resumeWarnings, i18n.T(i18n.KeyTUISessionSnapshotModelWarning, effectiveModel, recorded))
 	}
 	if recorded := strings.TrimSpace(snap.Provider); !keepModel && recorded != "" && !strings.EqualFold(recorded, strings.TrimSpace(m.providerName)) {
 		restored, warn, ok := m.restoreSnapshotProvider(recorded)
@@ -624,7 +624,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 	}
 	if tokens := m.contextFootprintTokens(); tokens > 0 {
 		if window := modelregistry.AgentContextWindow(m.modelContextWindow(effectiveModel)); window > 0 && tokens*10 >= window*7 {
-			*resumeWarnings = append(*resumeWarnings, fmt.Sprintf("contexto atual (%d tokens) ocupa a maior parte da janela do modelo %s; rode /compact para liberar espaço", tokens, effectiveModel))
+			*resumeWarnings = append(*resumeWarnings, i18n.T(i18n.KeyTUISessionContextWarning, tokens, effectiveModel))
 		}
 	}
 	m.continuation = turnContinuation{
@@ -642,35 +642,35 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) {
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
-		return m, "modelo " + targetModelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionModelUnavailable, targetModelID, err.Error(), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	target, ok := m.resolveActiveModelSwitchTarget(registry, targetModelID)
 	if !ok {
-		return m, "modelo QG desconhecido " + strconv.Quote(targetModelID) + ", mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionModelUnknown, strconv.Quote(targetModelID), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	if target.entry != nil && !target.entry.ConversationUsable() {
-		return m, target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionNotConversationModel, target.modelID, target.entry.Type.DisplayName(), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	if !config.HasProviderProfile(m.providerProfile) {
-		return m, "nenhum perfil de provedor disponível para trocar de modelo, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionNoProviderProfile, displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	if m.newProvider == nil {
-		return m, "provedor não pode ser reconstruído nesta sessão, mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionProviderCannotRebuild, displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	nextProfile := m.switchableActiveProfile()
 	nextProfile.Model = target.modelID
 	nextProfile = m.profileWithCredential(nextProfile)
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionModelUnavailable, target.modelID, err.Error(), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	nextProvider, err := m.newProvider(nextProfile)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionModelUnavailable, target.modelID, err.Error(), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	m, err = m.applySwitchedProvider(nextProfile, metadata, nextProvider, target.modelID)
 	if err != nil {
-		return m, "modelo " + target.modelID + " indisponível (" + err.Error() + "), mantido " + displayValue(m.displayModelID(m.modelName), "atual"), false
+		return m, i18n.T(i18n.KeyTUISessionModelUnavailable, target.modelID, err.Error(), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionCurrent))), false
 	}
 	m.activeSession.ModelID = target.modelID
 	m.activeSession.Provider = m.providerName
@@ -684,7 +684,7 @@ func (m model) restoreSnapshotProvider(recorded string) (model, string, bool) {
 		current = strings.TrimSpace(m.providerProfile.Name)
 	}
 	fail := func(reason string) (model, string, bool) {
-		return m, fmt.Sprintf("o snapshot foi gravado no provedor %s; a sessão atual usa %s — %s", recorded, current, reason), false
+		return m, i18n.T(i18n.KeyTUISessionSnapshotProvider, recorded, current, reason), false
 	}
 	configPath := strings.TrimSpace(m.userConfigPath)
 	if configPath == "" {
@@ -693,15 +693,15 @@ func (m model) restoreSnapshotProvider(recorded string) (model, string, bool) {
 		}
 	}
 	if configPath == "" {
-		return fail("não encontrei o caminho do config.json do qg")
+		return fail(i18n.T(i18n.KeyTUISessionConfigPathMissing))
 	}
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return fail("não consegui ler o config.json do qg: " + err.Error())
+		return fail(i18n.T(i18n.KeyTUISessionConfigReadFailed, err.Error()))
 	}
 	var cfg config.FileConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return fail("o config.json do qg não pôde ser interpretado: " + err.Error())
+		return fail(i18n.T(i18n.KeyTUISessionConfigParseFailed, err.Error()))
 	}
 	var stored *config.ProviderProfile
 	for index := range cfg.Providers {
@@ -711,7 +711,7 @@ func (m model) restoreSnapshotProvider(recorded string) (model, string, bool) {
 		}
 	}
 	if stored == nil {
-		return fail("o perfil do provedor não está salvo no config.json")
+		return fail(i18n.T(i18n.KeyTUISessionProviderProfileNotSaved))
 	}
 	profile := *stored
 	if descriptor, ok := m.descriptorForProfile(profile); ok && !profile.UsesOAuth() {
@@ -730,19 +730,19 @@ func (m model) restoreSnapshotProvider(recorded string) (model, string, bool) {
 	}
 	profile = m.profileWithCredential(profile)
 	if m.newProvider == nil {
-		return fail("o provedor não pode ser reconstruído nesta sessão")
+		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildInSession))
 	}
 	metadata, err := providers.ResolveRuntimeMetadata(profile, providers.Options{})
 	if err != nil {
-		return fail("o provedor não está disponível: " + err.Error())
+		return fail(i18n.T(i18n.KeyTUISessionProviderUnavailable, err.Error()))
 	}
 	nextProvider, err := m.newProvider(profile)
 	if err != nil {
-		return fail("não consegui reconstruir o provedor: " + err.Error())
+		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildFailed, err.Error()))
 	}
 	m, err = m.applySwitchedProvider(profile, metadata, nextProvider, m.modelName)
 	if err != nil {
-		return fail("não consegui reconstruir o provedor: " + err.Error())
+		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildFailed, err.Error()))
 	}
 	m.activeSession.Provider = m.providerName
 	return m, "", true
@@ -808,9 +808,9 @@ func (m model) setReconstructedContinuation(events []sessions.Event, notice stri
 
 func formatRecoveredTurnNotice(recovered int) string {
 	if recovered == 1 {
-		return "Turno interrompido recuperado: 1 passo restaurado."
+		return i18n.T(i18n.KeyTUISessionRecoveredOne)
 	}
-	return fmt.Sprintf("Turno interrompido recuperado: %d passos restaurados.", recovered)
+	return i18n.T(i18n.KeyTUISessionRecoveredMany, recovered)
 }
 
 func (m model) sessionPrompt(prompt string) string {
@@ -835,7 +835,7 @@ func (m model) resolveResumeSession(args string) (*sessions.Metadata, error) {
 			return nil, err
 		}
 		if latest == nil {
-			return nil, errors.New("nenhuma sessão do qg disponível para retomar")
+			return nil, errors.New(i18n.T(i18n.KeyTUISessionNoSessionAvailable))
 		}
 		return latest, nil
 	}
@@ -845,10 +845,10 @@ func (m model) resolveResumeSession(args string) (*sessions.Metadata, error) {
 		return nil, err
 	}
 	if session == nil {
-		return nil, fmt.Errorf("sessão do qg não encontrada: %s", args)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUISessionNotFound, args))
 	}
 	if !sessions.IsResumableKind(session.SessionKind) {
-		return nil, fmt.Errorf("sessão do qg não pode ser retomada: %s", args)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUISessionNotResumable, args))
 	}
 	return session, nil
 }
@@ -866,20 +866,20 @@ func (m model) resumeEvents(sessionID string) ([]sessions.Event, error) {
 }
 
 func (m model) formatResumeSummary(session sessions.Metadata, eventCount int) string {
-	modelLine := "modelo: " + displayValue(m.displayModelID(m.modelName), "nenhum")
+	modelLine := i18n.T(i18n.KeyTUISessionResumeModelLine, displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionNone)))
 	if recorded := strings.TrimSpace(session.ModelID); recorded != "" && !strings.EqualFold(recorded, m.modelName) {
-		modelLine += "  (registrado: " + m.displayModelID(recorded) + ")"
+		modelLine += i18n.T(i18n.KeyTUISessionResumeRecorded, m.displayModelID(recorded))
 	}
-	providerLine := "provedor: " + displayValue(m.providerName, "nenhum")
+	providerLine := i18n.T(i18n.KeyTUISessionResumeProviderLine, displayValue(m.providerName, i18n.T(i18n.KeyTUISessionNone)))
 	if recorded := strings.TrimSpace(session.Provider); recorded != "" && !strings.EqualFold(recorded, m.providerName) {
-		providerLine += "  (registrado: " + recorded + ")"
+		providerLine += i18n.T(i18n.KeyTUISessionResumeRecorded, recorded)
 	}
 	lines := []string{
 		"id: " + session.SessionID,
-		"título: " + displayValue(session.Title, "sem título"),
+		i18n.T(i18n.KeyTUISessionResumeTitleLine, displayValue(session.Title, i18n.T(i18n.KeyTUISessionUntitled))),
 		modelLine,
 		providerLine,
-		fmt.Sprintf("eventos: %d", eventCount),
+		i18n.T(i18n.KeyTUISessionResumeEventsLine, eventCount),
 	}
 	if session.Goal != nil {
 		goalLine := "goal: " + string(session.Goal.Status) + " — " + session.Goal.Objective
@@ -889,10 +889,10 @@ func (m model) formatResumeSummary(session sessions.Metadata, eventCount int) st
 		lines = append(lines, goalLine)
 	}
 	return renderCommandOutput(commandOutput{
-		Title:  "Sessão do QG retomada",
+		Title:  i18n.T(i18n.KeyTUISessionResumeCardTitle),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Sessão",
+			Title: i18n.T(i18n.KeyTUISessionResumeCardSection),
 			Lines: lines,
 		}},
 	})
@@ -1167,7 +1167,7 @@ func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
 		case sessions.EventSessionFork:
 			parentID := payloadString(payload, "parentSessionId")
 			if parentID != "" {
-				rows = append(rows, transcriptRow{kind: rowSystem, text: "sessão derivada de: " + parentID})
+				rows = append(rows, transcriptRow{kind: rowSystem, text: i18n.T(i18n.KeyTUISessionForkedFrom, parentID)})
 			}
 		case sessions.EventSpecialistStart:
 			info := specialistInfoFromPayload(payload)

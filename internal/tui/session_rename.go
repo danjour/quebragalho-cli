@@ -1,18 +1,18 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type sessionRenamePrompt struct{}
 
 func (m model) openSessionRenamePrompt() model {
 	if m.sessionStore == nil {
-		return m.appendSessionRenameError("armazenamento de sessões indisponível")
+		return m.appendSessionRenameError(i18n.T(i18n.KeyTUISessionRenameStorageUnavailable))
 	}
 	m.clearComposer()
 	title := m.activeSession.Title
@@ -46,16 +46,16 @@ func (m model) handleSessionRenameKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) renameActiveSession(title string) model {
 	title = cutRunes(strings.TrimSpace(title), tuiSessionTitleLimit)
 	if title == "" {
-		return m.appendSessionRenameError("o nome da sessão não pode ficar vazio")
+		return m.appendSessionRenameError(i18n.T(i18n.KeyTUISessionRenameEmptyName))
 	}
 	if m.sessionStore == nil {
-		return m.appendSessionRenameError("armazenamento de sessões indisponível")
+		return m.appendSessionRenameError(i18n.T(i18n.KeyTUISessionRenameStorageUnavailable))
 	}
 	if m.activeSession.SessionID == "" {
 		m.pendingSessionTitle = title
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Sessão renomeada para " + title + ".",
+			text: i18n.T(i18n.KeyTUISessionRenamedTo, title),
 		})
 		return m
 	}
@@ -70,7 +70,7 @@ func (m model) renameActiveSession(title string) model {
 	m.titledSessions[updated.SessionID] = true
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendSystem,
-		text: "Sessão renomeada para " + updated.Title + ".",
+		text: i18n.T(i18n.KeyTUISessionRenamedTo, updated.Title),
 	})
 	m = m.syncPeerIdentity()
 	return m
@@ -79,7 +79,7 @@ func (m model) renameActiveSession(title string) model {
 func (m model) appendSessionRenameError(detail string) model {
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendError,
-		text: fmt.Sprintf("Não foi possível renomear a sessão: %s.", strings.TrimSuffix(strings.TrimSpace(detail), ".")),
+		text: i18n.T(i18n.KeyTUISessionRenameFailed, strings.TrimSuffix(strings.TrimSpace(detail), ".")),
 	})
 	return m
 }
@@ -90,7 +90,7 @@ func (m model) sessionRenamePromptView(width int) string {
 	}
 	input := m.input
 	input.Prompt = "> "
-	input.Placeholder = "Digite um nome"
+	input.Placeholder = i18n.T(i18n.KeyTUISessionRenamePlaceholder)
 	innerWidth := maxInt(1, width-4)
 	line := renderComposerInput(
 		input,
@@ -103,7 +103,7 @@ func (m model) sessionRenamePromptView(width int) string {
 	)
 	lines := append(strings.Split(line, "\n"),
 		qgTheme.line.Render(strings.Repeat("─", innerWidth)),
-		qgTheme.faint.Render("Enter salvar   Esc cancelar"),
+		qgTheme.faint.Render(i18n.T(i18n.KeyTUISessionRenameFooter)),
 	)
-	return styledBlockFillTitle(width, "Renomear sessão", lines, qgTheme.lineStrong, lipgloss.NewStyle())
+	return styledBlockFillTitle(width, i18n.T(i18n.KeyTUISessionRenameTitle), lines, qgTheme.lineStrong, lipgloss.NewStyle())
 }

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/atotto/clipboard"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 )
 
@@ -33,7 +34,7 @@ func clipboardNoticeText(err error) string {
 		errors.Is(err, imageinput.ErrClipboardImageUnreadable) {
 		return err.Error()
 	}
-	return "Falha ao ler a imagem da área de transferência: " + err.Error()
+	return i18n.T(i18n.KeyTUINoticeClipboardImageFailed, err.Error())
 }
 
 func readClipboardImageCmd() tea.Cmd {
