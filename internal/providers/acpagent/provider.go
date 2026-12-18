@@ -137,6 +137,9 @@ type Provider struct {
 	commandQuotaMu sync.Mutex
 	commandQuota   providerquota.Snapshot
 	commandQuotaAt time.Time
+
+	clientToolMu     sync.Mutex
+	clientToolEvents int
 }
 
 var _ qgruntime.Provider = (*Provider)(nil)
@@ -152,6 +155,12 @@ func New(options Options) (*Provider, error) {
 		options.LookPath = exec.LookPath
 	}
 	return &Provider{options: options}, nil
+}
+
+func (p *Provider) ClientToolEvents() int {
+	p.clientToolMu.Lock()
+	defer p.clientToolMu.Unlock()
+	return p.clientToolEvents
 }
 
 // Close ends the client process.
@@ -221,6 +230,11 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: content})
 		}
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
+			if update.Kind == "tool_call" || update.Kind == "tool_call_update" {
+				p.clientToolMu.Lock()
+				p.clientToolEvents++
+				p.clientToolMu.Unlock()
+			}
 			if event, ok := streamEvent(update); ok {
 				if event.Type == qgruntime.StreamEventText && strings.TrimSpace(event.Content) != "" {
 					denialMu.Lock()

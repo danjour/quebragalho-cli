@@ -20,7 +20,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-const accountAutoContinueInstruction = "Your previous reply was cut off when the account reached its usage limit. Continue exactly where it stopped, without repeating what was already written or redoing finished steps."
+const accountAutoContinueInstruction = accountswitch.ContinueInstruction
 
 type accountAutoTurn struct {
 	err         error
@@ -484,28 +484,7 @@ func (m model) launchAccountAutoContinue(msg accountAutoSwitchMsg, switchCmd tea
 }
 
 func accountAutoConcatVisible(a, b string) string {
-	if a == "" {
-		return b
-	}
-	if b == "" {
-		return a
-	}
-	if strings.HasPrefix(b, a) {
-		return b
-	}
-	if strings.HasPrefix(a, b) {
-		return a
-	}
-	limit := len(a)
-	if len(b) < limit {
-		limit = len(b)
-	}
-	for overlap := limit; overlap > 0; overlap-- {
-		if strings.HasSuffix(a, b[:overlap]) {
-			return a + b[overlap:]
-		}
-	}
-	return a + b
+	return accountswitch.ConcatVisible(a, b)
 }
 
 func normalizeAccountAutoContinueChain(messages []qgruntime.Message) ([]qgruntime.Message, string, bool) {
