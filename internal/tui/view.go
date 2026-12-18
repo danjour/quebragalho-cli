@@ -347,7 +347,7 @@ func (m model) appendStatusWorkspace(left, right string, reserveAvail int) strin
 	if right != "" {
 		sepWidth = lipgloss.Width(qgTheme.line.Render(" │ "))
 	}
-	take := minInt(len([]rune(shortenPath(cwd))), reserveAvail-3-sepWidth)
+	take := minInt(lipgloss.Width(shortenPath(cwd)), reserveAvail-3-sepWidth)
 	if take < 4 {
 		return left
 	}

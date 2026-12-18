@@ -3,6 +3,7 @@ package i18n
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -105,4 +106,42 @@ func Resolve(configured string, getenv func(string) string) Lang {
 		return langFromCode(code)
 	}
 	return PTBR
+}
+
+func ThousandsSep() string {
+	if Language() == PTBR {
+		return "."
+	}
+	return ","
+}
+
+func DecimalSep() string {
+	if Language() == PTBR {
+		return ","
+	}
+	return "."
+}
+
+func GroupThousands(digits string) string {
+	if len(digits) <= 3 {
+		return digits
+	}
+	sep := ThousandsSep()
+	var out strings.Builder
+	out.Grow(len(digits) + (len(digits)-1)/3)
+	for i := range len(digits) {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			out.WriteString(sep)
+		}
+		out.WriteByte(digits[i])
+	}
+	return out.String()
+}
+
+func FormatInt(value int64) string {
+	digits := strconv.FormatInt(value, 10)
+	if strings.HasPrefix(digits, "-") {
+		return "-" + GroupThousands(digits[1:])
+	}
+	return GroupThousands(digits)
 }

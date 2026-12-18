@@ -193,3 +193,32 @@ func TestTFallback(t *testing.T) {
 		t.Errorf("T(%q) in pt-BR = %q, want %q", both, got, "olá mundo")
 	}
 }
+
+func TestFormatIntByLocale(t *testing.T) {
+	previous := Language()
+	defer SetLanguage(previous)
+
+	SetLanguage(PTBR)
+	if got := FormatInt(12635); got != "12.635" {
+		t.Errorf("FormatInt(12635) in pt-BR = %q, want 12.635", got)
+	}
+	if got := FormatInt(-1000000); got != "-1.000.000" {
+		t.Errorf("FormatInt(-1000000) in pt-BR = %q, want -1.000.000", got)
+	}
+	if got := DecimalSep(); got != "," {
+		t.Errorf("DecimalSep() in pt-BR = %q, want ,", got)
+	}
+
+	for _, lang := range []Lang{EN, JA, KO, ZHCN} {
+		SetLanguage(lang)
+		if got := FormatInt(12635); got != "12,635" {
+			t.Errorf("FormatInt(12635) in %s = %q, want 12,635", lang, got)
+		}
+		if got := FormatInt(-1000000); got != "-1,000,000" {
+			t.Errorf("FormatInt(-1000000) in %s = %q, want -1,000,000", lang, got)
+		}
+		if got := DecimalSep(); got != "." {
+			t.Errorf("DecimalSep() in %s = %q, want .", lang, got)
+		}
+	}
+}
