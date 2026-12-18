@@ -46,7 +46,7 @@ func normalizeLang(lang Lang) Lang {
 }
 
 func langFromValue(value string) (Lang, bool) {
-	code := LanguageFromLocale(value)
+	code := interfaceLanguageFromLocale(value)
 	if code == "" {
 		return "", false
 	}
@@ -93,7 +93,7 @@ func Resolve(configured string, getenv func(string) string) Lang {
 			return lang
 		}
 	}
-	if code := SystemLanguageFrom(getenv, osPreferredLanguage); code != "" {
+	if code := systemLanguageFrom(getenv, osPreferredLanguage, interfaceLanguageFromLocale); code != "" {
 		return langFromCode(code)
 	}
 	return PTBR
