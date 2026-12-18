@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -458,7 +459,7 @@ func renderUserAttachmentSummary(summary transcriptAttachmentSummary) string {
 			parts = append(parts, fmt.Sprintf("[GIF #%d · %s]", gifNum, quadroLabel(video.frames)))
 		} else {
 			videoNum++
-			parts = append(parts, fmt.Sprintf("[Vídeo #%d · %s]", videoNum, quadroLabel(video.frames)))
+			parts = append(parts, i18n.T("tui.final.render.videoChip", videoNum, quadroLabel(video.frames)))
 		}
 	}
 	for index := 1; index <= visibleDocuments; index++ {
@@ -536,7 +537,7 @@ func renderReasoningBlock(text string, expanded bool, width int, running bool, e
 }
 
 func reasoningHiddenMarker(hidden int) string {
-	return qgTheme.faint.Render(fmt.Sprintf("… %d linhas anteriores · Ctrl+O para tudo", hidden))
+	return qgTheme.faint.Render(i18n.T("tui.final.render.hiddenLines", hidden))
 }
 
 func renderReasoningBodyLines(text string, width int) []string {
@@ -558,15 +559,15 @@ func reasoningHeaderText(text string, expanded bool, running bool, elapsed time.
 
 func reasoningHeaderParts(_ string, expanded bool, running bool, elapsed time.Duration) (string, string) {
 	if running {
-		return "", "Pensando"
+		return "", i18n.T("tui.final.reasoning.thinking")
 	}
 	icon := "▸"
 	if expanded {
 		icon = "▾"
 	}
-	label := "Pensamento"
+	label := i18n.T("tui.final.reasoning.thought")
 	if elapsed >= 100*time.Millisecond {
-		label = fmt.Sprintf("Pensou por %s", formatElapsedSeconds(elapsed))
+		label = i18n.T("tui.final.reasoning.thoughtFor", formatElapsedSeconds(elapsed))
 	}
 	return icon, label
 }
@@ -578,7 +579,7 @@ func formatElapsedSeconds(elapsed time.Duration) string {
 const longTurnBookend = 60 * time.Second
 
 func doneLine(row transcriptRow) string {
-	return qgTheme.faint.Render("durou " + formatElapsedSeconds(row.turnElapsed))
+	return qgTheme.faint.Render(i18n.T("tui.final.reasoning.took", formatElapsedSeconds(row.turnElapsed)))
 }
 
 func renderSystemNote(text string, width int) string {
@@ -634,7 +635,7 @@ func renderCommandCardRow(text string, width int) string {
 				lines = append(lines, styled)
 			}
 		case isCommandCardActionsLine(trimmed):
-			lines = append(lines, qgTheme.accent.Render("ações: ")+qgTheme.ink.Render(strings.TrimSpace(commandCardActionsContent(trimmed))))
+			lines = append(lines, qgTheme.accent.Render(i18n.T(i18n.KeyTUICommandActionsPrefix)+" ")+qgTheme.ink.Render(strings.TrimSpace(commandCardActionsContent(trimmed))))
 		case isCommandCardHintLine(trimmed):
 			lines = append(lines, qgTheme.faint.Render(line))
 		case isIndentedCommandCardRow(line):
@@ -721,15 +722,18 @@ func styledCommandCardStatus(trimmed string) string {
 }
 
 func isCommandCardActionsLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "ações:")
+	return strings.HasPrefix(trimmed, "ações:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandActionsPrefix))
 }
 
 func commandCardActionsContent(trimmed string) string {
+	if prefix := i18n.T(i18n.KeyTUICommandActionsPrefix); strings.HasPrefix(trimmed, prefix) {
+		return strings.TrimPrefix(trimmed, prefix)
+	}
 	return strings.TrimPrefix(trimmed, "ações:")
 }
 
 func isCommandCardHintLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "dica:")
+	return strings.HasPrefix(trimmed, "dica:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandHintPrefix))
 }
 
 func renderMCPManagerCard(text string, width int) string {
@@ -846,7 +850,7 @@ func renderDoctorResultCard(text string, width int) string {
 			lines = append(lines, qgTheme.amber.Render(line))
 		case strings.HasPrefix(trimmed, "- [fail]"):
 			lines = append(lines, qgTheme.red.Render(line))
-		case strings.HasPrefix(trimmed, "dica:"):
+		case strings.HasPrefix(trimmed, "dica:") || strings.HasPrefix(trimmed, i18n.T(i18n.KeyTUICommandHintPrefix)):
 			lines = append(lines, qgTheme.faint.Render(line))
 		case strings.HasPrefix(trimmed, "/") ||
 			strings.HasPrefix(trimmed, "WSL2") ||
@@ -928,7 +932,7 @@ func renderAskUserRow(row transcriptRow, width int) string {
 func renderPermissionRow(row transcriptRow, width int) string {
 	event := row.permission
 	if event == nil {
-		return qgTheme.amber.Render("permissão") + "  " + qgTheme.ink.Render(row.text)
+		return qgTheme.amber.Render(i18n.T("tui.final.permRow.permission")) + "  " + qgTheme.ink.Render(row.text)
 	}
 
 	name := event.ToolName
@@ -940,19 +944,19 @@ func renderPermissionRow(row transcriptRow, width int) string {
 
 	switch event.Action {
 	case agent.PermissionActionAllow:
-		label := "permitido uma vez"
+		label := i18n.T("tui.final.permRow.once")
 		if event.JudgeModel != "" {
-			label = fmt.Sprintf("liberado pelo juiz (%s, %.0f%%)", event.JudgeModel, event.JudgeProbability*100)
+			label = i18n.T("tui.final.permRow.judge", event.JudgeModel, event.JudgeProbability*100)
 		} else if event.DecisionAction == agent.PermissionDecisionAlwaysAllowPrefix {
-			label = "prefixo: sempre"
+			label = i18n.T("tui.final.permRow.prefixAlways")
 		} else if event.DecisionAction == agent.PermissionDecisionAllowPrefix {
-			label = "prefixo permitido"
+			label = i18n.T("tui.final.permRow.prefixAllowed")
 		} else if event.DecisionAction == agent.PermissionDecisionAllowForSession ||
 			(event.Grant != nil && event.Grant.Session) {
-			label = "permitido nesta sessão"
+			label = i18n.T("tui.final.permRow.session")
 		} else if event.DecisionAction == agent.PermissionDecisionAlwaysAllow ||
 			event.Grant != nil || event.GrantMatched {
-			label = "sempre"
+			label = i18n.T("tui.final.permRow.always")
 		}
 		line := qgTheme.green.Render(label) + dot + qgTheme.green.Render(displayName)
 		if scope := strings.TrimSpace(event.Scope); scope != "" {
@@ -960,7 +964,7 @@ func renderPermissionRow(row transcriptRow, width int) string {
 		}
 		return fitStyledLine(line, width)
 	case agent.PermissionActionDeny:
-		line := qgTheme.red.Render("negado") + dot + qgTheme.red.Render(displayName)
+		line := qgTheme.red.Render(i18n.T("tui.final.permRow.denied")) + dot + qgTheme.red.Render(displayName)
 		if note := strings.TrimSpace(event.JudgeNote); note != "" {
 			line += dot + qgTheme.muted.Render(note)
 		}
@@ -976,7 +980,7 @@ func renderPermissionRow(row transcriptRow, width int) string {
 		}
 		return out
 	case agent.PermissionActionCancel:
-		line := qgTheme.red.Render("cancelado") + dot + qgTheme.red.Render(displayName)
+		line := qgTheme.red.Render(i18n.T("tui.final.permRow.canceled")) + dot + qgTheme.red.Render(displayName)
 		if note := strings.TrimSpace(event.JudgeNote); note != "" {
 			line += dot + qgTheme.muted.Render(note)
 		}
@@ -992,7 +996,7 @@ func renderPermissionRow(row transcriptRow, width int) string {
 		}
 		return out
 	default:
-		head := qgTheme.amber.Render("permissão") + "  " + qgTheme.ink.Render(displayName) + "  " + qgTheme.amber.Render("pendente")
+		head := qgTheme.amber.Render(i18n.T("tui.final.permRow.permission")) + "  " + qgTheme.ink.Render(displayName) + "  " + qgTheme.amber.Render(i18n.T("tui.final.permRow.pending"))
 		lines := []string{head}
 		if scope := strings.TrimSpace(event.Scope); scope != "" {
 			scopeText := permissionEventScopeLabel(event) + ":" + scope
@@ -1030,14 +1034,14 @@ func renderFocusedPermissionPrompt(request agent.PermissionRequest, cursor int, 
 	}
 	fill := func(style lipgloss.Style) lipgloss.Style { return style }
 
-	top := qgTheme.permBadge.Render(" PERMISSÃO ")
+	top := qgTheme.permBadge.Render(i18n.T("tui.final.permPrompt.badge"))
 
 	body := fill(qgTheme.amber).Bold(true).Render(name)
 	if request.ToolName == peerPermissionToolName {
-		top = qgTheme.permBadge.Render(" MENSAGEM DE AGENTE ")
-		body = fill(qgTheme.amber).Bold(true).Render("Mensagem retida de outra sessão")
+		top = qgTheme.permBadge.Render(i18n.T("tui.final.permPrompt.agentBadge"))
+		body = fill(qgTheme.amber).Bold(true).Render(i18n.T("tui.final.permPrompt.held"))
 	} else if request.ToolName == tools.RequestPermissionsToolName {
-		body = fill(qgTheme.amber).Bold(true).Render("Conceder as permissões solicitadas?")
+		body = fill(qgTheme.amber).Bold(true).Render(i18n.T("tui.final.permPrompt.grantQuestion"))
 	} else if request.SideEffect != "" {
 		body += fill(qgTheme.ink).Render("  " + request.SideEffect)
 	}
@@ -1071,10 +1075,10 @@ func renderFocusedPermissionPrompt(request agent.PermissionRequest, cursor int, 
 	}
 
 	if typing {
-		lines = append(lines, fill(qgTheme.muted).Render("Diga ao QG como fazer:"))
+		lines = append(lines, fill(qgTheme.muted).Render(i18n.T("tui.final.permPrompt.tellHow")))
 		lines = append(lines, qgTheme.userPrompt.Render("❯ ")+fill(qgTheme.ink).Render(feedback)+fill(qgTheme.accent).Render("▌"))
 		lines = append(lines, "")
-		lines = append(lines, fill(qgTheme.faint).Render("enter · enviar ao QG    esc · voltar às opções"))
+		lines = append(lines, fill(qgTheme.faint).Render(i18n.T("tui.final.permPrompt.typingFooter")))
 		return styledBlockFill(width, lines, qgTheme.permBorder, qgTheme.permBg), nil
 	}
 
@@ -1096,12 +1100,12 @@ func renderFocusedPermissionPrompt(request agent.PermissionRequest, cursor int, 
 	}
 
 	lines = append(lines, "")
-	footer := "↑↓ mover · enter confirmar · [esc] cancelar a execução"
+	footer := i18n.T("tui.final.permPrompt.footerCancelRun")
 	switch request.ToolName {
 	case tools.RequestPermissionsToolName:
-		footer = "↑↓ mover · enter confirmar · [esc] continuar sem permissões"
+		footer = i18n.T("tui.final.permPrompt.footerNoPerms")
 	case peerPermissionToolName:
-		footer = "↑↓ mover · enter confirmar · [esc] negar"
+		footer = i18n.T("tui.final.permPrompt.footerDeny")
 	}
 	lines = append(lines, fill(qgTheme.faint).Render(footer))
 
@@ -1110,24 +1114,24 @@ func renderFocusedPermissionPrompt(request agent.PermissionRequest, cursor int, 
 
 func permissionScopeLine(request agent.PermissionRequest, scope string) string {
 	if request.ToolName == peerPermissionToolName {
-		return "de: " + scope
+		return i18n.T("tui.final.permPrompt.from", scope)
 	}
 	if request.ToolName == tools.RequestPermissionsToolName {
-		return "permissões: " + scope
+		return i18n.T("tui.final.permPrompt.permsScope", scope)
 	}
 	if request.SideEffect == string(tools.SideEffectNetwork) {
-		return "destino: " + scope
+		return i18n.T("tui.final.permPrompt.dest", scope)
 	}
-	return "escopo: " + scope
+	return i18n.T("tui.final.permPrompt.scope", scope)
 }
 
 func permissionOptionLabel(option permissionOption, request agent.PermissionRequest) string {
 	if request.ToolName == peerPermissionToolName {
 		switch option.choice {
 		case permissionDecisionDeny:
-			return "Negar — descartar esta mensagem"
+			return i18n.T("tui.final.permOpt.peerDeny")
 		case permissionDecisionAllow:
-			return "Entregar esta mensagem ao QG"
+			return i18n.T("tui.final.permOpt.peerAllow")
 		default:
 			return option.label
 		}
@@ -1135,13 +1139,13 @@ func permissionOptionLabel(option permissionOption, request agent.PermissionRequ
 	if request.ToolName == tools.RequestPermissionsToolName {
 		switch option.choice {
 		case permissionDecisionAllow:
-			return "Conceder para esta tarefa"
+			return i18n.T("tui.final.permOpt.grantTask")
 		case permissionDecisionAllowStrict:
-			return "Conceder para esta tarefa e pedir ao modelo que revise os comandos"
+			return i18n.T("tui.final.permOpt.grantTaskReview")
 		case permissionDecisionAllowForSession:
-			return "Conceder para esta sessão"
+			return i18n.T("tui.final.permOpt.grantSession")
 		case permissionDecisionDeny, permissionDecisionCancel:
-			return "Continuar sem permissões"
+			return i18n.T("tui.final.permOpt.continueNoPerms")
 		default:
 			return option.label
 		}
@@ -1149,45 +1153,45 @@ func permissionOptionLabel(option permissionOption, request agent.PermissionRequ
 	switch option.choice {
 	case permissionDecisionAllow:
 		if request.SideEffect == string(tools.SideEffectNetwork) {
-			return "Sim, só desta vez"
+			return i18n.T("tui.final.permOpt.yesOnce")
 		}
-		return "Sim, prosseguir"
+		return i18n.T("tui.final.permOpt.yesProceed")
 	case permissionDecisionAllowForSession:
 		if request.SideEffect == string(tools.SideEffectNetwork) {
-			return "Sim, e permitir este host nesta conversa"
+			return i18n.T("tui.final.permOpt.yesHostConv")
 		}
 		if request.SideEffect == string(tools.SideEffectWrite) && strings.TrimSpace(request.Scope) != "" {
-			return "Sim, e não perguntar de novo para estes arquivos nesta sessão"
+			return i18n.T("tui.final.permOpt.yesFiles")
 		}
-		return "Sim, e não perguntar de novo para este comando nesta sessão"
+		return i18n.T("tui.final.permOpt.yesCmdSession")
 	case permissionDecisionAllowPrefix:
 		if request.PrefixApprovalEscalates {
-			return "Fora do ambiente isolado, nesta sessão"
+			return i18n.T("tui.final.permOpt.outsideSandboxSession")
 		}
 		if len(request.CommandPrefix) > 0 {
-			return "Sim, e permitir `" + strings.Join(request.CommandPrefix, " ") + "` nesta sessão"
+			return i18n.T("tui.final.permOpt.yesPrefixCmd", strings.Join(request.CommandPrefix, " "))
 		}
-		return "Sim, e permitir este prefixo de comando nesta sessão"
+		return i18n.T("tui.final.permOpt.yesPrefixSession")
 	case permissionDecisionAlwaysAllowPrefix:
 		if request.PrefixApprovalEscalates {
-			return "Fora do ambiente isolado, sempre"
+			return i18n.T("tui.final.permOpt.outsideSandboxAlways")
 		}
 		if len(request.CommandPrefix) > 0 {
-			return "Sim, e sempre permitir `" + strings.Join(request.CommandPrefix, " ") + "`"
+			return i18n.T("tui.final.permOpt.yesPrefixCmdAlways", strings.Join(request.CommandPrefix, " "))
 		}
-		return "Sim, e sempre permitir este prefixo de comando"
+		return i18n.T("tui.final.permOpt.yesPrefixAlways")
 	case permissionDecisionAlwaysAllow:
 		if request.SideEffect == string(tools.SideEffectNetwork) {
-			return "Sim, e permitir este host no futuro"
+			return i18n.T("tui.final.permOpt.yesHostFuture")
 		}
 		if strings.TrimSpace(request.Scope) != "" {
-			return "Sim, e não perguntar de novo neste escopo"
+			return i18n.T("tui.final.permOpt.yesScope")
 		}
 		return option.label
 	case permissionDecisionDeny:
-		return "Não, continuar sem executar"
+		return i18n.T("tui.final.permOpt.noContinue")
 	case permissionDecisionCancel:
-		return "Não, e dizer ao QG como fazer"
+		return i18n.T("tui.final.permOpt.noTell")
 	default:
 		return option.label
 	}
@@ -1202,10 +1206,10 @@ func prefixAvailWidth(width int) int {
 
 func prefixCommandLines(request agent.PermissionRequest, avail int) []string {
 	cmd := "`" + strings.Join(request.CommandPrefix, " ") + "`"
-	if lipgloss.Width("prefixo de comando: "+cmd) <= avail {
-		return []string{qgTheme.muted.Render("prefixo de comando: ") + qgTheme.ink.Render(cmd)}
+	if lipgloss.Width(i18n.T("tui.final.permPrompt.cmdPrefix")+cmd) <= avail {
+		return []string{qgTheme.muted.Render(i18n.T("tui.final.permPrompt.cmdPrefix")) + qgTheme.ink.Render(cmd)}
 	}
-	lines := []string{qgTheme.muted.Render("prefixo de comando:")}
+	lines := []string{qgTheme.muted.Render(strings.TrimSuffix(i18n.T("tui.final.permPrompt.cmdPrefix"), " "))}
 	for _, wrapped := range wrapPlainText(cmd, maxInt(1, avail-2)) {
 		lines = append(lines, qgTheme.ink.Render("  "+wrapped))
 	}
@@ -1214,9 +1218,9 @@ func prefixCommandLines(request agent.PermissionRequest, avail int) []string {
 
 func permissionEventScopeLabel(event *agent.PermissionEvent) string {
 	if event != nil && event.SideEffect == string(tools.SideEffectNetwork) {
-		return "destino"
+		return i18n.T("tui.final.permPrompt.destLabel")
 	}
-	return "escopo"
+	return i18n.T("tui.final.permPrompt.scopeLabel")
 }
 
 func renderAskUserQuestionnaire(prompt pendingAskUserPrompt, input string, width int) string {
@@ -1252,26 +1256,26 @@ func renderAskUserQuestionnaire(prompt pendingAskUserPrompt, input string, width
 			}
 		}
 		if active == confirm {
-			tabs = append(tabs, qgTheme.badge.Render(" Confirmar "))
+			tabs = append(tabs, qgTheme.badge.Render(i18n.T("tui.final.ask.confirmTab")))
 		} else {
-			tabs = append(tabs, fill(qgTheme.faint).Render(" Confirmar "))
+			tabs = append(tabs, fill(qgTheme.faint).Render(i18n.T("tui.final.ask.confirmTab")))
 		}
 		lines = append(lines, strings.Join(tabs, " "))
 	}
 
 	if active == confirm {
 		lines = append(lines, "")
-		lines = append(lines, fill(qgTheme.ink).Render("Revise e envie:"))
+		lines = append(lines, fill(qgTheme.ink).Render(i18n.T("tui.final.ask.review")))
 		for index, question := range questions {
 			answer := strings.TrimSpace(prompt.states[index].answer)
 			rendered := fill(qgTheme.ink).Render(answer)
 			if answer == "" {
-				rendered = fill(qgTheme.faint).Render("(sem resposta)")
+				rendered = fill(qgTheme.faint).Render(i18n.T("tui.final.ask.noAnswer"))
 			}
 			lines = append(lines, "  "+fill(qgTheme.muted).Render(askUserTabTitle(question, index)+": ")+rendered)
 		}
 		lines = append(lines, "")
-		lines = append(lines, fill(qgTheme.faint).Render("⇆ tab · enter enviar · esc fechar"))
+		lines = append(lines, fill(qgTheme.faint).Render(i18n.T("tui.final.ask.footerConfirmSend")))
 		return styledBlockFill(width, lines, qgTheme.lineStrong, lipgloss.NewStyle())
 	}
 
@@ -1286,7 +1290,7 @@ func renderAskUserQuestionnaire(prompt pendingAskUserPrompt, input string, width
 		for index, option := range question.Options {
 			label := fmt.Sprintf("%d. %s", index+1, option)
 			if option == question.Recommended {
-				label += "  (recomendado)"
+				label += i18n.T("tui.final.ask.recommended")
 			}
 			if index == cursor {
 				lines = append(lines, fill(qgTheme.accent).Render("▸ ")+qgTheme.badge.Render(" "+label+" "))
@@ -1297,38 +1301,38 @@ func renderAskUserQuestionnaire(prompt pendingAskUserPrompt, input string, width
 				lines = append(lines, "     "+fill(qgTheme.faint).Render(question.OptionDescriptions[index]))
 			}
 		}
-		typeOwn := fmt.Sprintf("%d. %s", len(question.Options)+1, askUserTypeMyOwnLabel)
+		typeOwn := fmt.Sprintf("%d. %s", len(question.Options)+1, askUserTypeMyOwnText())
 		if cursor >= len(question.Options) {
 			lines = append(lines, fill(qgTheme.accent).Render("▸ ")+qgTheme.badge.Render(" "+typeOwn+" "))
 		} else {
 			lines = append(lines, "  "+fill(qgTheme.muted).Render(typeOwn))
 		}
 		lines = append(lines, "")
-		footer := "↑↓ mover · enter confirmar · esc fechar"
+		footer := i18n.T("tui.final.ask.footerMove")
 		if multi {
-			footer = "⇆ tab · ↑↓ mover · enter confirmar · esc fechar"
+			footer = i18n.T("tui.final.ask.footerMoveTab")
 		}
 		lines = append(lines, fill(qgTheme.faint).Render(footer))
 		return styledBlockFill(width, lines, qgTheme.lineStrong, lipgloss.NewStyle())
 	}
 
 	if question.MultiSelect && len(question.Options) > 0 {
-		lines = append(lines, fill(qgTheme.muted).Render("sugestões: "+strings.Join(question.Options, ", ")))
+		lines = append(lines, fill(qgTheme.muted).Render(i18n.T("tui.final.ask.suggestions", strings.Join(question.Options, ", "))))
 	}
 	lines = append(lines, qgTheme.userPrompt.Render("❯ ")+fill(qgTheme.ink).Render(input)+fill(qgTheme.accent).Render("▌"))
-	footer := "enter enviar · esc fechar"
+	footer := i18n.T("tui.final.ask.footerSend")
 	switch {
 	case !question.MultiSelect && len(question.Options) > 0:
-		footer = "enter enviar · esc voltar às opções"
+		footer = i18n.T("tui.final.ask.footerBack")
 	case multi:
-		footer = "⇆ tab · enter enviar · esc fechar"
+		footer = i18n.T("tui.final.ask.footerSendTab")
 	}
 	lines = append(lines, fill(qgTheme.faint).Render(footer))
 	return styledBlockFill(width, lines, qgTheme.lineStrong, lipgloss.NewStyle())
 }
 
 func renderAskUserWaitingState(title string, width int, fill func(lipgloss.Style) lipgloss.Style) string {
-	state := qgTheme.accent.Render("●") + " " + fill(qgTheme.faint).Render("aguardando sua resposta")
+	state := qgTheme.accent.Render("●") + " " + fill(qgTheme.faint).Render(i18n.T("tui.final.ask.waiting"))
 	available := maxInt(1, width-4)
 	if title == "" {
 		return fitStyledLine(state, available)
@@ -1440,12 +1444,12 @@ func toolResultBudgetTag(meta map[string]string) string {
 	if commandRetained, err := strconv.Atoi(meta["command_output_retained_tokens"]); err == nil {
 		retained, retainedErr = commandRetained, nil
 	}
-	tag := "saída compactada"
+	tag := i18n.T("tui.final.compact.tag")
 	if originalErr == nil && retainedErr == nil && original > retained {
-		tag = fmt.Sprintf("compactada %s→%s tok", compactCount(original), compactCount(retained))
+		tag = i18n.T("tui.final.compact.tagRange", compactCount(original), compactCount(retained))
 	}
 	if strings.TrimSpace(meta["spill_path"]) != "" {
-		tag += " · original salvo"
+		tag += i18n.T("tui.final.compact.originalSaved")
 	}
 	return tag
 }
@@ -1484,7 +1488,7 @@ func collapsedToolFooter(detail string) string {
 	if n <= cardBodyMaxLines {
 		return ""
 	}
-	return fmt.Sprintf("▸ %d linhas — clique para expandir", n)
+	return i18n.T("tui.final.card.expand", n)
 }
 
 func pluralNoun(n int, singular, plural string) string {
@@ -1524,53 +1528,53 @@ func isLocalControlTool(name string) bool {
 func toolDisplayName(name string) string {
 	switch name {
 	case "write_file":
-		return "Criar"
+		return i18n.T("tui.final.tool.criar")
 	case "edit_file":
-		return "Editar"
+		return i18n.T("tui.final.tool.editar")
 	case "apply_patch":
 		return "Patch"
 	case "read_file", "read_minified_file":
-		return "Ler"
+		return i18n.T("tui.final.tool.ler")
 	case "list_directory":
-		return "Listar"
+		return i18n.T("tui.final.tool.listar")
 	case "grep":
-		return "Buscar"
+		return i18n.T("tui.final.tool.buscar")
 	case "glob":
-		return "Encontrar"
+		return i18n.T("tui.final.tool.encontrar")
 	case "bash", "exec_command":
-		return "Executar"
+		return i18n.T("tui.final.tool.executar")
 	case "write_stdin":
-		return "Enviar entrada"
+		return i18n.T("tui.final.tool.enviarentrada")
 	case "browser_install":
-		return "Instalar navegador"
+		return i18n.T("tui.final.tool.instalarnavegador")
 	case "browser_launch":
-		return "Iniciar navegador"
+		return i18n.T("tui.final.tool.iniciarnavegador")
 	case "browser_connect":
-		return "Conectar navegador"
+		return i18n.T("tui.final.tool.conectarnavegador")
 	case "browser_open":
-		return "Abrir navegador"
+		return i18n.T("tui.final.tool.abrirnavegador")
 	case "browser_snapshot":
-		return "Captura do navegador"
+		return i18n.T("tui.final.tool.capturadonavegador")
 	case "browser_click":
-		return "Clicar"
+		return i18n.T("tui.final.tool.clicar")
 	case "browser_type":
-		return "Digitar"
+		return i18n.T("tui.final.tool.digitar")
 	case "browser_press":
-		return "Pressionar tecla"
+		return i18n.T("tui.final.tool.pressionartecla")
 	case "browser_action":
-		return "Ação do navegador"
+		return i18n.T("tui.final.tool.acaodonavegador")
 	case "desktop_windows":
-		return "Janelas do desktop"
+		return i18n.T("tui.final.tool.janelasdodesktop")
 	case "desktop_snapshot":
-		return "Captura do desktop"
+		return i18n.T("tui.final.tool.capturadodesktop")
 	case "desktop_action":
-		return "Ação do desktop"
+		return i18n.T("tui.final.tool.acaododesktop")
 	case "terminal_session":
-		return "Sessão de terminal"
+		return i18n.T("tui.final.tool.sessaodeterminal")
 	case "capture_artifact":
-		return "Capturar"
+		return i18n.T("tui.final.tool.capturar")
 	case "update_plan":
-		return "Plano"
+		return i18n.T("tui.final.tool.plano")
 	}
 	if !strings.HasPrefix(name, "mcp_") {
 		return name
@@ -1594,58 +1598,58 @@ func toolCardActionLabel(name string, detail string, running bool) string {
 	if running {
 		switch name {
 		case "write_file":
-			return "Adicionando"
+			return i18n.T("tui.final.tool.adicionando")
 		case "edit_file":
-			return "Editando"
+			return i18n.T("tui.final.tool.editando")
 		case "apply_patch":
-			return "Aplicando patch"
+			return i18n.T("tui.final.tool.aplicandopatch")
 		case "read_file", "read_minified_file":
-			return "Lendo"
+			return i18n.T("tui.final.tool.lendo")
 		case "list_directory":
-			return "Listando"
+			return i18n.T("tui.final.tool.listando")
 		case "grep":
-			return "Buscando"
+			return i18n.T("tui.final.tool.buscando")
 		case "glob":
-			return "Encontrando"
+			return i18n.T("tui.final.tool.encontrando")
 		case "bash", "exec_command":
-			return "Executando"
+			return i18n.T("tui.final.tool.executando")
 		case "write_stdin":
-			return "Enviando entrada"
+			return i18n.T("tui.final.tool.enviandoentrada")
 		case "browser_install":
-			return "Instalando"
+			return i18n.T("tui.final.tool.instalando")
 		case "browser_launch":
-			return "Iniciando"
+			return i18n.T("tui.final.tool.iniciando")
 		case "browser_connect":
-			return "Conectando"
+			return i18n.T("tui.final.tool.conectando")
 		case "browser_open":
-			return "Abrindo"
+			return i18n.T("tui.final.tool.abrindo")
 		case "browser_snapshot", "desktop_snapshot", "capture_artifact":
-			return "Capturando"
+			return i18n.T("tui.final.tool.capturando")
 		case "browser_click":
-			return "Clicando"
+			return i18n.T("tui.final.tool.clicando")
 		case "browser_type":
-			return "Digitando"
+			return i18n.T("tui.final.tool.digitando")
 		case "browser_press":
-			return "Pressionando"
+			return i18n.T("tui.final.tool.pressionando")
 		case "browser_action", "desktop_action":
-			return "Interagindo"
+			return i18n.T("tui.final.tool.interagindo")
 		case "desktop_windows":
-			return "Listando"
+			return i18n.T("tui.final.tool.listando")
 		case "terminal_session":
-			return "Executando"
+			return i18n.T("tui.final.tool.executando")
 		case "update_plan":
-			return "Planejando"
+			return i18n.T("tui.final.tool.planejando")
 		case "tool_search":
-			return "Preparando ferramentas"
+			return i18n.T("tui.final.tool.preparandoferramentas")
 		case "Task":
-			return "Delegando"
+			return i18n.T("tui.final.tool.delegando")
 		default:
 			return toolDisplayName(name)
 		}
 	}
 	switch name {
 	case "read_file", "read_minified_file", "list_directory", "grep", "glob":
-		return "Explorado"
+		return i18n.T("tui.final.tool.explorado")
 	case "write_file":
 		meta := diffCardMetadata(detail)
 		trimmed := strings.TrimSpace(detail)
@@ -1655,54 +1659,54 @@ func toolCardActionLabel(name string, detail string, running bool) string {
 		case strings.Contains(trimmed, "Created "):
 			return "Added"
 		case meta.adds > 0 && meta.dels == 0:
-			return "Adicionado"
+			return i18n.T("tui.final.tool.adicionado")
 		case meta.adds > 0 || meta.dels > 0:
-			return "Atualizado"
+			return i18n.T("tui.final.tool.atualizado")
 		default:
-			return "Criar"
+			return i18n.T("tui.final.tool.criar")
 		}
 	case "edit_file":
 		if strings.TrimSpace(detail) != "" {
-			return "Editado"
+			return i18n.T("tui.final.tool.editado")
 		}
-		return "Editar"
+		return i18n.T("tui.final.tool.editar")
 	case "apply_patch":
 		if strings.TrimSpace(detail) != "" {
-			return "Aplicado"
+			return i18n.T("tui.final.tool.aplicado")
 		}
 		return "Patch"
 	case "bash", "exec_command":
-		return "Executado"
+		return i18n.T("tui.final.tool.executado")
 	case "write_stdin":
-		return "Entrada enviada"
+		return i18n.T("tui.final.tool.entradaenviada")
 	case "browser_install":
-		return "Instalado"
+		return i18n.T("tui.final.tool.instalado")
 	case "browser_launch":
-		return "Iniciado"
+		return i18n.T("tui.final.tool.iniciado")
 	case "browser_connect":
-		return "Conectado"
+		return i18n.T("tui.final.tool.conectado")
 	case "browser_open":
-		return "Aberto"
+		return i18n.T("tui.final.tool.aberto")
 	case "browser_snapshot":
-		return "Capturado"
+		return i18n.T("tui.final.tool.capturado")
 	case "browser_click":
-		return "Clicado"
+		return i18n.T("tui.final.tool.clicado")
 	case "browser_type":
-		return "Digitado"
+		return i18n.T("tui.final.tool.digitado")
 	case "browser_press":
-		return "Pressionado"
+		return i18n.T("tui.final.tool.pressionado")
 	case "browser_action":
-		return "Ação executada"
+		return i18n.T("tui.final.tool.acaoexecutada")
 	case "desktop_windows":
-		return "Listado"
+		return i18n.T("tui.final.tool.listado")
 	case "desktop_snapshot":
-		return "Capturado"
+		return i18n.T("tui.final.tool.capturado")
 	case "desktop_action":
-		return "Ação de desktop executada"
+		return i18n.T("tui.final.tool.acaodedesktopexecutada")
 	case "terminal_session":
-		return "Executado"
+		return i18n.T("tui.final.tool.executado")
 	case "capture_artifact":
-		return "Capturado"
+		return i18n.T("tui.final.tool.capturado")
 	default:
 		return toolDisplayName(name)
 	}
@@ -1844,7 +1848,12 @@ func capCardLines(lines []string, cap int) []string {
 	}
 	hidden := len(lines) - cap
 	lines = lines[:cap]
-	return append(lines, qgTheme.faint.Render("… "+pluralNoun(hidden, "linha", "linhas")+" a mais"))
+	return append(lines, qgTheme.faint.Render(i18n.T("tui.final.card.moreLines", func() string {
+		if hidden == 1 {
+			return i18n.T("tui.final.card.lineOne")
+		}
+		return i18n.T("tui.final.card.lineMany", hidden)
+	}())))
 }
 
 func genericCardBody(detail string, opts cardRenderOptions) cardBody {
@@ -1994,7 +2003,12 @@ func diffCardBody(detail string, width int, opts cardRenderOptions) cardBody {
 		line := displayLine.text
 		switch {
 		case displayLine.hiddenContext > 0:
-			lines = append(lines, qgTheme.diffMeta.Render("… "+pluralNoun(displayLine.hiddenContext, "linha inalterada", "linhas inalteradas")))
+			lines = append(lines, qgTheme.diffMeta.Render(func() string {
+				if displayLine.hiddenContext == 1 {
+					return i18n.T("tui.final.diff.unchangedOne")
+				}
+				return i18n.T("tui.final.diff.unchangedMany", displayLine.hiddenContext)
+			}()))
 			hunk.consumeContext(displayLine.hiddenContext)
 		case isDiffFileHeader(line) && !hunk.active():
 		case strings.HasPrefix(line, "diff --git ") && !hunk.active():
@@ -2405,13 +2419,13 @@ func exploreCardLine(name string, hint string, arg string, detail string, width 
 func exploreChildAction(name string) string {
 	switch name {
 	case "read_file", "read_minified_file":
-		return "Ler"
+		return i18n.T("tui.final.tool.ler")
 	case "list_directory":
-		return "Listar"
+		return i18n.T("tui.final.tool.listar")
 	case "grep":
-		return "Buscar"
+		return i18n.T("tui.final.tool.buscar")
 	case "glob":
-		return "Encontrar"
+		return i18n.T("tui.final.tool.encontrar")
 	default:
 		return toolDisplayName(name)
 	}
@@ -2542,7 +2556,7 @@ func bashCardBody(command string, detail string, width int, opts cardRenderOptio
 		case strings.HasPrefix(line, "exit_code: "):
 			code := strings.TrimPrefix(line, "exit_code: ")
 			if code != "0" {
-				footer = qgTheme.red.Render("código " + code)
+				footer = qgTheme.red.Render(i18n.T("tui.final.bash.exitCode", code))
 			}
 		default:
 			style := qgTheme.muted
@@ -2567,17 +2581,17 @@ func execCommandCardBody(command string, detail string, width int, opts cardRend
 			section = "output"
 		case line == "interrupted: true":
 			interrupted = true
-			footer = qgTheme.green.Render("interrompido")
+			footer = qgTheme.green.Render(i18n.T("tui.final.bash.interrupted"))
 		case strings.HasPrefix(line, "exit_code: "):
 			code := strings.TrimPrefix(line, "exit_code: ")
 			if code == "0" {
 			} else if interrupted {
-				footer = qgTheme.green.Render("interrompido")
+				footer = qgTheme.green.Render(i18n.T("tui.final.bash.interrupted"))
 			} else {
-				footer = qgTheme.red.Render("código " + code)
+				footer = qgTheme.red.Render(i18n.T("tui.final.bash.exitCode", code))
 			}
 		case strings.HasPrefix(line, "session_id: "):
-			footer = qgTheme.faint.Render("sessão " + strings.TrimSpace(strings.TrimPrefix(line, "session_id: ")))
+			footer = qgTheme.faint.Render(i18n.T("tui.final.bash.session", strings.TrimSpace(strings.TrimPrefix(line, "session_id: "))))
 		case strings.HasPrefix(line, "Use write_stdin "):
 			continue
 		default:

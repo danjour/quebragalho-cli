@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
@@ -89,25 +90,25 @@ func orderAcceptedEfforts(efforts []modelregistry.ReasoningEffort) []modelregist
 func effortLadderHint(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "auto":
-		return "o modelo decide quanto pensar"
+		return i18n.T("tui.final.ladder.auto")
 	case "none":
-		return "responde sem pensar"
+		return i18n.T("tui.final.ladder.none")
 	case "minimal":
-		return "raciocínio mínimo"
+		return i18n.T("tui.final.ladder.minimal")
 	case "low":
-		return "respostas rápidas"
+		return i18n.T("tui.final.ladder.low")
 	case "medium":
-		return "equilíbrio"
+		return i18n.T("tui.final.ladder.medium")
 	case "high":
-		return "pensa com calma"
+		return i18n.T("tui.final.ladder.high")
 	case "xhigh":
-		return "tarefas longas e difíceis"
+		return i18n.T("tui.final.ladder.xhigh")
 	case "max":
-		return "mais lento e mais caro"
+		return i18n.T("tui.final.ladder.max")
 	case "ultra":
-		return "máximo e divide a tarefa sozinho"
+		return i18n.T("tui.final.ladder.ultra")
 	case "persistent":
-		return "continua em tarefas longas"
+		return i18n.T("tui.final.ladder.persistent")
 	default:
 		return ""
 	}
@@ -214,7 +215,7 @@ func renderPaletteSearchLine(query string, width int) string {
 	prompt := qgTheme.userPrompt.Render("❯ ")
 	cursor := qgTheme.accent.Render("▏")
 	if strings.TrimSpace(query) == "" {
-		return fitStyledLine(prompt+cursor+qgTheme.faint.Render("busque por nome"), width)
+		return fitStyledLine(prompt+cursor+qgTheme.faint.Render(i18n.T("tui.final.palette.search")), width)
 	}
 	return fitStyledLine(prompt+qgTheme.ink.Render(query)+cursor, width)
 }
@@ -271,25 +272,25 @@ func renderPaletteDetail(inner int, item pickerItem, selected bool) []string {
 	}
 	caps := []string{}
 	if item.HasTools {
-		caps = append(caps, surface(qgTheme.faint).Render("ferramentas"))
+		caps = append(caps, surface(qgTheme.faint).Render(i18n.T("tui.final.palette.cap.tools")))
 	}
 	if item.HasVision {
-		caps = append(caps, surface(qgTheme.faint).Render("imagens"))
+		caps = append(caps, surface(qgTheme.faint).Render(i18n.T("tui.final.palette.cap.vision")))
 	}
 	if item.HasReasoning {
-		caps = append(caps, surface(qgTheme.faint).Render("raciocínio"))
+		caps = append(caps, surface(qgTheme.faint).Render(i18n.T("tui.final.palette.cap.reasoning")))
 	}
 	if item.HasBonus {
-		caps = append(caps, surface(qgTheme.amber).Render("bônus"))
+		caps = append(caps, surface(qgTheme.amber).Render(i18n.T("tui.final.palette.cap.bonus")))
 	}
 	right := ""
 	if strings.TrimSpace(item.PriceOut) != "" {
-		right = surface(qgTheme.faint).Render("saída " + strings.TrimSpace(item.PriceOut))
+		right = surface(qgTheme.faint).Render(i18n.T("tui.final.palette.output", strings.TrimSpace(item.PriceOut)))
 		if strings.TrimSpace(item.PriceCache) != "" {
-			right = right + surface(qgTheme.faint).Render(" · cache "+strings.TrimSpace(item.PriceCache))
+			right = right + surface(qgTheme.faint).Render(i18n.T("tui.final.palette.cacheSep", strings.TrimSpace(item.PriceCache)))
 		}
 	} else if strings.TrimSpace(item.PriceCache) != "" {
-		right = surface(qgTheme.faint).Render("cache " + strings.TrimSpace(item.PriceCache))
+		right = surface(qgTheme.faint).Render(i18n.T("tui.final.palette.cache", strings.TrimSpace(item.PriceCache)))
 	}
 	if len(caps) == 0 && right == "" {
 		return nil
@@ -344,8 +345,11 @@ func (m model) modelPaletteOverlay(width int) string {
 	if draft != "" {
 		levelLabel = effortDisplayLabel(draft)
 	}
-	headerLeft := qgTheme.accent.Bold(true).Render("modelo")
-	headerRight := qgTheme.faint.Render("nível "+levelLabel+" · ") + qgTheme.ink.Render("Tab")
+	headerLeft := qgTheme.accent.Bold(true).Render(i18n.T("tui.final.palette.model"))
+	if p.fusionStep > 0 && strings.TrimSpace(p.title) != "" {
+		headerLeft = qgTheme.accent.Bold(true).Render(strings.TrimSpace(p.title))
+	}
+	headerRight := qgTheme.faint.Render(i18n.T("tui.final.palette.level", levelLabel)) + qgTheme.ink.Render("Tab")
 	headerGap := inner - lipgloss.Width(headerLeft) - lipgloss.Width(headerRight)
 	header := headerLeft
 	if headerGap < 1 {
@@ -359,23 +363,23 @@ func (m model) modelPaletteOverlay(width int) string {
 	}
 	visible, start, more := m.modelPalettePage()
 	if len(p.items) == 0 {
-		content = append(content, fillPaletteLine(qgTheme.faint.Render("Nenhum modelo correspondente"), inner, transparentSurface))
+		content = append(content, fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.final.palette.none")), inner, transparentSurface))
 	} else {
 		lastGroup := ""
 		for index, item := range visible {
 			if item.Group != "" && item.Group != lastGroup {
-				content = append(content, fillPaletteLine(qgTheme.faint.Render(item.Group), inner, transparentSurface))
+				content = append(content, fillPaletteLine(qgTheme.faint.Render(pickerGroupLabel(item.Group)), inner, transparentSurface))
 				lastGroup = item.Group
 			}
 			content = append(content, renderPaletteRow(inner, start+index == p.selected, item)...)
 		}
 		if more > 0 {
-			content = append(content, fillPaletteLine(qgTheme.faint.Render("↓ mais "+strconv.Itoa(more)), inner, transparentSurface))
+			content = append(content, fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.final.palette.more", strconv.Itoa(more))), inner, transparentSurface))
 		}
 	}
 	content = append(content, paletteHints(inner,
 		[]string{"Enter", "Ctrl+D", "Tab", "Alt+f", "Esc"},
-		[]string{"usar", "padrão", "nível", "favoritar", "fechar"})...)
+		[]string{i18n.T("tui.final.palette.hint.use"), i18n.T("tui.final.palette.hint.default"), i18n.T("tui.final.palette.hint.level"), i18n.T("tui.final.palette.hint.favorite"), i18n.T("tui.final.palette.hint.close")})...)
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 
@@ -405,7 +409,7 @@ func (m model) effortLadderOverlay(width int) string {
 		rowCurrent := index == 0 && current == "auto" ||
 			index > 0 && strings.ToLower(strings.TrimSpace(item.Value)) == current
 		if rowCurrent {
-			space -= 1 + lipgloss.Width("atual")
+			space -= 1 + lipgloss.Width(i18n.T("tui.final.ladder.current"))
 		}
 		if space < 12 {
 			showHints = false
@@ -414,7 +418,7 @@ func (m model) effortLadderOverlay(width int) string {
 		hint := truncateDisplayWidth(m.ladderHint(item), space)
 		need := 2 + 13 + 1 + 5 + 2 + lipgloss.Width(hint)
 		if rowCurrent {
-			need += 1 + lipgloss.Width("atual")
+			need += 1 + lipgloss.Width(i18n.T("tui.final.ladder.current"))
 		}
 		if need > inner {
 			showHints = false
@@ -427,23 +431,23 @@ func (m model) effortLadderOverlay(width int) string {
 	} else {
 		shownModel = m.displayModelID(modelName)
 	}
-	rangeLine := shownModel + " não tem níveis ajustáveis"
+	rangeLine := i18n.T("tui.final.ladder.noLevels", shownModel)
 	if len(levels) > 0 {
-		rangeLine = shownModel + " aceita de " + effortDisplayLabel(levels[0].Value) + " a " + effortDisplayLabel(levels[len(levels)-1].Value)
+		rangeLine = i18n.T("tui.final.ladder.range", shownModel, effortDisplayLabel(levels[0].Value), effortDisplayLabel(levels[len(levels)-1].Value))
 	}
 	content := []string{
-		fillPaletteLine(qgTheme.accent.Bold(true).Render("Nível"), inner, transparentSurface),
+		fillPaletteLine(qgTheme.accent.Bold(true).Render(i18n.T("tui.final.ladder.title")), inner, transparentSurface),
 		fillPaletteLine(qgTheme.faint.Render(truncateDisplayWidth(rangeLine, inner)), inner, transparentSurface),
 	}
 	autoSelected := p.selected == 0
-	content = append(content, renderLadderRow(inner, autoSelected, "automático", 0, effortLadderHint("auto"), current == "auto", showHints)...)
+	content = append(content, renderLadderRow(inner, autoSelected, effortDisplayLabel("auto"), 0, effortLadderHint("auto"), current == "auto", showHints)...)
 	for rank, item := range levels {
 		selected := p.selected == rank+1
 		content = append(content, renderLadderRow(inner, selected, effortDisplayLabel(item.Value), effortLadderFilled(rank+1, len(levels)), m.ladderHint(item), strings.ToLower(strings.TrimSpace(item.Value)) == current, showHints)...)
 	}
 	content = append(content, paletteHints(inner,
 		[]string{"↑/↓", "Enter", "Ctrl+D", "s", "Esc"},
-		[]string{"mover", "usar", "padrão", "só nesta sessão", "fechar"})...)
+		[]string{i18n.T("tui.final.ladder.hint.move"), i18n.T("tui.final.palette.hint.use"), i18n.T("tui.final.palette.hint.default"), i18n.T("tui.final.ladder.hint.sessionOnly"), i18n.T("tui.final.palette.hint.close")})...)
 	return padCenteredBlock(centerRenderedBlock(paletteFrame(content, overlayWidth), width), width)
 }
 
@@ -471,13 +475,13 @@ func renderLadderRow(inner int, selected bool, name string, filled int, hint str
 	base := mark + surface(qgTheme.ink).Render(nameCell) + surface(qgTheme.faint).Render(" ") + dotCells
 	current := ""
 	if isCurrent {
-		current = surface(qgTheme.accent).Render("atual")
+		current = surface(qgTheme.accent).Render(i18n.T("tui.final.ladder.current"))
 	}
 	hintText := ""
 	if showHints {
 		space := inner - (2 + 13 + 1 + 5 + 2)
 		if isCurrent {
-			space -= 1 + lipgloss.Width("atual")
+			space -= 1 + lipgloss.Width(i18n.T("tui.final.ladder.current"))
 		}
 		hintText = truncateDisplayWidth(hint, maxInt(0, space))
 	}

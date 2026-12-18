@@ -13,6 +13,7 @@ import (
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -527,7 +528,7 @@ func (m model) renderExploreResultGroup(rows []transcriptRow, width int, rc rowC
 		key := rcKey(row.runID, row.id)
 		body = append(body, exploreCardLine(toolRowName(row), rc.hints[key], rc.args[key], row.detail, width, opts, marker))
 	}
-	head := qgTheme.green.Bold(true).Render("Explorado")
+	head := qgTheme.green.Bold(true).Render(i18n.T("tui.final.explore.head"))
 	return toolCard(head, qgTheme.green.Render("•"), body, "", qgTheme.line, width)
 }
 
@@ -1105,6 +1106,9 @@ func (m model) transcriptHitTestLayout() (frame transcriptFrameLayout, window tr
 		footer = m.detailedTranscriptFooter(width)
 	}
 	frame = m.scrollableTranscriptFrame(header, footer)
+	if virtualLayout, virtualWindow, ok := m.transcriptVirtualLayout(items, frame, width, m.transcriptDetailed, false); ok {
+		return frame, virtualWindow, virtualLayout
+	}
 	metrics := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
 	window = transcriptViewportForLayout(metrics, frame, m.chatScrollOffset).window()
 	layout = layoutVisibleTranscriptBodyItems(items, metrics, window)
@@ -1184,6 +1188,7 @@ func (m model) transcriptEdgeScrollDelta(msg tea.MouseMsg) (int, bool) {
 
 func (m model) dragToEdgeScroll(delta int, x int) model {
 	m = m.scrollChat(delta)
+	m = m.completeTranscriptLayoutIndex()
 	_, window, layout := m.transcriptHitTestLayout()
 	target := window.start
 	if delta < 0 {
@@ -1266,6 +1271,10 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 			}
 			return m, nil, true
 		}
+		m = m.completeTranscriptLayoutIndex()
+		if exactLine, ok := m.transcriptLineAtMouse(msg); ok {
+			line = exactLine
+		}
 		point := transcriptSelectionPointForMouse(line, mouseX(msg))
 		m.copyStatus = ""
 		m.transcriptSelection = transcriptSelectionState{active: true, dragging: true, anchor: point, cursor: point}
@@ -1275,6 +1284,7 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 		if !m.transcriptSelection.dragging || mouseEvent(msg).Button == tea.MouseNone {
 			return m, nil, false
 		}
+		m = m.completeTranscriptLayoutIndex()
 		if line, ok := m.transcriptLineAtMouse(msg); ok {
 			m.transcriptSelection.cursor = transcriptSelectionPointForMouse(line, mouseX(msg))
 			m = m.stopEdgeScroll()
@@ -1300,6 +1310,7 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 		if !m.transcriptSelection.active {
 			return m, nil, false
 		}
+		m = m.completeTranscriptLayoutIndex()
 		m = m.stopEdgeScroll()
 		if line, ok := m.transcriptLineAtMouse(msg); ok {
 			m.transcriptSelection.cursor = transcriptSelectionPointForMouse(line, mouseX(msg))
@@ -1331,6 +1342,7 @@ func (m model) toggleTranscriptRow(rowIndex int) model {
 }
 
 func (m model) selectedTranscriptText() string {
+	m = m.completeTranscriptLayoutIndex()
 	_, items, _ := m.transcriptHitTestSource()
 	layout := layoutTranscriptBodyItems(items)
 	parts := []string{}

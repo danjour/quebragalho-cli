@@ -140,7 +140,7 @@ func TestPaletteSelectedRowShowsCapabilitiesAndExitPrice(t *testing.T) {
 	})
 	m.picker = m.newModelPicker()
 	got := plainRender(t, m.pickerOverlay(120))
-	for _, want := range []string{"ferramentas", "imagens", "raciocínio", "bônus", "saída R$ 5,00", "200k", "R$ 1,65", "Recentes", "Catálogo"} {
+	for _, want := range []string{"ferramentas", "imagens", "raciocínio", "bônus", "saída R$ 5,00", "200k", "R$ 1,65", "Quebra Galho"} {
 		assertContains(t, got, want)
 	}
 	for _, unwanted := range []string{"tools", "vision", "reasoning"} {

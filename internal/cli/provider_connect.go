@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"strings"
 	"time"
@@ -40,13 +41,13 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 	}
 	descriptor, ok := providercatalog.Get(parsed.catalogID)
 	if !ok || (!descriptor.APIKey && descriptor.Agent == nil) {
-		return writeExecUsageError(stderr, fmt.Sprintf("provedor %q não está no catálogo; veja `qg providers catalog`", parsed.catalogID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderNotInCatalog, parsed.catalogID))
 	}
 	if descriptor.Agent != nil {
 		return runProvidersConnectAgent(parsed, descriptor, stdout, stderr, deps)
 	}
 	if parsed.authMethod != "" {
-		return writeExecUsageError(stderr, "--auth-method só vale para o login pelo cliente oficial (claude-agent, codex-agent, grok-agent, antigravity-agent, devin-agent)")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAuthMethodOfficialOnly))
 	}
 	if parsed.apiKeyFromArgv {
 		warnAPIKeyArgv(stderr)
@@ -57,9 +58,9 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providercatalog.Descriptor, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	switch {
 	case descriptor.CustomBaseURL && parsed.baseURL == "":
-		return writeExecUsageError(stderr, fmt.Sprintf("%s precisa de --base-url <url> (ex.: https://gateway.example.com/v1)", descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderNeedsBaseURL, descriptor.Name))
 	case !descriptor.CustomBaseURL && parsed.baseURL != "":
-		return writeExecUsageError(stderr, fmt.Sprintf("--base-url não vale para %s; para outro endpoint compatível com OpenAI use `qg providers connect custom --base-url <url>`", descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotFor, descriptor.Name))
 	}
 	if parsed.baseURL != "" {
 		if err := providerurl.Validate(parsed.baseURL); err != nil {
@@ -76,17 +77,17 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	}
 	if key == "" {
 		var err error
-		key, err = readLoginKeyPrompt(stdout, deps.stdin, "Chave de API de "+descriptor.Name+": ")
+		key, err = readLoginKeyPrompt(stdout, deps.stdin, helpText(i18n.CLIOutputLoginKeyPromptFor, descriptor.Name))
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
 	}
 	if key == "" {
-		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAPIKeyRequired))
 	}
 	switch descriptor.ID {
 	case "openai", "anthropic", "google":
-		if _, err := fmt.Fprintf(stderr, "Para usar o plano (conta) em vez de chave, use `qg providers connect codex-agent` / `claude-agent` / `grok-agent` / `antigravity-agent` / `devin-agent` (o `/connect` no TUI também faz).\n"); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorProviderPlanHint)); err != nil {
 			return exitCrash
 		}
 	}
@@ -103,7 +104,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	if err != nil {
 		return writeProviderConnectError(stderr, err, key)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e guardada no cofre de credenciais.\n%s\n", connectedProviderLine(result)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectAPIKeySaved, connectedProviderLine(result))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -114,11 +115,11 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 func runProvidersConnectAgent(parsed providersConnectArgs, descriptor providercatalog.Descriptor, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	switch {
 	case parsed.apiKeyStdin || parsed.apiKeyFromArgv:
-		return writeExecUsageError(stderr, fmt.Sprintf("%s entra pela conta do cliente oficial: não use --api-key nem --api-key-stdin", descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderOfficialAccountNoKey, descriptor.Name))
 	case parsed.baseURL != "":
-		return writeExecUsageError(stderr, fmt.Sprintf("--base-url não vale para %s: o cliente oficial usa o endereço dele", descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotForOfficial, descriptor.Name))
 	case parsed.model != "":
-		return writeExecUsageError(stderr, fmt.Sprintf("--model não vale para %s: o modelo é escolhido dentro do cliente oficial", descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorModelNotForOfficial, descriptor.Name))
 	}
 	ctx, stop := signalContext()
 	defer stop()
@@ -131,7 +132,7 @@ func runProvidersConnectAgent(parsed providersConnectArgs, descriptor providerca
 	if err != nil {
 		return writeProviderConnectError(stderr, err, "")
 	}
-	if _, err := fmt.Fprintf(stdout, "Cliente oficial verificado. O login continua com ele; o qg não guarda credencial.\n%s\nO cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele.\n", connectedProviderLine(result)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectAgentDone, connectedProviderLine(result))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -152,7 +153,7 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 	result, err := newProviderConnector(deps).Disconnect(name)
 	if err != nil {
 		if errors.Is(err, providerconnect.ErrNotConnected) {
-			return writeAppError(stderr, fmt.Sprintf("%s não está conectado; nada foi removido", name), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorProviderNotConnected, name), exitCrash)
 		}
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
@@ -163,12 +164,12 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 		return exitSuccess
 	}
 	if result.Method == providerconnect.MethodAgent {
-		if _, err := fmt.Fprintf(stdout, "Perfil %s removido. O login do cliente oficial não foi tocado; para sair da conta, use o próprio cliente.\n", name); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderDisconnectAgent, name)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Desconectado de %s: login e chave apagados. O perfil continua salvo; conecte de novo com `%s`.\n", result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID})); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderDisconnectAPIKey, result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID}))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -206,10 +207,10 @@ func parseProvidersConnectArgs(args []string) (providersConnectArgs, error) {
 		}
 	}
 	if parsed.catalogID == "" {
-		return providersConnectArgs{}, execUsageError{"uso: qg providers connect <catálogo> [flags] (veja `qg providers catalog`)"}
+		return providersConnectArgs{}, execUsageError{helpText(i18n.CLIErrorProviderConnectUsage)}
 	}
 	if parsed.apiKeyFromArgv && parsed.apiKeyStdin {
-		return providersConnectArgs{}, execUsageError{"use --api-key ou --api-key-stdin, não os dois"}
+		return providersConnectArgs{}, execUsageError{helpText(i18n.CLIErrorAPIKeyBothFlags)}
 	}
 	return parsed, nil
 }
@@ -233,7 +234,7 @@ func (a *providersConnectArgs) setValue(flag string, value string) {
 
 func oauthLinkOpener(ctx context.Context, stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser bool) func(string) error {
 	return func(authURL string) error {
-		if _, err := fmt.Fprintf(stdout, "Autorize o acesso em:\n  %s\n\nAguardando aprovação…\n", authURL); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorProviderOAuthOpenURL, authURL)); err != nil {
 			return err
 		}
 		if noBrowser || deps.openBrowser == nil {
@@ -242,29 +243,28 @@ func oauthLinkOpener(ctx context.Context, stdout io.Writer, stderr io.Writer, de
 		openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if err := deps.openBrowser(openCtx, authURL); err != nil {
-			_, _ = fmt.Fprintf(stderr, "não foi possível abrir o navegador (%v); abra o link acima manualmente\n", err)
+			_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorBrowserOpen, err))
 		}
 		return nil
 	}
 }
 
 func connectedProviderLine(result providerconnect.Result) string {
-	method := "chave de API"
+	method := helpText(i18n.CLIOutputProviderConnectMethodAPIKey)
 	switch result.Method {
 	case providerconnect.MethodOAuth:
-		method = "conta"
+		method = helpText(i18n.CLIOutputProviderConnectMethodOAuth)
 	case providerconnect.MethodAgent:
-		method = "cliente oficial"
+		method = helpText(i18n.CLIOutputProviderConnectMethodAgent)
 	}
 	display := strings.TrimSpace(result.ModelName)
 	if display == "" {
 		display = result.Model
 	}
-	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, display)
 	if result.Active {
-		return line + " e agora ativo."
+		return helpText(i18n.CLIOutputProviderConnectLineActive, result.Name, method, display)
 	}
-	return line + "."
+	return helpText(i18n.CLIOutputProviderConnectLineInactive, result.Name, method, display)
 }
 
 func writeProviderConnectError(stderr io.Writer, err error, key string) int {
@@ -272,9 +272,9 @@ func writeProviderConnectError(stderr io.Writer, err error, key string) int {
 	var baseURLErr *providerurl.Error
 	switch {
 	case errors.Is(err, context.Canceled):
-		return writeAppError(stderr, "conexão cancelada; nada foi salvo", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorProviderConnectCancelled), exitCrash)
 	case errors.Is(err, providerconnect.ErrKeyValidation):
-		return writeAppError(stderr, "Não foi possível conectar. Detalhe: "+message, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorProviderConnect, message), exitProvider)
 	case errors.Is(err, providerconnect.ErrSecureStoreRequired):
 		return writeAppError(stderr, message, exitCrash)
 	case errors.As(err, &baseURLErr),
@@ -287,6 +287,6 @@ func writeProviderConnectError(stderr io.Writer, err error, key string) int {
 		errors.Is(err, providerconnect.ErrUnknownProvider):
 		return writeExecUsageError(stderr, message)
 	default:
-		return writeAppError(stderr, "Não foi possível conectar. Detalhe: "+message, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorProviderConnect, message), exitProvider)
 	}
 }

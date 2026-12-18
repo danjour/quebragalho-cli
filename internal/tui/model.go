@@ -22,6 +22,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envbool"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	internalmcp "github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
@@ -55,11 +56,16 @@ const activeAnimationFrameInterval = time.Second / 30
 const ctrlCExitConfirmDuration = 3 * time.Second
 const ctrlCExitConfirmText = "Pressione Ctrl+C de novo para sair"
 
+func ctrlCExitConfirmLabel() string { return i18n.T("tui.final.model.ctrlC") }
+
 const escCancelConfirmDuration = 3 * time.Second
 const escCancelConfirmText = "Pressione Esc de novo para cancelar"
 
+func escCancelConfirmLabel() string { return i18n.T("tui.final.model.escCancel") }
+
 const escClearConfirmDuration = 1500 * time.Millisecond
-const escClearConfirmText = "Esc de novo para limpar"
+
+func escClearConfirmLabel() string { return i18n.T("tui.final.model.escClear") }
 
 const dragEdgeScrollInterval = 70 * time.Millisecond
 const dragEdgeScrollStep = 1
@@ -129,6 +135,7 @@ type model struct {
 	doctorCommandSeq                int
 	doctorInFlight                  bool
 	doctorFrame                     int
+	githubCheckSeq                  int
 	activeSession                   sessions.Metadata
 	pendingSessionTitle             string
 	sessionEvents                   []sessions.Event
@@ -178,6 +185,8 @@ type model struct {
 	requestedEffort                 modelregistry.ReasoningEffort
 	effortNoticeShown               string
 	responseStyle                   string
+	language                        string
+	detectedLanguage                i18n.Lang
 	attachmentRenderers             []*termimage.ImageRenderer
 	mediaRenderers                  []*termimage.ImageRenderer
 	keyBindings                     keyBindings
@@ -322,6 +331,7 @@ type model struct {
 	altScreenSettledSpecialistRevision       int
 	altScreenSettledThemeRevision            int
 	altScreenSettledDetailed                 *transcriptDetailedSnapshot
+	layoutState                              *transcriptLayoutState
 
 	lastPrompt        string
 	lastPrompts       []string
@@ -711,6 +721,26 @@ type doctorCommandResultMsg struct {
 	text string
 }
 
+type githubCheckMsg struct {
+	seq       int
+	text      string
+	sessionID string
+}
+
+type githubActionDoneMsg struct {
+	seq       int
+	action    string
+	err       error
+	sessionID string
+}
+
+type githubActionCheckMsg struct {
+	seq       int
+	action    string
+	report    githubReport
+	sessionID string
+}
+
 type sandboxSetupCommandResultMsg struct {
 	id     int
 	result SandboxSetupCommandResult
@@ -838,7 +868,7 @@ func (m model) rebuiltContinuation() (model, turnContinuation, bool) {
 		messages:  msgs,
 	}
 	m.reconstructedResume = true
-	m.reconstructNotice = "Turno interrompido: contexto reconstruído do histórico salvo; raciocínio e imagens não voltam."
+	m.reconstructNotice = i18n.T("tui.final.model.reconstruct")
 	c, ok := m.validContinuation()
 	return m, c, ok
 }
@@ -915,7 +945,7 @@ func newModel(ctx context.Context, options Options) model {
 
 	input := textinput.New()
 	input.Prompt = "❯ "
-	input.Placeholder = composerPlaceholder
+	input.Placeholder = i18n.T("tui.final.model.composerPlaceholder")
 	input.KeyMap.Paste.SetEnabled(false)
 	input.Focus()
 	inputStyles := input.Styles()
@@ -1012,6 +1042,8 @@ func newModel(ctx context.Context, options Options) model {
 		reasoningEffort:             options.ReasoningEffort,
 		requestedEffort:             options.ReasoningEffort,
 		responseStyle:               defaultedResponseStyle(firstNonEmptyString(options.ResponseStyle, options.SavedResponseStyle)),
+		language:                    normalizeLanguageSetting(options.Language),
+		detectedLanguage:            i18n.Resolve("", os.Getenv),
 		keyBindings:                 resolvedKeyBindings,
 		themeMode:                   resolveThemeMode(options.Theme, os.Getenv("QG_THEME"), options.SavedTheme),
 		hasDarkBg:                   true,
@@ -1021,6 +1053,7 @@ func newModel(ctx context.Context, options Options) model {
 		usageTracker:                usageTracker,
 		transcript:                  initialTranscript(),
 		transcriptBodyHeights:       newTranscriptBodyHeightCache(defaultTranscriptBodyHeightCacheMaxEntries),
+		layoutState:                 newTranscriptLayoutState(),
 		transcriptInteraction:       &transcriptRenderInteraction{},
 		prService:                   prService,
 		prState:                     prService.GetState(),
@@ -1060,7 +1093,7 @@ func newModel(ctx context.Context, options Options) model {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)
 	}
 	if m.permissionMode == agent.PermissionModeUnsafe {
-		m.transcript = appendStartupNoticeRow(m.transcript, "Aviso: modo sem confirmação ativo — os comandos rodam sem isolamento e com acesso total ao computador.")
+		m.transcript = appendStartupNoticeRow(m.transcript, i18n.T("tui.final.model.unsafeStartup"))
 	}
 	if unknown := unknownStatusLineFields(m.statuslineCfg); len(unknown) > 0 {
 		quoted := make([]string, 0, len(unknown))
@@ -1433,7 +1466,7 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clipboardReadMsg:
 		if msg.err != nil {
 			m.copyStatusSeq++
-			m.copyStatus = "Falha ao colar"
+			m.copyStatus = i18n.T("tui.final.model.pasteFail")
 			seq := m.copyStatusSeq
 			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
 				return transcriptCopyStatusExpiredMsg{seq: seq}
@@ -1678,9 +1711,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mouseReleased = !m.mouseReleased
 			if m.mouseReleased {
 				mouseKey := labelOr(m.keyBindings.toggleMouse, "Ctrl+E")
-				return m.appendSystemNotice(fmt.Sprintf("Mouse liberado — arraste para selecionar e copiar. Pressione %s de novo para reativar a interação do mouse (cliques, colar com botão direito).", mouseKey)), nil
+				return m.appendSystemNotice(i18n.T("tui.final.model.mouseFree", mouseKey)), nil
 			}
-			return m.showTransientNoticeInline("Interação do mouse reativada.", transientNoticeSuccess), nil
+			return m.showTransientNoticeInline(i18n.T("tui.final.model.mouseBack"), transientNoticeSuccess), nil
 		case m.dictation.voiceModeEnabled && !m.transcriptDetailed && voiceCaptureKey(msg) && m.noBlockingModal():
 			return m.handleVoiceCapturePress(msg)
 		case keyIs(msg, tea.KeyEsc):
@@ -1702,11 +1735,11 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.mcpCommandCancel != nil {
 				m.cancelMCPCommand()
 				if m.mcpAddWizard != nil {
-					m.mcpAddWizard.result = mcpAddWizardResult{Title: "Configuração de MCP cancelada", State: "cancelado", Message: "Ação de MCP cancelada.", ActionHint: "Editar configuração"}
+					m.mcpAddWizard.result = mcpAddWizardResult{Title: i18n.T("tui.final.model.mcpCanceledTitle"), State: i18n.T("tui.final.model.mcpCanceledState"), Message: i18n.T("tui.final.model.mcpCanceledMsg"), ActionHint: i18n.T("tui.final.model.mcpCanceledHint")}
 					m.mcpAddWizard.step = mcpAddWizardStepResult
 					return m, nil
 				}
-				m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: "Ação de MCP cancelada"})
+				m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: i18n.T("tui.final.model.mcpCanceledRow")})
 				return m, nil
 			}
 			if m.transcriptDetailed {
@@ -2270,6 +2303,12 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleSwarmSessions(msg)
 	case doctorCommandResultMsg:
 		return m.handleDoctorCommandResult(msg)
+	case githubCheckMsg:
+		return m.applyGitHubCheckMsg(msg)
+	case githubActionDoneMsg:
+		return m.applyGitHubActionDone(msg)
+	case githubActionCheckMsg:
+		return m.applyGitHubActionCheckMsg(msg)
 	case sandboxSetupCommandResultMsg:
 		return m.handleSandboxSetupCommandResult(msg)
 	case prStateMsg:
@@ -2380,7 +2419,7 @@ func (m model) transcriptView() string {
 		childBodyItems := m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
 		footer := m.footerView(width)
 		if m.altScreen && m.height > 0 {
-			return m.scrollableTranscriptItemsView(navBar, childBodyItems, footer, width, "")
+			return m.scrollableTranscriptItemsView(navBar, childBodyItems, footer, width, "", false)
 		}
 		bodyLayout := layoutTranscriptBodyItems(childBodyItems)
 		body := navBar + "\n\n" + bodyLayout.String()
@@ -2452,7 +2491,7 @@ func (m model) transcriptView() string {
 
 	if m.altScreen && m.height > 0 {
 		header := m.pinnedTitleBar(width)
-		return m.scrollableTranscriptItemsView(header, bodyItems, footer, width, overlayForViewport)
+		return m.scrollableTranscriptItemsView(header, bodyItems, footer, width, overlayForViewport, false)
 	}
 
 	bodyLayout := layoutTranscriptBodyItems(bodyItems)
@@ -2696,8 +2735,12 @@ func (f transcriptFrameLayout) footerLineRect(line int) tuiRect {
 	}
 }
 
-func (m model) scrollableTranscriptItemsView(header string, items []transcriptBodyItem, footer string, width int, overlay string) string {
+func (m model) scrollableTranscriptItemsView(header string, items []transcriptBodyItem, footer string, width int, overlay string, detailed bool) string {
 	frame := m.scrollableTranscriptFrame(header, footer)
+	if body, window, ok := m.transcriptVirtualLayout(items, frame, width, detailed, m.transcriptSelection.active); ok {
+		m.placeMediaDraws(width, frame, items, body, window, overlay)
+		return m.renderScrollableTranscriptWindow(frame, body.lines, window, width, overlay)
+	}
 	metrics := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
 	window := transcriptViewportForLayout(metrics, frame, m.chatScrollOffset).window()
 	body := layoutVisibleTranscriptBodyItems(items, metrics, window)
@@ -2870,11 +2913,23 @@ func (m model) scrollChat(delta int) model {
 	if !m.altScreen || delta == 0 {
 		return m
 	}
-	viewport, ok := m.chatTranscriptViewport()
+	viewport, idx, ok := m.chatViewportWithIndex()
 	if !ok {
 		return m
 	}
 	m.chatScrollOffset = viewport.scroll(delta).offset
+	if idx != nil {
+		idx.anchorFromOffset(m.chatScrollOffset, viewport.height)
+		idx.ensureCore(m, viewport.height)
+		m.chatScrollOffset = idx.derivedOffset(viewport.height)
+		if m.chatScrollOffset == 0 {
+			idx.anchorFromOffset(0, viewport.height)
+			m.chatBodyLines = 0
+		} else {
+			m.chatBodyLines = idx.total()
+		}
+		return m
+	}
 	if m.chatScrollOffset == 0 {
 		m.chatBodyLines = 0
 	}
@@ -2882,40 +2937,45 @@ func (m model) scrollChat(delta int) model {
 }
 
 func (m model) chatScrollMetrics() (int, int) {
-	viewport, ok := m.chatTranscriptViewport()
+	viewport, _, ok := m.chatViewportWithIndex()
 	if !ok {
 		return 0, 0
 	}
 	return viewport.totalLines, viewport.maxOffset()
 }
 
-func (m model) chatTranscriptViewport() (transcriptViewport, bool) {
+func (m model) chatViewportWithIndex() (transcriptViewport, *transcriptLayoutIndex, bool) {
 	if !m.altScreen || m.height <= 0 {
-		return transcriptViewport{}, false
+		return transcriptViewport{}, nil, false
 	}
 	width := m.chatColumnWidth()
+	var header string
+	var items []transcriptBodyItem
+	var footer string
+	detailed := false
 	if m.subchat.active {
-		navBar := renderSubchatNavBar(m.subchat.childSessionTitle, width)
+		header = renderSubchatNavBar(m.subchat.childSessionTitle, width)
 		if panelNav, ok := m.renderSubchatPanelNavBar(width); ok {
-			navBar = panelNav
+			header = panelNav
 		}
-		items := m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
-		body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-		frame := m.scrollableTranscriptFrame(navBar, m.footerView(width))
-		return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+		items = m.transcriptBodyItemsFromRows(m.subchat.childRows, width)
+		footer = m.footerView(width)
+	} else if m.transcriptDetailed {
+		detailed = true
+		items = m.transcriptBodyItems(width, "", true)
+		header = detailedTranscriptHeader(width) + "\n" + qgTheme.line.Render(strings.Repeat("-", width))
+		footer = m.detailedTranscriptFooter(width)
+	} else {
+		items = m.transcriptBodyItems(width, "", false)
+		header = m.pinnedTitleBar(width)
+		footer = m.footerView(width)
 	}
-	if m.transcriptDetailed {
-		items := m.transcriptBodyItems(width, "", true)
-		body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-		header := detailedTranscriptHeader(width) + "\n" + qgTheme.line.Render(strings.Repeat("-", width))
-		footer := m.detailedTranscriptFooter(width)
-		frame := m.scrollableTranscriptFrame(header, footer)
-		return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+	if viewport, idx, ok := m.transcriptLayoutIndexForViewport(header, items, footer, width, detailed); ok {
+		return viewport, idx, true
 	}
-	items := m.transcriptBodyItems(width, "", false)
 	body := measureTranscriptBodyItems(items, m.transcriptBodyHeights)
-	frame := m.scrollableTranscriptFrame(m.pinnedTitleBar(width), m.footerView(width))
-	return transcriptViewportForLayout(body, frame, m.chatScrollOffset), true
+	frame := m.scrollableTranscriptFrame(header, footer)
+	return transcriptViewportForLayout(body, frame, m.chatScrollOffset), nil, true
 }
 
 func (m model) syncChatScroll() model {
@@ -2923,7 +2983,23 @@ func (m model) syncChatScroll() model {
 		m.chatBodyLines = 0
 		return m
 	}
-	current, maxOffset := m.chatScrollMetrics()
+	viewport, idx, ok := m.chatViewportWithIndex()
+	if ok && idx != nil {
+		derived := idx.derivedOffset(viewport.height)
+		if derived <= 0 {
+			idx.anchorFromOffset(0, viewport.height)
+			m.chatScrollOffset = 0
+			m.chatBodyLines = 0
+		} else {
+			m.chatScrollOffset = derived
+			m.chatBodyLines = idx.total()
+		}
+		return m
+	}
+	var current, maxOffset int
+	if ok {
+		current, maxOffset = viewport.totalLines, viewport.maxOffset()
+	}
 	m.chatScrollOffset = clampInt(m.chatScrollOffset, 0, maxOffset)
 	if m.chatScrollOffset <= 0 {
 		m.chatBodyLines = 0
@@ -3134,10 +3210,10 @@ func (m model) spinnerGlyph() string {
 
 func (m model) workingActivity() string {
 	if m.pendingPermission != nil {
-		return "aguardando aprovação"
+		return i18n.T("tui.final.model.workingApproval")
 	}
 	if m.pendingAskUser != nil {
-		return "aguardando sua resposta"
+		return i18n.T("tui.final.model.workingAnswer")
 	}
 	if m.streamCallName != "" {
 		return strings.ToLower(toolCardActionLabel(m.streamCallName, "", true))
@@ -3146,9 +3222,9 @@ func (m model) workingActivity() string {
 		return strings.ToLower(toolCardActionLabel(toolRowName(row), row.detail, true))
 	}
 	if strings.TrimSpace(m.streamingTextString()) != "" {
-		return "escrevendo"
+		return i18n.T("tui.final.model.workingWriting")
 	}
-	return "pensando"
+	return i18n.T("tui.final.model.workingThinking")
 }
 
 const activeToolCallScanLimit = 200
@@ -3220,13 +3296,13 @@ func (m model) quietGenerationHint() string {
 	}
 	if row, ok := m.activeToolCall(); ok {
 		action := toolCardActionLabel(toolRowName(row), row.detail, true)
-		return fmt.Sprintf("%s… %s — aguardando a ferramenta", action, formatWorkingElapsed(quiet))
+		return i18n.T("tui.final.model.workingTool", action, formatWorkingElapsed(quiet))
 	}
 	if idleTimeout := providerio.ResolveStreamIdleTimeout(0); idleTimeout > 0 && quiet >= idleTimeout/2 {
 		ceiling := providerio.ContentStallTimeout(idleTimeout)
-		return fmt.Sprintf("ainda gerando… %s — quieto demais, o QG se recupera sozinho até ~%s se não voltar", formatWorkingElapsed(quiet), formatWorkingElapsed(ceiling))
+		return i18n.T("tui.final.model.workingStalled", formatWorkingElapsed(quiet), formatWorkingElapsed(ceiling))
 	}
-	return "ainda gerando… " + formatWorkingElapsed(quiet)
+	return i18n.T("tui.final.model.stillGenerating") + formatWorkingElapsed(quiet)
 }
 
 func formatWorkingElapsed(d time.Duration) string {
@@ -3298,7 +3374,7 @@ func (m model) appendStreamingCursor(lines []string, width int) []string {
 func (m model) composerLine(width int) string {
 	input := m.input
 	if m.hasQueuedMessage() || (m.interleave != nil && m.interleave.pendingCount() > 0) || m.hasParkedSendNow() {
-		input.Placeholder = queuedEditHint
+		input.Placeholder = queuedEditHintText()
 	}
 	hideInputForSuggestions := m.suggestionsActive() && (!m.suggestionsAreFiles || fileSuggestionOnlyInput(m.input.Value()))
 	if hideInputForSuggestions {
@@ -3803,6 +3879,9 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	picker := m.picker
+	if picker.fusionStep == 1 {
+		return m, nil
+	}
 	item, ok := picker.current()
 	if !ok {
 		return m, nil
@@ -3826,9 +3905,9 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 			notice, tone := m.modelAppliedNoticeFor(switchPersistErr)
 			if switchPersistErr == nil && strings.TrimSpace(m.userConfigPath) != "" {
 				if saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name); checkErr != nil {
-					notice, tone = m.modelAppliedNotice()+" · falha ao salvar padrão: "+checkErr.Error(), transientNoticeWarning
+					notice, tone = i18n.T("tui.final.model.saveDefaultFailSuffix", checkErr.Error()), transientNoticeWarning
 				} else if !saved {
-					notice, tone = m.modelAppliedNotice()+" · provedor não cadastrado; modelo não salvo como padrão", transientNoticeWarning
+					notice, tone = m.modelAppliedNotice()+i18n.T("tui.final.model.providerNotRegisteredModel"), transientNoticeWarning
 				}
 			}
 			return m.showTransientNoticeInline(notice, tone), cmd
@@ -3842,11 +3921,11 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 		if m.reasoningEffort != previous {
 			if strings.TrimSpace(m.userConfigPath) != "" {
 				if _, err := config.SetReasoningEffort(m.userConfigPath, m.effortPreferenceKey(), m.effortPreference()); err != nil {
-					return m.showTransientNoticeInline("Aplicado à sessão; falha ao salvar padrão: "+err.Error(), transientNoticeWarning), cmd
+					return m.showTransientNoticeInline(i18n.T("tui.final.panel.appliedSaveFail", err.Error()), transientNoticeWarning), cmd
 				}
 				m.defaultReasoningEffort = m.reasoningEffort
 			}
-			return m.showTransientNoticeInline("Padrão salvo", transientNoticeSuccess), cmd
+			return m.showTransientNoticeInline(i18n.T("tui.final.panel.defaultSaved"), transientNoticeSuccess), cmd
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, cmd
@@ -3855,6 +3934,9 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 }
 
 func (m model) choosePicker() (tea.Model, tea.Cmd) {
+	if next, ok := m.advanceDevinFusionPicker(); ok {
+		return next, nil
+	}
 	if m.picker != nil && (m.picker.kind == pickerEffort || (m.picker.kind == pickerModel && m.picker.panel)) {
 		return m.applyPanelChoice(false)
 	}
@@ -3939,7 +4021,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 			catalogID := item.Value
 			if !agentaccounts.Supported(catalogID) {
 				m.picker = picker
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "várias contas ainda não suportadas para " + accountProviderName(catalogID)})
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.unsupportedFor", accountProviderName(catalogID))})
 				return m, nil
 			}
 			return m.openAccountPicker(catalogID)
@@ -3948,7 +4030,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		if catalogID == "" {
 			activeID, ok := m.activeAccountCatalog()
 			if !ok {
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.onlyProviders")})
 				return m, nil
 			}
 			catalogID = activeID
@@ -3958,7 +4040,7 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		}
 		account, found := resolveAccountArg(catalogID, item.Value)
 		if !found {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta\nConta %q não encontrada. Disponíveis: %s", item.Value, availableAccountNames(catalogID))})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.notFoundItem", item.Value, availableAccountNames(catalogID))})
 			return m, nil
 		}
 		return m.switchOrLoginAccount(catalogID, account)
@@ -4022,7 +4104,7 @@ func (m model) promptGuard() (model, bool) {
 		return blocked, false
 	}
 	if m.compactInFlight {
-		return m.appendSystemNotice("Compact\nstatus: warning\nCompactação em andamento. Sua próxima mensagem vai usar o contexto compactado quando ela terminar."), false
+		return m.appendSystemNotice(i18n.T("tui.final.model.compactBusy")), false
 	}
 	return m, true
 }
@@ -4234,7 +4316,7 @@ func (m model) handleInterleaveEnter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.pending && m.noBlockingModal() && !m.transcriptDetailed {
 		text := strings.TrimSpace(m.composerValue())
 		if text != "" && (len(m.pendingImages) > 0 || len(m.pendingDocuments) > 0) {
-			return m.appendSystemNotice(fmt.Sprintf("Anexos não vão com %s — use Enter para enfileirar", m.sendNowShortcut())), nil
+			return m.appendSystemNotice(i18n.T("tui.final.model.attachmentsShortcut", m.sendNowShortcut())), nil
 		}
 		if text != "" {
 			if parseCommand(text).kind != commandPrompt {
@@ -4257,11 +4339,11 @@ func (m model) handleAgoraCommand(text string) (tea.Model, tea.Cmd) {
 	text = strings.TrimSpace(text)
 	if !m.pending {
 		if text == "" {
-			return m.appendSystemNotice("Nenhum turno em andamento — /agora só intercala durante um turno."), nil
+			return m.appendSystemNotice(i18n.T("tui.final.model.agoraNoTurn")), nil
 		}
 		command := parseCommand(text)
 		if command.kind != commandPrompt {
-			return m.appendSystemNotice("Só prompts comuns vão com /agora — rode o comando direto."), nil
+			return m.appendSystemNotice(i18n.T("tui.final.model.agoraPlainOnly")), nil
 		}
 		if blocked, ok := m.promptGuard(); !ok {
 			return blocked, nil
@@ -4272,11 +4354,11 @@ func (m model) handleAgoraCommand(text string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if text != "" && (len(m.pendingImages) > 0 || len(m.pendingDocuments) > 0) {
-		return m.appendSystemNotice("Anexos não vão com /agora — use Enter para enfileirar"), nil
+		return m.appendSystemNotice(i18n.T("tui.final.model.agoraAttachments")), nil
 	}
 	if text != "" {
 		if parseCommand(text).kind != commandPrompt {
-			return m.appendSystemNotice("Só prompts comuns vão com /agora — rode o comando direto."), nil
+			return m.appendSystemNotice(i18n.T("tui.final.model.agoraPlainOnly")), nil
 		}
 		if _, specialistMention := expandSpecialistMention(text, m.agentOptions.Specialists); specialistMention {
 			m.rememberInput(text)
@@ -4286,7 +4368,7 @@ func (m model) handleAgoraCommand(text string) (tea.Model, tea.Cmd) {
 	}
 	next, cmd, ok := m.sendNow(text)
 	if !ok {
-		return m.appendSystemNotice("Nada na fila para intercalar."), nil
+		return m.appendSystemNotice(i18n.T("tui.final.model.agoraQueueEmpty")), nil
 	}
 	return next, cmd
 }
@@ -4380,6 +4462,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchPlanCommand(command)
 	case commandDoctor:
 		return m.dispatchDoctorCommand(command)
+	case commandGitHub:
+		return m.dispatchGitHubCommand(command)
 	case commandLogout:
 		return m.dispatchLogoutCommand(command)
 	case commandSearch:
@@ -4571,7 +4655,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	if m.provider == nil {
 		text := "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), then relaunch."
 		if m.connector != nil {
-			text += " Ou conecte um provedor agora com /connect (conta ou chave de API)."
+			text += i18n.T("tui.final.model.connectProviderNow")
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: text})
 		return m, nil
@@ -4609,13 +4693,13 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	if err != nil {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
-			text: "erro ao criar sessão: " + err.Error(),
+			text: i18n.T("tui.final.model.sessionCreateErr", err.Error()),
 		})
 	} else {
 		if m.activeLoopID == "" && sessions.IsResumableKind(m.activeSession.SessionKind) &&
 			m.activeSession.Goal != nil && m.activeSession.Goal.Status == sessions.GoalStatusActive {
 			if updated, resetErr := m.sessionStore.ResetGoalContinuations(m.activeSession.SessionID); resetErr != nil {
-				m = m.appendGoalError("erro ao zerar contagem de continuações automáticas: " + resetErr.Error())
+				m = m.appendGoalError(i18n.T("tui.final.model.goalResetErr", resetErr.Error()))
 			} else {
 				m.activeSession = updated
 			}
@@ -4664,7 +4748,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 			if next, appendErr := m.appendSessionEvent(sessions.EventMessage, messagePayload); appendErr != nil {
 				m.transcript = reduceTranscript(m.transcript, transcriptAction{
 					kind: actionAppendError,
-					text: "erro ao gravar a sessão: " + appendErr.Error(),
+					text: i18n.T("tui.final.spec.sessionErr", appendErr.Error()),
 				})
 			} else {
 				m = next
@@ -4683,7 +4767,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("O modelo %s não suporta imagens; %d imagem(ns) ignorada(s).", name, len(turnImages)),
+			text: i18n.T("tui.final.spec.noVision", name, len(turnImages)),
 		})
 		turnImages = nil
 	}
@@ -4972,12 +5056,12 @@ func (m *model) cancelRun(keepQueuedMessages ...bool) {
 	if goalWasActive && m.sessionStore != nil && m.activeSession.SessionID != "" {
 		updated, event, err := m.sessionStore.PauseGoalIfActive(m.activeSession.SessionID, "run cancelled by user")
 		if err != nil {
-			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "Meta: pausa após cancelamento: " + err.Error()})
+			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: i18n.T("tui.final.model.goalPauseErr", err.Error())})
 		} else {
 			m.activeSession = updated
 			if event != nil {
 				m.sessionEvents = append(m.sessionEvents, *event)
-				m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: "Meta pausada. Use /goal resume para continuar."})
+				m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: i18n.T("tui.final.model.goalPaused")})
 			}
 		}
 	}

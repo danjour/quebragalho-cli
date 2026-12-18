@@ -5,35 +5,35 @@ import (
 	"time"
 
 	"charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) modelAppliedNotice() string {
-	return "Modelo: " + displayValue(m.activeModelLabel(), "nenhum") + " · " + displayValue(m.providerName, "provedor padrão") + " · nível " + effortDisplayLabel(m.effortDisplay())
+	return i18n.T(i18n.KeyTUINoticeModelApplied, displayValue(m.activeModelLabel(), i18n.T(i18n.KeyTUINoticeNone)), displayValue(m.providerName, i18n.T(i18n.KeyTUINoticeDefaultProvider)), effortDisplayLabel(m.effortDisplay()))
 }
 
 func (m model) modelAppliedNoticeFor(persistErr error) (string, transientNoticeTone) {
 	if persistErr != nil {
-		return m.modelAppliedNotice() + " · não salvo (" + persistErr.Error() + ")", transientNoticeWarning
+		return i18n.T(i18n.KeyTUINoticeNotSaved, m.modelAppliedNotice(), persistErr.Error()), transientNoticeWarning
 	}
 	return m.modelAppliedNotice(), transientNoticeSuccess
 }
 
 func (m model) effortAppliedNotice() string {
-	return "Nível de raciocínio: " + effortDisplayLabel(m.effortDisplay())
+	return i18n.T(i18n.KeyTUINoticeEffort, effortDisplayLabel(m.effortDisplay()))
 }
 
 func (m model) selfCorrectAppliedNotice() string {
 	if m.megaBrain {
-		state := "desligada"
 		if m.selfCorrectTests {
-			state = "ativada"
+			return i18n.T(i18n.KeyTUINoticeSelfCorrectMegaOn)
 		}
-		return "Autocorreção " + state + "; os testes seguem rodando enquanto o Mega Brain estiver ativo"
+		return i18n.T(i18n.KeyTUINoticeSelfCorrectMegaOff)
 	}
 	if m.selfCorrectTests {
-		return "Autocorreção: ativada"
+		return i18n.T(i18n.KeyTUINoticeSelfCorrectOn)
 	}
-	return "Autocorreção: desativada"
+	return i18n.T(i18n.KeyTUINoticeSelfCorrectOff)
 }
 
 const transientNoticeDuration = 4 * time.Second

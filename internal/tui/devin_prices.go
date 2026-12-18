@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 )
@@ -125,11 +126,11 @@ func (m model) applyDevinPriceToItem(descriptor providercatalog.Descriptor, item
 		return
 	}
 	if price.Free {
-		item.PriceIn = "grátis"
+		item.PriceIn = i18n.T("tui.final.devin.free")
 		if strings.TrimSpace(item.Meta) == "" {
-			item.Meta = "grátis"
+			item.Meta = i18n.T("tui.final.devin.free")
 		} else {
-			item.Meta = strings.TrimSpace(item.Meta) + " · grátis"
+			item.Meta = strings.TrimSpace(item.Meta) + " · " + i18n.T("tui.final.devin.free")
 		}
 		return
 	}
@@ -138,13 +139,13 @@ func (m model) applyDevinPriceToItem(descriptor providercatalog.Descriptor, item
 	item.PriceCache = formatPalettePriceUSD(price.Cached)
 	parts := []string{}
 	if strings.TrimSpace(item.PriceIn) != "" {
-		parts = append(parts, "entrada "+strings.TrimSpace(item.PriceIn))
+		parts = append(parts, i18n.T("tui.final.devin.input", strings.TrimSpace(item.PriceIn)))
 	}
 	if strings.TrimSpace(item.PriceOut) != "" {
-		parts = append(parts, "saída "+strings.TrimSpace(item.PriceOut))
+		parts = append(parts, i18n.T("tui.final.devin.output", strings.TrimSpace(item.PriceOut)))
 	}
 	if strings.TrimSpace(item.PriceCache) != "" {
-		parts = append(parts, "cache "+strings.TrimSpace(item.PriceCache))
+		parts = append(parts, i18n.T("tui.final.devin.cache", strings.TrimSpace(item.PriceCache)))
 	}
 	if len(parts) > 0 {
 		text := "USD/1M " + strings.Join(parts, " · ")

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
@@ -282,9 +283,9 @@ func writeIndex(store *sessions.Store, index Index) error {
 func FormatResult(result Result) string {
 	query := redaction.RedactString(strings.TrimSpace(result.Query), redaction.Options{})
 	if len(result.Hits) == 0 {
-		return fmt.Sprintf("Nenhum evento de sessão local corresponde a %q. %s.", query, searchedSessionsText(result.SearchedSessions))
+		return i18n.T(i18n.FinalSearchNoMatch, query, searchedSessionsText(result.SearchedSessions))
 	}
-	lines := []string{fmt.Sprintf("%s para %q:", foundHitsText(result.TotalHits), query)}
+	lines := []string{i18n.T(i18n.FinalSearchHeader, foundHitsText(result.TotalHits), query)}
 	for index, hit := range result.Hits {
 		title := ""
 		if hit.Session.Title != "" {
@@ -300,12 +301,12 @@ func FormatResult(result Result) string {
 			details = append(details, "cwd: "+redaction.RedactString(hit.Session.Cwd, redaction.Options{}))
 		}
 		if hit.Session.ModelID != "" {
-			details = append(details, "modelo: "+redaction.RedactString(hit.Session.ModelID, redaction.Options{}))
+			details = append(details, i18n.T(i18n.FinalSearchModel, redaction.RedactString(hit.Session.ModelID, redaction.Options{})))
 		}
 		if hit.Session.Provider != "" {
-			details = append(details, "provedor: "+redaction.RedactString(hit.Session.Provider, redaction.Options{}))
+			details = append(details, i18n.T(i18n.FinalSearchProvider, redaction.RedactString(hit.Session.Provider, redaction.Options{})))
 		}
-		details = append(details, "atualizada: "+redaction.RedactString(hit.Session.UpdatedAt, redaction.Options{}))
+		details = append(details, i18n.T(i18n.FinalSearchUpdated, redaction.RedactString(hit.Session.UpdatedAt, redaction.Options{})))
 		lines = append(lines, "   "+strings.Join(details, " | "))
 	}
 	return strings.Join(lines, "\n")
@@ -530,14 +531,14 @@ func indexPath(store *sessions.Store, sessionID string) string {
 
 func searchedSessionsText(value int) string {
 	if value == 1 {
-		return "1 sessão pesquisada"
+		return i18n.T(i18n.FinalSearchSearchedOne)
 	}
-	return fmt.Sprintf("%d sessões pesquisadas", value)
+	return i18n.T(i18n.FinalSearchSearchedOther, value)
 }
 
 func foundHitsText(total int) string {
 	if total == 1 {
-		return "Encontrado 1 evento de sessão local"
+		return i18n.T(i18n.FinalSearchFoundOne)
 	}
-	return fmt.Sprintf("Encontrados %d eventos de sessão local", total)
+	return i18n.T(i18n.FinalSearchFoundOther, total)
 }

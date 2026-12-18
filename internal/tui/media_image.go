@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
@@ -49,21 +50,21 @@ func (m model) mediaImagesSupported() bool {
 
 func mediaThumbnailFromBytes(data []byte) (*termimage.Animation, error) {
 	if len(data) == 0 {
-		return nil, fmt.Errorf("imagem vazia")
+		return nil, fmt.Errorf("%s", i18n.T("tui.final.mediaImage.empty"))
 	}
 	if len(data) > imageinput.MaxImageBytes {
-		return nil, fmt.Errorf("imagem maior que o limite de %d bytes", imageinput.MaxImageBytes)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.tooBigBytes"), imageinput.MaxImageBytes)
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível ler a imagem: %v", err)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.readFail"), err)
 	}
 	if config.Width < 1 || config.Height < 1 || config.Width > mediaImageMaxPixels/config.Height {
-		return nil, fmt.Errorf("imagem grande demais para a miniatura")
+		return nil, fmt.Errorf("%s", i18n.T("tui.final.mediaImage.tooBigThumb"))
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível decodificar a imagem: %v", err)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.decodeFail"), err)
 	}
 	return termimage.ThumbnailAnimation(termimage.ShrinkToFit(decoded, mediaImageMaxPixelsW, mediaImageMaxPixelsH))
 }
@@ -71,35 +72,35 @@ func mediaThumbnailFromBytes(data []byte) (*termimage.Animation, error) {
 func mediaThumbnailFileBytes(workspaceRoot, relPath string) ([]byte, error) {
 	cleaned := filepath.Clean(strings.TrimSpace(relPath))
 	if cleaned == "" || cleaned == "." || filepath.IsAbs(cleaned) {
-		return nil, fmt.Errorf("caminho de mídia fora do workspace: %q", relPath)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.outsideWs"), relPath)
 	}
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, `..\`) {
-		return nil, fmt.Errorf("caminho de mídia fora do workspace: %q", relPath)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.outsideWs"), relPath)
 	}
 	root, err := os.OpenRoot(strings.TrimSpace(workspaceRoot))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível abrir a pasta de trabalho: %v", err)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.openRootFail"), err)
 	}
 	defer func() { _ = root.Close() }()
 	file, err := root.Open(cleaned)
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível abrir a imagem salva: %v", err)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.openSavedFail"), err)
 	}
 	defer func() { _ = file.Close() }()
 	if info, err := file.Stat(); err == nil {
 		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("a imagem salva não é um arquivo regular: %q", cleaned)
+			return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.notRegular"), cleaned)
 		}
 		if info.Size() > imageinput.MaxImageBytes {
-			return nil, fmt.Errorf("imagem maior que o limite de %d bytes", imageinput.MaxImageBytes)
+			return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.tooBigBytes"), imageinput.MaxImageBytes)
 		}
 	}
 	data, err := io.ReadAll(io.LimitReader(file, imageinput.MaxImageBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível ler a imagem salva: %v", err)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.readSavedFail"), err)
 	}
 	if len(data) > imageinput.MaxImageBytes {
-		return nil, fmt.Errorf("imagem maior que o limite de %d bytes", imageinput.MaxImageBytes)
+		return nil, fmt.Errorf(i18n.T("tui.final.mediaImage.tooBigBytes"), imageinput.MaxImageBytes)
 	}
 	return data, nil
 }

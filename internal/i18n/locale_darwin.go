@@ -1,12 +1,10 @@
-package dictation
+package i18n
 
 import (
 	"github.com/ebitengine/purego"
 )
 
-func init() { osPreferredLanguage = darwinPreferredLanguage }
-
-func darwinPreferredLanguage() string {
+func OSPreferredLanguage() string {
 	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
 	if err != nil {
 		return ""

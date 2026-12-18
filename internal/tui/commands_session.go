@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) dispatchClearCommand(command parsedCommand) (tea.Model, tea.Cmd) {
@@ -39,7 +40,7 @@ func (m model) dispatchResumeCommand(command parsedCommand) (tea.Model, tea.Cmd)
 	if m.pending {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
-			text: "Não é possível retomar sessões com uma execução em andamento.",
+			text: i18n.T("tui.final.resume.busy"),
 		})
 		return m, nil
 	}

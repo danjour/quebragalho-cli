@@ -112,7 +112,7 @@ func acceptIn(value string, set []string) bool {
 	return false
 }
 
-var acceptReasons = []string{"troca de modelo", "conversa compactada", "conversa limpa", "pausa longa", "prefixo mudou", "motivo desconhecido"}
+var acceptReasons = []string{"troca de modelo", "conversa compactada", "conversa limpa", "pausa longa", "prefixo mudou"}
 
 func acceptAnyReason(status string) string {
 	for _, reason := range acceptReasons {
@@ -256,10 +256,10 @@ func TestAcceptCacheDropReasons(t *testing.T) {
 		{"pausa longa", func(t *testing.T, m model) (model, time.Time, string) {
 			return m, after.Add(6 * time.Minute), acceptCacheModelID
 		}},
-		{"motivo desconhecido", func(t *testing.T, m model) (model, time.Time, string) {
+		{"", func(t *testing.T, m model) (model, time.Time, string) {
 			return m, after.Add(time.Minute), acceptCacheModelID
 		}},
-		{"motivo desconhecido", func(t *testing.T, m model) (model, time.Time, string) {
+		{"", func(t *testing.T, m model) (model, time.Time, string) {
 			return m, after.Add(5 * time.Minute), acceptCacheModelID
 		}},
 	}
@@ -274,16 +274,22 @@ func TestAcceptCacheDropReasons(t *testing.T) {
 
 			raw := m.statusLine(200)
 			status := plainRender(t, raw)
-			match := regexp.MustCompile(`cache (\d+%) · ` + regexp.QuoteMeta(c.reason)).FindStringSubmatch(status)
-			if match == nil {
-				t.Fatalf("esperava `cache NN%% · %s`; statusline = %q", c.reason, status)
-			}
-			if other := acceptAnyReason(strings.Replace(status, c.reason, "", 1)); other != "" {
-				t.Fatalf("um motivo só; veio também %q em %q", other, status)
-			}
-			reasonFG := acceptFG(raw, c.reason)
-			if reasonFG == "" || acceptIn(reasonFG, acceptGreen()) || acceptIn(reasonFG, acceptAmber()) || acceptIn(reasonFG, acceptGray()) {
-				t.Fatalf("o motivo deve ser laranja; cor = %q", reasonFG)
+			if c.reason == "" {
+				if !regexp.MustCompile(`cache \d+%`).MatchString(status) || acceptAnyReason(status) != "" || strings.Contains(status, "cache 40% ·") {
+					t.Fatalf("esperava só a taxa, sem motivo; statusline = %q", status)
+				}
+			} else {
+				match := regexp.MustCompile(`cache (\d+%) · ` + regexp.QuoteMeta(c.reason)).FindStringSubmatch(status)
+				if match == nil {
+					t.Fatalf("esperava `cache NN%% · %s`; statusline = %q", c.reason, status)
+				}
+				if other := acceptAnyReason(strings.Replace(status, c.reason, "", 1)); other != "" {
+					t.Fatalf("um motivo só; veio também %q em %q", other, status)
+				}
+				reasonFG := acceptFG(raw, c.reason)
+				if reasonFG == "" || acceptIn(reasonFG, acceptGreen()) || acceptIn(reasonFG, acceptAmber()) || acceptIn(reasonFG, acceptGray()) {
+					t.Fatalf("o motivo deve ser laranja; cor = %q", reasonFG)
+				}
 			}
 
 			m = acceptCacheCall(m, at.Add(30*time.Second), modelID, 100_000, 99_000, 10)
@@ -383,8 +389,8 @@ func TestAcceptCacheUsageDropsListFiveMostRecent(t *testing.T) {
 	}
 	for i := 3; i <= 7; i++ {
 		clock := acceptT0.Add(time.Duration(i) * time.Minute).Format("15:04")
-		if !acceptLineWith(panel, clock, fmt.Sprintf("%d%%", 40+i), "motivo desconhecido") {
-			t.Fatalf("faltou a queda `%s %d%% motivo desconhecido`:\n%s", clock, 40+i, panel)
+		if !acceptLineWith(panel, clock, fmt.Sprintf("%d%%", 40+i)) || strings.Contains(panel, "motivo desconhecido") {
+			t.Fatalf("faltou a queda `%s %d%%` sem motivo:\n%s", clock, 40+i, panel)
 		}
 	}
 	for _, gone := range []time.Time{acceptT0, acceptT0.Add(time.Minute), acceptT0.Add(2 * time.Minute), acceptT0.Add(8 * time.Minute)} {

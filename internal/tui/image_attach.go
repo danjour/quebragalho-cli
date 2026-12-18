@@ -16,6 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/media"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
@@ -108,11 +109,11 @@ func (m model) modelSupportsVisionTUI() bool {
 
 func (m model) attachClipboardImage(data []byte, mediaType string) (model, tea.Cmd) {
 	if !m.modelSupportsVisionTUI() {
-		name := displayValue(m.displayModelID(m.modelName), "o modelo atual")
-		return m.appendImageNotice("O modelo " + name + " não suporta imagens; imagem da área de transferência recusada."), nil
+		name := displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.attach.currentModel"))
+		return m.appendImageNotice(i18n.T("tui.final.attach.clipboardNoVision", name)), nil
 	}
 	if len(data) > imageinput.MaxImageBytes {
-		return m.appendImageNotice("A imagem da área de transferência passa do limite de 10 MiB."), nil
+		return m.appendImageNotice(i18n.T("tui.final.attach.clipboardTooBig")), nil
 	}
 	tempPath := ""
 	if p, err := saveClipboardTempFile(data, clipboardMediaTypeExt(mediaType)); err == nil {
@@ -202,7 +203,7 @@ func (m model) attachClipboardFiles(paths []string) (model, tea.Cmd) {
 	case attached > 0:
 	case videoFailed:
 	default:
-		m = m.appendImageNotice("Nenhum arquivo copiado pôde ser anexado — o qg anexa imagens, documentos e vídeos.")
+		m = m.appendImageNotice(i18n.T("tui.final.attach.noneAttached"))
 	}
 	if len(cmds) == 0 {
 		return m, nil
@@ -236,8 +237,8 @@ func (m model) handleImageCommand(arg string) (model, tea.Cmd) {
 	}
 
 	if !m.modelSupportsVisionTUI() {
-		name := displayValue(m.displayModelID(m.modelName), "o modelo atual")
-		return m.appendImageNotice("O modelo " + name + " não suporta imagens; anexo recusado."), nil
+		name := displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.attach.currentModel"))
+		return m.appendImageNotice(i18n.T("tui.final.attach.noVision", name)), nil
 	}
 
 	block, err := imageinput.LoadFile(trimmed, m.cwd)
@@ -284,7 +285,7 @@ func (m model) blockWhileExtracting() (model, bool) {
 }
 
 func extractWaitNotice(label string) string {
-	return "Aguarde: extraindo quadros de " + label + "…"
+	return i18n.T("tui.final.attach.waitExtract", label)
 }
 
 type pendingVideoExtraction struct {
@@ -339,15 +340,15 @@ func extractVideoFramesCmd(ctx context.Context, path, cwd, ffmpegPath, ffprobePa
 
 func (m model) handleVideoAttach(path string) (model, tea.Cmd) {
 	if !m.modelSupportsVisionTUI() {
-		return m.appendImageNotice("O modelo " + displayValue(m.displayModelID(m.modelName), "o modelo atual") + " não suporta imagens; anexo de vídeo recusado."), nil
+		return m.appendImageNotice(i18n.T("tui.final.attach.videoNoVision", displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.attach.currentModel")))), nil
 	}
 	label := filepath.Base(path)
 	if media.IsVideoPath(path) {
 		ffmpegPath, ffprobePath, ok := media.ResolveFFmpeg()
 		if !ok {
-			return m.appendImageNotice("ffmpeg não encontrado para extrair os quadros do vídeo. " + media.FFmpegMissingHint(tuiFFmpegGOOS, tuiFFmpegGOARCH) + "."), nil
+			return m.appendImageNotice(i18n.T("tui.final.attach.ffmpegMissing", media.FFmpegMissingHint(tuiFFmpegGOOS, tuiFFmpegGOARCH))), nil
 		}
-		m = m.showTransientNoticeInline("Extraindo quadros de "+label+"…", transientNoticeInfo)
+		m = m.showTransientNoticeInline(i18n.T("tui.final.attach.extracting", label), transientNoticeInfo)
 		m.videoExtractSeq++
 		id := m.videoExtractSeq
 		ctx, cancel := context.WithCancel(context.Background())
@@ -475,7 +476,7 @@ func (m model) removeLastAttachment() (model, tea.Cmd, bool) {
 	if id, ext, ok := m.newestPendingVideoExtraction(); ok {
 		ext.cancel()
 		delete(m.pendingVideoExtractions, id)
-		m = m.showTransientNoticeInline("Extração de vídeo cancelada: "+ext.label, transientNoticeInfo)
+		m = m.showTransientNoticeInline(i18n.T("tui.final.attach.extractCanceled", ext.label), transientNoticeInfo)
 		return m, nil, true
 	}
 	return m, nil, false
@@ -593,8 +594,7 @@ func (m model) visionDropWarning() string {
 	if len(m.pendingImages) == 0 || m.modelSupportsVisionTUI() {
 		return ""
 	}
-	return fmt.Sprintf("⚠ %d imagem(ns) na fila serão descartadas — %s não tem suporte a visão.",
-		len(m.pendingImages), displayValue(m.displayModelID(m.modelName), "o modelo atual"))
+	return i18n.T("tui.final.attach.visionDrop", len(m.pendingImages), displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.attach.currentModel")))
 }
 
 func renderAttachmentChips(imageLabels []string, docs []pendingDocument, videos []pendingVideoInfo) string {
@@ -637,7 +637,7 @@ func attachmentChipList(imageLabels []string, docs []pendingDocument, videos []p
 				chip.text = fmt.Sprintf("[GIF #%d · %s]", gifNum, quadroLabel(info.frames))
 			} else {
 				videoNum++
-				chip.text = fmt.Sprintf("[Vídeo #%d · %s]", videoNum, quadroLabel(info.frames))
+				chip.text = i18n.T("tui.final.attach.videoChip", videoNum, quadroLabel(info.frames))
 			}
 			chips = append(chips, chip)
 			index += info.frames
@@ -671,9 +671,9 @@ func hasVideoRun(imageLabels []string, start int, info pendingVideoInfo) bool {
 
 func quadroLabel(frames int) string {
 	if frames == 1 {
-		return "1 quadro"
+		return i18n.T("tui.final.attach.frameOne")
 	}
-	return fmt.Sprintf("%d quadros", frames)
+	return i18n.T("tui.final.attach.frameMany", frames)
 }
 
 func pendingVideoFrameCount(videos []pendingVideoInfo) int {

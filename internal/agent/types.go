@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/permissionjudge"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -64,39 +65,41 @@ func DisplayPermissionReason(reason string) string {
 	reason = strings.TrimSpace(reason)
 	if path, ok := strings.CutPrefix(reason, "Reading "); ok {
 		if path, ok := strings.CutSuffix(path, " requires access outside the workspace."); ok {
-			return "Ler " + path + " exige acesso fora da pasta de trabalho."
+			return i18n.T(i18n.AgentPermissionReading, path)
 		}
 	}
 	if path, ok := strings.CutPrefix(reason, "Writing to "); ok {
 		if path, ok := strings.CutSuffix(path, " requires access outside the workspace. Use /add-dir or --add-dir to allow writes there."); ok {
-			return "Escrever em " + path + " exige acesso fora da pasta de trabalho. Use /add-dir ou --add-dir para permitir escrita lá."
+			return i18n.T(i18n.AgentPermissionWriting, path)
 		}
 	}
 	switch reason {
 	case "network access requires approval":
-		return "O acesso à rede precisa de aprovação."
-	case sandbox.ReasonEscalatedSandboxRequired, ReasonShellNeedsUnsandboxed:
-		return "Este comando precisa rodar fora do ambiente isolado."
+		return i18n.T(i18n.AgentPermissionNetwork)
+	case sandbox.ReasonEscalatedSandboxRequired:
+		return i18n.T(i18n.AgentPermissionSandboxEscalated)
+	case ReasonShellNeedsUnsandboxed:
+		return i18n.T(i18n.AgentPermissionSandboxRequired)
 	case "sandbox output is limited to the sandbox PID namespace; host/global state requires approval":
-		return "O ambiente isolado esconde o estado global do sistema, então este comando precisa rodar fora dele."
+		return i18n.T(i18n.AgentPermissionSandboxLimited)
 	case "workspace write is allowed":
-		return "A escrita na pasta de trabalho é permitida."
+		return i18n.T(i18n.AgentPermissionWorkspaceWrite)
 	case "destructive shell command requires approval":
-		return "Comando destrutivo precisa de aprovação."
+		return i18n.T(i18n.AgentPermissionDestructive)
 	case "The agent is requesting additional permissions.":
-		return "O agente está pedindo permissões adicionais."
+		return i18n.T(i18n.AgentPermissionAdditional)
 	case "tool requires approval before execution":
-		return "Ferramenta precisa de aprovação prévia."
+		return i18n.T(i18n.AgentPermissionToolApproval)
 	case "cancelled in TUI":
-		return "cancelado na TUI"
+		return i18n.T(i18n.AgentPermissionCancelledTUI)
 	case "run superseded":
-		return "execução substituída"
+		return i18n.T(i18n.AgentPermissionRunSuperseded)
 	case "permission prompt unavailable":
-		return "pedido indisponível"
+		return i18n.T(i18n.AgentPermissionPromptUnavailable)
 	case "run cancelled":
-		return "execução cancelada"
+		return i18n.T(i18n.AgentPermissionRunCancelled)
 	case "blocked by a beforeTool hook":
-		return "bloqueado pelo hook beforeTool"
+		return i18n.T(i18n.AgentPermissionHookBlocked)
 	default:
 		return reason
 	}
@@ -328,6 +331,7 @@ type Result struct {
 	FinalAnswer         string
 	Turns               int
 	Messages            []Message
+	ClientTools         []qgruntime.ClientToolUse
 	LoadedDeferredTools []string
 	StopReason          StopReason
 	FinishReason        string

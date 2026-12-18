@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
 )
@@ -27,7 +28,7 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 			command, rest = args[0], args[1:]
 		default:
 			if !strings.HasPrefix(args[0], "-") {
-				return writeExecUsageError(stderr, fmt.Sprintf("subcomando skills desconhecido %q", args[0]))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillsUnknown, args[0]))
 			}
 		}
 	}
@@ -52,7 +53,7 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	case "remove", "rm":
 		return runSkillRemove(rest, deps.skillsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando skills desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillsUnknown, command))
 	}
 }
 
@@ -63,7 +64,7 @@ func runSkillsList(dir string, options skillListOptions, stdout io.Writer, stder
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 	for _, dup := range dups {
-		fmt.Fprintf(stderr, "aviso: skill duplicada %q: usando %s, ignorando %s\n",
+		fmt.Fprintf(stderr, helpText(i18n.CLIErrorSkillDuplicateWarning),
 			redaction.RedactString(dup.Name, redaction.Options{}),
 			redaction.RedactString(dup.Winner, redaction.Options{}),
 			redaction.RedactString(dup.Loser, redaction.Options{}))
@@ -86,7 +87,7 @@ func runSkillsList(dir string, options skillListOptions, stdout io.Writer, stder
 
 func formatSkillList(discovered []skills.Skill) string {
 	if len(discovered) == 0 {
-		return "Nenhuma skill encontrada."
+		return helpText(i18n.CLIOutputSkillsListNone)
 	}
 	lines := []string{"Skills QG:"}
 	for _, skill := range discovered {
@@ -109,36 +110,18 @@ func parseSkillListArgs(args []string) (skillListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag skills list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "skills list", arg)}
 		}
 	}
 	return options, false, nil
 }
 
 func writeSkillsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skills <command>
-
-Comandos:
-  list                 Lista as skills encontradas (pasta QG + ~/.agents/skills)
-  add <git-url|path>   Instala skill na pasta do QG (fixada
-                       por checksum em skills.lock)
-  info <name>          Mostra frontmatter, origem e hash fixado da skill
-  remove <name>        Remove skill e sua entrada do lockfile do QG
-
-list e info também pesquisam ~/.agents/skills quando existe (somente leitura).
-add e remove sempre usam a pasta de skills específica do QG.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkills))
 	return err
 }
 
 func writeSkillsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skills list [flags]
-
-Opções:
-      --json    Imprime as skills encontradas em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillsList))
 	return err
 }

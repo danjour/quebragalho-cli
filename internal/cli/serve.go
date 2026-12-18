@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
@@ -58,7 +60,7 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	switch strings.TrimSpace(options.permissionMode) {
 	case "", "plan", "spec-draft", "auto", "member-auto", "ask", "unsafe":
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("--permission-mode inválido %q. Use plan, spec-draft, auto, member-auto, ask ou unsafe.", options.permissionMode))
+		return writeExecUsageError(stderr, helpText(i18n.FinalServeInvalidPermMode, options.permissionMode))
 	}
 
 	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, deps)
@@ -69,9 +71,14 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
+	serveCtx, stopSignals := signalContext()
+	defer stopSignals()
+	lifetimeCtx, cancelLifetime := context.WithCancel(serveCtx)
+	defer cancelLifetime()
 	registry := newServeRegistry(workspaceRoot, scope, options.allowUnsafeTools)
+	var subagentTool *specialist.SubagentTool
 	if options.subagents {
-		registry, err = newSubagentRegistry(workspaceRoot, options)
+		registry, subagentTool, err = newSubagentRegistry(workspaceRoot, options, lifetimeCtx)
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -82,13 +89,18 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 
-	err = mcp.Serve(context.Background(), deps.stdin, stdout, registry, mcp.ServeOptions{
+	err = mcp.Serve(serveCtx, deps.stdin, stdout, registry, mcp.ServeOptions{
 		Name:              "qg",
 		Version:           version,
 		PermissionGranted: options.allowUnsafeTools || options.subagents,
 		WorkspaceRoot:     workspaceRoot,
 		Scope:             scope,
+		OnLoopEnd:         cancelLifetime,
 	})
+	cancelLifetime()
+	if subagentTool != nil {
+		subagentTool.WaitForTrackedRuns(5 * time.Second)
+	}
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
@@ -101,11 +113,11 @@ func applySubagentEnv(raw string) error {
 		return nil
 	}
 	if len(raw) > 64*1024 {
-		return execUsageError{"QG_SUBAGENT_ENV excede o limite de 64 KiB"}
+		return execUsageError{helpText(i18n.FinalServeSubagentEnvTooLarge)}
 	}
 	var values map[string]*string
 	if err := json.Unmarshal([]byte(raw), &values); err != nil {
-		return execUsageError{fmt.Sprintf("QG_SUBAGENT_ENV inválido: %v", err)}
+		return execUsageError{helpText(i18n.FinalServeSubagentEnvInvalid, err)}
 	}
 	for key, value := range values {
 		switch key {
@@ -122,35 +134,41 @@ func applySubagentEnv(raw string) error {
 	return nil
 }
 
-func newSubagentRegistry(workspaceRoot string, options serveOptions) (*tools.Registry, error) {
+func newSubagentRegistry(workspaceRoot string, options serveOptions, baseContext context.Context) (*tools.Registry, *specialist.SubagentTool, error) {
+	if baseContext == nil {
+		baseContext = context.Background()
+	}
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolvePaths), err)
 	}
 	executor := specialist.Executor{Paths: paths}
 	resolveOptions, err := config.DefaultResolveOptions(workspaceRoot)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver opções de configuração: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolveOptions), err)
 	}
 	excludeProject, _ := resolveTrust(workspaceRoot)
 	resolveOptions.ProjectUntrusted = excludeProject
 	resolved, err := config.Resolve(resolveOptions)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver provedores configurados: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolveProviders), err)
 	}
 	providers := resolved.Providers
 	executor.ConfiguredProviders = func() ([]config.ProviderProfile, error) {
 		return providers, nil
 	}
 	registry := tools.NewRegistry()
-	registry.Register(specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
+	subagentTool := specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
 		Cwd:              workspaceRoot,
 		PermissionMode:   options.permissionMode,
 		Depth:            options.depth,
 		CallingSessionID: options.callingSessionID,
 		TaskRoleModel:    resolved.Preferences.RoleModel(config.RoleTask),
-	}))
-	return registry, nil
+		BaseContext:      baseContext,
+	})
+	registry.Register(subagentTool)
+	registry.Register(specialist.NewSubagentWaitTool(subagentTool))
+	return registry, subagentTool, nil
 }
 
 func newServeRegistry(workspaceRoot string, scope tools.PathScope, allowUnsafeTools bool) *tools.Registry {
@@ -240,14 +258,14 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 			}
 			depth, err := strconv.Atoi(strings.TrimSpace(args[index]))
 			if err != nil || depth < 0 {
-				return options, false, execUsageError{fmt.Sprintf("--depth inválido %q: use um inteiro >= 0", args[index])}
+				return options, false, execUsageError{helpText(i18n.FinalServeInvalidDepth, args[index])}
 			}
 			options.depth = depth
 		case strings.HasPrefix(arg, "--depth="):
 			value := strings.TrimPrefix(arg, "--depth=")
 			depth, err := strconv.Atoi(strings.TrimSpace(value))
 			if err != nil || depth < 0 {
-				return options, false, execUsageError{fmt.Sprintf("--depth inválido %q: use um inteiro >= 0", value)}
+				return options, false, execUsageError{helpText(i18n.FinalServeInvalidDepth, value)}
 			}
 			options.depth = depth
 		case arg == "--calling-session-id":
@@ -286,25 +304,6 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 }
 
 func writeServeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg serve --mcp [flags]
-
-Inicia o QG como servidor MCP stdio.
-
-Opções:
-      --mcp                   Executa o servidor MCP stdio
-  -C, --cwd <path>            Define a pasta de trabalho
-                               (recursos + ferramentas)
-      --add-dir <path>        Raiz extra de recursos/ferramentas (repetível)
-      --allow-unsafe-tools    Expõe ferramentas de escrita e shell ao host MCP
-      --subagents             Expõe só a ferramenta subagent (subagente em
-                               outro provedor/modelo configurado)
-      --permission-mode <m>   Modo de permissão do subagente (com --subagents):
-                               plan/spec-draft/auto/member-auto/ask/unsafe
-      --depth <n>             Profundidade atual (com --subagents)
-      --calling-session-id <id>
-                              Sessão do qg que chamou (com --subagents)
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpServe))
 	return err
 }

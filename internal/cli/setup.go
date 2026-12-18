@@ -8,6 +8,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
@@ -430,35 +431,6 @@ func setupCheckCommand(name string) string {
 }
 
 func writeSetupHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg setup <provider> [flags]
-
-Configura <provider> como o provedor ativo. A interface interativa de
-configuração foi removida, então o provedor é obrigatório.
-
-Exemplos:
-  qg setup qg
-  qg setup qg --api-key-env QG_API_KEY
-  qg setup qg --api-key-stdin
-  qg setup qg --model muse-spark-1.3-contributor
-
-Opções:
-      --name <name>             Nome do perfil de provedor
-      --model <model>           Troca o modelo padrão
-      --base-url <url>          Troca a URL base do provedor
-      --api-key-stdin           Lê a primeira linha da entrada padrão, sem
-                                eco, e salva a chave no cofre de credenciais
-      --api-key-env <name>      Salva o nome da variável de ambiente
-                                da chave de API; para o provedor qg prefira
-                                QG_API_KEY ou QUEBRAGALHO_API_KEY
-      --api-key <key>           Obsoleto: ainda salva a chave, mas ela fica
-                                no histórico do shell e na lista de processos;
-                                prefira --api-key-stdin ou uma
-                                variável de ambiente
-      --verify                  Sonda o provedor após salvar e relata um erro
-                                corrigível se falhar
-      --json                    Resultado da configuração em JSON
-  -h, --help                    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSetup))
 	return err
 }

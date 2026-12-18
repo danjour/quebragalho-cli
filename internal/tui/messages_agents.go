@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ func (m model) handleLoopTick(msg loopTickMsg) (tea.Model, tea.Cmd) {
 func (m model) handleSubagentStopDone(msg subagentStopDoneMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		delete(m.subagents.pendingStop, msg.key)
-		m = m.showTransientNoticeInline("parar subagente: "+strings.TrimSpace(msg.err.Error()), transientNoticeWarning)
+		m = m.showTransientNoticeInline(i18n.T(i18n.KeyTUINoticeStopSubagent, strings.TrimSpace(msg.err.Error())), transientNoticeWarning)
 	}
 	return m, nil
 }

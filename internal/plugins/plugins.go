@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
@@ -442,19 +443,19 @@ func firstNonNil(values ...any) any {
 func FormatList(plugins []LoadedPlugin, diagnostics []Diagnostic) string {
 	lines := []string{}
 	if len(plugins) == 0 {
-		lines = append(lines, "Nenhum plugin local do QG carregado.")
+		lines = append(lines, i18n.T(i18n.CLIOutputPluginsListNone))
 	} else {
-		lines = append(lines, "Plugins do QG:")
+		lines = append(lines, i18n.T(i18n.CLIOutputPluginsListTitle))
 		for _, plugin := range plugins {
 			counts := strings.Join([]string{
-				pluginCountNoun(len(plugin.Tools), "ferramenta", "ferramentas"),
-				pluginCountNoun(len(plugin.Prompts), "prompt", "prompts"),
-				pluginCountNoun(len(plugin.Skills), "skill", "skills"),
-				pluginCountNoun(len(plugin.Hooks), "hook", "hooks"),
+				pluginCountNoun(len(plugin.Tools), i18n.CLIOutputPluginsCountToolOne, i18n.CLIOutputPluginsCountToolOther),
+				pluginCountNoun(len(plugin.Prompts), i18n.CLIOutputPluginsCountPromptOne, i18n.CLIOutputPluginsCountPromptOther),
+				pluginCountNoun(len(plugin.Skills), i18n.CLIOutputPluginsCountSkillOne, i18n.CLIOutputPluginsCountSkillOther),
+				pluginCountNoun(len(plugin.Hooks), i18n.CLIOutputPluginsCountHookOne, i18n.CLIOutputPluginsCountHookOther),
 			}, ", ")
-			state := "ativado"
+			state := i18n.T(i18n.CLIOutputStateEnabled)
 			if !plugin.Enabled {
-				state = "desativado"
+				state = i18n.T(i18n.CLIOutputStateDisabled)
 			}
 			lines = append(lines, fmt.Sprintf("  %s@%s %s [%s] %s - %s", plugin.ID, plugin.Version, plugin.Name, plugin.Source, state, counts))
 			for _, meta := range formatPluginMetadata(plugin) {
@@ -464,7 +465,7 @@ func FormatList(plugins []LoadedPlugin, diagnostics []Diagnostic) string {
 	}
 
 	if len(diagnostics) > 0 {
-		lines = append(lines, "Diagnóstico de plugins:")
+		lines = append(lines, i18n.T(i18n.CLIOutputPluginsListDiagnostics))
 		for _, diagnostic := range diagnostics {
 			line := fmt.Sprintf("  [%s] %s", diagnostic.Kind, diagnostic.Message)
 			if location := formatDiagnosticLocation(diagnostic); location != "" {
@@ -476,23 +477,23 @@ func FormatList(plugins []LoadedPlugin, diagnostics []Diagnostic) string {
 	return strings.Join(lines, "\n")
 }
 
-func pluginCountNoun(n int, singular, plural string) string {
+func pluginCountNoun(n int, singular, plural i18n.Key) string {
 	if n == 1 {
-		return fmt.Sprintf("%d %s", n, singular)
+		return i18n.T(singular, n)
 	}
-	return fmt.Sprintf("%d %s", n, plural)
+	return i18n.T(plural, n)
 }
 
 func formatPluginMetadata(plugin LoadedPlugin) []string {
 	meta := []string{}
 	if author := formatAuthor(plugin.Author); author != "" {
-		meta = append(meta, "autor: "+author)
+		meta = append(meta, i18n.T(i18n.CLIOutputPluginsMetaAuthor, author))
 	}
 	if plugin.License != "" {
-		meta = append(meta, "licença: "+plugin.License)
+		meta = append(meta, i18n.T(i18n.CLIOutputPluginsMetaLicense, plugin.License))
 	}
 	if len(plugin.Keywords) > 0 {
-		meta = append(meta, "palavras-chave: "+strings.Join(plugin.Keywords, ", "))
+		meta = append(meta, i18n.T(i18n.CLIOutputPluginsMetaKeywords, strings.Join(plugin.Keywords, ", ")))
 	}
 	return meta
 }

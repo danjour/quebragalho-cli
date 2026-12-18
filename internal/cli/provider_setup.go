@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"net/http"
 	"strings"
@@ -73,7 +75,7 @@ func runProvidersAdd(args []string, stdout io.Writer, stderr io.Writer, deps app
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Provedor %s adicionado a %s\n", profile.Name, configPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAdded, profile.Name, configPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -139,11 +141,11 @@ func runProvidersCheck(args []string, stdout io.Writer, stderr io.Writer, deps a
 	if options.connectivity {
 		status = providerHealthStatusLabel(health.Status)
 	}
-	if _, err := fmt.Fprintf(stdout, "Verificação do provedor\nnome: %s\nestado: %s\ntipo: %s\nmodelo: %s\nmodelo da API: %s\n", snapshot.Name, status, snapshot.ProviderKind, snapshot.Model, snapshot.APIModel); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderCheckReport, snapshot.Name, status, snapshot.ProviderKind, snapshot.Model, snapshot.APIModel)); err != nil {
 		return exitCrash
 	}
 	if options.connectivity {
-		if _, err := fmt.Fprintf(stdout, "conectividade: %s\n", health.Status); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectivityLine, health.Status)); err != nil {
 			return exitCrash
 		}
 		if check := health.PrimaryCheck(); check != nil {
@@ -153,7 +155,7 @@ func runProvidersCheck(args []string, stdout io.Writer, stderr io.Writer, deps a
 		}
 	}
 	for _, nextAction := range providerCheckNextActionsHuman(profile, options.connectivity, health) {
-		if _, err := fmt.Fprintf(stdout, "próximo: %s\n", nextAction); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderNextLine, nextAction)); err != nil {
 			return exitCrash
 		}
 	}
@@ -177,7 +179,7 @@ func providerHealthStatusLabel(status providerhealth.Status) string {
 func providerCheckErrorMessage(err error, profile config.ProviderProfile) string {
 	message := err.Error()
 	if nextAction := providerCheckMissingKeyNextAction(profile); nextAction != "" {
-		message += "\npróximo: " + nextAction
+		message = helpText(i18n.CLIErrorProviderCheckNext, message, nextAction)
 	}
 	return message
 }
@@ -213,6 +215,9 @@ func humanKeyEnvHint() string {
 }
 
 func providerCheckNextActionsHuman(profile config.ProviderProfile, connectivity bool, health providerhealth.Result) []string {
+	if i18n.Language() == i18n.EN {
+		return providerCheckNextActions(profile, connectivity, health)
+	}
 	name := providerCheckName(profile)
 	checkCommand := providerCheckCommandOrActive(name, true)
 	if !connectivity {
@@ -246,7 +251,7 @@ func providerCheckMissingKeyNextAction(profile config.ProviderProfile) string {
 	if apiKeyEnv == "" {
 		return ""
 	}
-	return fmt.Sprintf("defina %s e rode de novo %s", providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckCommandOrActive(providerCheckName(profile), false))
+	return helpText(i18n.CLIErrorProviderCheckMissingKeyNext, providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckCommandOrActive(providerCheckName(profile), false))
 }
 
 func providerCheckCommandOrActive(name string, connectivity bool) string {
@@ -414,14 +419,14 @@ func selectProviderForCheck(resolved config.ResolvedConfig, name string) (config
 		if config.HasProviderProfile(resolved.Provider) {
 			return resolved.Provider, nil
 		}
-		return config.ProviderProfile{}, fmt.Errorf("nenhum provedor ativo configurado")
+		return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorProviderCheckNoActive))
 	}
 	for _, profile := range resolved.Providers {
 		if profile.Name == name {
 			return profile, nil
 		}
 	}
-	return config.ProviderProfile{}, fmt.Errorf("provedor %q não encontrado", name)
+	return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorProviderProfileNotFound, name))
 }
 
 func validateProviderRuntimeReady(profile config.ProviderProfile) error {
@@ -442,9 +447,9 @@ func validateProviderRuntimeReady(profile config.ProviderProfile) error {
 	}
 	if envVar, missing := profile.MissingCredentialEnv(); missing {
 		if envVar != "" {
-			return fmt.Errorf("o provedor %s precisa de chave de API; defina %s", profile.Name, providercatalog.DisplayKeyEnv(envVar))
+			return errors.New(helpText(i18n.CLIErrorProviderAPINeedsKeySet, profile.Name, providercatalog.DisplayKeyEnv(envVar)))
 		}
-		return fmt.Errorf("o provedor %s precisa de chave de API", profile.Name)
+		return errors.New(helpText(i18n.CLIErrorProviderAPINeedsKey, profile.Name))
 	}
 	return nil
 }

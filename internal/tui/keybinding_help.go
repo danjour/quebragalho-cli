@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type keybinding struct {
@@ -30,66 +32,68 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 		sharedPrefix = string(sharedRunes)[:idx+1]
 	}
 	decreaseShort := strings.TrimPrefix(decreaseLabel, sharedPrefix)
-	ctrlCDescription := "cancela a execução e sai"
+	ctrlCDescription := i18n.T(i18n.Key("tui.keybindings.chat.ctrlC"))
 	if m.btw.active {
-		ctrlCDescription = "volta à sessão principal se o BTW estiver parado"
+		ctrlCDescription = i18n.T(i18n.Key("tui.keybindings.chat.ctrlCBTW"))
 	}
 	return []keybindingGroup{
 		{
-			title: "Chat",
+			title: i18n.T(i18n.Key("tui.keybindings.group.chat")),
 			bindings: []keybinding{
-				{"Enter", "envia a mensagem"},
-				{"Ctrl+Enter, Ctrl+X Ctrl+S", "envia a fila e o rascunho agora"},
-				{"Shift+Enter / Alt+Enter", "insere uma quebra de linha (multilinha)"},
-				{"Esc (\u00d72)", "cancela a execução / fecha o pop-up / limpa a entrada"},
-				{"Ctrl+V / Alt+V", "cola imagem/arquivo da área de transferência como anexo (Alt+V é o do Windows Terminal, que fica com o Ctrl+V)"},
-				{"?", "mostra esta ajuda (com a entrada vazia)"},
+				{"Enter", i18n.T(i18n.Key("tui.keybindings.chat.enter"))},
+				{"Ctrl+Enter, Ctrl+X Ctrl+S", i18n.T(i18n.Key("tui.keybindings.chat.sendQueue"))},
+				{"Shift+Enter / Alt+Enter", i18n.T(i18n.Key("tui.keybindings.chat.newline"))},
+				{"Esc (\u00d72)", i18n.T(i18n.Key("tui.keybindings.chat.esc"))},
+				{"Ctrl+V / Alt+V", i18n.T(i18n.Key("tui.keybindings.chat.paste"))},
+				{"?", i18n.T(i18n.Key("tui.keybindings.chat.help"))},
 				{"Ctrl+C", ctrlCDescription},
-				{"Ctrl+X e letra", "comandos com / comuns (m=/model, r=/resume, \u2026)"},
-				{"Ctrl+X ?", "lista todos os atalhos Ctrl+X com /"},
+				{i18n.T(i18n.Key("tui.keybindings.chat.ctrlXLetterKey")), i18n.T(i18n.Key("tui.keybindings.chat.ctrlXLetter"))},
+				{"Ctrl+X ?", i18n.T(i18n.Key("tui.keybindings.chat.ctrlXHelp"))},
 			},
 		},
 		{
-			title: "Modelo e execução",
+			title: i18n.T(i18n.Key("tui.keybindings.group.model")),
 			bindings: []keybinding{
-				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T") + " \u00b7 " + increaseLabel + "/" + decreaseShort, "alterna o nível de raciocínio; \u2191\u2193 \u00b11"},
-				{"Shift+Tab", "alterna o modo de permissão (auto \u2194 ask)"},
+				{labelOr(m.keyBindings.cycleReasoning, "Ctrl+T") + " \u00b7 " + increaseLabel + "/" + decreaseShort, i18n.T(i18n.Key("tui.keybindings.model.reasoning"))},
+				{"Shift+Tab", i18n.T(i18n.Key("tui.keybindings.model.permissionMode"))},
 			},
 		},
 		{
-			title: "Navegação e rolagem",
+			title: i18n.T(i18n.Key("tui.keybindings.group.navigation")),
 			bindings: []keybinding{
-				{"PgUp / PgDn / ↑↓", "rola o histórico por página · move no pop-up / entrada multilinha"},
-				{"Ctrl+P / Ctrl+N", "item anterior / próximo nos menus (estilo emacs)"},
-				{labelOr(m.keyBindings.toggleDetailed, "Ctrl+O"), "alterna o histórico detalhado (tela cheia)"},
-				{labelOr(m.keyBindings.toggleSidebar, "Ctrl+B"), "mostra / oculta os detalhes da execução"},
-				{labelOr(m.keyBindings.toggleMouse, "Ctrl+E"), "libera o mouse para selecionar e copiar"},
-				{"Tab", "confirma seleção do autocompletar / seletor"},
+				{"PgUp / PgDn / ↑↓", i18n.T(i18n.Key("tui.keybindings.navigation.pageScroll"))},
+				{"Ctrl+P / Ctrl+N", i18n.T(i18n.Key("tui.keybindings.navigation.prevNext"))},
+				{labelOr(m.keyBindings.toggleDetailed, "Ctrl+O"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleDetailed"))},
+				{labelOr(m.keyBindings.toggleSidebar, "Ctrl+B"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleSidebar"))},
+				{labelOr(m.keyBindings.toggleMouse, "Ctrl+E"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleMouse"))},
+				{"Tab", i18n.T(i18n.Key("tui.keybindings.navigation.confirm"))},
 			},
 		},
 		{
-			title: "Especialistas e seletores",
+			title: i18n.T(i18n.Key("tui.keybindings.group.specialists")),
 			bindings: []keybinding{
-				{"Clicar no especialista", "entra na subsessão dele"},
-				{"\u2191 / Esc (numa subsessão)", "volta para o chat principal"},
-				{"Ctrl+F (no /model)", "alterna o modelo destacado como favorito"},
-				{"Ctrl+R/D (no /conta)", "renomeia / exclui a conta destacada"},
-				{"Clicar na ferramenta", "expande / recolhe a saída dela"},
-				{"Botão direito", "cola a área de transferência"},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.clickKey")), i18n.T(i18n.Key("tui.keybindings.specialists.open"))},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.backKey")), i18n.T(i18n.Key("tui.keybindings.specialists.back"))},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.favoriteKey")), i18n.T(i18n.Key("tui.keybindings.specialists.favorite"))},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.renameKey")), i18n.T(i18n.Key("tui.keybindings.specialists.rename"))},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.toolKey")), i18n.T(i18n.Key("tui.keybindings.specialists.tool"))},
+				{i18n.T(i18n.Key("tui.keybindings.specialists.rightKey")), i18n.T(i18n.Key("tui.keybindings.specialists.right"))},
 			},
 		},
 		{
-			title: "Subagentes",
+			title: i18n.T(i18n.Key("tui.keybindings.group.subagents")),
 			bindings: []keybinding{
-				{"Ctrl+G / ↓", "abre / recolhe o painel (↓ no fim da entrada)"},
-				{"↑↓ · Enter · x", "escolhe · abre a conversa · para (pede s/n)"},
-				{"← → · Esc", "troca de subagente · recolhe o painel"},
+				{"Ctrl+G / ↓", i18n.T(i18n.Key("tui.keybindings.subagents.panel"))},
+				{"↑↓ · Enter · x", i18n.T(i18n.Key("tui.keybindings.subagents.choose"))},
+				{"← → · Esc", i18n.T(i18n.Key("tui.keybindings.subagents.switch"))},
 			},
 		},
 	}
 }
 
-const keybindingHelpFooter = "? ou Esc fechar \u00b7 /help para comandos com /"
+func keybindingHelpFooter() string {
+	return i18n.T(i18n.Key("tui.keybindings.footer"))
+}
 
 func (m model) renderKeybindingHelpLines(innerWidth int) []string {
 	groups := m.buildKeybindingGroups()
@@ -101,7 +105,7 @@ func (m model) renderKeybindingHelpLines(innerWidth int) []string {
 			lines = append(lines, formatKeybindingLine(binding, keyColumn, innerWidth))
 		}
 	}
-	lines = append(lines, qgTheme.faint.Render(keybindingHelpFooter))
+	lines = append(lines, qgTheme.faint.Render(keybindingHelpFooter()))
 	return lines
 }
 
@@ -135,7 +139,7 @@ func formatKeybindingLine(binding keybinding, keyColumn int, innerWidth int) str
 func (m model) renderKeybindingHelpOverlay(width int) string {
 	overlayWidth := keybindingHelpOverlayWidth(width)
 	lines := m.renderKeybindingHelpLines(overlayWidth - 4)
-	block := styledBlockFillTitle(overlayWidth, "Atalhos de teclado", lines, qgTheme.line, lipgloss.NewStyle())
+	block := styledBlockFillTitle(overlayWidth, i18n.T(i18n.Key("tui.keybindings.title")), lines, qgTheme.line, lipgloss.NewStyle())
 	return centerRenderedBlock(block, width)
 }
 

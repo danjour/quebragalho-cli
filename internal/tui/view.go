@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -215,7 +216,7 @@ func (m model) titlePRSegment() string {
 }
 
 func (m model) composerTopBorder(width int) string {
-	model := displayValue(m.activeModelLabel(), "sem modelo")
+	model := displayValue(m.activeModelLabel(), i18n.T(i18n.KeyTUIViewNoModel))
 	availableWidth := width
 	rateSeg, rateWidth := m.composerRateSegment()
 	padding := " "
@@ -280,18 +281,18 @@ func (m model) statusLine(width int) string {
 	left := prefix + btwChip + qgTheme.accent.Render("●") + " " + modeStyle.Render(modeText)
 	left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render(m.statusEffort())
 	if account := m.accountStatusLabel(); account != "" {
-		left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render("conta "+account)
+		left += qgTheme.muted.Render(" · ") + qgTheme.accent.Render(i18n.T(i18n.KeyTUIStatuslineAccount, account))
 	}
 
 	if tier == tierTiny {
 		if m.exitConfirmActive {
-			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(ctrlCExitConfirmText), width)
+			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(ctrlCExitConfirmLabel()), width)
 		}
 		if m.cancelConfirmActive {
-			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width)
+			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmLabel()), width)
 		}
 		if m.clearConfirmActive {
-			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width)
+			return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmLabel()), width)
 		}
 		if dictation := m.dictationStatusChip(); dictation != "" {
 			return fitStyledLine(prefix+btwChip+dictation, width)
@@ -304,11 +305,11 @@ func (m model) statusLine(width int) string {
 
 	showWorkspace := false
 	if m.exitConfirmActive {
-		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(ctrlCExitConfirmText)
+		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(ctrlCExitConfirmLabel())
 	} else if m.cancelConfirmActive {
-		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escCancelConfirmText)
+		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escCancelConfirmLabel())
 	} else if m.clearConfirmActive {
-		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escClearConfirmText)
+		left = prefix + btwChip + qgTheme.amber.Render("●") + " " + qgTheme.amber.Render(escClearConfirmLabel())
 	} else if m.dictation.downloading && (m.dictation.downloadStatus != "" || m.dictation.downloadLabel != "") {
 		left = prefix + btwChip + qgTheme.accent.Render("⬇ ") + qgTheme.muted.Render(m.dictationDownloadBarText(width, prefix, btwChip))
 	} else if dictation := m.dictationStatusChip(); dictation != "" && m.dictation.active() {
@@ -369,17 +370,17 @@ func nextPermissionMode(mode agent.PermissionMode) agent.PermissionMode {
 func (m model) modeLabel() (string, lipgloss.Style) {
 	switch m.permissionMode {
 	case agent.PermissionModeAuto:
-		return "automático", qgTheme.modeAuto
+		return i18n.T(i18n.KeyTUIViewModeAuto), qgTheme.modeAuto
 	case agent.PermissionModeAsk:
-		return "aprovação", qgTheme.modeAsk
+		return i18n.T(i18n.KeyTUIViewModeAsk), qgTheme.modeAsk
 	case agent.PermissionModeUnsafe:
-		return "sem confirmação", qgTheme.modeUnsafe
+		return i18n.T(i18n.KeyTUIViewModeUnsafe), qgTheme.modeUnsafe
 	case agent.PermissionModePlan:
-		return "plano", qgTheme.modePlan
+		return i18n.T(i18n.KeyTUIViewModePlan), qgTheme.modePlan
 	default:
 		mode := strings.TrimSpace(string(m.permissionMode))
 		if mode == "" {
-			return "automático", qgTheme.modeAuto
+			return i18n.T(i18n.KeyTUIViewModeAuto), qgTheme.modeAuto
 		}
 		return mode, qgTheme.muted
 	}
@@ -480,16 +481,16 @@ func (m model) suggestionOverlay(width int) string {
 	if !m.suggestionsActive() {
 		return ""
 	}
-	title := "Comandos"
+	title := i18n.T("tui.final.view.commandsTitle")
 	query := commandSuggestionQuery(m.input.Value())
-	footer := "↑/↓ mover   Enter executar   Esc fechar"
+	footer := i18n.T("tui.final.view.footerExecute")
 	if m.selectedCommandSuggestionRequiresInput() {
-		footer = "↑/↓ mover   Enter inserir   Esc fechar"
+		footer = i18n.T("tui.final.view.footerInsert")
 	}
 	if m.suggestionsAreFiles {
-		title = "Arquivos"
+		title = i18n.T("tui.final.view.filesTitle")
 		query = fileSuggestionQuery(m.input.Value())
-		footer = "↑/↓ mover   Enter inserir   Esc fechar"
+		footer = i18n.T("tui.final.view.footerInsert")
 	}
 	return centerRenderedBlock(renderSuggestionPalette(selectableItems(m.suggestions, m.suggestionsAreFiles), m.suggestionIdx, m.suggestionScroll, width, title, query, footer, m.suggestionsAreFiles), width)
 }
@@ -562,9 +563,9 @@ func renderSuggestionPalette(items []selectableListItem, selected int, scroll li
 		lines = append(lines, fillPaletteLine(line, innerWidth, surface))
 	}
 	if len(visible) == 0 {
-		message := "Nenhum comando correspondente"
+		message := i18n.T("tui.final.view.noCommand")
 		if isFiles {
-			message = "Nenhum arquivo correspondente"
+			message = i18n.T("tui.final.view.noFile")
 		}
 		lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(message), innerWidth, transparentSurface))
 	}
@@ -614,7 +615,7 @@ func styledBlockFillTitleStyled(width int, title string, lines []string, borderS
 
 func renderSuggestionSearchLine(query string, width int) string {
 	query = strings.TrimSpace(query)
-	label := qgTheme.userPrompt.Render("buscar > ")
+	label := qgTheme.userPrompt.Render(i18n.T("tui.final.view.searchPrompt"))
 	valueWidth := maxInt(1, width-lipgloss.Width(label))
 	value := qgTheme.ink.Render(truncateRunes(query, valueWidth))
 	return fitStyledLine(label+value, width)
@@ -672,7 +673,7 @@ func fileSelectableItem(token string) selectableListItem {
 	cleanRel := strings.TrimSuffix(rel, "/")
 	base := path.Base(cleanRel)
 	if base == "." || base == "/" || base == "" {
-		return selectableListItem{Label: strings.TrimPrefix(token, "@"), Description: "arquivo"}
+		return selectableListItem{Label: strings.TrimPrefix(token, "@"), Description: i18n.T("tui.final.view.fileDesc")}
 	}
 	if isDir {
 		base += "/"
@@ -732,7 +733,7 @@ func (m model) pickerOverlay(width int) string {
 			lines = append(lines, renderPickerItemLines(visible[0], true, innerWidth, false)...)
 		}
 	} else {
-		lines = append(lines, renderPickerSearchLine(m.picker.query, "digite para filtrar…", innerWidth))
+		lines = append(lines, renderPickerSearchLine(m.picker.query, i18n.T("tui.final.view.filterHint"), innerWidth))
 		lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
 		for _, headerLine := range m.picker.wrappedHeader(innerWidth) {
 			lines = append(lines, qgTheme.faint.Render(headerLine))
@@ -744,16 +745,16 @@ func (m model) pickerOverlay(width int) string {
 		for index, item := range visible {
 			absoluteIndex := start + index
 			if item.Group != "" && item.Group != lastGroup {
-				lines = append(lines, qgTheme.accent.Render(item.Group))
+				lines = append(lines, qgTheme.accent.Render(pickerGroupLabel(item.Group)))
 				lastGroup = item.Group
 			}
 			lines = append(lines, renderPickerItemLines(item, absoluteIndex == m.picker.selected, innerWidth, details)...)
 		}
 		if len(visible) == 0 {
 			if m.picker.loading {
-				lines = append(lines, qgTheme.faint.Render("Buscando modelos disponíveis…"))
+				lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.view.searchingModels")))
 			} else {
-				lines = append(lines, qgTheme.faint.Render("  nenhum item encontrado"))
+				lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.view.noItem")))
 			}
 		}
 	}
@@ -765,17 +766,17 @@ func (m model) pickerOverlay(width int) string {
 		if account, found := resolveAccountArg(m.picker.accountCatalogID, confirmName); found {
 			confirmName = displayValue(account.Name, account.ID)
 		}
-		lines = append(lines, qgTheme.muted.Render(fmt.Sprintf("Excluir a conta %s do %s? O login salvo nela será apagado.", confirmName, accountProviderName(m.picker.accountCatalogID))))
+		lines = append(lines, qgTheme.muted.Render(i18n.T("tui.final.view.deleteAccount", confirmName, accountProviderName(m.picker.accountCatalogID))))
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	footer := qgTheme.faint.Render("↑/↓ mover   Enter selecionar   Esc fechar")
+	footer := qgTheme.faint.Render(i18n.T("tui.final.view.footerSelect"))
 	switch m.picker.kind {
 	case pickerAccount:
 		if m.picker.accountLevel == 2 {
 			if m.picker.accountConfirm {
-				footer = qgTheme.faint.Render("Enter excluir   Esc cancelar")
+				footer = qgTheme.faint.Render(i18n.T("tui.final.view.footerDelete"))
 			} else {
-				footer = qgTheme.faint.Render("↑/↓ mover   Enter usar   Ctrl+P padrão   Ctrl+R renomear   Ctrl+D excluir   Esc voltar")
+				footer = qgTheme.faint.Render(i18n.T("tui.final.view.footerAccount"))
 			}
 		}
 	case pickerConfig:
@@ -890,11 +891,11 @@ func renderConfigPickerPagingLine(upMore, downMore, innerWidth int) string {
 	var text string
 	switch {
 	case upMore > 0 && downMore > 0:
-		text = "↑ mais " + strconv.Itoa(upMore) + " · ↓ mais " + strconv.Itoa(downMore)
+		text = i18n.T("tui.final.view.moreBoth", strconv.Itoa(upMore), strconv.Itoa(downMore))
 	case upMore > 0:
-		text = "↑ mais " + strconv.Itoa(upMore)
+		text = i18n.T("tui.final.view.moreUp", strconv.Itoa(upMore))
 	case downMore > 0:
-		text = "↓ mais " + strconv.Itoa(downMore)
+		text = i18n.T("tui.final.view.moreDown", strconv.Itoa(downMore))
 	default:
 		text = ""
 	}
@@ -960,7 +961,7 @@ func (m model) themePickerOverlay(width int) string {
 	listWidth, previewWidth, showPreview := themePickerColumnWidths(innerWidth)
 
 	lines := []string{
-		renderPickerSearchLine(m.picker.query, "nome do tema…", innerWidth),
+		renderPickerSearchLine(m.picker.query, i18n.T("tui.final.themePicker.nameHint"), innerWidth),
 		qgTheme.line.Render(strings.Repeat("─", innerWidth)),
 	}
 	listLines := m.themePickerListLines(listWidth)
@@ -970,14 +971,14 @@ func (m model) themePickerOverlay(width int) string {
 	} else {
 		lines = append(lines, listLines...)
 		if item, ok := m.picker.current(); ok {
-			lines = append(lines, qgTheme.faint.Render("Prévia: "+item.Label+" — Enter aplica"))
+			lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.themePicker.previewLine", item.Label)))
 		}
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	lines = append(lines, qgTheme.faint.Render("↑/↓ prévia   Enter aplicar   Esc fechar"))
+	lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.themePicker.footer")))
 	title := strings.TrimSpace(m.picker.title)
 	if title == "" {
-		title = "Escolher tema"
+		title = i18n.T("tui.final.themePicker.choose")
 	}
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
@@ -1008,7 +1009,7 @@ func (m model) themePickerListLines(width int) []string {
 	for index, item := range visible {
 		absoluteIndex := start + index
 		if item.Group != "" && item.Group != lastGroup {
-			lines = append(lines, fitStyledLine(qgTheme.accent.Render(item.Group), width))
+			lines = append(lines, fitStyledLine(qgTheme.accent.Render(pickerGroupLabel(item.Group)), width))
 			lastGroup = item.Group
 		}
 		surface := transparentSurface
@@ -1027,7 +1028,7 @@ func (m model) themePickerListLines(width int) []string {
 		lines = append(lines, fitStyledLine(line, width))
 	}
 	if len(visible) == 0 {
-		lines = append(lines, qgTheme.faint.Render("  Nenhum tema correspondente"))
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.themePicker.none")))
 	}
 	return lines
 }
@@ -1038,7 +1039,7 @@ func (m model) themePickerPreviewLines(width int) []string {
 	}
 	item, ok := m.picker.current()
 	if !ok {
-		return []string{qgTheme.faint.Render("Prévia"), qgTheme.faint.Render("Nenhum tema correspondente")}
+		return []string{qgTheme.faint.Render(i18n.T("tui.final.themePicker.preview")), qgTheme.faint.Render(i18n.T("tui.final.themePicker.noneShort"))}
 	}
 	_, preview := themeForMode(themeMode(item.Value), m.hasDarkBg)
 	fill := func(line string) string {
@@ -1050,7 +1051,7 @@ func (m model) themePickerPreviewLines(width int) []string {
 	codeClose := preview.ink.Render("}")
 	status := preview.green.Render("✓") + preview.faint.Render(" tests   ") + preview.accent.Render("0") + preview.faint.Render(" bugs (probably)")
 	return []string{
-		fill(preview.accent.Bold(true).Render("Prévia")),
+		fill(preview.accent.Bold(true).Render(i18n.T("tui.final.themePicker.preview"))),
 		fill(codeOpen),
 		fill(codeWork),
 		fill(codeComment),
@@ -1107,13 +1108,13 @@ func (m model) modelPickerOverlay(width int) string {
 	lastGroup := ""
 	for index, item := range visible {
 		if item.Group != "" && item.Group != lastGroup {
-			lines = append(lines, fillPaletteLine(qgTheme.accent.Bold(true).Render(item.Group), innerWidth, transparentSurface))
+			lines = append(lines, fillPaletteLine(qgTheme.accent.Bold(true).Render(pickerGroupLabel(item.Group)), innerWidth, transparentSurface))
 			lastGroup = item.Group
 		}
 		lines = append(lines, renderModelPickerRow(innerWidth, start+index == m.picker.selected, item))
 	}
 	if len(visible) == 0 {
-		lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render("Nenhum modelo correspondente"), innerWidth, transparentSurface))
+		lines = append(lines, fillPaletteLine(searchPrefix+qgTheme.faint.Render(i18n.T("tui.final.modelPickerView.none")), innerWidth, transparentSurface))
 	}
 	if item, ok := m.picker.current(); ok {
 		if detail := modelPickerItemDetail(item); detail != "" {
@@ -1131,11 +1132,11 @@ func (m model) modelPickerOverlay(width int) string {
 		}
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	footer := "↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"
+	footer := i18n.T("tui.final.modelPickerView.footer")
 	lines = append(lines, fillPaletteLine(qgTheme.faint.Render(footer), innerWidth, transparentSurface))
 	title := strings.TrimSpace(m.picker.title)
 	if title == "" {
-		title = "Escolher modelo"
+		title = i18n.T("tui.final.modelPickerView.choose")
 	}
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
@@ -1144,14 +1145,14 @@ func (m model) modelPickerLoadingOverlay(width int) string {
 	overlayWidth := modelPickerLoadingOverlayWidth(width)
 	innerWidth := maxInt(1, overlayWidth-4)
 	lines := []string{
-		fillPaletteLine(qgTheme.faint.Render("Consultando modelos disponíveis..."), innerWidth, transparentSurface),
-		fillPaletteLine(qgTheme.faint.Render("Será usada a lista interna se a descoberta falhar."), innerWidth, transparentSurface),
+		fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.final.modelPickerView.checking")), innerWidth, transparentSurface),
+		fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.final.modelPickerView.internalList")), innerWidth, transparentSurface),
 		qgTheme.line.Render(strings.Repeat("─", innerWidth)),
-		fillPaletteLine(qgTheme.faint.Render("Esc fechar"), innerWidth, transparentSurface),
+		fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.final.modelPickerView.close")), innerWidth, transparentSurface),
 	}
 	title := strings.TrimSpace(m.picker.title)
 	if title == "" {
-		title = "Escolher modelo"
+		title = i18n.T("tui.final.modelPickerView.choose")
 	}
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
@@ -1164,9 +1165,9 @@ func modelPickerLoadingOverlayWidth(terminalWidth int) int {
 	if terminalWidth < modelPickerOverlayMinWidth {
 		available = terminalWidth
 	}
-	target := lipgloss.Width("Será usada a lista interna se a descoberta falhar.")
-	target = maxInt(target, lipgloss.Width("Escolher modelo"))
-	target = maxInt(target, lipgloss.Width("Esc fechar"))
+	target := lipgloss.Width(i18n.T("tui.final.modelPickerView.internalList"))
+	target = maxInt(target, lipgloss.Width(i18n.T("tui.final.modelPickerView.choose")))
+	target = maxInt(target, lipgloss.Width(i18n.T("tui.final.modelPickerView.close")))
 	overlayWidth := maxInt(modelPickerOverlayMinWidth, target+4)
 	return minInt(overlayWidth, maxInt(4, available))
 }
@@ -1179,10 +1180,10 @@ func modelPickerOverlayWidth(terminalWidth int, picker *commandPicker) int {
 	if terminalWidth < modelPickerOverlayMinWidth {
 		available = terminalWidth
 	}
-	target := lipgloss.Width("Escolher modelo")
-	target = maxInt(target, lipgloss.Width("  buscar > nome do modelo..."))
-	target = maxInt(target, lipgloss.Width("↑/↓ mover   Enter selecionar   Ctrl+D padrão   Ctrl+F favoritar   Esc fechar"))
-	target = maxInt(target, lipgloss.Width("  Usando a lista interna"))
+	target := lipgloss.Width(i18n.T("tui.final.modelPickerView.choose"))
+	target = maxInt(target, lipgloss.Width(i18n.T("tui.final.modelPickerView.searchTarget")))
+	target = maxInt(target, lipgloss.Width(i18n.T("tui.final.modelPickerView.footer")))
+	target = maxInt(target, lipgloss.Width(i18n.T("tui.final.modelPickerView.internalTarget")))
 	if picker != nil {
 		for _, item := range picker.items {
 			labelWidth := lipgloss.Width(item.Label)
@@ -1200,12 +1201,12 @@ func modelPickerOverlayWidth(terminalWidth int, picker *commandPicker) int {
 }
 
 func renderModelPickerSearchLine(query string, width int) string {
-	return renderPickerSearchLine(query, "nome do modelo...", width)
+	return renderPickerSearchLine(query, i18n.T("tui.final.modelPickerView.nameHint"), width)
 }
 
 func renderPickerSearchLine(query, placeholder string, width int) string {
 	query = strings.TrimSpace(query)
-	prompt := qgTheme.userPrompt.Render("buscar > ")
+	prompt := qgTheme.userPrompt.Render(i18n.T("tui.final.view.searchPrompt"))
 	cursor := qgTheme.accent.Render("▌")
 	if query == "" {
 		return fitStyledLine(prompt+cursor+qgTheme.faint.Render(placeholder), width)

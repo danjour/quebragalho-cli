@@ -93,8 +93,8 @@ func TestDecideCacheDropReason(t *testing.T) {
 		{"ferramentas e system mudaram vira prefixo", cacheDropInputs{prevModel: "a", curModel: "a", prevTools: "t1", curTools: "t2", prevSystem: "s1", curSystem: "s2"}, "prefixo mudou"},
 		{"pausa longa", cacheDropInputs{prevModel: "a", curModel: "a", gapLong: true, prevTools: "t1", curTools: "t1", prevSystem: "s1", curSystem: "s1"}, "pausa longa"},
 		{"prefixo mudou", cacheDropInputs{prevModel: "a", curModel: "a", prevTools: "t1", curTools: "t1", prevSystem: "s1", curSystem: "s2"}, "prefixo mudou"},
-		{"prefixo desconhecido nao acusa bug", cacheDropInputs{prevModel: "a", curModel: "a", prevTools: "", curTools: "t2", prevSystem: "", curSystem: "s2"}, "motivo desconhecido"},
-		{"sem causa conhecida", full, "motivo desconhecido"},
+		{"prefixo desconhecido nao acusa bug", cacheDropInputs{prevModel: "a", curModel: "a", prevTools: "", curTools: "t2", prevSystem: "", curSystem: "s2"}, ""},
+		{"sem causa conhecida", full, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := decideCacheDropReason(tc.in); got != tc.want {
@@ -259,8 +259,8 @@ func TestCacheSummarizerUsageStaysOutOfStats(t *testing.T) {
 	if m.lastCacheModel != "kimi-k3.1-pro" {
 		t.Fatalf("sumarizador nao pode trocar o ultimo modelo; veio %q", m.lastCacheModel)
 	}
-	if len(m.cacheDrops) != 1 || m.cacheDrops[0].reason != "motivo desconhecido" {
-		t.Fatalf("queda esperada: 1x desconhecido (sem causa); veio %+v", m.cacheDrops)
+	if len(m.cacheDrops) != 1 || m.cacheDrops[0].reason != "" {
+		t.Fatalf("queda esperada: 1x sem motivo (sem causa); veio %+v", m.cacheDrops)
 	}
 }
 

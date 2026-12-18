@@ -128,6 +128,14 @@ func TestStatusLineDiscardRacingStagingSwapKeepsOutsideFiles(t *testing.T) {
 	defer stagingRoot.Close()
 	stop := make(chan struct{})
 	wg := slSwapLoop(swap, staging, outside, stop)
+	var stopOnce sync.Once
+	stopLoop := func() {
+		stopOnce.Do(func() {
+			close(stop)
+			wg.Wait()
+		})
+	}
+	t.Cleanup(stopLoop)
 	calls, removed := 0, 0
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
 		if err := stagingRoot.WriteFile("proposal.json", []byte("{}"), 0o600); err != nil {
@@ -142,8 +150,7 @@ func TestStatusLineDiscardRacingStagingSwapKeepsOutsideFiles(t *testing.T) {
 			break
 		}
 	}
-	close(stop)
-	wg.Wait()
+	stopLoop()
 	if _, err := os.Lstat(victim); err != nil {
 		t.Fatalf("discard deleted %s outside the staging dir (call %d): %v", victim, calls, err)
 	}

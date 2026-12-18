@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -59,6 +60,7 @@ type pickerItem struct {
 	HasVision     bool
 	HasReasoning  bool
 	HasBonus      bool
+	fusionItems   []pickerItem
 }
 
 type commandPicker struct {
@@ -85,6 +87,7 @@ type commandPicker struct {
 	header           string
 	voiceFirstUse    bool
 	keepsFlagModel   bool
+	fusionStep       int
 	accountLevel     int
 	accountCatalogID string
 	accountConfirm   bool
@@ -219,7 +222,6 @@ func (m model) newModelPicker() *commandPicker {
 		return nil
 	}
 	activeModel := strings.TrimSpace(m.modelName)
-	activeProvider := strings.TrimSpace(m.providerName)
 	recent := []pickerItem{}
 	for _, pair := range m.recentModelPairsForPicker() {
 		if strings.EqualFold(strings.TrimSpace(pair.Model), "default") && m.isAgentProviderName(pair.Provider) {
@@ -242,18 +244,27 @@ func (m model) newModelPicker() *commandPicker {
 			if !entry.ConversationUsable() {
 				continue
 			}
-			if entry.ID == activeModel && (activeProvider == "" || strings.EqualFold(string(entry.Provider), activeProvider)) {
-				continue
+			group := "Catálogo"
+			if descriptor, ok := providercatalog.Get(string(entry.Provider)); ok && strings.TrimSpace(descriptor.Name) != "" {
+				group = descriptor.Name
 			}
-			catalog = append(catalog, registryModelPickerItem(entry, "Catálogo"))
+			catalog = append(catalog, registryModelPickerItem(entry, group))
 		}
+		sort.SliceStable(catalog, func(a, b int) bool {
+			qa := strings.EqualFold(strings.TrimSpace(catalog[a].OwnerProvider), providercatalog.QGID)
+			qb := strings.EqualFold(strings.TrimSpace(catalog[b].OwnerProvider), providercatalog.QGID)
+			if qa != qb {
+				return qa
+			}
+			return strings.ToLower(catalog[a].Group) < strings.ToLower(catalog[b].Group)
+		})
 	}
 	items := m.assembleModelPickerItems(recent, catalog)
 	if len(items) == 0 {
 		return nil
 	}
 	items = m.normalizeDevinPickerLabels(items)
-	return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: items, allItems: append([]pickerItem{}, items...), selected: 0}
+	return &commandPicker{kind: pickerModel, title: i18n.T("tui.final.picker.chooseModel"), items: items, allItems: append([]pickerItem{}, items...), selected: m.currentModelPickerIndex(items)}
 }
 
 func (m model) newSkillPicker() *commandPicker {
@@ -281,6 +292,7 @@ type modelPickerSource struct {
 	key     string
 	group   string
 	active  bool
+	qg      bool
 }
 
 func (m model) modelPickerProviders() []modelPickerSource {
@@ -303,6 +315,7 @@ func (m model) modelPickerProviders() []modelPickerSource {
 	for index := range sources {
 		descriptor, hasDescriptor := m.descriptorForProfile(sources[index].profile)
 		sources[index].group = modelPickerProviderGroup(sources[index].profile, descriptor, hasDescriptor)
+		sources[index].qg = hasDescriptor && strings.EqualFold(strings.TrimSpace(descriptor.ID), providercatalog.QGID)
 		counts[strings.ToLower(sources[index].group)]++
 	}
 	for index := range sources {
@@ -311,6 +324,12 @@ func (m model) modelPickerProviders() []modelPickerSource {
 			sources[index].group += " · " + name
 		}
 	}
+	sort.SliceStable(sources, func(a, b int) bool {
+		if sources[a].qg != sources[b].qg {
+			return sources[a].qg
+		}
+		return strings.ToLower(sources[a].group) < strings.ToLower(sources[b].group)
+	})
 	return sources
 }
 
@@ -366,7 +385,7 @@ func (m model) secondaryModelPickerItems() []pickerItem {
 	return m.normalizeDevinPickerLabels(items)
 }
 
-func (m model) savedProviderModelPickerItems(source modelPickerSource, activeModel string) []pickerItem {
+func (m model) savedProviderModelPickerItems(source modelPickerSource, _ string) []pickerItem {
 	profile := source.profile
 	descriptor, hasDescriptor := m.descriptorForProfile(profile)
 	group := source.group
@@ -405,13 +424,13 @@ func (m model) savedProviderModelPickerItems(source modelPickerSource, activeMod
 	owner := strings.TrimSpace(profile.Name)
 	out := make([]pickerItem, 0, len(raw))
 	for _, item := range raw {
-		if source.active && item.Value == activeModel {
-			continue
-		}
 		item.Group = group
 		item.OwnerProvider = owner
 		m.applyDevinPriceToItem(descriptor, &item)
 		out = append(out, item)
+	}
+	if hasDescriptor && isDevinProviderID(descriptor.ID) {
+		out = collapseDevinFusionItems(out, m.devinFusionCurrentValues(source))
 	}
 	return out
 }
@@ -444,6 +463,33 @@ func modelPickerProviderGroup(profile config.ProviderProfile, descriptor provide
 	return "Provedor"
 }
 
+func pickerGroupLabel(group string) string {
+	switch group {
+	case "Catálogo":
+		return i18n.T("tui.final.picker.group.catalog")
+	case "Provedor":
+		return i18n.T("tui.final.picker.group.provider")
+	case "Favoritos":
+		return i18n.T("tui.final.picker.group.favorites")
+	case "MODELOS":
+		return i18n.T("tui.final.picker.group.models")
+	case "PAPÉIS DE MODELO":
+		return i18n.T("tui.final.picker.group.roles")
+	case "PADRÃO":
+		return i18n.T("tui.final.picker.group.default")
+	case "ATIVO NA ROLE":
+		return i18n.T("tui.final.picker.group.activeRole")
+	case "SESSÃO":
+		return i18n.T("tui.final.picker.group.session")
+	case "FAVORITOS":
+		return i18n.T("tui.final.picker.group.favoritesUpper")
+	case "RECENTES":
+		return i18n.T("tui.final.picker.group.recent")
+	default:
+		return group
+	}
+}
+
 func (m model) openModelPicker() (model, tea.Cmd) {
 	picker := m.currentModelPicker()
 	if picker == nil {
@@ -465,7 +511,8 @@ func (m model) currentModelPicker() *commandPicker {
 	}
 	if m.providerProfile.CatalogID == "qg" && !m.activeProviderDisconnected && len(m.discoveredModelsForActiveProvider()) == 0 {
 		others := m.secondaryModelPickerItems()
-		return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: others, allItems: append([]pickerItem{}, others...), panel: true}
+		others, selected := m.promoteFavoriteItems(others, m.currentModelPickerIndex(others))
+		return &commandPicker{kind: pickerModel, title: i18n.T("tui.final.picker.chooseModel"), items: others, allItems: append([]pickerItem{}, others...), selected: selected, panel: true}
 	}
 	return picker
 }
@@ -652,47 +699,316 @@ func pickerItemDedupKey(item pickerItem) string {
 	return item.Value
 }
 
+func (m model) currentModelPickerIndex(items []pickerItem) int {
+	candidates := []string{}
+	seen := map[string]bool{}
+	add := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" || strings.EqualFold(value, "default") || seen[strings.ToLower(value)] {
+			return
+		}
+		seen[strings.ToLower(value)] = true
+		candidates = append(candidates, value)
+	}
+	add(m.modelName)
+	add(m.agentCurrentModelID())
+	if len(candidates) == 0 {
+		return 0
+	}
+	descriptorID := ""
+	if descriptor, ok := m.activeProviderDescriptor(); ok {
+		descriptorID = strings.TrimSpace(descriptor.ID)
+	}
+	ownerMatches := func(owner string) bool {
+		owner = strings.TrimSpace(owner)
+		if owner == "" {
+			return true
+		}
+		if m.isActiveProfileName(owner) {
+			return true
+		}
+		if strings.EqualFold(owner, strings.TrimSpace(m.providerProfile.CatalogID)) {
+			return true
+		}
+		return descriptorID != "" && strings.EqualFold(owner, descriptorID)
+	}
+	exactActiveOwner := func(owner string) bool {
+		owner = strings.TrimSpace(owner)
+		if owner == "" {
+			return false
+		}
+		if profileName := strings.TrimSpace(m.providerProfile.Name); profileName != "" {
+			return strings.EqualFold(owner, profileName)
+		}
+		return m.isActiveProfileName(owner)
+	}
+	for _, candidate := range candidates {
+		for index, item := range items {
+			if item.Value == candidate && exactActiveOwner(item.OwnerProvider) {
+				return index
+			}
+		}
+		for index, item := range items {
+			if item.Value == candidate && ownerMatches(item.OwnerProvider) {
+				return index
+			}
+		}
+	}
+	return 0
+}
+
+func (m model) promoteFavoriteItems(items []pickerItem, selected int) ([]pickerItem, int) {
+	if len(items) == 0 {
+		return items, 0
+	}
+	selectedItem, hasSelected := pickerItem{}, false
+	if selected >= 0 && selected < len(items) {
+		selectedItem, hasSelected = items[selected], true
+	}
+	favoriteValues := map[string]bool{}
+	for _, item := range items {
+		if value := strings.TrimSpace(item.Value); value != "" && (item.Favorite || m.favoriteModels[value]) {
+			favoriteValues[value] = true
+		}
+		for _, combo := range item.fusionItems {
+			if value := strings.TrimSpace(combo.Value); value != "" && (combo.Favorite || m.favoriteModels[value]) {
+				favoriteValues[value] = true
+			}
+		}
+	}
+	if len(favoriteValues) == 0 {
+		return items, clampInt(selected, 0, len(items)-1)
+	}
+	favorites := []pickerItem{}
+	rest := []pickerItem{}
+	seenFavorite := map[string]bool{}
+	for _, item := range items {
+		value := strings.TrimSpace(item.Value)
+		if value != "" && favoriteValues[value] {
+			key := pickerItemDedupKey(item)
+			if !seenFavorite[key] {
+				seenFavorite[key] = true
+				item.Group = "Favoritos"
+				item.Favorite = true
+				favorites = append(favorites, item)
+			}
+		} else {
+			rest = append(rest, item)
+		}
+		for _, combo := range item.fusionItems {
+			comboValue := strings.TrimSpace(combo.Value)
+			if comboValue == "" || !favoriteValues[comboValue] {
+				continue
+			}
+			if strings.TrimSpace(combo.OwnerProvider) == "" {
+				combo.OwnerProvider = item.OwnerProvider
+			}
+			if strings.TrimSpace(combo.Provider) == "" {
+				combo.Provider = item.Provider
+			}
+			key := pickerItemDedupKey(combo)
+			if seenFavorite[key] {
+				continue
+			}
+			seenFavorite[key] = true
+			combo.fusionItems = nil
+			combo.Group = "Favoritos"
+			combo.Favorite = true
+			favorites = append(favorites, combo)
+		}
+	}
+	out := append(favorites, rest...)
+	next := clampInt(selected, 0, len(out)-1)
+	if hasSelected {
+		next = -1
+		for index, item := range out {
+			if item.Value == selectedItem.Value && strings.EqualFold(item.OwnerProvider, selectedItem.OwnerProvider) {
+				next = index
+				break
+			}
+		}
+		if next < 0 {
+			for index, item := range out {
+				if item.Value == selectedItem.Value {
+					next = index
+					break
+				}
+			}
+		}
+		if next < 0 {
+			next = clampInt(selected, 0, len(out)-1)
+		}
+	}
+	return out, next
+}
+
 func (m model) assembleModelPickerItems(recent []pickerItem, catalog []pickerItem) []pickerItem {
 	result := []pickerItem{}
 	favoriteSeen := map[string]bool{}
+	addFavorite := func(item pickerItem) {
+		if item.Value == "" || !m.favoriteModels[item.Value] {
+			return
+		}
+		key := pickerItemDedupKey(item)
+		if favoriteSeen[key] {
+			return
+		}
+		favoriteSeen[key] = true
+		item.Group = "Favoritos"
+		item.Favorite = true
+		result = append(result, item)
+	}
 	addFavorites := func(items []pickerItem) {
 		for _, item := range items {
-			if item.Value == "" || !m.favoriteModels[item.Value] || favoriteSeen[item.Value] {
-				continue
+			addFavorite(item)
+			for _, combo := range item.fusionItems {
+				if strings.TrimSpace(combo.OwnerProvider) == "" {
+					combo.OwnerProvider = item.OwnerProvider
+				}
+				if strings.TrimSpace(combo.Provider) == "" {
+					combo.Provider = item.Provider
+				}
+				combo.fusionItems = nil
+				addFavorite(combo)
 			}
-			item.Group = "Favoritos"
-			item.Favorite = true
-			result = append(result, item)
-			favoriteSeen[item.Value] = true
 		}
 	}
-	addFavorites(recent)
 	addFavorites(catalog)
+	addFavorites(recent)
 	seen := map[string]bool{}
-	for _, item := range recent {
-		if item.Value == "" || favoriteSeen[item.Value] {
+	for _, item := range catalog {
+		if item.Value == "" || favoriteSeen[pickerItemDedupKey(item)] {
 			continue
 		}
 		key := pickerItemDedupKey(item)
 		if seen[key] {
 			continue
 		}
-		item.Group = "Recentes"
 		item.Favorite = m.favoriteModels[item.Value]
 		result = append(result, item)
 		seen[key] = true
 	}
-	for _, item := range catalog {
-		if item.Value == "" || favoriteSeen[item.Value] {
-			continue
+	if !m.activeProviderDisconnected {
+		candidate := strings.TrimSpace(m.modelName)
+		if candidate == "" || strings.EqualFold(candidate, "default") {
+			candidate = strings.TrimSpace(m.agentCurrentModelID())
 		}
-		key := pickerItemDedupKey(item)
-		if seen[key] {
-			continue
+		if candidate != "" && !strings.EqualFold(candidate, "default") {
+			owner := strings.TrimSpace(m.providerProfile.Name)
+			if owner == "" {
+				owner = strings.TrimSpace(m.providerName)
+			}
+			group := ""
+			for _, source := range m.modelPickerProviders() {
+				if source.active {
+					if strings.TrimSpace(source.profile.Name) != "" {
+						owner = strings.TrimSpace(source.profile.Name)
+					}
+					group = source.group
+					break
+				}
+			}
+			descriptor, hasDescriptor := m.descriptorForProfile(m.providerProfile)
+			if group == "" {
+				group = modelPickerProviderGroup(m.providerProfile, descriptor, hasDescriptor)
+				if group == "Provedor" && strings.TrimSpace(m.providerName) != "" {
+					if named, ok := providercatalog.Get(strings.TrimSpace(m.providerName)); ok && strings.TrimSpace(named.Name) != "" {
+						group = strings.TrimSpace(named.Name)
+					} else {
+						group = strings.TrimSpace(m.providerName)
+					}
+				}
+			}
+			presentPair := func(item pickerItem) bool {
+				if item.Value != candidate {
+					return false
+				}
+				if owner != "" {
+					return strings.EqualFold(strings.TrimSpace(item.OwnerProvider), owner)
+				}
+				return m.isActiveProfileName(item.OwnerProvider)
+			}
+			found := false
+			checkPresent := func(items []pickerItem) {
+				for _, item := range items {
+					if presentPair(item) {
+						found = true
+					}
+					for _, combo := range item.fusionItems {
+						if presentPair(combo) {
+							found = true
+						}
+					}
+				}
+			}
+			checkPresent(catalog)
+			if !found {
+				checkPresent(result)
+			}
+			if !found && owner != "" {
+				item := pickerItem{}
+				for _, recentItem := range recent {
+					if presentPair(recentItem) {
+						item = recentItem
+						break
+					}
+				}
+				if item.Value == "" {
+					label := m.discoveredModelName(candidate)
+					if label == "" {
+						label = modelPickerDisplayName(candidate, "")
+					}
+					item = pickerItem{Label: label, Value: candidate}
+					if hasDescriptor {
+						applyProviderPickerMeta(&item, descriptor)
+						m.applyDevinPriceToItem(descriptor, &item)
+					}
+				}
+				item.Value = candidate
+				if owner != "" {
+					item.OwnerProvider = owner
+				}
+				item.Group = group
+				item.Favorite = m.favoriteModels[candidate]
+				insertAt := len(result)
+				for index := len(result) - 1; index >= 0; index-- {
+					if result[index].Group == group {
+						insertAt = index + 1
+						break
+					}
+				}
+				if insertAt == len(result) {
+					for index := len(result) - 1; index >= 0; index-- {
+						if result[index].Group != "Favoritos" && strings.EqualFold(strings.TrimSpace(result[index].OwnerProvider), owner) {
+							insertAt = index + 1
+							break
+						}
+					}
+				}
+				if insertAt == len(result) {
+					synthesizedQG := (hasDescriptor && strings.EqualFold(strings.TrimSpace(descriptor.ID), providercatalog.QGID)) || strings.EqualFold(strings.TrimSpace(owner), providercatalog.QGID) || strings.EqualFold(strings.TrimSpace(item.Provider), providercatalog.QGID)
+					for index := range result {
+						if result[index].Group == "Favoritos" {
+							continue
+						}
+						itemQG := strings.EqualFold(strings.TrimSpace(result[index].OwnerProvider), providercatalog.QGID) || strings.EqualFold(strings.TrimSpace(result[index].Provider), providercatalog.QGID)
+						before := false
+						if synthesizedQG != itemQG {
+							before = synthesizedQG
+						} else {
+							before = strings.ToLower(group) < strings.ToLower(result[index].Group)
+						}
+						if before {
+							insertAt = index
+							break
+						}
+					}
+				}
+				result = append(result, pickerItem{})
+				copy(result[insertAt+1:], result[insertAt:])
+				result[insertAt] = item
+			}
 		}
-		item.Favorite = m.favoriteModels[item.Value]
-		result = append(result, item)
-		seen[key] = true
 	}
 	return result
 }
@@ -812,16 +1128,21 @@ func (m model) isAgentProviderName(name string) bool {
 func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerName, modelID string) pickerItem {
 	providerName = strings.TrimSpace(providerName)
 	if entry, ok := registry.Resolve(modelID); ok {
-		item := registryModelPickerItem(entry, "Recentes")
+		group := "Catálogo"
+		if descriptor, ok := providercatalog.Get(string(entry.Provider)); ok && strings.TrimSpace(descriptor.Name) != "" {
+			group = descriptor.Name
+		}
+		item := registryModelPickerItem(entry, group)
 		item.Value = modelID
 		item.OwnerProvider = providerName
 		return item
 	}
 	if profile, ok := m.savedProviderByName(providerName); ok {
 		if descriptor, hasDescriptor := m.descriptorForProfile(profile); hasDescriptor {
+			group := modelPickerProviderGroup(profile, descriptor, true)
 			for _, model := range providermodelcatalog.Models(descriptor) {
 				if model.ID == modelID {
-					item := providerModelPickerItem(descriptor, model, "Recentes")
+					item := providerModelPickerItem(descriptor, model, group)
 					item.Value = modelID
 					item.OwnerProvider = profile.Name
 					if name := m.discoveredModelName(modelID); name != "" {
@@ -830,7 +1151,7 @@ func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerNa
 					return item
 				}
 			}
-			item := providerModelPickerItem(descriptor, providermodelcatalog.Model{ID: modelID}, "Recentes")
+			item := providerModelPickerItem(descriptor, providermodelcatalog.Model{ID: modelID}, group)
 			item.Value = modelID
 			item.OwnerProvider = profile.Name
 			if name := m.discoveredModelName(modelID); name != "" {
@@ -839,10 +1160,14 @@ func (m model) modelPickerRecentItem(registry modelregistry.Registry, providerNa
 			return item
 		}
 	}
-	if name := m.discoveredModelName(modelID); name != "" {
-		return pickerItem{Group: "Recentes", Label: name, Value: modelID, OwnerProvider: providerName}
+	group := providerName
+	if group == "" {
+		group = "Catálogo"
 	}
-	return pickerItem{Group: "Recentes", Label: modelPickerDisplayName(modelID, ""), Value: modelID, OwnerProvider: providerName}
+	if name := m.discoveredModelName(modelID); name != "" {
+		return pickerItem{Group: group, Label: name, Value: modelID, OwnerProvider: providerName}
+	}
+	return pickerItem{Group: group, Label: modelPickerDisplayName(modelID, ""), Value: modelID, OwnerProvider: providerName}
 }
 
 func registryModelPickerItem(entry modelregistry.ModelEntry, group string) pickerItem {
@@ -1093,7 +1418,7 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 }
 
 func (m model) toggleModelFavorite() model {
-	if m.picker == nil || m.picker.kind != pickerModel {
+	if m.picker == nil || m.picker.kind != pickerModel || m.picker.fusionStep > 0 {
 		return m
 	}
 	item, ok := m.picker.current()
@@ -1123,6 +1448,126 @@ func (m model) toggleModelFavorite() model {
 }
 
 func (m model) rebuiltModelPicker() *commandPicker {
+	if m.picker != nil && m.picker.fusionStep > 0 {
+		old := m.picker
+		var main *commandPicker
+		if old.panel {
+			main = m.currentModelPicker()
+		} else {
+			main = m.newModelPicker()
+		}
+		if main == nil {
+			return nil
+		}
+		main.effort = old.effort
+		sources := main.allItems
+		if len(sources) == 0 {
+			sources = main.items
+		}
+		findFusion := func(match func(pickerItem) bool) (pickerItem, bool) {
+			for _, item := range sources {
+				if len(item.fusionItems) == 0 {
+					continue
+				}
+				if match(item) {
+					return item, true
+				}
+				for _, combo := range item.fusionItems {
+					if match(combo) {
+						return item, true
+					}
+				}
+			}
+			return pickerItem{}, false
+		}
+		restoreSelected := func(next *commandPicker) {
+			current, ok := old.current()
+			if !ok {
+				return
+			}
+			for index, item := range next.items {
+				if item.Value == current.Value && strings.EqualFold(item.OwnerProvider, current.OwnerProvider) {
+					next.selected = index
+					return
+				}
+			}
+		}
+		ownerMatches := func(a, b string) bool {
+			return strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" || strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+		}
+		selectMainFusionItem := func(fusionItem pickerItem) {
+			for index, item := range main.items {
+				if item.Value == fusionItem.Value && strings.EqualFold(item.OwnerProvider, fusionItem.OwnerProvider) {
+					main.selected = index
+					return
+				}
+			}
+		}
+		if old.fusionStep == 1 {
+			if old.resume == nil {
+				return main
+			}
+			chosen, ok := old.resume.current()
+			if !ok {
+				return main
+			}
+			fusionItem, found := findFusion(func(candidate pickerItem) bool {
+				return strings.TrimSpace(candidate.Value) != "" && strings.EqualFold(strings.TrimSpace(candidate.Value), strings.TrimSpace(chosen.Value)) && ownerMatches(candidate.OwnerProvider, chosen.OwnerProvider)
+			})
+			if !found {
+				return main
+			}
+			selectMainFusionItem(fusionItem)
+			next := openDevinFusionLeadPicker(main, fusionItem)
+			if next == main {
+				return main
+			}
+			next.effort = old.effort
+			restoreSelected(next)
+			return next
+		}
+		if old.resume == nil {
+			return main
+		}
+		leadItem, ok := old.resume.current()
+		if !ok || strings.TrimSpace(leadItem.Label) == "" {
+			return main
+		}
+		lead := strings.TrimSpace(leadItem.Label)
+		fusionItem, found := findFusion(func(candidate pickerItem) bool {
+			comboLead, _, ok := parseDevinFusionLabel(candidate.Label)
+			return ok && strings.EqualFold(stripDevinFusionLeadLevel(comboLead), lead) && ownerMatches(candidate.OwnerProvider, leadItem.OwnerProvider)
+		})
+		if !found {
+			return main
+		}
+		selectMainFusionItem(fusionItem)
+		leadPicker := openDevinFusionLeadPicker(main, fusionItem)
+		if leadPicker == main {
+			return main
+		}
+		leadPicker.effort = old.effort
+		var chosenLead pickerItem
+		foundLead := false
+		for index, item := range leadPicker.items {
+			if strings.EqualFold(strings.TrimSpace(item.Label), lead) && ownerMatches(item.OwnerProvider, leadItem.OwnerProvider) {
+				chosenLead = item
+				foundLead = true
+				leadPicker.selected = index
+				break
+			}
+		}
+		if !foundLead {
+			return main
+		}
+		next := openDevinFusionHelperPicker(leadPicker, chosenLead)
+		if next == leadPicker {
+			return main
+		}
+		next.effort = old.effort
+		restoreSelected(next)
+		return next
+	}
 	if m.picker != nil && m.picker.kind == pickerRoleModel {
 		return m.newRoleModelPicker(m.pendingRoleName)
 	}
@@ -1244,7 +1689,7 @@ func (m model) newEffortPicker() *commandPicker {
 			selected = len(items) - 1
 		}
 	}
-	return &commandPicker{kind: pickerEffort, title: "selecionar nível de raciocínio", items: items, selected: selected}
+	return &commandPicker{kind: pickerEffort, title: i18n.T("tui.final.picker.effortTitle"), items: items, selected: selected}
 }
 
 func (m model) newEffortPickerFor(modelID string, preselect string, resume *commandPicker) *commandPicker {
@@ -1262,7 +1707,7 @@ func (m model) newEffortPickerFor(modelID string, preselect string, resume *comm
 			selected = index
 		}
 	}
-	return &commandPicker{kind: pickerEffort, title: "Nível", items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
+	return &commandPicker{kind: pickerEffort, title: i18n.T("tui.final.picker.levelTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
 }
 
 func (m model) effortDescriptionsFor(modelID string) map[string]string {
@@ -1302,10 +1747,10 @@ func (m model) effortDescriptionsFor(modelID string) map[string]string {
 
 func (m model) newStylePicker() *commandPicker {
 	items := []pickerItem{
-		{Label: "Equilibrado", Value: "balanced", Detail: "respostas diretas com o contexto essencial"},
-		{Label: "Conciso", Value: "concise", Detail: "vai direto ao resultado, sem rodeios"},
-		{Label: "Explicativo", Value: "explanatory", Detail: "explica o raciocínio, as trocas e o contexto"},
-		{Label: "Revisão", Value: "review", Detail: "olhar crítico: riscos, premissas e evidências"},
+		{Label: i18n.T("tui.final.style.label.balanced"), Value: "balanced", Detail: i18n.T("tui.final.style.detail.balanced")},
+		{Label: i18n.T("tui.final.style.label.concise"), Value: "concise", Detail: i18n.T("tui.final.style.detail.concise")},
+		{Label: i18n.T("tui.final.style.label.explanatory"), Value: "explanatory", Detail: i18n.T("tui.final.style.detail.explanatory")},
+		{Label: i18n.T("tui.final.style.label.review"), Value: "review", Detail: i18n.T("tui.final.style.detail.review")},
 	}
 	selected := 0
 	for index, item := range items {
@@ -1314,7 +1759,7 @@ func (m model) newStylePicker() *commandPicker {
 			break
 		}
 	}
-	return &commandPicker{kind: pickerStyle, title: "Escolher estilo", items: items, allItems: append([]pickerItem{}, items...), selected: selected}
+	return &commandPicker{kind: pickerStyle, title: i18n.T("tui.final.picker.styleTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected}
 }
 
 func (m model) newThemePicker() *commandPicker {
@@ -1323,7 +1768,7 @@ func (m model) newThemePicker() *commandPicker {
 	for _, name := range themeModes {
 		item := pickerItem{Label: name, Value: name}
 		if name == string(themeSystem) {
-			item.Label = "Sistema"
+			item.Label = i18n.T("tui.theme.system")
 		} else if entry, ok := lookupTheme(name); ok {
 			item.Label = entry.Label
 		}
@@ -1332,7 +1777,7 @@ func (m model) newThemePicker() *commandPicker {
 			selected = len(items) - 1
 		}
 	}
-	return &commandPicker{kind: pickerTheme, title: "Escolher tema", items: items, allItems: append([]pickerItem{}, items...), selected: selected}
+	return &commandPicker{kind: pickerTheme, title: i18n.T("tui.final.picker.themeTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected}
 }
 
 func (m model) pickerMoved(delta int) (model, tea.Cmd) {

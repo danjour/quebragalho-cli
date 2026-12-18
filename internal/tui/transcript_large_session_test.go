@@ -279,6 +279,7 @@ func TestLargeSessionViewMatchesFullLayout(t *testing.T) {
 	for _, detailed := range []bool{false, true} {
 		m := largeSessionModel(t, 60)
 		m.transcriptDetailed = detailed
+		m = m.completeLayoutIndexForTest()
 		width := m.chatColumnWidth()
 		total, maxOffset := m.chatScrollMetrics()
 		if maxOffset <= 0 {
@@ -295,9 +296,11 @@ func TestLargeSessionViewMatchesFullLayout(t *testing.T) {
 			fresh.altScreenSettledWidth = 0
 			freshItems := fresh.transcriptBodyItems(width, "", detailed)
 			want := fresh.scrollableTranscriptLayoutView(header, layoutTranscriptBodyItems(freshItems), footer, width, "")
-			got := m.transcriptView()
+			var got string
 			if detailed {
 				got = m.detailedTranscriptView()
+			} else {
+				got = m.transcriptView()
 			}
 			if got != want {
 				t.Fatalf("detailed=%v offset=%d: memoized frame differs from the full layout\nwant:\n%s\n\ngot:\n%s", detailed, offset, want, got)
@@ -322,6 +325,7 @@ func TestLargeSessionStaleSettledCacheMatchesFullLayout(t *testing.T) {
 	if m.altScreenSettledFrontier == m.flushed {
 		t.Fatalf("precondition: cache frontier %d already caught up to flushed frontier %d", m.altScreenSettledFrontier, m.flushed)
 	}
+	m = m.completeLayoutIndexForTest()
 	width := m.chatColumnWidth()
 	_, maxOffset := m.chatScrollMetrics()
 	for _, offset := range []int{0, maxOffset / 2, maxOffset} {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specmode"
@@ -338,21 +339,6 @@ func specImplementationTitle(draft sessions.Metadata) string {
 }
 
 func writeSpecHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg spec show <spec-id|draft-session-id> [--json]
-  qg spec approve <spec-id|draft-session-id> [--comment <text>] [--json]
-  qg spec reject <spec-id|draft-session-id> [--reason <text>] [--json]
-
-Comandos:
-  show      Mostra o rascunho salvo da spec
-  approve   Aprova o rascunho e cria a sessão de implementação
-  reject    Marca um rascunho como rejeitado
-
-Opções:
-      --json            Imprime a saída em JSON
-      --comment <text>  Nota de aprovação para a mensagem de implementação
-      --reason <text>   Motivo da rejeição
-  -h, --help            Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSpec))
 	return err
 }

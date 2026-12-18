@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	qgSandbox "github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
@@ -599,96 +600,36 @@ func formatSandboxPolicy(workspaceRoot string, policy qgSandbox.Policy, backend 
 }
 
 func writeSandboxHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox <command>
-
-Comandos:
-  policy      Mostra a política ativa e o backend da plataforma
-  setup       Executa a configuração nativa do ambiente isolado da plataforma
-  check       Avalia o ambiente isolado para uma ação hipotética de ferramenta
-  grants      Gerencia permissões persistentes do ambiente isolado
-
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandbox))
 	return err
 }
 
 func writeSandboxPolicyHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox policy [flags]
-
-Opções:
-      --effective         Mostra a política efetiva (config + guards)
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxPolicy))
 	return err
 }
 
 func writeSandboxSetupHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox setup [flags]
-
-Executa a configuração nativa do ambiente isolado quando o backend
-selecionado exige.
-
-Opções:
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxSetup))
 	return err
 }
 
 func writeSandboxGrantsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox grants <command>
-
-Comandos:
-  list        Lista permissões persistentes do ambiente isolado
-  allow       Permite uma ferramenta de forma persistente
-  deny        Nega uma ferramenta de forma persistente
-  revoke      Revoga a permissão de uma ferramenta
-  clear       Limpa todas as permissões do ambiente isolado
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxGrants))
 	return err
 }
 
 func writeSandboxGrantSetHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox grants allow <tool> [flags]
-  qg sandbox grants deny <tool> [flags]
-
-Opções:
-      --reason <text>     Motivo legível da permissão
-      --path <path>       Limita a permissão a um arquivo exato
-                          (padrão: a ferramenta toda)
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxGrantSet))
 	return err
 }
 
 func writeSandboxGrantRevokeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox grants revoke <tool> [flags]
-
-Opções:
-      --path <path>       Revoga só a permissão deste arquivo/pasta exato
-                          (padrão: revoga todas as permissões da ferramenta)
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxGrantRevoke))
 	return err
 }
 
 func writeSandboxGrantClearHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox grants clear --confirm [flags]
-
-Opções:
-      --confirm           Confirma remover todas as permissões
-                          do ambiente isolado
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxGrantClear))
 	return err
 }

@@ -16,9 +16,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 
@@ -473,6 +475,50 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
 	}
+	autoThreshold := resolved.Preferences.AccountAutoSwitchThreshold()
+	autoCatalogID := strings.TrimSpace(resolved.Provider.CatalogID)
+	var autoProbe accountswitch.Probe
+	autoTried := map[string]bool{}
+	var autoNotices []string
+	autoSelection := account
+	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) {
+		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
+		hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
+		if probeErr != nil {
+			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountPrecheckFailed, probeErr))
+		} else if reached {
+			chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
+			if !found {
+				reset := hit.ResetsAt
+				if !earliest.IsZero() && (reset.IsZero() || earliest.Before(reset)) {
+					reset = earliest
+				}
+				text := acpAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset)
+				(&notifier{conn: a.conn, sessionID: sess.id}).text("\n\n[qg warning] " + text + "\n")
+				return "", RPCError(codeInternalError, text)
+			}
+			oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+			chosenName := strings.TrimSpace(chosen.Name)
+			if chosenName == "" {
+				chosenName = chosen.ID
+			}
+			if agentaccounts.IsSistema(chosen.ID) {
+				resolved.Provider.Account = ""
+			} else {
+				resolved.Provider.Account = chosen.ID
+			}
+			nextProvider, err := a.providerForTurn(sess, resolved.Provider)
+			if err != nil {
+				return "", RPCError(codeInternalError, i18n.T(i18n.FinalACPProviderSwitchFailed, chosenName, err.Error()))
+			}
+			provider = nextProvider
+			if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
+				autoSelection = acpAutoAccountValue(chosen.ID)
+			}
+			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountSwitched, oldName, chosenName))
+		}
+	}
 	mode := sess.currentMode()
 	workspace, isNewWorkspace, err := a.workspaceForTurn(ctx, sess, resolved, mode)
 	if err != nil {
@@ -484,9 +530,9 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	notices := []string{}
+	notices := append([]string{}, autoNotices...)
 	if isNewWorkspace {
-		notices = workspace.Notices
+		notices = append(notices, workspace.Notices...)
 	}
 	if sess.claimEffortNotice(effortNotice) {
 		notices = append(notices, effortNotice)
@@ -518,6 +564,11 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		return modelregistry.AgentContextWindow(0)
 	}
 	gate := resolved.Preferences.ACPCompletionGate
+	var autoAttemptText strings.Builder
+	var autoAttemptTextCurrent strings.Builder
+	var autoAttemptToolText strings.Builder
+	autoAttemptTools := 0
+	autoClientTools := 0
 	opts := agent.Options{
 		RequireCompletionSignal: gate == nil || *gate,
 		ContextWindow:           windowFor(resolved.Provider.Model),
@@ -541,9 +592,20 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		MediaModels:     workspace.MediaCatalog.Models(),
 		MaxTurns:        resolved.MaxTurns,
 		Images:          images,
-		OnText:          note.text,
-		OnReasoning:     note.thought,
+		OnText: func(text string) {
+			autoAttemptText.WriteString(text)
+			autoAttemptTextCurrent.WriteString(text)
+			note.text(text)
+		},
+		OnReasoning: func(text string) {
+			if strings.HasPrefix(text, "→") {
+				autoAttemptToolText.WriteString(text)
+			}
+			note.thought(text)
+		},
 		OnToolCall: func(call agent.ToolCall) {
+			autoAttemptTools++
+			autoAttemptToolText.WriteString(call.Name + "\n")
 			queue(toolCallEvent(call))
 			note.toolCall(call)
 		},
@@ -560,7 +622,120 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 
 	agentPrompt, baseSeq, snapshotAtEnd := a.prepareContinuation(sess, userText, &opts)
-	result, runErr := a.deps.RunAgent(ctx, agentPrompt, provider, opts)
+	if autoProbe != nil {
+		opts.OnStepMessages = func([]qgruntime.Message, []string) {
+			autoAttemptTextCurrent.Reset()
+			autoAttemptToolText.Reset()
+		}
+	}
+	var result agent.Result
+	var runErr error
+	autoMergedPartial := ""
+	autoHadProgress := false
+	var autoContinuation []qgruntime.Message
+	var autoContinuationLoaded []string
+	attemptPrompt := agentPrompt
+	attemptOpts := opts
+	for {
+		autoAttemptText.Reset()
+		autoAttemptTextCurrent.Reset()
+		autoAttemptToolText.Reset()
+		autoAttemptTools = 0
+		autoClientTools = 0
+		clientToolsBefore := acpClientToolEvents(provider)
+		result, runErr = a.deps.RunAgent(ctx, attemptPrompt, provider, attemptOpts)
+		clientToolsDelta := acpClientToolEvents(provider) - clientToolsBefore
+		if clientToolsDelta < 0 {
+			clientToolsDelta = 0
+		}
+		if runErr == nil {
+			if autoMergedPartial != "" {
+				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
+			}
+			break
+		}
+		if autoThreshold == 0 || autoProbe == nil || ctx.Err() != nil || !acpagent.IsUsageLimitText(runErr.Error()) {
+			break
+		}
+		partialTotal := strings.TrimRight(autoAttemptText.String(), "\n")
+		partial := strings.TrimRight(autoAttemptTextCurrent.String(), "\n")
+		clientTools := autoClientTools
+		if clientToolsDelta > clientTools {
+			clientTools = clientToolsDelta
+		}
+		attemptTools := autoAttemptTools + clientTools
+		chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
+		if !found {
+			reset := earliest
+			hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
+			if probeErr != nil {
+				note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountPrecheckFailed, probeErr) + "\n")
+			} else if reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
+				reset = hit.ResetsAt
+			}
+			note.text("\n\n[qg warning] " + acpAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset) + "\n")
+			break
+		}
+		oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+		chosenName := strings.TrimSpace(chosen.Name)
+		if chosenName == "" {
+			chosenName = chosen.ID
+		}
+		if agentaccounts.IsSistema(chosen.ID) {
+			resolved.Provider.Account = ""
+		} else {
+			resolved.Provider.Account = chosen.ID
+		}
+		nextProvider, switchErr := a.providerForTurn(sess, resolved.Provider)
+		if switchErr != nil {
+			runErr = fmt.Errorf("trocar de conta para %s: %w", chosenName, switchErr)
+			break
+		}
+		provider = nextProvider
+		if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
+			autoSelection = acpAutoAccountValue(chosen.ID)
+		}
+		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+		note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountSwitched, oldName, chosenName) + "\n")
+		if partialTotal != "" {
+			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partialTotal)
+		}
+		if partialTotal != "" || attemptTools > 0 {
+			autoHadProgress = true
+			continuation := append([]qgruntime.Message(nil), result.Messages...)
+			if len(continuation) == 0 {
+				continuation = append(continuation, autoContinuation...)
+				if len(autoContinuation) == 0 {
+					continuation = append(continuation, opts.Continuation...)
+					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleUser, Content: agentPrompt})
+				}
+				fallbackText := partial
+				if fallbackText == "" {
+					fallbackText = partialTotal
+				}
+				if fallbackText != "" {
+					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
+				}
+			} else if partial != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
+			}
+			autoContinuation = continuation
+			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)
+		}
+		if !autoHadProgress {
+			attemptPrompt = agentPrompt
+			attemptOpts = opts
+			continue
+		}
+		attemptOpts = opts
+		attemptOpts.Continuation = autoContinuation
+		attemptOpts.LoadedDeferredTools = autoContinuationLoaded
+		attemptPrompt = accountswitch.ContinueInstruction
+	}
 	if result.FinalAnswer != "" {
 		queue(messageEvent("assistant", result.FinalAnswer))
 	}
@@ -584,6 +759,42 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		true,
 	)
 	return reason, nil
+}
+
+func (a *Agent) acpCurrentHit(ctx context.Context, provider qgruntime.Provider, profile config.ProviderProfile, catalogID string, threshold int, probe accountswitch.Probe) (accountswitch.Hit, bool, error) {
+	if p, ok := provider.(*acpagent.Provider); ok {
+		if snapshot, has := p.LatestQuota(ctx); has {
+			hit, reached := accountswitch.Reached(snapshot, threshold)
+			if !reached || hit.ResetsAt.IsZero() || hit.ResetsAt.After(a.now()) {
+				return hit, reached, nil
+			}
+			if probe == nil {
+				return hit, reached, nil
+			}
+		}
+	}
+	return accountswitch.CurrentReached(ctx, catalogID, profile.Account, threshold, probe)
+}
+
+func acpClientToolEvents(provider qgruntime.Provider) int {
+	if p, ok := provider.(*acpagent.Provider); ok {
+		return p.ClientToolEvents()
+	}
+	return 0
+}
+
+func acpAutoAccountValue(id string) string {
+	if agentaccounts.IsSistema(id) {
+		return "sistema"
+	}
+	return id
+}
+
+func acpAutoNoAccountText(name string, reset time.Time) string {
+	if !reset.IsZero() {
+		return i18n.T(i18n.FinalAccountNoneAvailableReset, name, acpagent.FormatLimitReset(reset))
+	}
+	return i18n.T(i18n.FinalAccountNoneAvailable, name)
 }
 
 func stopReasonFor(result agent.Result, err error) (string, error) {
@@ -752,7 +963,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 		}
 	}
 	if !agentaccounts.Supported(catalogID) {
-		return RPCError(codeInvalidParams, "conta não suportada para este cliente: "+value)
+		return RPCError(codeInvalidParams, i18n.T(i18n.FinalACPAccountUnsupported, value))
 	}
 	canonical := ""
 	for _, option := range accountOptionValues(catalogID) {
@@ -762,7 +973,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 		}
 	}
 	if canonical == "" {
-		return RPCError(codeInvalidParams, "conta desconhecida: "+value)
+		return RPCError(codeInvalidParams, i18n.T(i18n.FinalACPAccountUnknown, value))
 	}
 	sess.setAccount(canonical, catalogID)
 	profile := fallback
@@ -787,7 +998,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 }
 
 func accountOptionValues(catalogID string) []SessionConfigOptionValue {
-	values := []SessionConfigOptionValue{{Value: "sistema", Name: "Sistema (login padrão)"}}
+	values := []SessionConfigOptionValue{{Value: "sistema", Name: i18n.T(i18n.FinalACPAccountSystemName)}}
 	accounts, err := agentaccounts.List(catalogID)
 	if err != nil {
 		return values
@@ -928,8 +1139,8 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 		}
 		options = append(options, SessionConfigOption{
 			ID:           configIDAccount,
-			Name:         "Conta",
-			Description:  "Conta usada nesta sessão.",
+			Name:         i18n.T(i18n.FinalACPAccountOptionName),
+			Description:  i18n.T(i18n.FinalACPAccountOptionDesc),
 			Category:     configCategoryAccount,
 			Type:         configOptionTypeSelect,
 			CurrentValue: currentAccount,
@@ -1338,6 +1549,32 @@ func (s *acpSession) currentMode() agent.PermissionMode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mode
+}
+
+func (s *acpSession) confirmAccount(expected string, value string, catalogID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.account
+	catalogIDCurrent := s.accountCatalogID
+	if catalogIDCurrent == "" {
+		catalogIDCurrent = s.efforts.profile.CatalogID
+	}
+	if current == "" && agentaccounts.Supported(catalogIDCurrent) {
+		current = strings.TrimSpace(s.efforts.profile.Account)
+		if agentaccounts.IsSistema(current) {
+			current = "sistema"
+		} else {
+			current = strings.ToLower(current)
+		}
+	}
+	if current != expected {
+		return false
+	}
+	s.account = value
+	if catalogID != "" {
+		s.accountCatalogID = catalogID
+	}
+	return true
 }
 
 func (s *acpSession) setAccount(value, catalogID string) {

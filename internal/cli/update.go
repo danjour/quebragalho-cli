@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/update"
 )
 
@@ -40,16 +41,16 @@ func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return exitSuccess
 	}
 	if options.check && options.apply {
-		return writeUsageError(stderr, "Passe apenas uma das opções: --check ou --apply.")
+		return writeUsageError(stderr, helpText(i18n.CLIErrorUpdateOnlyOne))
 	}
 	if !options.check && !options.apply {
 		if !defaultApply {
-			return writeUsageError(stderr, "Passe --check para verificar atualizações ou --apply para instalar uma (ou use `qg upgrade`).")
+			return writeUsageError(stderr, helpText(i18n.CLIErrorUpdateNeedsOption))
 		}
 		options.apply = true
 	}
 	if options.apply && options.target != "" {
-		return writeUsageError(stderr, "--target não pode ser combinado com --apply; ele só verifica artefatos de release para --check.")
+		return writeUsageError(stderr, helpText(i18n.CLIErrorUpdateTargetWithApply))
 	}
 	updateOptions := update.Options{
 		CurrentVersion: version,
@@ -68,7 +69,7 @@ func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	if options.apply {
 		result, err := deps.applyUpdate(context.Background(), updateOptions)
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível instalar a atualização. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorUpdateInstall, err.Error()), exitCrash)
 		}
 		if result.HandoffPending && options.json {
 			if _, err := fmt.Fprintln(stderr, update.FormatApply(result)); err != nil {
@@ -89,7 +90,7 @@ func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	}
 	result, err := deps.checkUpdate(context.Background(), updateOptions)
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível verificar atualizações. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorUpdateCheck, err.Error()), exitCrash)
 	}
 	if options.json {
 		if err := writePrettyJSON(stdout, result); err != nil {
@@ -169,7 +170,7 @@ func parseUpdateArgs(args []string) (updateOptions, bool, error) {
 			}
 			options.target = target
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag update desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "update", arg)}
 		}
 	}
 	return options, false, nil
@@ -178,10 +179,10 @@ func parseUpdateArgs(args []string) (updateOptions, bool, error) {
 func parseUpdateTimeout(value string) (time.Duration, error) {
 	timeout, err := time.ParseDuration(strings.TrimSpace(value))
 	if err != nil {
-		return 0, execUsageError{fmt.Sprintf("timeout de atualização inválido %q: use uma duração como 5s ou 750ms", value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorUpdateTimeoutFormat, value)}
 	}
 	if timeout <= 0 {
-		return 0, execUsageError{fmt.Sprintf("timeout de atualização inválido %q: o timeout precisa ser uma duração positiva", value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorUpdateTimeoutPositive, value)}
 	}
 	return timeout, nil
 }
@@ -189,32 +190,12 @@ func parseUpdateTimeout(value string) (time.Duration, error) {
 func parseUpdateTarget(value string) (string, error) {
 	target := strings.TrimSpace(value)
 	if target == "" {
-		return "", execUsageError{"--target exige um valor não vazio"}
+		return "", execUsageError{helpText(i18n.CLIErrorUpdateTargetEmpty)}
 	}
 	return target, nil
 }
 
 func writeUpdateHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg update --check [flags]
-  qg update --apply [flags]
-  qg upgrade [flags]
-
-Opções:
-      --check                 Verifica a release mais recente do GitHub
-                              sem instalar
-      --apply                 Baixa, verifica e instala a release mais recente
-      --json                  Imprime o resultado da atualização em JSON
-      --repo <owner/repo>     Repositório a usar sem endpoint informado
-                              (--check e --apply; ignorado como fonte de
-                              instalação por apply gerenciado pelo npm)
-      --endpoint <url|repo>   URL da API de releases ou slug owner/repo
-                              a usar (--check e --apply; ignorado como fonte
-                              de instalação por apply gerenciado pelo npm)
-      --timeout <duration>    Timeout da verificação de release (padrão 5s)
-      --target <platform>     Alvo de release a verificar com --check
-                              (ex. windows-x64); inválido com --apply
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpUpdate))
 	return err
 }

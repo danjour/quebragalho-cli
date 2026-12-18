@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
 
@@ -14,7 +15,7 @@ func (m model) handleImagemCommand(arg string) (model, tea.Cmd) {
 	if m.pending || m.compactInFlight {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Uma resposta está em andamento. Cancele com Esc e tente o /imagem de novo.",
+			text: i18n.T(i18n.TUIMediaBusy, "/imagem"),
 		})
 		return m, nil
 	}
@@ -22,7 +23,7 @@ func (m model) handleImagemCommand(arg string) (model, tea.Cmd) {
 	if len(models) == 0 {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Geração de imagem indisponível no momento: sem conta do QG com acesso aos modelos de imagem, ou o catálogo ainda está carregando. Confira o login (`qg login`) e tente /imagem de novo em instantes.",
+			text: i18n.T(i18n.TUIImagemUnavailable),
 		})
 		return m, nil
 	}
@@ -38,21 +39,21 @@ func (m model) handleImagemCommand(arg string) (model, tea.Cmd) {
 	if !ok {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Modelo de imagem desconhecido: " + strconv.Quote(trimmedSplitFirst(trimmed)) + ". " + imagemModelOptions(models),
+			text: i18n.T(i18n.TUIImagemUnknownModel, strconv.Quote(trimmedSplitFirst(trimmed)), imagemModelOptions(models)),
 		})
 		return m, nil
 	}
 	if strings.TrimSpace(description) == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Descreva a imagem depois do modelo. Exemplo: /imagem " + imagemModelRef(entry) + " um farol ao entardecer.",
+			text: i18n.T(i18n.TUIImagemDescribeExample, imagemModelRef(entry)),
 		})
 		return m, nil
 	}
 	if strings.TrimSpace(entry.Price1KBRL) == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "O modelo " + imagemModelLabel(entry) + " não tem preço publicado para gerar em 1K; sem preço, o qg não gera. " + imagemModelOptions(models),
+			text: i18n.T(i18n.TUIImagemNoPrice, imagemModelLabel(entry), imagemModelOptions(models)),
 		})
 		return m, nil
 	}
@@ -160,23 +161,23 @@ func imagemModelRef(entry agent.MediaModel) string {
 
 func imagemModelList(models []agent.MediaModel) string {
 	var list strings.Builder
-	list.WriteString("Modelos de imagem (preço por imagem em 1K):")
+	list.WriteString(i18n.T(i18n.TUIImagemListHeader))
 	for _, entry := range models {
 		list.WriteString("\n• ")
 		list.WriteString(imagemModelLabel(entry))
 		list.WriteString(" — ")
 		if strings.TrimSpace(entry.Price1KBRL) == "" {
-			list.WriteString("preço não publicado")
+			list.WriteString(i18n.T(i18n.TUIMediaPriceNotPublished))
 			continue
 		}
 		price, err := qgaccount.FormatBRL(entry.Price1KBRL)
 		if err != nil {
-			list.WriteString("preço não publicado")
+			list.WriteString(i18n.T(i18n.TUIMediaPriceNotPublished))
 			continue
 		}
-		list.WriteString(price + " por imagem")
+		list.WriteString(i18n.T(i18n.TUIImagemPricePerImage, price))
 	}
-	list.WriteString("\nPara gerar, nomeie o modelo: /imagem <modelo> <descrição>. Cada geração pede sua aprovação com o preço e o saldo antes de gastar.")
+	list.WriteString(i18n.T(i18n.TUIImagemListFooter))
 	return list.String()
 }
 
@@ -187,9 +188,9 @@ func imagemModelOptions(models []agent.MediaModel) string {
 			options = append(options, label)
 		}
 	}
-	text := "Opções: " + strings.Join(options, "; ") + "."
+	text := i18n.T(i18n.TUIMediaOptions, strings.Join(options, "; "))
 	if len(models) > 0 {
-		text += " Exemplo: /imagem " + imagemModelRef(models[0]) + " um farol ao entardecer."
+		text += i18n.T(i18n.TUIImagemOptionsExample, imagemModelRef(models[0]))
 	}
 	return text
 }

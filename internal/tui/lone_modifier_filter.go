@@ -4,6 +4,7 @@ import (
 	"runtime"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func programEventFilter(goos string) func(tea.Model, tea.Msg) tea.Msg {
@@ -33,9 +34,13 @@ func loneModifierNUL(msg tea.Msg) bool {
 // Windows has no Ctrl+Space (see loneModifierNUL).
 func voiceCaptureUsageFor(goos string) string {
 	if goos == "windows" {
-		return "segure Espaço por 2s para ditar"
+		return i18n.T("tui.final.voice.hold")
 	}
-	return "segure Espaço por 2s para ditar; Ctrl+Space também grava"
+	return i18n.T("tui.final.voice.holdCtrl")
 }
 
 var voiceCaptureUsage = voiceCaptureUsageFor(runtime.GOOS)
+
+func voiceCaptureUsageText() string {
+	return voiceCaptureUsageFor(runtime.GOOS)
+}

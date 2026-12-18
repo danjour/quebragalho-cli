@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
 )
 
@@ -161,13 +162,13 @@ func (m model) lookupSkillCommand(name string) (skills.Skill, bool) {
 
 func (m model) appendComputerUseDisabledNotice() model {
 	return m.appendSystemNotice(
-		"Controle do computador está desligado. Ligue em /config → Controle do computador (ou defina localControl.desktop.enabled=true na configuração) para usar /computer-use.",
+		i18n.T("tui.final.skill.computerOff"),
 	)
 }
 
 func (m model) appendBrowserUseDisabledNotice() model {
 	return m.appendSystemNotice(
-		"Controle do navegador está desligado. Ligue em /config → Controle do navegador (ou defina localControl.browser.enabled=true na configuração) para usar /browser-use.",
+		i18n.T("tui.final.skill.browserOff"),
 	)
 }
 

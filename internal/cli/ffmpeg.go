@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/media"
 )
 
@@ -27,21 +28,21 @@ func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 			help = true
 		case "--root":
 			if i+1 >= len(rest) {
-				return writeUsageError(stderr, "--root precisa de um diretório")
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegRootNeedsDir))
 			}
 			root = rest[i+1]
 			i++
 		case "--base-url":
 			if i+1 >= len(rest) {
-				return writeUsageError(stderr, "--base-url precisa de uma URL")
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegBaseURLNeedsURL))
 			}
 			baseURL = rest[i+1]
 			i++
 		default:
 			if strings.HasPrefix(rest[i], "-") {
-				return writeUsageError(stderr, "opção desconhecida para qg ffmpeg: "+rest[i])
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUnknownOption, rest[i]))
 			}
-			return writeUsageError(stderr, "uso: qg ffmpeg [status|baixar]")
+			return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUsage))
 		}
 	}
 	if help {
@@ -56,19 +57,19 @@ func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "baixar":
 		return runFFmpegDownload(root, baseURL, stdout, stderr)
 	default:
-		return writeUsageError(stderr, "uso: qg ffmpeg [status|baixar]")
+		return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUsage))
 	}
 }
 
 func runFFmpegStatus(stdout io.Writer, stderr io.Writer) int {
 	ffmpegPath, ffprobePath, ok := media.ResolveFFmpeg()
 	if !ok {
-		_, _ = fmt.Fprintln(stderr, "ffmpeg não encontrado. "+ffmpegMissingHint()+".")
+		_, _ = fmt.Fprintln(stderr, helpText(i18n.CLIErrorFFmpegNotFound, ffmpegMissingHint()))
 		return exitCrash
 	}
 	version := ffmpegVersionLine(ffmpegPath)
 	if version == "" {
-		version = "(versão desconhecida)"
+		version = helpText(i18n.CLIOutputFFmpegVersionUnknown)
 	}
 	_, _ = fmt.Fprintf(stdout, "ffmpeg: %s\n%s\n", ffmpegPath, version)
 	if ffprobePath != "" {
@@ -119,30 +120,18 @@ func runFFmpegDownload(root, baseURL string, stdout io.Writer, stderr io.Writer)
 		}
 		opts.Root = defaultRoot
 	}
-	_, _ = fmt.Fprintf(stdout, "Baixando ffmpeg %s (download único, ~115–170 MB conforme a plataforma)...\n", media.FFmpegVersion)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputFFmpegDownloading, media.FFmpegVersion))
 	ctx := context.Background()
 	ffmpegPath, ffprobePath, err := media.EnsureFFmpeg(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "ffmpeg: "+err.Error())
 		return exitCrash
 	}
-	_, _ = fmt.Fprintf(stdout, "ffmpeg pronto em %s\nffprobe em %s\n", ffmpegPath, ffprobePath)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputFFmpegReady, ffmpegPath, ffprobePath))
 	return exitSuccess
 }
 
 func writeFFmpegHelp(w io.Writer) error {
-	_, err := fmt.Fprintf(w, `Uso:
-  qg ffmpeg [status|baixar] [--root DIR] [--base-url URL]
-
-Comandos:
-  status   Mostra o ffmpeg usado para extrair quadros de vídeo
-           (do sistema ou o build gerenciado) e sua versão
-  baixar   Baixa o build estático fixado (~115–170 MB, uma vez só),
-           com SHA-256 conferido: %s do BtbN (variante LGPL)
-
-Opções:
-      --root DIR     Pasta de instalação gerenciada (padrão: <config do qg>/tools/ffmpeg)
-      --base-url URL Espelho alternativo do release do upstream (padrão: github.com/BtbN)
-`, media.FFmpegVersion)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpFFmpeg, media.FFmpegVersion))
 	return err
 }

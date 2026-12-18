@@ -1,10 +1,9 @@
 package tui
 
 import (
-	"fmt"
-
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -18,9 +17,9 @@ func (m model) dispatchExitCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.videoJobsActive() && !m.videoExitArmed {
 		m.videoExitArmed = true
 		count := len(m.videoJobs.Active())
-		warning := fmt.Sprintf("%d vídeo(s) em andamento — sair cancela a geração e devolve a reserva. Rode /exit de novo para confirmar.", count)
+		warning := i18n.T("tui.final.exit.videoBusy", count)
 		if m.videoJobs.Downloading() {
-			warning = "Download de vídeo em curso — sair agora perde um vídeo já cobrado. Rode /exit de novo para confirmar."
+			warning = i18n.T("tui.final.exit.videoDownloading")
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,

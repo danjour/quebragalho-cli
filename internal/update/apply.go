@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/release"
 )
 
@@ -51,7 +52,7 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 	if justInstalled := strings.TrimSpace(os.Getenv("QG_UPDATE_JUST_INSTALLED")); justInstalled != "" {
 		_ = os.Unsetenv("QG_UPDATE_JUST_INSTALLED")
 		if legacy {
-			return ApplyResult{}, legacyMoveError(executablePath, "a troca para "+npmPackageName+" não aconteceu")
+			return ApplyResult{}, legacyMoveError(executablePath, i18n.T(i18n.UpdateApplySwitchDidNotHappen, npmPackageName))
 		}
 		if method == InstallMethodNpm {
 			if cmp, cmpErr := CompareVersions(options.CurrentVersion, justInstalled); cmpErr == nil {
@@ -72,7 +73,7 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 							stuck = got
 						}
 					}
-					return ApplyResult{}, fmt.Errorf("a atualização via npm para %s não ficou ativa: a instalação continua na versão %s. Para atualizar à mão, rode: %s", justInstalled, stuck, manual)
+					return ApplyResult{}, fmt.Errorf("%s", i18n.T(i18n.UpdateApplyStuckInstalling, justInstalled, stuck, manual))
 				}
 				justNorm, _ := normalizeVersionTag(justInstalled)
 				currentNorm, _ := normalizeVersionTag(options.CurrentVersion)
@@ -113,10 +114,7 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 
 	switch method {
 	case InstallMethodHomebrew:
-		return ApplyResult{}, fmt.Errorf(
-			"este qg foi instalado com o Homebrew (%s); rode `brew upgrade qg`, para os registros do Homebrew combinarem com o binário em disco",
-			executablePath,
-		)
+		return ApplyResult{}, fmt.Errorf("%s", i18n.T(i18n.UpdateApplyHomebrewError, executablePath))
 	case InstallMethodNpm:
 		if handoffPath := strings.TrimSpace(os.Getenv("QG_NPM_UPDATE_HANDOFF")); handoffPath != "" {
 			if err := writeNpmHandoff(handoffPath, checkResult.LatestVersion); err == nil {
@@ -158,10 +156,10 @@ func Apply(ctx context.Context, options Options) (ApplyResult, error) {
 
 func FormatApply(result ApplyResult) string {
 	if result.HandoffPending && result.NpmMove {
-		return fmt.Sprintf("[qg] a troca para %s, na versão %s, termina quando o qg fechar", npmPackageName, result.LatestVersion)
+		return i18n.T(i18n.UpdateApplyHandoffNpmMove, npmPackageName, result.LatestVersion)
 	}
 	if result.HandoffPending {
-		return fmt.Sprintf("[qg] a atualização para %s termina quando o qg fechar (%s -> %s)", result.LatestVersion, result.CurrentVersion, result.LatestVersion)
+		return i18n.T(i18n.UpdateApplyHandoff, result.LatestVersion, result.CurrentVersion, result.LatestVersion)
 	}
 	if !result.Applied {
 		return Format(result.Result)
@@ -169,26 +167,26 @@ func FormatApply(result ApplyResult) string {
 	message := result.Message
 	switch {
 	case result.InstallMethod == InstallMethodNpm:
-		message = fmt.Sprintf("atualizado via npm para %s", result.LatestVersion)
+		message = i18n.T(i18n.UpdateApplyUpdatedNpm, result.LatestVersion)
 	case strings.HasPrefix(message, "updated to "):
-		message = fmt.Sprintf("atualizado para %s", result.LatestVersion)
+		message = i18n.T(i18n.UpdateApplyUpdated, result.LatestVersion)
 	}
 	if result.CurrentVersion == result.LatestVersion {
 		lines := []string{
-			fmt.Sprintf("[qg] %s", message),
-			"Binário: " + result.BinaryPath,
+			i18n.T(i18n.UpdateApplyLine, message),
+			i18n.T(i18n.UpdateApplyBinaryLine, result.BinaryPath),
 		}
 		for _, warning := range result.Warnings {
-			lines = append(lines, "Aviso: "+warning)
+			lines = append(lines, i18n.T(i18n.UpdateApplyWarningLine, warning))
 		}
 		return strings.Join(lines, "\n")
 	}
 	lines := []string{
-		fmt.Sprintf("[qg] %s (%s -> %s)", message, result.CurrentVersion, result.LatestVersion),
-		"Binário: " + result.BinaryPath,
+		i18n.T(i18n.UpdateApplyLineVersions, message, result.CurrentVersion, result.LatestVersion),
+		i18n.T(i18n.UpdateApplyBinaryLine, result.BinaryPath),
 	}
 	for _, warning := range result.Warnings {
-		lines = append(lines, "Aviso: "+warning)
+		lines = append(lines, i18n.T(i18n.UpdateApplyWarningLine, warning))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -224,14 +222,14 @@ func handOffLegacyMove(checkResult Result, executablePath string) (ApplyResult, 
 		target = checkResult.CurrentVersion
 	}
 	if target == "" {
-		return ApplyResult{}, legacyMoveError(executablePath, "não foi possível saber para qual versão trocar")
+		return ApplyResult{}, legacyMoveError(executablePath, i18n.T(i18n.UpdateApplyLegacyReasonUnknownVersion))
 	}
 	handoffPath := strings.TrimSpace(os.Getenv("QG_NPM_UPDATE_HANDOFF"))
 	if handoffPath == "" {
-		return ApplyResult{}, legacyMoveError(executablePath, "a troca de nome só acontece pelo comando qg instalado pelo npm")
+		return ApplyResult{}, legacyMoveError(executablePath, i18n.T(i18n.UpdateApplyLegacyReasonNotNpmCommand))
 	}
 	if err := writeNpmHandoff(handoffPath, target); err != nil {
-		return ApplyResult{}, legacyMoveError(executablePath, fmt.Sprintf("não foi possível registrar a troca (%v)", err))
+		return ApplyResult{}, legacyMoveError(executablePath, i18n.T(i18n.UpdateApplyLegacyReasonRegisterFailed, err))
 	}
 	result := checkResult
 	result.LatestVersion = target
@@ -247,8 +245,7 @@ func handOffLegacyMove(checkResult Result, executablePath string) (ApplyResult, 
 
 func legacyMoveError(executablePath string, reason string) error {
 	prefix, _ := npmInstallPrefix(executablePath)
-	return fmt.Errorf("este qg vem do nome antigo do pacote npm, %s, e %s. Para trocar à mão, rode `%s` e depois `%s`",
-		npmLegacyPackageName, reason, npmUninstallCommand(prefix, npmLegacyPackageName), npmInstallCommand(prefix, npmPackageName))
+	return fmt.Errorf("%s", i18n.T(i18n.UpdateApplyLegacyMoveOuter, npmLegacyPackageName, reason, npmUninstallCommand(prefix, npmLegacyPackageName), npmInstallCommand(prefix, npmPackageName)))
 }
 
 func writeNpmHandoff(path string, version string) error {
@@ -273,11 +270,11 @@ func applyNpmUpdate(ctx context.Context, executablePath string, wantVersion stri
 		manual = npmInstallCommand(prefix, spec)
 	}
 	if !hasPrefix {
-		return fmt.Errorf("não foi possível determinar o prefixo npm da instalação atual (%s); nada foi instalado. Para atualizar à mão, rode: %s", executablePath, manual)
+		return fmt.Errorf("%s", i18n.T(i18n.UpdateApplyNpmPrefixUndetermined, executablePath, manual))
 	}
 	npmPath, err := npmLookPath("npm")
 	if err != nil {
-		return fmt.Errorf("npm não encontrado no PATH: reinstale com `%s`", manual)
+		return fmt.Errorf("%s", i18n.T(i18n.UpdateApplyNpmNotFound, manual))
 	}
 	if err := runNpm(ctx, npmPath, args); err != nil {
 		command := "npm " + strings.Join(args, " ")
@@ -288,10 +285,10 @@ func applyNpmUpdate(ctx context.Context, executablePath string, wantVersion stri
 	}
 	gotVersion, err := readNpmPackageVersion(packageRoot)
 	if err != nil {
-		return fmt.Errorf("a atualização via npm para %s não ficou ativa: não foi possível ler a versão da instalação em %s: %v. Para atualizar à mão, rode: %s", wantVersion, packageRoot, err, manual)
+		return fmt.Errorf("%s", i18n.T(i18n.UpdateApplyNpmReadVersionFailed, wantVersion, packageRoot, err, manual))
 	}
 	if updated, cmpErr := CompareVersions(gotVersion, wantVersion); cmpErr != nil || updated != 0 {
-		return fmt.Errorf("a atualização via npm para %s não ficou ativa: a instalação em %s continua na versão %s. Para atualizar à mão, rode: %s", wantVersion, packageRoot, gotVersion, manual)
+		return fmt.Errorf("%s", i18n.T(i18n.UpdateApplyNpmStillOldVersion, wantVersion, packageRoot, gotVersion, manual))
 	}
 	return nil
 }
@@ -379,7 +376,7 @@ func applyStandaloneUpdate(ctx context.Context, result Result, executablePath st
 			if errors.Is(err, ErrTargetPossiblyTampered) {
 				return nil, fmt.Errorf("update helper %s: %w", name, err)
 			}
-			warnings = append(warnings, fmt.Sprintf("não foi possível atualizar o auxiliar %s: %v", name, err))
+			warnings = append(warnings, i18n.T(i18n.UpdateApplyHelperUpdateFailed, name, err))
 		}
 	}
 	if err := installBinary(newBinaryPath, executablePath); err != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 )
 
@@ -124,9 +125,9 @@ func providerDetectActionFrom(action provideronboarding.Action) providerDetectAc
 }
 
 func formatProviderDetectReport(report providerDetectReport) string {
-	lines := []string{"Runtimes locais detectados:"}
+	lines := []string{helpText(i18n.CLIOutputProviderDetectTitle)}
 	if len(report.DetectedRuntimes) == 0 {
-		lines = append(lines, "  (nenhum em execução nas portas padrão)")
+		lines = append(lines, helpText(i18n.CLIOutputProviderDetectNoneRunning))
 	}
 	for _, runtime := range report.DetectedRuntimes {
 		name := strings.TrimSpace(runtime.Name)
@@ -135,7 +136,7 @@ func formatProviderDetectReport(report providerDetectReport) string {
 		}
 		lines = append(lines, "  "+name+" — "+runtime.BaseURL)
 		if len(runtime.Models) > 0 {
-			lines = append(lines, "    modelos: "+strings.Join(runtime.Models, ", "))
+			lines = append(lines, helpText(i18n.CLIOutputProviderDetectModelsLine, strings.Join(runtime.Models, ", ")))
 		}
 		if command := strings.TrimSpace(runtime.Action.Command); command != "" {
 			lines = append(lines, "    "+runtime.Action.Label+": "+command)
@@ -144,22 +145,22 @@ func formatProviderDetectReport(report providerDetectReport) string {
 		}
 	}
 
-	lines = append(lines, "", "Provedores configurados:")
+	lines = append(lines, "", helpText(i18n.CLIOutputProviderDetectProviders))
 	if len(report.Providers) == 0 {
-		lines = append(lines, "  (nenhum configurado — rode `qg setup`)")
+		lines = append(lines, helpText(i18n.CLIOutputProviderDetectNoneConfigured))
 	}
 	for _, provider := range report.Providers {
 		name := strings.TrimSpace(provider.Name)
 		if name == "" {
-			name = "(sem nome)"
+			name = helpText(i18n.CLIOutputProviderDetectUnnamed)
 		}
 		marker := ""
 		if provider.Active {
-			marker = " (ativo)"
+			marker = helpText(i18n.CLIOutputProviderDetectActive)
 		}
 		lines = append(lines, "  "+name+marker)
 		if len(provider.Actions) == 0 {
-			lines = append(lines, "    (pronto)")
+			lines = append(lines, helpText(i18n.CLIOutputProviderDetectReady))
 		}
 		for _, action := range provider.Actions {
 			line := "    " + action.Label

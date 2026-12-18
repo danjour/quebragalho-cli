@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -50,10 +51,10 @@ type BridgeOptions struct {
 
 func NewBridge(opts BridgeOptions) (*Bridge, error) {
 	if opts.Server == nil {
-		return nil, errors.New("remote: a ponte exige um servidor do daemon")
+		return nil, errors.New(i18n.T(i18n.RemoteBridgeRequiresServer))
 	}
 	if opts.Authenticator == nil {
-		return nil, errors.New("remote: a ponte exige um autenticador")
+		return nil, errors.New(i18n.T(i18n.RemoteBridgeRequiresAuthenticator))
 	}
 	minVersion := opts.MinVersion
 	if minVersion <= 0 {
@@ -104,7 +105,7 @@ func (b *Bridge) logf(format string, args ...any) {
 
 func (b *Bridge) ListenAndServeTLS(addr string, tlsConfig *tls.Config) error {
 	if tlsConfig == nil {
-		return errors.New("remote: a config de TLS é obrigatória; recusando servir uma ponte remota sem criptografia")
+		return errors.New(i18n.T(i18n.RemoteBridgeTLSConfigRequired))
 	}
 	listener, err := tls.Listen("tcp", addr, tlsConfig)
 	if err != nil {
@@ -206,7 +207,7 @@ func ServerTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	certFile = strings.TrimSpace(certFile)
 	keyFile = strings.TrimSpace(keyFile)
 	if certFile == "" || keyFile == "" {
-		return nil, errors.New("remote: é necessário um cert e uma chave TLS para serve-remote")
+		return nil, errors.New(i18n.T(i18n.RemoteBridgeTLSCertKeyRequired))
 	}
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {

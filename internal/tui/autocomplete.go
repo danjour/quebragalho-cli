@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspaceindex"
 )
 
@@ -258,7 +259,7 @@ func matchCommandSuggestionsWithFilter(token string, include func(commandDefinit
 		if !commandHasPrefix(command, prefix) {
 			continue
 		}
-		out = append(out, commandSuggestion{Name: command.name, Desc: command.description})
+		out = append(out, commandSuggestion{Name: command.name, Desc: command.descriptionText()})
 		if len(out) >= maxCommandSuggestions {
 			break
 		}
@@ -421,7 +422,7 @@ func (m model) selectedCommandSuggestionRequiresInput() bool {
 }
 
 func fileSuggestionIsDirectory(suggestion commandSuggestion) bool {
-	return suggestion.Desc == "pasta" || strings.HasSuffix(suggestion.Name, "/")
+	return suggestion.Desc == "pasta" || suggestion.Desc == i18n.T("tui.final.autocomplete.folder") || strings.HasSuffix(suggestion.Name, "/")
 }
 
 func trailingAtToken(value string) (string, bool) {
@@ -645,10 +646,10 @@ func rankedFileSuggestions(index fileSuggestionIndex, partial string, limit int)
 			break
 		}
 		name := "@" + item.candidate.path
-		desc := "arquivo"
+		desc := i18n.T("tui.final.view.fileDesc")
 		if item.candidate.isDir {
 			name += "/"
-			desc = "pasta"
+			desc = i18n.T("tui.final.autocomplete.folder")
 		}
 		out = append(out, commandSuggestion{Name: name, Desc: desc})
 	}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,8 +79,6 @@ func fileLinkOpenCmd(path string) tea.Cmd {
 	})
 }
 
-var errFileLinkUnsafeType = errors.New("tipo de arquivo não é aberto por segurança")
-
 var fileLinkCommonDangerousExts = map[string]bool{
 	".exe": true, ".com": true, ".scr": true, ".pif": true,
 	".lnk": true, ".cpl": true, ".msc": true, ".msi": true,
@@ -134,10 +133,10 @@ func fileLinkBlockedReasonForGOOS(goos, path string) error {
 	}
 	for _, candidate := range candidates {
 		if fileLinkExtBlockedForGOOS(goos, candidate) {
-			return errFileLinkUnsafeType
+			return errors.New(i18n.T(i18n.KeyTUIFileLinkUnsafeType))
 		}
 		if fileLinkInAppBundleForGOOS(goos, candidate) {
-			return errFileLinkUnsafeType
+			return errors.New(i18n.T(i18n.KeyTUIFileLinkUnsafeType))
 		}
 	}
 	if goos != "windows" {
@@ -146,7 +145,7 @@ func fileLinkBlockedReasonForGOOS(goos, path string) error {
 			target = resolved
 		}
 		if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			return errFileLinkUnsafeType
+			return errors.New(i18n.T(i18n.KeyTUIFileLinkUnsafeType))
 		}
 	}
 	return nil

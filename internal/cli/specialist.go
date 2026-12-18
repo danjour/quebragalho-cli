@@ -8,6 +8,7 @@ import (
 	osexec "os/exec"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
 )
 
@@ -62,7 +63,7 @@ func runSpecialists(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	case "path":
 		return runSpecialistPath(paths, options, stdout)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("comando specialist desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistUnknown, command))
 	}
 }
 
@@ -150,7 +151,7 @@ func parseSpecialistArgs(args []string) (string, []string, specialistOptions, bo
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return command, remaining, options, false, fmt.Errorf("flag specialist desconhecida %q", arg)
+				return command, remaining, options, false, errors.New(helpText(i18n.CLIErrorUnknownAreaFlag, "specialist", arg))
 			}
 			if !commandExplicit {
 				command = arg
@@ -173,7 +174,7 @@ func applySpecialistOption(options *specialistOptions, flag string, value string
 		case "project":
 			options.location = specialist.LocationProject
 		default:
-			return fmt.Errorf("--location precisa ser user ou project")
+			return errors.New(helpText(i18n.CLIErrorSpecialistLocation))
 		}
 	case "--description":
 		options.description = value
@@ -188,7 +189,7 @@ func applySpecialistOption(options *specialistOptions, flag string, value string
 	case "--reasoning-effort":
 		options.reasoningEffort = value
 	default:
-		return fmt.Errorf("flag specialist desconhecida %q", flag)
+		return errors.New(helpText(i18n.CLIErrorUnknownAreaFlag, "specialist", flag))
 	}
 	return nil
 }
@@ -197,30 +198,30 @@ func validateSpecialistCommand(command string, remaining []string) error {
 	switch command {
 	case "list":
 		if len(remaining) != 0 {
-			return fmt.Errorf("specialist list não aceita argumentos posicionais")
+			return errors.New(helpText(i18n.CLIErrorSpecialistListArgs))
 		}
 	case "show":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist show precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist show"))
 		}
 	case "create":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist create precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist create"))
 		}
 	case "delete", "rm":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist delete precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist delete"))
 		}
 	case "edit":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist edit precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist edit"))
 		}
 	case "path":
 		if len(remaining) != 0 {
-			return fmt.Errorf("specialist path não aceita argumentos posicionais")
+			return errors.New(helpText(i18n.CLIErrorSpecialistPathArgs))
 		}
 	default:
-		return fmt.Errorf("comando specialist desconhecido %q", command)
+		return errors.New(helpText(i18n.CLIErrorSpecialistUnknown, command))
 	}
 	return nil
 }
@@ -257,7 +258,7 @@ func runSpecialistShow(paths specialist.Paths, name string, options specialistOp
 	}
 	manifest, ok := specialist.Find(result, name)
 	if !ok {
-		return writeExecUsageError(stderr, "Especialista QG não encontrado: "+name)
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistQGNotFound, name))
 	}
 	if options.json {
 		if err := writePrettyJSON(stdout, manifest); err != nil {
@@ -286,7 +287,7 @@ func runSpecialistCreate(paths specialist.Paths, name string, options specialist
 	})
 	if err != nil {
 		if errors.Is(err, specialist.ErrDescriptionRequired) {
-			return writeExecUsageError(stderr, fmt.Sprintf("O especialista %q precisa de uma descrição (--description).", name))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistNeedsDescription, name))
 		}
 		return writeExecUsageError(stderr, err.Error())
 	}
@@ -300,11 +301,11 @@ func writeSpecialistCreateResult(manifest specialist.Manifest, jsonOutput bool, 
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s criado em %s\n", manifest.Metadata.Name, manifest.FilePath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistCreated, manifest.Metadata.Name, manifest.FilePath)); err != nil {
 		return exitCrash
 	}
 	for _, warning := range manifest.Warnings {
-		if _, err := fmt.Fprintf(stderr, "aviso: %s\n", warning); err != nil {
+		if _, err := fmt.Fprintln(stderr, helpText(i18n.CLIErrorWarningPrefix), warning); err != nil {
 			return exitCrash
 		}
 	}
@@ -323,7 +324,7 @@ func runSpecialistDelete(paths specialist.Paths, name string, options specialist
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s removido de %s\n", name, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistDeleted, name, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -340,15 +341,15 @@ func runSpecialistEdit(paths specialist.Paths, name string, options specialistOp
 		if os.IsNotExist(err) {
 			for _, b := range specialist.Builtins() {
 				if b.Metadata.Name == name {
-					return writeExecUsageError(stderr, fmt.Sprintf("não dá para editar o especialista interno %q: ele é só leitura. Crie um especialista de usuário ou de projeto com o mesmo nome.", name))
+					return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistInternalEdit, name))
 				}
 			}
-			return writeExecUsageError(stderr, "especialista não encontrado: "+name)
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistNotFound, name))
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return writeExecUsageError(stderr, "Não é possível editar um especialista que é symlink: "+path)
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSpecialistSymlinkEdit, path))
 	}
 	runEditor := deps.runEditor
 	if runEditor == nil {
@@ -357,7 +358,7 @@ func runSpecialistEdit(paths specialist.Paths, name string, options specialistOp
 	if err := runEditor(path); err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s editado em %s\n", name, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistEdited, name, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -377,32 +378,7 @@ func runSpecialistPath(paths specialist.Paths, options specialistOptions, stdout
 }
 
 func writeSpecialistHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg specialist [command] [flags]
-
-Comandos:
-  list       Lista especialistas embutidos, do usuário e do projeto
-  show NAME  Mostra um perfil de especialista
-  create NAME
-             Cria um perfil de especialista do usuário
-  delete NAME
-             Apaga um perfil de especialista do usuário
-  edit NAME  Abre um perfil de especialista do usuário em $VISUAL ou $EDITOR
-  path       Mostra as pastas de especialistas
-  help       Mostra esta ajuda
-
-Opções:
-  --json                      Imprime a saída em JSON
-  --user                      Usa a pasta de especialistas do usuário (padrão)
-  --project                   Usa a pasta .qg/specialists do projeto
-  --description <text>        Descrição ao criar
-  --prompt <text>             Mensagem de sistema ao criar
-  --tools <list>              Ferramentas ao criar (ids/categorias)
-  --extends <name>            Especialista base ao criar
-  --model <model>             Modelo ao criar
-  --reasoning-effort <value>  Nível de raciocínio ao criar
-  --force                     Substitui o especialista existente ao criar
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSpecialist))
 	return err
 }
 
@@ -412,18 +388,18 @@ func openEditor(path string) error {
 		editor = strings.TrimSpace(os.Getenv("EDITOR"))
 	}
 	if editor == "" {
-		return fmt.Errorf("VISUAL ou EDITOR precisa estar definido para editar especialistas")
+		return errors.New(helpText(i18n.CLIErrorSpecialistEditorEnv))
 	}
 	parts := strings.Fields(editor)
 	if len(parts) == 0 {
-		return fmt.Errorf("VISUAL ou EDITOR precisa estar definido para editar especialistas")
+		return errors.New(helpText(i18n.CLIErrorSpecialistEditorEnv))
 	}
 	command := osexec.Command(parts[0], append(parts[1:], path)...)
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("não foi possível abrir o editor. Detalhe: %w", err)
+		return fmt.Errorf(helpText(i18n.CLIErrorSpecialistEditor), err)
 	}
 	return nil
 }

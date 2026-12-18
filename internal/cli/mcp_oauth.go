@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -64,7 +66,7 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	}
 
 	opener := func(authURL string) error {
-		_, err := fmt.Fprintf(stdout, "Abra esta URL no navegador para autorizar %s:\n\n  %s\n\nAguardando a confirmação da autorização...\n", serverName, authURL)
+		_, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorMCPOAuthOpenURL, serverName, authURL))
 		return err
 	}
 
@@ -82,7 +84,7 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 
-	if _, err := fmt.Fprintf(stdout, "Credenciais OAuth de %s guardadas.\n", serverName); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthSaved, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -123,10 +125,10 @@ func runMCPOAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps a
 		return exitSuccess
 	}
 	if removed {
-		if _, err := fmt.Fprintf(stdout, "Credenciais OAuth de %s removidas.\n", serverName); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthRemoved, serverName)); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Nenhuma credencial OAuth guardada para %s.\n", serverName); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthNoneStored, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -210,11 +212,11 @@ func resolveOAuthServer(deps appDeps, serverName string) (mcp.Server, trustSkip,
 			continue
 		}
 		if !strings.EqualFold(server.Auth, mcp.ServerAuthOAuth) {
-			return mcp.Server{}, skip, fmt.Errorf("Servidor MCP %q não declara auth: \"oauth\"", serverName) //nolint:staticcheck // Preserve the user-facing Portuguese message with its initial capital.
+			return mcp.Server{}, skip, errors.New(helpText(i18n.CLIErrorMCPOAuthNotDeclared, serverName)) //nolint:staticcheck // Preserve the user-facing Portuguese message with its initial capital.
 		}
 		return server, skip, nil
 	}
-	return mcp.Server{}, skip, fmt.Errorf("Servidor MCP %q não está configurado", serverName) //nolint:staticcheck // Preserve the user-facing Portuguese message with its initial capital.
+	return mcp.Server{}, skip, errors.New(helpText(i18n.CLIErrorMCPServerNotConfigured, serverName)) //nolint:staticcheck // Preserve the user-facing Portuguese message with its initial capital.
 }
 
 func oauthConfigForServer(server mcp.Server) mcp.OAuthConfig {
@@ -225,17 +227,6 @@ func oauthConfigForServer(server mcp.Server) mcp.OAuthConfig {
 }
 
 func writeMCPOAuthHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp oauth <command>
-
-Comandos:
-  login <server>     Executa o fluxo OAuth e salva as credenciais do servidor
-  logout <server>    Apaga as credenciais OAuth salvas do servidor
-  status [server]    Mostra presença e expiração da credencial (nunca o token)
-
-Opções:
-      --json    Imprime o resultado do comando em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPOAuth))
 	return err
 }

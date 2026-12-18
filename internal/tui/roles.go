@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 )
 
@@ -26,7 +27,7 @@ func (m model) configRolesValue() string {
 		}
 	}
 	if len(active) == 0 {
-		return "padrão"
+		return i18n.T("tui.final.roles.default")
 	}
 	return strings.Join(active, ", ")
 }
@@ -51,7 +52,7 @@ func (m model) newRolePicker() *commandPicker {
 	defs := config.KnownRoles()
 	items := make([]pickerItem, 0, len(defs))
 	for _, def := range defs {
-		meta := "padrão da sessão"
+		meta := i18n.T("tui.final.roles.sessionDefault")
 		if modelID := m.roleModel(def.Name); modelID != "" {
 			meta = modelID
 		}
@@ -65,7 +66,7 @@ func (m model) newRolePicker() *commandPicker {
 	}
 	return &commandPicker{
 		kind:     pickerRole,
-		title:    "Papéis de modelo (roles)",
+		title:    i18n.T("tui.final.roles.title"),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
@@ -76,7 +77,7 @@ func (m model) openRoleModelPicker(roleName string) (model, tea.Cmd) {
 	if !ok {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
-			text: fmt.Sprintf("Role desconhecida %q (disponíveis: %s).", roleName, strings.Join(config.KnownRoleNames(), ", ")),
+			text: i18n.T("tui.final.roles.unknownAvail", roleName, strings.Join(config.KnownRoleNames(), ", ")),
 		})
 		return m, nil
 	}
@@ -90,10 +91,10 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 	items := []pickerItem{
 		{
 			Group:  "PADRÃO",
-			Label:  "Usar modelo da sessão (desativar)",
+			Label:  i18n.T("tui.final.roles.useSession"),
 			Value:  roleModelUnsetValue,
-			Meta:   displayValue(providermodelref.Format(m.providerIdentityName(), m.modelName), "sessão"),
-			Detail: "Herda o modelo ativo da sessão",
+			Meta:   displayValue(providermodelref.Format(m.providerIdentityName(), m.modelName), i18n.T("tui.final.roles.sessionWord")),
+			Detail: i18n.T("tui.final.roles.inherit"),
 		},
 	}
 	seen := map[string]bool{}
@@ -111,25 +112,35 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 		})
 	}
 	if current := m.roleModel(roleName); current != "" {
-		appendCandidate("ATIVO NA ROLE", current, "ativo")
+		appendCandidate("ATIVO NA ROLE", current, i18n.T("tui.final.roles.active"))
 	}
 	if basePicker := m.newModelPicker(); basePicker != nil {
-		for _, item := range basePicker.allItems {
-			modelID := strings.TrimSpace(item.Value)
+		appendItem := func(item, candidate pickerItem) {
+			modelID := strings.TrimSpace(candidate.Value)
 			if modelID == "" {
-				continue
+				return
 			}
-			owner := m.configuredProviderName(item.OwnerProvider)
+			ownerName := candidate.OwnerProvider
+			if strings.TrimSpace(ownerName) == "" {
+				ownerName = item.OwnerProvider
+			}
+			owner := m.configuredProviderName(ownerName)
 			modelRef := providermodelref.Format(owner, modelID)
 			if seen[modelRef] {
-				continue
+				return
 			}
 			seen[modelRef] = true
-			group := item.Group
+			group := candidate.Group
+			if candidate.Value == item.Value && item.Group != "" {
+				group = item.Group
+			}
+			if m.favoriteModels[modelID] || candidate.Favorite {
+				group = "Favoritos"
+			}
 			if group == "" {
 				group = "MODELOS"
 			}
-			label := displayValue(item.Label, modelID)
+			label := displayValue(candidate.Label, modelID)
 			if owner != "" && !strings.HasPrefix(strings.ToLower(label), strings.ToLower(owner)+"/") {
 				label = owner + "/" + label
 			}
@@ -137,13 +148,27 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 				Group:  group,
 				Label:  label,
 				Value:  modelRef,
-				Meta:   item.Meta,
-				Detail: item.Detail,
+				Meta:   candidate.Meta,
+				Detail: candidate.Detail,
 			})
+		}
+		for _, item := range basePicker.allItems {
+			if item.Group == "Favoritos" {
+				appendItem(item, item)
+			}
+		}
+		for _, item := range basePicker.allItems {
+			candidates := []pickerItem{item}
+			if len(item.fusionItems) > 0 {
+				candidates = item.fusionItems
+			}
+			for _, candidate := range candidates {
+				appendItem(item, candidate)
+			}
 		}
 	}
 	if m.modelName != "" {
-		appendCandidate("SESSÃO", providermodelref.Format(m.providerIdentityName(), m.modelName), "sessão")
+		appendCandidate("SESSÃO", providermodelref.Format(m.providerIdentityName(), m.modelName), i18n.T("tui.final.roles.sessionWord"))
 	}
 	favKeys := make([]string, 0, len(m.favoriteModels))
 	for fav, ok := range m.favoriteModels {
@@ -161,7 +186,7 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 	}
 	return &commandPicker{
 		kind:     pickerRoleModel,
-		title:    fmt.Sprintf("Modelo para role %q", roleName),
+		title:    i18n.T("tui.final.roles.modelFor", roleName),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
@@ -212,12 +237,12 @@ func (m model) handleRolesCommand(raw string) (model, string, bool, error) {
 	switch sub {
 	case "set":
 		if len(fields) != 3 {
-			return m, "Uso: /roles set <role> <modelo|provedor/modelo>", false, nil
+			return m, i18n.T("tui.final.roles.setUsage"), false, nil
 		}
 		return m.applyRoleModel(fields[1], fields[2])
 	case "unset", "clear", "reset", "rm", "remove":
 		if len(fields) != 2 {
-			return m, "Uso: /roles unset <role>", false, nil
+			return m, i18n.T("tui.final.roles.unsetUsage"), false, nil
 		}
 		return m.applyRoleModel(fields[1], "")
 	default:
@@ -233,40 +258,40 @@ func (m model) handleRolesCommand(raw string) (model, string, bool, error) {
 				return m.applyRoleModel(sub, fields[1])
 			}
 		}
-		return m, fmt.Sprintf("Uso: /roles [list | set <role> <modelo|provedor/modelo> | unset <role>]. Roles válidas: %s.", strings.Join(config.KnownRoleNames(), ", ")), false, nil
+		return m, i18n.T("tui.final.roles.usageList", strings.Join(config.KnownRoleNames(), ", ")), false, nil
 	}
 }
 
 func (m model) applyRoleModel(role, modelID string) (model, string, bool, error) {
 	normalizedRole := config.NormalizeRoleName(role)
 	if !config.IsValidRole(normalizedRole) {
-		return m, fmt.Sprintf("Role desconhecida %q. Roles disponíveis: %s.", role, strings.Join(config.KnownRoleNames(), ", ")), false, nil
+		return m, i18n.T("tui.final.roles.unknown2", role, strings.Join(config.KnownRoleNames(), ", ")), false, nil
 	}
 	normalizedModel := strings.TrimSpace(modelID)
 	if err := config.ValidateRoleModelRef(normalizedModel); err != nil {
-		return m, fmt.Sprintf("Referência de modelo inválida: %s.", err), false, nil
+		return m, i18n.T("tui.final.roles.badRef", err), false, nil
 	}
 	saved, err := config.SetRoleModel(m.userConfigPath, normalizedRole, normalizedModel)
 	if err != nil {
-		return m, fmt.Sprintf("Falha ao salvar a role %q: %v", normalizedRole, err), false, err
+		return m, i18n.T("tui.final.roles.saveFail", normalizedRole, err), false, err
 	}
 	m.modelRoles = saved.Preferences.Roles
 	if normalizedModel == "" {
-		return m, fmt.Sprintf("Role %q desativada (tasks usarão o modelo da sessão).", normalizedRole), true, nil
+		return m, i18n.T("tui.final.roles.disabled", normalizedRole), true, nil
 	}
-	return m, fmt.Sprintf("Role %q ativa com modelo %q.", normalizedRole, normalizedModel), true, nil
+	return m, i18n.T("tui.final.roles.activeWith", normalizedRole, normalizedModel), true, nil
 }
 
 func (m model) formatRolesStatus() string {
 	var b strings.Builder
-	b.WriteString("Papéis de modelo (roles):\n")
+	b.WriteString(i18n.T("tui.final.roles.statusTitle"))
 	for _, def := range config.KnownRoles() {
-		status := "(padrão da sessão)"
+		status := "(" + i18n.T("tui.final.roles.sessionDefault") + ")"
 		if modelID := m.roleModel(def.Name); modelID != "" {
 			status = modelID
 		}
 		fmt.Fprintf(&b, "  %s: %s — %s\n", def.Name, status, def.Description)
 	}
-	b.WriteString("Use /roles set task <modelo|provedor/modelo> ou /roles unset task.")
+	b.WriteString(i18n.T("tui.final.roles.statusHint"))
 	return b.String()
 }

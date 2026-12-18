@@ -3,6 +3,8 @@ package tui
 import (
 	"net/url"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type mcpSetupIntent struct {
@@ -54,12 +56,12 @@ func stitchMCPSetupIntent(prompt string) mcpSetupIntent {
 		ServerName:  "stitch",
 		ServerType:  "stdio",
 		Endpoint:    "npx -y @_davideast/stitch-mcp@latest proxy",
-		SourceLabel: "Configuração do MCP Stitch",
+		SourceLabel: i18n.T("tui.mcp.intent.stitch.label"),
 		SourceURL:   firstURLWithHost(prompt, "stitch.withgoogle.com"),
 		Prerequisites: []string{
-			"Autenticação do Google Cloud configurada",
-			"API do Stitch ativada no projeto selecionado",
-			"GOOGLE_CLOUD_PROJECT disponível quando o proxy executar",
+			i18n.T("tui.mcp.intent.stitch.prereq1"),
+			i18n.T("tui.mcp.intent.stitch.prereq2"),
+			i18n.T("tui.mcp.intent.stitch.prereq3"),
 		},
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type statuslineProposal struct {
@@ -41,14 +42,14 @@ func (p statuslineProposal) validatedConfig(current config.StatusLineConfig) (co
 			if statuslineFieldKnown(id) {
 				kept.Left = append(kept.Left, id)
 			} else if strings.TrimSpace(id) != "" {
-				warnings = append(warnings, "campo desconhecido ignorado: "+id)
+				warnings = append(warnings, i18n.T(i18n.KeyTUIStatuslineUnknownFieldIgnored, id))
 			}
 		}
 		for _, id := range line.Right {
 			if statuslineFieldKnown(id) {
 				kept.Right = append(kept.Right, id)
 			} else if strings.TrimSpace(id) != "" {
-				warnings = append(warnings, "campo desconhecido ignorado: "+id)
+				warnings = append(warnings, i18n.T(i18n.KeyTUIStatuslineUnknownFieldIgnored, id))
 			}
 		}
 		cfg.Lines = append(cfg.Lines, kept)
@@ -65,9 +66,9 @@ func (p statuslineProposal) validatedConfig(current config.StatusLineConfig) (co
 		}
 	default:
 		if trimmed := strings.TrimSpace(string(p.Command)); trimmed == "null" {
-			warnings = append(warnings, "comando removido a pedido da proposta")
+			warnings = append(warnings, i18n.T(i18n.KeyTUIStatuslineCommandRemoved))
 		} else {
-			warnings = append(warnings, "comando literal na proposta ignorado: comando novo só entra por script no staging")
+			warnings = append(warnings, i18n.T(i18n.KeyTUIStatuslineLiteralCmdIgnored))
 			cfg.Command = current.Command
 		}
 	}
@@ -103,7 +104,7 @@ type statuslineSetupValidatedMsg struct {
 func statuslineStagingDir(userConfigPath string) (string, error) {
 	trimmed := strings.TrimSpace(userConfigPath)
 	if trimmed == "" {
-		return "", fmt.Errorf("sem config do usuário: a proposta da statusline precisa de um lugar para o staging")
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingNoConfig))
 	}
 	return filepath.Join(filepath.Dir(trimmed), "statusline", "staging"), nil
 }
@@ -119,14 +120,14 @@ func statuslineFinalDir(userConfigPath string) (string, error) {
 func confinedStagingPath(stagingDir, name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" || trimmed != filepath.Base(trimmed) {
-		return "", fmt.Errorf("nome de script inválido %q: use só o nome do arquivo", name)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptNameFileOnly, name))
 	}
 	if strings.ContainsAny(trimmed, `/\`) || trimmed == "." || trimmed == ".." {
-		return "", fmt.Errorf("nome de script inválido %q: sem barras ou pontos", name)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptNameNoSlash, name))
 	}
 	candidate := filepath.Join(stagingDir, trimmed)
 	if !strings.HasSuffix(filepath.Clean(candidate), string(filepath.Separator)+trimmed) {
-		return "", fmt.Errorf("nome de script inválido %q", name)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptNameInvalid, name))
 	}
 	return candidate, nil
 }
@@ -169,21 +170,21 @@ func (m model) handleStatuslineCommand(arg string) (model, tea.Cmd) {
 			return m, nil
 		}
 		if m.pending || m.compactInFlight {
-			return m.appendStatuslineNotice("Statusline\ntermine ou cancele a execução atual antes de montar uma nova statusline."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineFinishCurrentFirst)), nil
 		}
 		if m.statuslineSetup != nil {
-			return m.appendStatuslineNotice("Statusline\njá existe uma montagem em andamento; aguarde o turno terminar."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineAlreadyBuilding)), nil
 		}
 		staging, err := statuslineStagingDir(m.userConfigPath)
 		if err != nil {
 			return m.appendStatuslineNotice("Statusline\n" + err.Error()), nil
 		}
 		if err := os.MkdirAll(staging, 0o700); err != nil {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível preparar o staging: " + err.Error()), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineStagingPrepFailed, err.Error())), nil
 		}
 		stagingInfo, err := os.Lstat(staging)
 		if err != nil || !stagingInfo.IsDir() || stagingInfo.Mode()&os.ModeSymlink != 0 {
-			return m.appendStatuslineNotice("Statusline\nstaging inválido: não é um diretório"), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineStagingNotDir)), nil
 		}
 		m.statuslineSetup = &statuslineSetupState{startedAt: m.now(), stagingDir: staging, stagingInfo: stagingInfo}
 		prompt := m.statuslineSetupPrompt(staging) + arg
@@ -246,36 +247,36 @@ func (m model) statuslineStatusText() string {
 	cfg := m.statuslineCfg
 	var lines []string
 	if !cfg.IsCustom() {
-		lines = append(lines, "layout: padrão (igual ao de hoje)")
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslineLayoutDefault))
 	} else {
 		for i, line := range cfg.Lines {
-			lines = append(lines, fmt.Sprintf("linha %d: %s  |  %s", i+1,
+			lines = append(lines, i18n.T(i18n.KeyTUIStatuslineLineN, i+1,
 				strings.Join(line.Left, ", "), strings.Join(line.Right, ", ")))
 		}
 		if cfg.Separator != "" {
-			lines = append(lines, "separador: "+cfg.Separator)
+			lines = append(lines, i18n.T(i18n.KeyTUIStatuslineSeparatorLine, cfg.Separator))
 		}
 	}
 	if cfg.Command != nil {
 		budget := maxInt(m.width, 80) - len("  comando: ") - 4
-		lines = append(lines, "comando: "+fitMiddleStatusline(abbreviateStatuslinePath(cfg.Command.Command), budget))
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslineCommandLine, fitMiddleStatusline(abbreviateStatuslinePath(cfg.Command.Command), budget)))
 		lines = append(lines, fmt.Sprintf("timeout: %dms · refresh: %dms",
 			cfg.EffectiveTimeoutMs(), cfg.EffectiveRefreshMs()))
 	}
 	for _, unknown := range unknownStatusLineFields(cfg) {
-		lines = append(lines, "aviso: campo desconhecido "+unknown)
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslineUnknownField, unknown))
 	}
 	return renderCommandOutput(commandOutput{
 		Title:  "Statusline",
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Estado",
+			Title: i18n.T(i18n.KeyTUISessionState),
 			Lines: lines,
 		}},
 		Hints: []string{
-			"use /statusline <pedido> para o modelo montar uma nova (com prévia)",
-			"use /statusline reset para voltar ao padrão",
-			"campos: " + strings.Join(statuslineFieldIDs, ", "),
+			i18n.T(i18n.KeyTUIStatuslineHintNew),
+			i18n.T(i18n.KeyTUIStatuslineHintReset),
+			i18n.T(i18n.KeyTUIStatuslineHintFields, strings.Join(statuslineFieldIDs, ", ")),
 		},
 	})
 }
@@ -291,14 +292,14 @@ func (m model) resetStatusline() model {
 	}
 	if strings.TrimSpace(m.userConfigPath) != "" {
 		if _, err := config.SetStatusLine(m.userConfigPath, config.StatusLineConfig{}); err != nil {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível limpar a config: " + err.Error())
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineClearConfigFailed, err.Error()))
 		}
 	}
 	m.statuslineCfg = config.StatusLineConfig{}
 	m.statuslineCmdOutput = ""
 	m.statuslineCmdErr = ""
 	_, _ = m.statusTransition(StatusEvReconfig, statusArgs{})
-	return m.appendStatuslineNotice("Statusline\nvoltou ao padrão.")
+	return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineResetDone))
 }
 
 func (m model) appendStatuslineNotice(text string) model {
@@ -324,29 +325,29 @@ func (m model) maybeFinalizeStatuslineSetup(msg tea.Msg) (model, tea.Cmd) {
 	proposal, err := readStatuslineProposal(root, setup.startedAt)
 	if err != nil {
 		discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
-		return m.appendStatuslineNotice("Statusline\no modelo não gerou proposta (" + err.Error() + "); staging descartado."), nil
+		return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineNoProposal, err.Error())), nil
 	}
 	cfg, warnings := proposal.validatedConfig(m.statuslineCfg)
 	if proposal.Script != "" && !proposal.Reset {
 		scriptPath, err := confinedStagingPath(setup.stagingDir, proposal.Script)
 		if err != nil {
 			discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
-			return m.appendStatuslineNotice("Statusline\nscript rejeitado (" + err.Error() + "); staging descartado."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptRejected, err.Error())), nil
 		}
 		scriptFile, info, err := openRootFileChecked(root, filepath.Base(scriptPath))
 		if err != nil {
 			discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
-			return m.appendStatuslineNotice("Statusline\nscript rejeitado (" + err.Error() + "); staging descartado."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptRejected, err.Error())), nil
 		}
 		body, err := io.ReadAll(scriptFile)
 		scriptFile.Close()
 		if err != nil {
 			discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
-			return m.appendStatuslineNotice("Statusline\nscript rejeitado (ilegível); staging descartado."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptUnreadable)), nil
 		}
 		if info.ModTime().Before(setup.startedAt) {
 			discardStatuslineStaging(setup.stagingDir, setup.stagingInfo, "", "")
-			return m.appendStatuslineNotice("Statusline\no script da proposta não está no staging; staging descartado."), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptNotInStaging)), nil
 		}
 		copyPath, err := writeStatuslineDryRunCopy(m.userConfigPath, body)
 		if err != nil {
@@ -364,7 +365,7 @@ func (m model) maybeFinalizeStatuslineSetup(msg tea.Msg) (model, tea.Cmd) {
 				return statuslineSetupValidatedMsg{err: valid.errNote}
 			}
 			if len(valid.lines) == 0 {
-				return statuslineSetupValidatedMsg{err: "o script não imprimiu nada"}
+				return statuslineSetupValidatedMsg{err: i18n.T(i18n.KeyTUIStatuslineScriptNoOutput)}
 			}
 			return statuslineSetupValidatedMsg{lines: valid.lines}
 		}
@@ -380,29 +381,29 @@ func readStatuslineProposal(root *os.Root, since time.Time) (statuslineProposal,
 	file, _, err := openRootFileChecked(root, "proposal.json")
 	if err != nil {
 		if os.IsNotExist(err) {
-			return statuslineProposal{}, fmt.Errorf("sem proposal.json no staging")
+			return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineNoProposalFile))
 		}
 		return statuslineProposal{}, err
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(file)
 	if err != nil {
-		return statuslineProposal{}, fmt.Errorf("proposal.json ilegível: %v", err)
+		return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineProposalUnreadable, err))
 	}
 	var proposal statuslineProposal
 	if err := json.Unmarshal(raw, &proposal); err != nil {
-		return statuslineProposal{}, fmt.Errorf("proposal.json inválido: %v", err)
+		return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineProposalInvalid, err))
 	}
 	info, err := file.Stat()
 	if err != nil {
-		return statuslineProposal{}, fmt.Errorf("proposal.json ilegível: %v", err)
+		return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineProposalUnreadable, err))
 	}
 	if info.ModTime().Before(since) {
-		return statuslineProposal{}, fmt.Errorf("proposal.json é anterior ao turno")
+		return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineProposalStale))
 	}
 	cfg, _ := proposal.validatedConfig(config.StatusLineConfig{})
 	if !proposal.Reset && !cfg.IsCustom() && strings.TrimSpace(proposal.Script) == "" {
-		return statuslineProposal{}, fmt.Errorf("proposta vazia")
+		return statuslineProposal{}, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineProposalEmpty))
 	}
 	return proposal, nil
 }
@@ -447,32 +448,32 @@ func installStatuslineScript(path string, body []byte) error {
 
 func statuslineRefusalError(name string, symlink bool) error {
 	if symlink {
-		return fmt.Errorf("link simbólico recusado: %s", filepath.Base(name))
+		return fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineSymlinkRefused, filepath.Base(name)))
 	}
-	return fmt.Errorf("%s não é um arquivo regular", filepath.Base(name))
+	return fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineNotRegularFile, filepath.Base(name)))
 }
 
 func openVerifiedStagingRoot(stagingDir string, guard os.FileInfo) (*os.Root, error) {
 	if info, err := os.Lstat(stagingDir); err != nil {
-		return nil, fmt.Errorf("staging ilegível: %v", err)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingUnreadable, err))
 	} else if info.Mode()&os.ModeSymlink != 0 {
 		os.Remove(stagingDir)
-		return nil, fmt.Errorf("staging trocado por link: link removido, proposta recusada")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingSwappedLink))
 	} else if !info.IsDir() {
-		return nil, fmt.Errorf("staging inválido: não é um diretório")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingNotDirErr))
 	}
 	root, err := os.OpenRoot(stagingDir)
 	if err != nil {
-		return nil, fmt.Errorf("staging ilegível: %v", err)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingUnreadable, err))
 	}
 	dot, err := root.Stat(".")
 	if err != nil {
 		root.Close()
-		return nil, fmt.Errorf("staging ilegível: %v", err)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingUnreadable, err))
 	}
 	if guard != nil && !os.SameFile(guard, dot) {
 		root.Close()
-		return nil, fmt.Errorf("staging trocado no meio do turno: proposta recusada")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineStagingSwappedMid))
 	}
 	return root, nil
 }
@@ -525,25 +526,25 @@ func writeStatuslineDryRunCopy(userConfigPath string, body []byte) (string, erro
 		if info.Mode()&os.ModeSymlink != 0 {
 			os.Remove(dryDir)
 		} else if !info.IsDir() {
-			return "", fmt.Errorf("não foi possível preparar a pasta de scripts: pasta de dry run inválida")
+			return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineDryRunDirInvalid))
 		}
 	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("não foi possível preparar a pasta de scripts: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptsDirFailed, err))
 	}
 	if err := os.MkdirAll(dryDir, 0o700); err != nil {
-		return "", fmt.Errorf("não foi possível preparar a pasta de scripts: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptsDirFailed, err))
 	}
 	info, err := os.Lstat(dryDir)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return "", fmt.Errorf("não foi possível preparar a pasta de scripts: pasta de dry run inválida")
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineDryRunDirInvalid))
 	}
 	root, err := os.OpenRoot(dryDir)
 	if err != nil {
-		return "", fmt.Errorf("não foi possível preparar a pasta de scripts: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptsDirFailed, err))
 	}
 	defer root.Close()
 	if dot, err := root.Stat("."); err != nil || !os.SameFile(info, dot) {
-		return "", fmt.Errorf("não foi possível preparar a pasta de scripts: pasta de dry run trocada")
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineDryRunDirSwapped))
 	}
 	if dir, err := root.Open("."); err == nil {
 		if entries, err := dir.ReadDir(-1); err == nil {
@@ -569,22 +570,22 @@ func writeStatuslineDryRunCopy(userConfigPath string, body []byte) (string, erro
 		}
 	}
 	if copyFile == nil {
-		return "", fmt.Errorf("não foi possível preparar o script: nome reservado em uso")
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptPrepReserved))
 	}
 	copyPath := filepath.Join(dryDir, copyName)
 	if _, err := copyFile.Write(body); err != nil {
 		copyFile.Close()
 		root.Remove(copyName)
-		return "", fmt.Errorf("não foi possível preparar o script: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptPrepFailed, err))
 	}
 	if err := copyFile.Chmod(0o700); err != nil {
 		copyFile.Close()
 		root.Remove(copyName)
-		return "", fmt.Errorf("não foi possível preparar o script: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptPrepFailed, err))
 	}
 	if err := copyFile.Close(); err != nil {
 		root.Remove(copyName)
-		return "", fmt.Errorf("não foi possível preparar o script: %v", err)
+		return "", fmt.Errorf("%s", i18n.T(i18n.KeyTUIStatuslineScriptPrepFailed, err))
 	}
 	return copyPath, nil
 }
@@ -605,7 +606,7 @@ func (m model) applyStatuslineSetupValidated(msg statuslineSetupValidatedMsg) mo
 	if msg.err != "" {
 		discardStatuslineStaging(pending.stagingDir, pending.stagingGuard, pending.scriptStaged, pending.scriptCopy)
 		m.statuslinePending = nil
-		return m.appendStatuslineNotice("Statusline\nscript rejeitado (" + msg.err + "); staging descartado.")
+		return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptRejected, msg.err))
 	}
 	pending.cfg.Command = &config.StatusLineCommand{Command: statuslineInvokeScript(pending.scriptStaged)}
 	pending.preview = m.previewStatuslineProposal(pending, msg.lines)
@@ -626,31 +627,31 @@ func (m model) previewStatuslineProposal(pending *statuslinePendingApply, script
 	}
 	width := maxInt(m.width, 80)
 	var lines []string
-	lines = append(lines, "Prévia com os dados desta sessão:")
+	lines = append(lines, i18n.T(i18n.KeyTUIStatuslinePreviewTitle))
 	lines = append(lines, render.statusLine(width))
 	lines = append(lines, "")
 	if pending.proposal.Reset {
-		lines = append(lines, "ação: voltar ao layout padrão")
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslinePreviewReset))
 	}
 	if pending.cfg.Command == nil && m.statuslineCfg.Command != nil {
-		lines = append(lines, "comando: removido")
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslinePreviewCmdRemoved))
 	}
 	if len(scriptLines) == 0 && pending.cfg.Command != nil &&
 		strings.TrimSpace(m.statuslineCmdOutput) == "" && strings.TrimSpace(m.statuslineCmdErr) == "" &&
 		len(pending.cfg.Lines) >= maxStatusLineRenderLines {
-		lines = append(lines, "aviso: a última linha de campos cede quando o script imprimir")
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslinePreviewFieldWarning))
 	}
 	for _, warning := range pending.warnings {
-		lines = append(lines, "aviso: "+warning)
+		lines = append(lines, i18n.T(i18n.KeyTUIStatuslineWarningPrefix, warning))
 	}
 	return renderCommandOutput(commandOutput{
 		Title:  "Statusline",
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Proposta",
+			Title: i18n.T(i18n.KeyTUIStatuslineProposalSection),
 			Lines: lines,
 		}},
-		Hints: []string{"Enter aplica · Esc cancela"},
+		Hints: []string{i18n.T(i18n.KeyTUIStatuslinePreviewHint)},
 	})
 }
 
@@ -662,17 +663,17 @@ func (m model) handleStatuslinePendingKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case keyIs(msg, tea.KeyEnter):
 		if pending.validating {
-			return m.showTransientNoticeInline("Statusline: validando o script…", transientNoticeInfo), nil
+			return m.showTransientNoticeInline(i18n.T(i18n.KeyTUIStatuslineValidating), transientNoticeInfo), nil
 		}
 		return m.applyStatuslinePending()
 	case keyIs(msg, tea.KeyEsc) || keyCtrl(msg, 'c'):
 		discardStatuslineStaging(pending.stagingDir, pending.stagingGuard, pending.scriptStaged, pending.scriptCopy)
 		m.statuslinePending = nil
 		if keyCtrl(msg, 'c') {
-			m = m.appendStatuslineNotice("Statusline\nproposta descartada.")
+			m = m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineDiscarded))
 			return m.handleCtrlC()
 		}
-		return m.appendStatuslineNotice("Statusline\nproposta descartada."), nil
+		return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineDiscarded)), nil
 	default:
 		return m, nil
 	}
@@ -689,27 +690,27 @@ func (m model) applyStatuslinePending() (model, tea.Cmd) {
 	cfg := pending.cfg
 	if pending.scriptStaged != "" {
 		if len(pending.scriptBody) == 0 {
-			return m.appendStatuslineNotice("Statusline\nscript sem bytes verificados: turno descartado"), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptNoBytes)), nil
 		}
 		finalDir, err := statuslineFinalDir(m.userConfigPath)
 		if err != nil {
 			return m.appendStatuslineNotice("Statusline\n" + err.Error()), nil
 		}
 		if err := os.MkdirAll(finalDir, 0o700); err != nil {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível preparar a pasta de scripts: " + err.Error()), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineScriptsDirNotice, err.Error())), nil
 		}
 		finalPath := filepath.Join(finalDir, filepath.Base(pending.scriptStaged))
 		if info, err := os.Lstat(finalPath); err == nil && !info.Mode().IsRegular() {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível instalar o script: destino não é arquivo regular"), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineInstallNotRegular)), nil
 		}
 		if err := installStatuslineScript(finalPath, pending.scriptBody); err != nil {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível instalar o script: " + err.Error()), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineInstallFailed, err.Error())), nil
 		}
 		cfg.Command = &config.StatusLineCommand{Command: statuslineInvokeScript(finalPath)}
 	}
 	if strings.TrimSpace(m.userConfigPath) != "" {
 		if _, err := config.SetStatusLine(m.userConfigPath, cfg); err != nil {
-			return m.appendStatuslineNotice("Statusline\nnão foi possível salvar: " + err.Error()), nil
+			return m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineSaveFailed, err.Error())), nil
 		}
 	}
 	discardStatuslineStaging(pending.stagingDir, pending.stagingGuard, pending.scriptStaged, pending.scriptCopy)
@@ -718,7 +719,7 @@ func (m model) applyStatuslinePending() (model, tea.Cmd) {
 	m.statuslineCmdOutput = ""
 	m.statuslineCmdErr = ""
 	_, _ = m.statusTransition(StatusEvReconfig, statusArgs{})
-	m = m.appendStatuslineNotice("Statusline\natualizada. Para voltar ao padrão, use /statusline reset ou peça ao /statusline para voltar ao padrão.")
+	m = m.appendStatuslineNotice(i18n.T(i18n.KeyTUIStatuslineUpdated))
 	if m.statuslineCommandActive() {
 		return m, statuslineInitCmd(m.statuslineTickGen)
 	}

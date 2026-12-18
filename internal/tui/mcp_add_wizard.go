@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	internalmcp "github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -55,13 +56,37 @@ type mcpAddWizardResult struct {
 }
 
 var mcpAddWizardTypes = []struct {
-	ID    string
-	Label string
-	Meta  string
+	ID string
 }{
-	{ID: "http", Label: "HTTP remoto", Meta: "endpoint HTTP de streaming"},
-	{ID: "sse", Label: "SSE remoto", Meta: "endpoint SSE legado (server-sent events)"},
-	{ID: "stdio", Label: "Stdio local", Meta: "processo de comando local"},
+	{ID: "http"},
+	{ID: "sse"},
+	{ID: "stdio"},
+}
+
+func mcpAddWizardTypeLabel(id string) string {
+	switch id {
+	case "http":
+		return i18n.T("tui.mcp.wizard.type.http.label")
+	case "sse":
+		return i18n.T("tui.mcp.wizard.type.sse.label")
+	case "stdio":
+		return i18n.T("tui.mcp.wizard.type.stdio.label")
+	default:
+		return id
+	}
+}
+
+func mcpAddWizardTypeMeta(id string) string {
+	switch id {
+	case "http":
+		return i18n.T("tui.mcp.wizard.type.http.meta")
+	case "sse":
+		return i18n.T("tui.mcp.wizard.type.sse.meta")
+	case "stdio":
+		return i18n.T("tui.mcp.wizard.type.stdio.meta")
+	default:
+		return ""
+	}
 }
 
 func newMCPAddWizard(defaultType string) *mcpAddWizardState {
@@ -173,10 +198,10 @@ func (m model) advanceMCPAddWizard() (model, tea.Cmd) {
 		if wizard.isRemote() {
 			if err := validateMCPAddWizardURL(wizard.endpoint); err != nil {
 				wizard.result = mcpAddWizardResult{
-					Title:      "Problema de configuração do MCP",
-					State:      "não salvo",
-					Message:    "Não foi possível interpretar a URL: " + redactMCPWizardDisplayValue(wizard.endpoint),
-					ActionHint: "Editar URL",
+					Title:      i18n.T("tui.mcp.wizard.result.problemTitle"),
+					State:      i18n.T("tui.mcp.wizard.result.notSaved"),
+					Message:    i18n.T("tui.mcp.wizard.result.urlInvalid", redactMCPWizardDisplayValue(wizard.endpoint)),
+					ActionHint: i18n.T("tui.mcp.wizard.action.editUrl"),
 				}
 				wizard.step = mcpAddWizardStepResult
 				return m, nil
@@ -185,7 +210,7 @@ func (m model) advanceMCPAddWizard() (model, tea.Cmd) {
 			return m, nil
 		}
 		if strings.TrimSpace(wizard.endpoint) == "" {
-			wizard.err = "o comando é obrigatório"
+			wizard.err = i18n.T("tui.mcp.wizard.err.commandRequired")
 			return m, nil
 		}
 		wizard.step = mcpAddWizardStepConfirm
@@ -253,7 +278,7 @@ func (m model) saveMCPAddWizard(disabled bool) (model, tea.Cmd) {
 		return m, nil
 	}
 	if m.mcpCommand == nil {
-		wizard.result = mcpAddWizardResult{Title: "Problema de configuração do MCP", State: "não salvo", Message: "Ação de MCP indisponível", ActionHint: "Descartar"}
+		wizard.result = mcpAddWizardResult{Title: i18n.T("tui.mcp.wizard.result.problemTitle"), State: i18n.T("tui.mcp.wizard.result.notSaved"), Message: i18n.T("tui.mcp.wizard.result.unavailable"), ActionHint: i18n.T("tui.mcp.wizard.action.discard")}
 		wizard.step = mcpAddWizardStepResult
 		return m, nil
 	}
@@ -262,7 +287,7 @@ func (m model) saveMCPAddWizard(disabled bool) (model, tea.Cmd) {
 		wizard.err = err.Error()
 		return m, nil
 	}
-	wizard.result = mcpAddWizardResult{Title: "Testando servidor MCP", State: "em execução", Message: "Conectando e salvando o servidor MCP...", ActionHint: "Esc cancela"}
+	wizard.result = mcpAddWizardResult{Title: i18n.T("tui.mcp.wizard.result.testingTitle"), State: i18n.T("tui.mcp.wizard.result.running"), Message: i18n.T("tui.mcp.wizard.result.testingMessage"), ActionHint: i18n.T("tui.mcp.wizard.result.escCancels")}
 	wizard.resultSelected = 0
 	wizard.step = mcpAddWizardStepResult
 	return m.startMCPCommand(mcpCommandRequest{origin: mcpCommandOriginWizard, args: args, wizardDisabled: disabled})
@@ -279,13 +304,13 @@ func (m model) applyMCPAddWizardSaveResult(result MCPCommandResult, disabled boo
 			message = strings.TrimSpace(result.Output)
 		}
 		if message == "" {
-			message = "Comando MCP falhou"
+			message = i18n.T("tui.mcp.wizard.result.commandFailed")
 		}
 		wizard.result = mcpAddWizardResult{
-			Title:      "Problema de configuração do MCP",
-			State:      "não salvo",
+			Title:      i18n.T("tui.mcp.wizard.result.problemTitle"),
+			State:      i18n.T("tui.mcp.wizard.result.notSaved"),
 			Message:    redaction.RedactString(message, redaction.Options{}),
-			ActionHint: "Editar configuração",
+			ActionHint: i18n.T("tui.mcp.wizard.action.edit"),
 		}
 		wizard.step = mcpAddWizardStepResult
 		wizard.resultSelected = 0
@@ -297,18 +322,18 @@ func (m model) applyMCPAddWizardSaveResult(result MCPCommandResult, disabled boo
 	}
 	server := result.Config.Servers[wizard.serverName]
 	wizard.result = mcpAddWizardResult{
-		Title:      "Servidor MCP pronto",
-		State:      "conectado",
+		Title:      i18n.T("tui.mcp.wizard.result.readyTitle"),
+		State:      i18n.T("tui.mcp.wizard.result.connected"),
 		Saved:      true,
 		Connected:  true,
 		ToolCount:  0,
-		ActionHint: "Usar servidor",
+		ActionHint: i18n.T("tui.mcp.wizard.action.use"),
 	}
 	if disabled || server.Disabled {
-		wizard.result.Title = "Servidor MCP salvo"
-		wizard.result.State = "desativado"
+		wizard.result.Title = i18n.T("tui.mcp.wizard.result.savedTitle")
+		wizard.result.State = i18n.T("tui.mcp.wizard.result.disabled")
 		wizard.result.Connected = false
-		wizard.result.ActionHint = "Editar configuração"
+		wizard.result.ActionHint = i18n.T("tui.mcp.wizard.action.edit")
 	}
 	wizard.step = mcpAddWizardStepResult
 	wizard.resultSelected = 0
@@ -336,7 +361,7 @@ func (wizard *mcpAddWizardState) commandArgs(disabled bool) ([]string, error) {
 		return nil, err
 	}
 	if len(command) == 0 {
-		return nil, fmt.Errorf("o comando é obrigatório")
+		return nil, fmt.Errorf("%s", i18n.T("tui.mcp.wizard.err.commandRequired"))
 	}
 	args = append(args, "--")
 	args = append(args, command...)
@@ -442,7 +467,7 @@ func validateMCPAddWizardURL(value string) error {
 	value = strings.TrimSpace(value)
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return fmt.Errorf("não foi possível interpretar a URL")
+		return fmt.Errorf("%s", i18n.T("tui.mcp.wizard.err.urlParse"))
 	}
 	return nil
 }
@@ -455,7 +480,7 @@ func parseMCPWizardHeader(raw string) (string, string, error) {
 	key = strings.TrimSpace(key)
 	value = strings.TrimSpace(value)
 	if !ok || key == "" || value == "" {
-		return "", "", fmt.Errorf("cabeçalho precisa estar no formato chave: valor")
+		return "", "", fmt.Errorf("%s", i18n.T("tui.mcp.wizard.err.headerFormat"))
 	}
 	return key, value, nil
 }

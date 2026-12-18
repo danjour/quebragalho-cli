@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
@@ -19,12 +20,12 @@ func (m model) toolsText() string {
 	count := len(registered)
 	if len(registered) == 0 {
 		return renderCommandCardTranscript(commandCard{
-			Title:   "Ferramentas",
-			Summary: []string{"0 registradas", "nenhuma ferramenta disponível"},
+			Title:   i18n.T("tui.final.tools.title"),
+			Summary: []string{i18n.T("tui.final.tools.zero"), i18n.T("tui.final.tools.noneSummary")},
 			Sections: []commandCardSection{{
-				Title: "Registro",
+				Title: i18n.T("tui.final.tools.registry"),
 				Fields: []commandField{
-					{Key: "registradas", Value: "0"},
+					{Key: i18n.T("tui.final.tools.registeredKey"), Value: "0"},
 				},
 			}},
 			Actions: []string{"/mcp manage servers", "/permissions manage access"},
@@ -41,23 +42,23 @@ func (m model) toolsText() string {
 		available = append(available, commandBullet(name))
 	}
 
-	registeredSummary := fmt.Sprintf("%d registradas", count)
+	registeredSummary := i18n.T("tui.final.tools.countMany", count)
 	if count == 1 {
-		registeredSummary = "1 registrada"
+		registeredSummary = i18n.T("tui.final.tools.countOne")
 	}
 
 	return renderCommandCardTranscript(commandCard{
-		Title:   "Ferramentas",
-		Summary: []string{registeredSummary, "catálogo registrado"},
+		Title:   i18n.T("tui.final.tools.title"),
+		Summary: []string{registeredSummary, i18n.T("tui.final.tools.catalogSummary")},
 		Sections: []commandCardSection{
 			{
-				Title: "Registro",
+				Title: i18n.T("tui.final.tools.registry"),
 				Fields: []commandField{
-					{Key: "registradas", Value: fmt.Sprint(count)},
+					{Key: i18n.T("tui.final.tools.registeredKey"), Value: fmt.Sprint(count)},
 				},
 			},
 			{
-				Title: "Disponíveis",
+				Title: i18n.T("tui.final.tools.available"),
 				Lines: available,
 			},
 		},
@@ -107,7 +108,7 @@ func (m model) startMCPTranscriptCommand(args string) (model, tea.Cmd) {
 	parsedArgs, err := splitMCPCommandArgs(args)
 	if err != nil {
 		text := strings.Join([]string{
-			"Ação de MCP falhou",
+			i18n.T("tui.final.mcpView.actionFailed"),
 			err.Error(),
 			"",
 			m.mcpText(),
@@ -122,7 +123,7 @@ func (m model) startMCPCommand(request mcpCommandRequest) (model, tea.Cmd) {
 	if m.mcpCommand == nil {
 		result := MCPCommandResult{
 			ExitCode: 1,
-			Error:    "Ação de MCP indisponível",
+			Error:    i18n.T("tui.final.mcpView.actionUnavailable"),
 			Config:   m.mcpConfig,
 		}
 		return m.applyMCPCommandResultMessage(mcpCommandResultMsg{request: request, result: result}), nil
@@ -157,9 +158,9 @@ func (m *model) cancelMCPCommand() {
 func (m model) applyMCPReconnectResult(msg mcpReconnectResultMsg) model {
 	m.refreshMCPViewState()
 	if msg.err != nil {
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: "Reconectar " + msg.server + " falhou: " + strings.TrimSpace(msg.err.Error())})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: i18n.T("tui.final.mcpView.reconnectFail", msg.server, strings.TrimSpace(msg.err.Error()))})
 	} else {
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: "Servidor MCP " + msg.server + " reconectado."})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "mcp", text: i18n.T("tui.final.mcpView.reconnected", msg.server)})
 	}
 	m.mcpManager = &mcpManagerState{}
 	m.clearSuggestions()
@@ -199,10 +200,10 @@ func (m model) applyMCPCommandResult(args string, result MCPCommandResult) (mode
 			message = strings.TrimSpace(result.Output)
 		}
 		if message == "" {
-			message = "Comando MCP falhou"
+			message = i18n.T("tui.final.mcpView.cmdFailed")
 		}
 		return m, strings.Join([]string{
-			"Ação de MCP falhou",
+			i18n.T("tui.final.mcpView.actionFailed"),
 			message,
 			"",
 			m.mcpText(),
@@ -217,7 +218,7 @@ func (m model) applyMCPCommandResult(args string, result MCPCommandResult) (mode
 		output = "qg mcp " + args
 	}
 	return m, strings.Join([]string{
-		"Ação de MCP concluída",
+		i18n.T("tui.final.mcpView.actionDone"),
 		output,
 		"",
 		m.mcpText(),
@@ -291,18 +292,18 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 	mode := string(m.permissionMode)
 	if store == nil {
 		return renderCommandCardTranscript(commandCard{
-			Title:   "Permissões",
-			Summary: []string{mode + " permissões", "autorizações indisponíveis"},
+			Title:   i18n.T("tui.final.perm.title"),
+			Summary: []string{i18n.T("tui.final.perm.summary", mode), i18n.T("tui.final.perm.unavailable")},
 			Sections: []commandCardSection{
 				{
-					Title: "Estado",
+					Title: i18n.T("tui.final.perm.state"),
 					Fields: []commandField{
-						{Key: "modo", Value: mode},
+						{Key: i18n.T("tui.final.perm.modeKey"), Value: mode},
 					},
 				},
 				{
-					Title: "Autorizações",
-					Lines: []string{"autorizações persistentes: indisponíveis"},
+					Title: i18n.T("tui.final.perm.grants"),
+					Lines: []string{i18n.T("tui.final.perm.grantsUnavailable")},
 				},
 			},
 		})
@@ -311,18 +312,18 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 	grants, err := store.List()
 	if err != nil {
 		return renderCommandCardTranscript(commandCard{
-			Title:   "Permissões",
-			Summary: []string{mode + " permissões", "erro de autorizações"},
+			Title:   i18n.T("tui.final.perm.title"),
+			Summary: []string{i18n.T("tui.final.perm.summary", mode), i18n.T("tui.final.perm.grantError")},
 			Sections: []commandCardSection{
 				{
-					Title: "Estado",
+					Title: i18n.T("tui.final.perm.state"),
 					Fields: []commandField{
-						{Key: "modo", Value: mode},
+						{Key: i18n.T("tui.final.perm.modeKey"), Value: mode},
 					},
 				},
 				{
-					Title: "Autorizações",
-					Lines: []string{"erro: " + err.Error()},
+					Title: i18n.T("tui.final.perm.grants"),
+					Lines: []string{i18n.T("tui.final.perm.errorPrefix", err.Error())},
 				},
 			},
 		})
@@ -333,18 +334,18 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 		prefixes, prefixErr = prefixStore.ListCommandPrefixes()
 		if prefixErr != nil {
 			return renderCommandCardTranscript(commandCard{
-				Title:   "Permissões",
-				Summary: []string{mode + " permissões", "erro de autorizações"},
+				Title:   i18n.T("tui.final.perm.title"),
+				Summary: []string{i18n.T("tui.final.perm.summary", mode), i18n.T("tui.final.perm.grantError")},
 				Sections: []commandCardSection{
 					{
-						Title: "Estado",
+						Title: i18n.T("tui.final.perm.state"),
 						Fields: []commandField{
-							{Key: "modo", Value: mode},
+							{Key: i18n.T("tui.final.perm.modeKey"), Value: mode},
 						},
 					},
 					{
-						Title: "Autorizações",
-						Lines: []string{"erro: " + prefixErr.Error()},
+						Title: i18n.T("tui.final.perm.grants"),
+						Lines: []string{i18n.T("tui.final.perm.errorPrefix", prefixErr.Error())},
 					},
 				},
 			})
@@ -354,12 +355,12 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 	snapshots := qgcommands.SandboxGrantSnapshots(grants)
 	grantRows := []commandRow{}
 	if len(snapshots) == 0 && len(prefixes) == 0 {
-		grantRows = append(grantRows, commandRow{Text: "nenhuma"})
+		grantRows = append(grantRows, commandRow{Text: i18n.T("tui.final.perm.none")})
 	} else {
 		for _, grant := range snapshots {
 			line := fmt.Sprintf("%s [%s]", grant.ToolName, grant.Decision)
 			if grant.ApprovedAt != "" {
-				line += " aprovada em " + grant.ApprovedAt
+				line += i18n.T("tui.final.perm.approvedAt", grant.ApprovedAt)
 			}
 			if grant.Reason != "" {
 				line += " - " + grant.Reason
@@ -369,7 +370,7 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 		for _, grant := range prefixes {
 			line := fmt.Sprintf("%s `%s` [command-prefix]", grant.ToolName, strings.Join(grant.Prefix, " "))
 			if grant.ApprovedAt != "" {
-				line += " aprovada em " + grant.ApprovedAt
+				line += i18n.T("tui.final.perm.approvedAt", grant.ApprovedAt)
 			}
 			if grant.Reason != "" {
 				line += " - " + grant.Reason
@@ -379,17 +380,17 @@ func (m model) permissionsTextWithStore(store grantLister) string {
 	}
 
 	return renderCommandCardTranscript(commandCard{
-		Title:   "Permissões",
-		Summary: []string{mode + " permissões", formatGrantCount(len(snapshots) + len(prefixes))},
+		Title:   i18n.T("tui.final.perm.title"),
+		Summary: []string{i18n.T("tui.final.perm.summary", mode), formatGrantCount(len(snapshots) + len(prefixes))},
 		Sections: []commandCardSection{
 			{
-				Title: "Estado",
+				Title: i18n.T("tui.final.perm.state"),
 				Fields: []commandField{
-					{Key: "modo", Value: mode},
+					{Key: i18n.T("tui.final.perm.modeKey"), Value: mode},
 				},
 			},
 			{
-				Title: "Autorizações",
+				Title: i18n.T("tui.final.perm.grants"),
 				Rows:  grantRows,
 			},
 		},
@@ -406,12 +407,12 @@ type commandPrefixGrantLister interface {
 
 func formatGrantCount(count int) string {
 	if count == 0 {
-		return "nenhuma autorização persistente"
+		return i18n.T("tui.final.perm.grantNone")
 	}
 	if count == 1 {
-		return "1 autorização persistente"
+		return i18n.T("tui.final.perm.grantOne")
 	}
-	return fmt.Sprintf("%d autorizações persistentes", count)
+	return i18n.T("tui.final.perm.grantMany", count)
 }
 
 func firstProviderDisplayValue(values ...string) string {
@@ -426,17 +427,17 @@ func firstProviderDisplayValue(values ...string) string {
 
 func (m model) modelText(args string) string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Modelo",
+		Title:  i18n.T("tui.final.modelView.title"),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Ativo",
+			Title: i18n.T("tui.final.modelView.active"),
 			Lines: []string{
-				"modelo: " + displayValue(m.activeModelLabel(), "nenhum"),
-				"provedor: " + displayValue(m.providerName, "nenhum"),
-				"nível: " + effortDisplayLabel(m.effortDisplay()),
+				"modelo: " + displayValue(m.activeModelLabel(), i18n.T("tui.final.modelView.none")),
+				i18n.T("tui.final.modelView.providerLine", displayValue(m.providerName, i18n.T("tui.final.modelView.none"))),
+				i18n.T("tui.final.modelView.levelLine", effortDisplayLabel(m.effortDisplay())),
 			},
 		}},
-		Hints: []string{"use /model list para ver os modelos ou /model <id> para trocar o modelo desta sessão"},
+		Hints: []string{i18n.T("tui.final.modelView.hint")},
 	})
 }
 
@@ -448,54 +449,59 @@ func (m model) avgTurnLatencyText() string {
 	avgSeconds := m.turnLatencySum.Seconds() / float64(m.turnLatencyCount)
 	if m.turnTTFTCount > 0 {
 		ttftSeconds := m.turnTTFTSum.Seconds() / float64(m.turnTTFTCount)
-		return fmt.Sprintf("%.1fs de média (%.1fs até o primeiro token, %s)", avgSeconds, ttftSeconds, turns)
+		return i18n.T("tui.final.latency.withTTFT", avgSeconds, ttftSeconds, turns)
 	}
-	return fmt.Sprintf("%.1fs de média (%s)", avgSeconds, turns)
+	return i18n.T("tui.final.latency.avg", avgSeconds, turns)
 }
 
 func turnCountText(count int) string {
 	if count == 1 {
-		return "1 turno"
+		return i18n.T("tui.final.turns.one")
 	}
-	return fmt.Sprintf("%d turnos", count)
+	return i18n.T("tui.final.turns.many", count)
 }
 
 func (m model) contextText() string {
 	toolCount := len(m.registeredTools())
 	return renderCommandCardTranscript(commandCard{
-		Title: "Contexto",
+		Title: i18n.T("tui.final.context.title"),
 		Summary: []string{
 			"runtime go",
-			string(m.permissionMode) + " permissões",
-			pluralizeCount(toolCount, "ferramenta", "ferramentas"),
+			i18n.T("tui.final.context.permSummary", string(m.permissionMode)),
+			func() string {
+				if toolCount == 1 {
+					return i18n.T("tui.final.context.toolOne", toolCount)
+				}
+				return i18n.T("tui.final.context.toolMany", toolCount)
+			}(),
 		},
 		Sections: []commandCardSection{
 			{
-				Title: "Execução",
+				Title: i18n.T("tui.final.context.execution"),
 				Fields: []commandField{
-					{Key: "cwd", Value: displayValue(m.cwd, "desconhecido")},
-					{Key: "provedor", Value: displayValue(m.providerName, "nenhum")},
-					{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
-					{Key: "nível", Value: m.effortDisplay()},
-					{Key: "estilo", Value: displayValue(m.responseStyle, defaultResponseStyle)},
-					{Key: "uso", Value: m.usageSummaryText()},
+					{Key: "cwd", Value: displayValue(m.cwd, i18n.T("tui.final.context.unknown"))},
+					{Key: i18n.T("tui.final.context.providerKey"), Value: displayValue(m.providerName, i18n.T("tui.final.context.none"))},
+					{Key: i18n.T("tui.final.context.modelKey"), Value: displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.context.none"))},
+					{Key: i18n.T("tui.final.context.levelKey"), Value: m.effortDisplay()},
+					{Key: i18n.T("tui.final.context.styleKey"), Value: displayValue(m.responseStyle, defaultResponseStyle)},
+					{Key: i18n.T("tui.final.context.usageKey"), Value: m.usageSummaryText()},
 					{Key: "cache", Value: m.cacheEfficiencyText()},
-					{Key: "latência", Value: m.avgTurnLatencyText()},
-					{Key: "turnos máximos", Value: fmt.Sprint(m.agentOptions.MaxTurns)},
+					{Key: i18n.T("tui.final.context.latencyKey"), Value: m.avgTurnLatencyText()},
+					{Key: i18n.T("tui.final.context.maxTurnsKey"), Value: fmt.Sprint(m.agentOptions.MaxTurns)},
 				},
 			},
 			{
-				Title: "Sessão",
+				Title: i18n.T("tui.final.context.session"),
 				Fields: []commandField{
-					{Key: "ativa", Value: displayValue(m.activeSession.SessionID, "nenhuma")},
-					{Key: "raiz", Value: displayValue(m.sessionRootDir(), "desconhecida")},
-					{Key: "compactação", Value: contextCompactionStatus(m.compactionStatus())},
+					{Key: i18n.T("tui.final.context.activeKey"), Value: displayValue(m.activeSession.SessionID, i18n.T("tui.final.context.noneFem"))},
+					{Key: i18n.T("tui.final.context.rootKey"), Value: displayValue(m.sessionRootDir(), i18n.T("tui.final.context.unknownFem"))},
+					{Key: i18n.T("tui.final.context.compactionKey"), Value: contextCompactionStatus(m.compactionStatus())},
 				},
 			},
 			{
-				Title: "Ferramentas",
+				Title: i18n.T("tui.final.context.tools"),
 				Fields: []commandField{
-					{Key: "registradas", Value: fmt.Sprint(toolCount)},
+					{Key: i18n.T("tui.final.tools.registeredKey"), Value: fmt.Sprint(toolCount)},
 				},
 			},
 		},
@@ -517,28 +523,20 @@ func (m model) sessionRootDir() string {
 	return m.sessionStore.RootDir
 }
 
-func pluralizeCount(count int, singular string, plural string) string {
-	label := plural
-	if count == 1 {
-		label = singular
-	}
-	return fmt.Sprintf("%d %s", count, label)
-}
-
 func contextCompactionStatus(status string) string {
 	switch status {
 	case "not compacted":
-		return "ociosa"
+		return i18n.T("tui.final.compactStatus.idle")
 	case "compacting context":
-		return "compactando contexto"
+		return i18n.T("tui.final.compactStatus.compacting")
 	case "compacted manually":
-		return "compactada manualmente"
+		return i18n.T("tui.final.compactStatus.compactedManually")
 	case "manual compactor completed without changes":
-		return "compactação manual concluída sem alterações"
+		return i18n.T("tui.final.compactStatus.manualNoChanges")
 	case "manual compaction failed":
-		return "falha na compactação manual"
+		return i18n.T("tui.final.compactStatus.manualFail")
 	case "requested, awaiting manual compactor":
-		return "solicitada, aguardando compactador manual"
+		return i18n.T("tui.final.compactStatus.requested")
 	default:
 		return status
 	}
@@ -546,29 +544,29 @@ func contextCompactionStatus(status string) string {
 
 func onOff(v bool) string {
 	if v {
-		return "ativado"
+		return i18n.T("tui.final.onOff.on")
 	}
-	return "desativado"
+	return i18n.T("tui.final.onOff.off")
 }
 
 func (m model) debugText() string {
-	state := "ociosa"
+	state := i18n.T("tui.final.debug.idle")
 	if m.pending {
-		state = "em execução"
+		state = i18n.T("tui.final.debug.running")
 	}
-	pending := "não"
+	pending := i18n.T("tui.final.debug.no")
 	if m.pendingPermission != nil {
-		pending = "sim"
+		pending = i18n.T("tui.final.debug.yes")
 	}
 	return renderCommandOutput(commandOutput{
-		Title:  "Depuração",
+		Title:  i18n.T("tui.final.debug.title"),
 		Status: commandStatusInfo,
 		Sections: []commandSection{{
-			Title: "Execução",
+			Title: i18n.T("tui.final.context.execution"),
 			Lines: []string{
-				"estado da execução: " + state,
-				"execução ativa: " + fmt.Sprint(m.activeRunID),
-				"permissão pendente: " + pending,
+				i18n.T("tui.final.debug.stateLine", state),
+				i18n.T("tui.final.debug.activeLine", fmt.Sprint(m.activeRunID)),
+				i18n.T("tui.final.debug.pendingLine", pending),
 			},
 		}},
 	})

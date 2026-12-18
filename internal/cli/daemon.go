@@ -14,6 +14,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon/remote"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func runDaemon(args []string, stdout io.Writer, stderr io.Writer, _ appDeps) int {
@@ -39,42 +40,13 @@ func runDaemon(args []string, stdout io.Writer, stderr io.Writer, _ appDeps) int
 	case "-h", "--help", "help":
 		return writeDaemonUsage(stdout, exitSuccess)
 	default:
-		fmt.Fprintf(stderr, "subcomando desconhecido do daemon %q\n", sub)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorDaemonUnknownSubcommand, sub))
 		return writeDaemonUsage(stderr, exitUsage)
 	}
 }
 
 func writeDaemonUsage(w io.Writer, code int) int {
-	fmt.Fprint(w, `Uso: qg daemon <command>
-
-Comandos:
-  start [--foreground]      Inicia o daemon (em segundo plano por padrão).
-  stop                      Para o daemon em execução com cuidado.
-  status                    Mostra o estado do daemon / pool / sessão.
-  run --session <id> [--cwd <dir>] [--prompt <text>] [exec flags...]
-                            Cria/encaminha uma sessão e transmite a saída.
-  attach <session>          Anexa ao stream de uma sessão em execução.
-  serve-remote --addr <host:port> --tls-cert <f> --tls-key <f>
-      [--bundle-dir <d>]
-                            Serve uma ponte de rede opt-in, só TLS, para
-                            este daemon. Exige bearer token em
-                            $QG_DAEMON_REMOTE_TOKEN (ou
-                            $QG_DAEMON_REMOTE_TOKEN_FILE). --bundle-dir
-                            ativa uploads de git-bundle, extraídos
-                            em worktrees por link.
-  link --remote <host:port> --repo <dir> --id <name> [--out <file>]
-                            Envia o histórico git do repo para o remoto
-                            como bundle e imprime o caminho remoto
-                            extraído. --out salva um arquivo de link
-                            de sessão (0600). Aceita
-                            --token/--ca-cert/--server-name.
-  link --show <file>        Imprime um link de sessão salvo.
-
-run e attach aceitam --remote <host:port> [--token <t>] [--ca-cert <f>]
-[--server-name <name>] para usar um daemon remoto pela ponte em vez do
-socket local. Use o caminho remoto do link como --cwd para rodar
-contra um repo linkado.
-`)
+	fmt.Fprint(w, helpText(i18n.CLIHelpDaemon))
 	return code
 }
 
@@ -87,7 +59,7 @@ func runDaemonStart(args []string, stdout io.Writer, stderr io.Writer) int {
 		case "-h", "--help":
 			return writeDaemonUsage(stdout, exitSuccess)
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon start", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStartFlag, a))
 		}
 	}
 	paths, err := daemon.DefaultPaths()
@@ -134,7 +106,7 @@ func runDaemonForeground(paths daemon.Paths, stdout io.Writer, stderr io.Writer)
 
 func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writer) int {
 	if daemonReachable(paths) {
-		fmt.Fprintln(stdout, "o qg daemon já está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonAlreadyRunning))
 		return exitSuccess
 	}
 	exe, err := os.Executable()
@@ -157,7 +129,7 @@ func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writ
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "qg daemon iniciado (socket %s)\n", paths.Socket)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonStarted, paths.Socket))
 	return exitSuccess
 }
 
@@ -171,9 +143,9 @@ func startAndAwaitDaemonProcess(cmd *exec.Cmd, reachable func() bool, timeout ti
 		if err := cmd.Process.Release(); err != nil {
 			cleanupErr := terminateAndReapDaemonProcess(cmd)
 			if cleanupErr != nil {
-				return fmt.Errorf("liberar o processo do daemon: %w (falha na limpeza: %v)", err, cleanupErr)
+				return fmt.Errorf(helpText(i18n.CLIErrorDaemonReleaseProcessCleanup), err, cleanupErr)
 			}
-			return fmt.Errorf("liberar o processo do daemon: %w", err)
+			return fmt.Errorf(helpText(i18n.CLIErrorDaemonReleaseProcess), err)
 		}
 		return nil
 	}
@@ -207,7 +179,7 @@ func runDaemonStop(args []string, stdout io.Writer, stderr io.Writer) int {
 		return writeDaemonUsage(stdout, exitSuccess)
 	}
 	if len(args) > 0 {
-		return writeExecUsageError(stderr, "daemon stop não aceita argumentos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStopArgs))
 	}
 	paths, err := daemon.DefaultPaths()
 	if err != nil {
@@ -215,14 +187,14 @@ func runDaemonStop(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	client, err := daemon.Dial(paths.Socket)
 	if err != nil {
-		fmt.Fprintln(stdout, "o qg daemon não está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonNotRunning))
 		return exitSuccess
 	}
 	defer client.Close()
 	if err := client.Shutdown(); err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintln(stdout, "qg daemon parado")
+	fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonStopped))
 	return exitSuccess
 }
 
@@ -231,7 +203,7 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 		return writeDaemonUsage(stdout, exitSuccess)
 	}
 	if len(args) > 0 {
-		return writeExecUsageError(stderr, "daemon status não aceita argumentos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStatusArgs))
 	}
 	paths, err := daemon.DefaultPaths()
 	if err != nil {
@@ -239,7 +211,7 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	client, err := daemon.Dial(paths.Socket)
 	if err != nil {
-		fmt.Fprintln(stdout, "o qg daemon não está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonNotRunning))
 		return exitSuccess
 	}
 	defer client.Close()
@@ -247,10 +219,10 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "daemon pid=%d versão=%d socket=%s\n", report.PID, report.Version, report.Socket)
-	fmt.Fprintf(stdout, "pool tamanho=%d ocupados=%d fila=%d\n", report.PoolSize, len(report.Workers), report.QueueDepth)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonStatusLine, report.PID, report.Version, report.Socket))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonPoolLine, report.PoolSize, len(report.Workers), report.QueueDepth))
 	for _, s := range report.Sessions {
-		fmt.Fprintf(stdout, "  sessão %s estado=%s linhas=%d\n", s.ID, s.State, s.Lines)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonSessionLine, s.ID, s.State, s.Lines))
 	}
 	return exitSuccess
 }
@@ -274,7 +246,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--remote":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--remote exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--remote"))
 			}
 			remoteFlags.Addr = v
 		case strings.HasPrefix(a, "--remote="):
@@ -282,7 +254,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--token":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--token exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--token"))
 			}
 			remoteFlags.Token = v
 		case strings.HasPrefix(a, "--token="):
@@ -290,7 +262,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--ca-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--ca-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--ca-cert"))
 			}
 			remoteFlags.CACert = v
 		case strings.HasPrefix(a, "--ca-cert="):
@@ -298,7 +270,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--server-name":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--server-name exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--server-name"))
 			}
 			remoteFlags.ServerName = v
 		case strings.HasPrefix(a, "--server-name="):
@@ -306,7 +278,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--session":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--session exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--session"))
 			}
 			session = v
 		case strings.HasPrefix(a, "--session="):
@@ -314,7 +286,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--cwd":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--cwd exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--cwd"))
 			}
 			cwd = v
 		case strings.HasPrefix(a, "--cwd="):
@@ -322,7 +294,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--prompt" || a == "-p":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--prompt exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--prompt"))
 			}
 			prompt = v
 		case strings.HasPrefix(a, "--prompt="):
@@ -332,10 +304,10 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 	if strings.TrimSpace(session) == "" {
-		return writeExecUsageError(stderr, "daemon run exige --session <id>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonRunNeedsSession))
 	}
 	if prompt == "" && len(forward) == 0 {
-		return writeExecUsageError(stderr, "daemon run exige --prompt <texto> ou argumentos do exec")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonRunNeedsPrompt))
 	}
 	client, err := dialForCLI(remoteFlags)
 	if err != nil {
@@ -367,7 +339,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--remote":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--remote exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--remote"))
 			}
 			remoteFlags.Addr = v
 		case strings.HasPrefix(a, "--remote="):
@@ -375,7 +347,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--token":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--token exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--token"))
 			}
 			remoteFlags.Token = v
 		case strings.HasPrefix(a, "--token="):
@@ -383,7 +355,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--ca-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--ca-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--ca-cert"))
 			}
 			remoteFlags.CACert = v
 		case strings.HasPrefix(a, "--ca-cert="):
@@ -391,7 +363,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--server-name":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--server-name exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--server-name"))
 			}
 			remoteFlags.ServerName = v
 		case strings.HasPrefix(a, "--server-name="):
@@ -403,10 +375,10 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 	if strings.TrimSpace(session) == "" {
-		return writeExecUsageError(stderr, "daemon attach exige um id <session>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonAttachNeedsID))
 	}
 	if extra > 0 {
-		return writeExecUsageError(stderr, "daemon attach aceita exatamente um id <session>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonAttachOneID))
 	}
 	client, err := dialForCLI(remoteFlags)
 	if err != nil {
@@ -421,9 +393,9 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 
 func daemonDialError(flags remoteDialFlags, err error) string {
 	if strings.TrimSpace(flags.Addr) != "" {
-		return "falha ao alcançar o daemon remoto em " + flags.Addr + ": " + err.Error()
+		return helpText(i18n.CLIErrorDaemonRemoteUnreachable, flags.Addr, err.Error())
 	}
-	return "o qg daemon não está em execução (inicie com `qg daemon start`)"
+	return helpText(i18n.CLIErrorDaemonNotRunningStart)
 }
 
 func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -444,7 +416,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--addr":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--addr exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--addr"))
 			}
 			addr = v
 		case strings.HasPrefix(a, "--addr="):
@@ -452,7 +424,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--tls-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--tls-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--tls-cert"))
 			}
 			certFile = v
 		case strings.HasPrefix(a, "--tls-cert="):
@@ -460,7 +432,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--tls-key":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--tls-key exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--tls-key"))
 			}
 			keyFile = v
 		case strings.HasPrefix(a, "--tls-key="):
@@ -468,29 +440,29 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--min-version":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--min-version exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--min-version"))
 			}
 			minVersion = atoiOrZero(v)
 		case a == "--max-conns":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--max-conns exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--max-conns"))
 			}
 			maxConns = atoiOrZero(v)
 		case a == "--bundle-dir":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--bundle-dir exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--bundle-dir"))
 			}
 			bundleDir = v
 		case strings.HasPrefix(a, "--bundle-dir="):
 			bundleDir = strings.TrimPrefix(a, "--bundle-dir=")
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon serve-remote", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonServeRemoteFlag, a))
 		}
 	}
 	if strings.TrimSpace(addr) == "" {
-		return writeExecUsageError(stderr, "daemon serve-remote exige --addr <host:port>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonServeRemoteNeedsAddr))
 	}
 	tlsConfig, err := remote.ServerTLSConfig(certFile, keyFile)
 	if err != nil {
@@ -544,7 +516,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
-	fmt.Fprintf(stdout, "ponte remota do qg daemon escutando em %s (TLS)\n", addr)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonRemoteBridge, addr))
 	select {
 	case <-sigCh:
 		srv.Shutdown()
@@ -574,14 +546,14 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		dst, ok := flags[name]
 		if !ok {
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon link", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonLinkFlag, a))
 		}
 		if hasInline {
 			*dst = inlineVal
 			continue
 		}
 		if i+1 >= len(args) {
-			return writeExecUsageError(stderr, fmt.Sprintf("%s exige um valor", name))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, name))
 		}
 		i++
 		*dst = args[i]
@@ -592,12 +564,12 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 		if err != nil {
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
-		fmt.Fprintf(stdout, "link %s -> %s em %s\n", link.LinkID, link.RemotePath, link.Address)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkShow, link.LinkID, link.RemotePath, link.Address))
 		return exitSuccess
 	}
 
 	if strings.TrimSpace(addr) == "" || strings.TrimSpace(repo) == "" || strings.TrimSpace(id) == "" {
-		return writeExecUsageError(stderr, "daemon link exige --remote, --repo e --id (ou --show <file>)")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonLinkNeeds))
 	}
 	if strings.TrimSpace(token) == "" {
 		token, _ = remote.TokenFromEnv()
@@ -611,13 +583,13 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "%s enviado; repo remoto em %s\n", link.LinkID, link.RemotePath)
-	fmt.Fprintf(stdout, "rode com: qg daemon run --remote %s --cwd %s ...\n", link.Address, link.RemotePath)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkSent, link.LinkID, link.RemotePath))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkRunHint, link.Address, link.RemotePath))
 	if strings.TrimSpace(out) != "" {
 		if err := link.Save(out); err != nil {
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
-		fmt.Fprintf(stdout, "link de sessão salvo em %s\n", out)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkSaved, out))
 	}
 	return exitSuccess
 }

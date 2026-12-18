@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
@@ -312,7 +313,7 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		m.transcript = appendTranscriptRow(m.transcript, row)
 	}
 	if msg.persistErr != nil {
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "erro ao gravar a sessão: " + msg.persistErr.Error()})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: i18n.T(i18n.KeyTUISessionWriteFailed, msg.persistErr.Error())})
 	}
 	if msg.err != nil {
 		if row, ok := reasoningTranscriptRow("", msg.runID, m.streamingReasoningString()); ok {

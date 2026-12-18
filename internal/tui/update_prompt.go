@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type UpdateChoice int
@@ -42,6 +43,15 @@ var updatePromptOptions = []string{
 	"Não instalar e iniciar",
 	"Ler changelog",
 	"Sair",
+}
+
+func updatePromptOptionLabels() []string {
+	return []string{
+		i18n.T("tui.final.update.opt.install"),
+		i18n.T("tui.final.update.opt.skip"),
+		i18n.T("tui.final.update.opt.changelog"),
+		i18n.T("tui.final.update.opt.quit"),
+	}
 }
 
 func RunUpdatePrompt(ctx context.Context, current, latest, changelogURL string, openURL func(string) error, install func(ctx context.Context) error) (UpdateChoice, error) {
@@ -194,7 +204,7 @@ func updatePromptSpinnerTick() tea.Cmd {
 func updatePromptInstallCmd(ctx context.Context, install func(ctx context.Context) error) tea.Cmd {
 	return func() tea.Msg {
 		if install == nil {
-			return updatePromptInstallDoneMsg{err: errors.New("instalação indisponível")}
+			return updatePromptInstallDoneMsg{err: errors.New(i18n.T("tui.final.update.installUnavailable"))}
 		}
 		return updatePromptInstallDoneMsg{err: install(ctx)}
 	}
@@ -211,11 +221,11 @@ func sanitizeUpdateReason(reason string) string {
 func updateInstallFailureLines(inner int, reason string) []string {
 	reason = sanitizeUpdateReason(reason)
 	if reason != "" {
-		if single := "Não foi possível atualizar: " + reason + ". Iniciando a versão atual."; lipgloss.Width(single) <= inner {
+		if single := i18n.T("tui.final.update.failReason", reason); lipgloss.Width(single) <= inner {
 			return []string{single}
 		}
 	}
-	return []string{"Não foi possível atualizar.", "Iniciando a versão atual."}
+	return []string{i18n.T("tui.final.update.failLine1"), i18n.T("tui.final.update.failLine2")}
 }
 
 func (m updatePromptModel) handleUpdatePromptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -346,7 +356,7 @@ func (m updatePromptModel) renderUpdatePrompt() string {
 func (m updatePromptModel) borderedUpdateCard(runes updateBoxRunes, cardWidth int) []string {
 	inner := cardWidth - 4
 	bar := strings.Repeat(runes.horizontal, inner)
-	title := " " + brandWordmarkText() + " · " + qgTheme.amber.Bold(true).Render("ATUALIZAÇÃO") + " "
+	title := " " + brandWordmarkText() + " · " + qgTheme.amber.Bold(true).Render(i18n.T("tui.final.update.title")) + " "
 	top := qgTheme.lineStrong.Render(runes.topLeft+strings.Repeat(runes.horizontal, 2)) + title + qgTheme.lineStrong.Render(strings.Repeat(runes.horizontal, maxInt(0, inner-lipgloss.Width(title)))+runes.topRight)
 	bottom := qgTheme.lineStrong.Render(runes.bottomLeft + strings.Repeat(runes.horizontal, cardWidth-2) + runes.bottomRight)
 	line := func(content string) string {
@@ -358,14 +368,14 @@ func (m updatePromptModel) borderedUpdateCard(runes updateBoxRunes, cardWidth in
 	lines := []string{
 		top,
 		blank,
-		line(qgTheme.ink.Bold(true).Render("Nova versão disponível")),
+		line(qgTheme.ink.Bold(true).Render(i18n.T("tui.final.update.newVersion"))),
 		line(qgTheme.muted.Render(m.current) + " " + qgTheme.lineStrong.Render(runes.arrow) + " " + qgTheme.accent.Render(m.latest)),
 		blank,
 		line(m.explainerLine(runes)),
 		blank,
 	}
 	focused := qgTheme.onSel
-	for index, label := range updatePromptOptions {
+	for index, label := range updatePromptOptionLabels() {
 		number := qgTheme.faint.Bold(true).Render(fmt.Sprintf("%d", index+1))
 		text := qgTheme.ink.Bold(true).Render(label)
 		row := "  " + number + "  " + text
@@ -379,11 +389,11 @@ func (m updatePromptModel) borderedUpdateCard(runes updateBoxRunes, cardWidth in
 	}
 	lines = append(lines, blank)
 	if m.browserSent {
-		lines = append(lines, line(qgTheme.muted.Render("Changelog enviado ao navegador.")))
+		lines = append(lines, line(qgTheme.muted.Render(i18n.T("tui.final.update.changelogSent"))))
 	}
 	if m.browserFail {
-		lines = append(lines, line(qgTheme.amber.Render("Não foi possível abrir o navegador.")))
-		lines = append(lines, line(qgTheme.muted.Render("Copie o link abaixo.")))
+		lines = append(lines, line(qgTheme.amber.Render(i18n.T("tui.final.update.browserFail"))))
+		lines = append(lines, line(qgTheme.muted.Render(i18n.T("tui.final.update.copyLink"))))
 		lines = append(lines, blank)
 	}
 	if m.failed {
@@ -400,20 +410,20 @@ func (m updatePromptModel) borderedUpdateCard(runes updateBoxRunes, cardWidth in
 
 func (m updatePromptModel) plainUpdateCard(runes updateBoxRunes, contentWidth int) []string {
 	bar := strings.Repeat(runes.horizontal, contentWidth)
-	title := brandWordmarkText() + " · " + qgTheme.amber.Bold(true).Render("ATUALIZAÇÃO")
+	title := brandWordmarkText() + " · " + qgTheme.amber.Bold(true).Render(i18n.T("tui.final.update.title"))
 	rule := qgTheme.lineStrong.Render(bar)
 	lines := []string{
 		title,
 		rule,
 		"",
-		qgTheme.ink.Bold(true).Render("Nova versão disponível"),
+		qgTheme.ink.Bold(true).Render(i18n.T("tui.final.update.newVersion")),
 		qgTheme.muted.Render(m.current) + " " + qgTheme.lineStrong.Render(runes.arrow) + " " + qgTheme.accent.Render(m.latest),
 		"",
 		m.explainerLine(runes),
 		"",
 	}
 	focused := qgTheme.onSel
-	for index, label := range updatePromptOptions {
+	for index, label := range updatePromptOptionLabels() {
 		number := qgTheme.faint.Bold(true).Render(fmt.Sprintf("%d", index+1))
 		text := qgTheme.ink.Bold(true).Render(label)
 		row := "  " + number + "  " + text
@@ -426,11 +436,11 @@ func (m updatePromptModel) plainUpdateCard(runes updateBoxRunes, contentWidth in
 	}
 	lines = append(lines, "")
 	if m.browserSent {
-		lines = append(lines, qgTheme.muted.Render("Changelog enviado ao navegador."))
+		lines = append(lines, qgTheme.muted.Render(i18n.T("tui.final.update.changelogSent")))
 	}
 	if m.browserFail {
-		lines = append(lines, qgTheme.amber.Render("Não foi possível abrir o navegador."))
-		lines = append(lines, qgTheme.muted.Render("Copie o link abaixo."))
+		lines = append(lines, qgTheme.amber.Render(i18n.T("tui.final.update.browserFail")))
+		lines = append(lines, qgTheme.muted.Render(i18n.T("tui.final.update.copyLink")))
 		lines = append(lines, "")
 	}
 	if m.failed {
@@ -445,9 +455,9 @@ func (m updatePromptModel) plainUpdateCard(runes updateBoxRunes, contentWidth in
 func (m updatePromptModel) explainerLine(runes updateBoxRunes) string {
 	if m.installing {
 		frames := updateInstallSpinnerFrames(m.ascii)
-		return qgTheme.accent.Render("Instalando a versão "+m.latest+"…") + " " + qgTheme.accent.Render(frames[m.spinner%len(frames)])
+		return qgTheme.accent.Render(i18n.T("tui.final.update.installing", m.latest)) + " " + qgTheme.accent.Render(frames[m.spinner%len(frames)])
 	}
-	return qgTheme.muted.Render("Atualize agora ou continue com a versão atual.")
+	return qgTheme.muted.Render(i18n.T("tui.final.update.explainer"))
 }
 
 func (m updatePromptModel) failureLines(inner int) []string {
@@ -468,7 +478,7 @@ func updatePromptHelp(ascii bool, inner int) string {
 	if inner >= 80 {
 		sep = "   "
 	}
-	return key(upDown) + verb(" mover") + sep + key("Enter") + verb(" confirmar") + sep + key("1"+rangeDash+"4") + verb(" escolher") + sep + key("Esc") + verb(" sair")
+	return key(upDown) + verb(i18n.T("tui.final.update.helpMove")) + sep + key("Enter") + verb(i18n.T("tui.final.update.helpConfirm")) + sep + key("1"+rangeDash+"4") + verb(i18n.T("tui.final.update.helpChoose")) + sep + key("Esc") + verb(i18n.T("tui.final.update.helpExit"))
 }
 
 func updatePromptNarrowHelp(ascii bool) []string {
@@ -480,7 +490,7 @@ func updatePromptNarrowHelp(ascii bool) []string {
 	}
 	sep := verb(" " + listSep + " ")
 	return []string{
-		key(upDown) + verb(" mover") + sep + key("Enter") + verb(" confirmar"),
-		key("1"+rangeDash+"4") + verb(" escolher") + sep + key("Esc") + verb(" sair"),
+		key(upDown) + verb(i18n.T("tui.final.update.helpMove")) + sep + key("Enter") + verb(i18n.T("tui.final.update.helpConfirm")),
+		key("1"+rangeDash+"4") + verb(i18n.T("tui.final.update.helpChoose")) + sep + key("Esc") + verb(i18n.T("tui.final.update.helpExit")),
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -45,7 +46,7 @@ func runConfig(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	if exitCode != exitSuccess {
 		return exitCode
 	}
-	summary := summarizeConfig(resolved)
+	summary := summarizeConfig(resolved, deps.getenv)
 	if options.json {
 		if err := writePrettyJSON(stdout, summary); err != nil {
 			return exitCrash
@@ -139,10 +140,10 @@ func runProviders(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	}
 	if command != "current" {
 		for _, warning := range resolved.ProviderWarnings {
-			fmt.Fprintln(stderr, "aviso:", warning)
+			fmt.Fprintln(stderr, helpText(i18n.CLIErrorWarningPrefix), warning)
 		}
 	}
-	summary := summarizeConfig(resolved)
+	summary := summarizeConfig(resolved, deps.getenv)
 	statuses, err := newProviderConnector(deps).ProfileStatuses(resolved.Providers, resolved.ActiveProvider)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
@@ -306,8 +307,11 @@ func parseCommandCenterArgs(args []string, allowModelFilters bool, allowProvider
 	return options, false, nil
 }
 
-func summarizeConfig(resolved config.ResolvedConfig) configSummary {
+func summarizeConfig(resolved config.ResolvedConfig, getenv func(string) string) configSummary {
+	lang := i18n.Resolve(resolved.Preferences.Language, getenv)
+	i18n.SetLanguage(lang)
 	summary := qgcommands.ConfigSnapshotFromResolved(resolved)
+	summary.Language = string(lang)
 	logins := oauthLoggedInProviders()
 	if len(logins) > 0 {
 		for index := range summary.Providers {
@@ -367,6 +371,7 @@ func formatConfigSummary(summary configSummary) string {
 		"runtime: " + summary.Runtime,
 		"active provider: " + displayCLIValue(summary.ActiveProvider, "none"),
 		fmt.Sprintf("max turns: %d", summary.MaxTurns),
+		"language: " + displayCLIValue(summary.Language, "pt-BR"),
 		"providers:",
 	}
 	if len(summary.Providers) == 0 {
@@ -399,7 +404,7 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 				"api key: "+providerCredentialState(provider.providerSummary),
 			)
 			if provider.Method != "" {
-				lines = append(lines, "login: "+providerLoginLabel(provider), "estado: "+providerStateLabel(provider.State, provider.Detail))
+				lines = append(lines, "login: "+providerLoginLabel(provider), helpText(i18n.CLIOutputCommandCenterStateLine, providerStateLabel(provider.State, provider.Detail)))
 			}
 			if provider.Message != "" {
 				lines = append(lines, "status: "+provider.Status+" - "+provider.Message)
@@ -408,7 +413,7 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 		}
 		line := "  " + formatProviderLine(provider.providerSummary)
 		if provider.Method != "" {
-			line += " | login: " + providerLoginLabel(provider) + " | estado: " + providerStateLabel(provider.State, provider.Detail)
+			line += " | login: " + providerLoginLabel(provider) + helpText(i18n.CLIOutputCommandCenterStateSegment, providerStateLabel(provider.State, provider.Detail))
 		}
 		lines = append(lines, line)
 	}
@@ -426,26 +431,26 @@ func providerLoginLabel(provider providerListEntry) string {
 func providerMethodLabel(method string) string {
 	switch providerconnect.Method(method) {
 	case providerconnect.MethodOAuth:
-		return "conta (OAuth)"
+		return helpText(i18n.CLIOutputCommandCenterMethodOAuth)
 	case providerconnect.MethodAgent:
-		return "conta"
+		return helpText(i18n.CLIOutputCommandCenterMethodAgent)
 	}
-	return "chave de API"
+	return helpText(i18n.CLIOutputCommandCenterMethodAPIKey)
 }
 
 func providerStateLabel(state string, detail string) string {
 	label := state
 	switch providerconnect.State(state) {
 	case providerconnect.StateConnected:
-		label = "conectado"
+		label = helpText(i18n.CLIOutputCommandCenterStateConnected)
 	case providerconnect.StateInstalled:
-		label = "instalado (sessão não verificada)"
+		label = helpText(i18n.CLIOutputCommandCenterStateInstalled)
 	case providerconnect.StateExpired:
-		label = "expirado"
+		label = helpText(i18n.CLIOutputCommandCenterStateExpired)
 	case providerconnect.StateMissing:
-		label = "desconectado"
+		label = helpText(i18n.CLIOutputCommandCenterStateMissing)
 	case providerconnect.StateBindingError:
-		label = "erro de vínculo"
+		label = helpText(i18n.CLIOutputCommandCenterStateBinding)
 	}
 	if detail = strings.TrimSpace(detail); detail != "" {
 		label += " (" + detail + ")"
@@ -699,23 +704,23 @@ func enrichModelSnapshotJSON(entry map[string]any, live qgaccount.ModelInfo) {
 func formatLiveModelSuffix(live qgaccount.ModelInfo) string {
 	parts := make([]string, 0, 4)
 	if live.Pricing.Input != "" {
-		parts = append(parts, fmt.Sprintf("in %s/%s out %s por 1M", live.Pricing.Input, live.Pricing.Currency, live.Pricing.Output))
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterPricingLine, live.Pricing.Input, live.Pricing.Currency, live.Pricing.Output))
 	}
 	if live.PricingBRL.Input != "" {
 		parts = append(parts, fmt.Sprintf("R$ %s / R$ %s", live.PricingBRL.Input, live.PricingBRL.Output))
 	}
 	if live.AcceptsBonus {
-		parts = append(parts, "aceita bônus")
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterAcceptsBonus))
 	}
 	if live.Offer != nil {
-		offer := "oferta " + live.Offer.Type
+		offer := helpText(i18n.CLIOutputCommandCenterOffer, live.Offer.Type)
 		if live.Offer.DiscountPercent > 0 {
-			offer = fmt.Sprintf("%s -%d%%", offer, live.Offer.DiscountPercent)
+			offer = helpText(i18n.CLIOutputCommandCenterOfferDiscount, live.Offer.Type, live.Offer.DiscountPercent)
 		}
 		parts = append(parts, offer)
 	}
 	if names := liveCapabilityNames(live.Capabilities); names != "" {
-		parts = append(parts, "recursos: "+names)
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterCapabilities, names))
 	}
 	if live.Description != nil {
 		if description := strings.TrimSpace(*live.Description); description != "" {
@@ -787,115 +792,16 @@ func formatProviderCatalogValue(value string, fallback string) string {
 }
 
 func writeConfigHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg config [flags]
-
-Inspeciona a configuração Go resolvida sem imprimir segredos.
-
-Opções:
-      --json      Imprime o resumo em JSON
-  -h, --help      Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpConfig))
 	return err
 }
 
 func writeModelsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg models list [flags]
-
-Lista as entradas do registro de modelos do QG.
-
-Opções:
-      --json                  Imprime a lista de modelos em JSON
-      --provider <provider>   Filtra por openai, anthropic, google ou
-                              openai-compatible
-      --include-deprecated    Inclui modelos descontinuados
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpModels))
 	return err
 }
 
 func writeProvidersHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg providers current [flags]
-  qg providers list [flags]
-  qg providers catalog [flags]
-  qg providers connect <catalog-id> [flags]
-  qg providers disconnect <name> [--json]
-  qg providers add <catalog-id> [flags]
-  qg providers check [name] [flags]
-  qg providers use <name> [flags]
-  qg providers remove <name> [flags]
-  qg providers rename <old> <new> [flags]
-  qg providers setup <catalog-id> [flags]
-  qg providers detect [flags]
-  qg providers models [name] [flags]
-  qg providers accounts list [<catalog-id>] [--json]
-  qg providers accounts add <catalog-id> <nome> [--no-login]
-  qg providers accounts login <catalog-id> <conta>
-  qg providers accounts use <catalog-id> <conta|sistema>
-  qg providers accounts rename <catalog-id> <conta> <novo-nome>
-  qg providers accounts remove <catalog-id> <conta> [--yes]
-
-Inspeciona perfis de provedor e descritores do catálogo sem imprimir
-segredos. List mostra, para cada perfil, o login (conta ou chave de API) e o
-estado (conectado, expirado, desconectado ou erro de vínculo).
-
-Connect conecta um provedor do catálogo por chave de API e o deixa ativo;
-vários provedores ficam conectados ao mesmo tempo e você troca de modelo
-com /model. A chave é validada no provedor, nunca aparece na tela e só é
-guardada no cofre de credenciais: se o cofre não estiver disponível, nada é
-salvo. Provedores com URL própria também exigem --base-url.
-Para entrar com a conta (assinatura), o qg usa o cliente oficial que você
-instalou, sem se passar por ele: claude-agent, codex-agent, grok-agent,
-antigravity-agent e devin-agent
-rodam o cliente em modo ACP, que faz o login e as chamadas por conta própria.
-O qg não guarda credencial desse login; ele só confere que o cliente está
-instalado e com sessão aberta. O cliente roda as próprias ferramentas na pasta
-do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e
-as ferramentas do qg não são oferecidas a ele.
-Disconnect apaga o login e a chave guardados do perfil; o perfil continua
-salvo e pode ser conectado de novo. Num cliente oficial ele remove o perfil
-e não mexe no login do cliente.
-
-Detect sonda runtimes locais em execução (Ollama, LM Studio) e mostra
-comandos de adoção mais os próximos passos por provedor.
-Models sonda o endpoint de listagem de modelos do provedor (ex.
-/v1/models compatível com OpenAI) e lista os modelos servidos —
-incluindo endpoints personalizados compatíveis com OpenAI/Anthropic —
-então um provedor próprio não precisa de config por modelo.
-
-Opções:
-      --json                    Imprime o resumo em JSON
-      --connectivity            Sonda o endpoint do provedor no providers check
-      --transport <transport>   Filtra descritores do catálogo por transporte
-
-Opções do connect:
-      --api-key-stdin           Lê a chave de API da entrada padrão
-      --base-url <url>          URL do endpoint (provedor custom)
-      --name <name>             Nome do perfil (padrão: o id do catálogo)
-      --model <model>           Modelo padrão do perfil
-      --auth-method <id>        Método de login do cliente oficial, quando ele
-                                oferece mais de um
-
-Opções do add:
-      --name <name>             Nome do perfil de provedor salvo
-      --model <model>           Troca o modelo padrão do catálogo
-      --base-url <url>          Troca a URL base padrão do catálogo
-      --api-key-env <name>      Variável de ambiente com a chave de API
-      --auth-header <header>    Nome personalizado do cabeçalho da chave de API
-      --auth-scheme <scheme>    Prefixo do auth (ex. Bearer ou Token)
-      --auth-header-value <v>   Cabeçalho de auth exato; salvo na config
-      --header <key=value>      Cabeçalho personalizado do provedor; repetível
-      --set-active              Ativa o provedor adicionado
-
-Opções do setup:
-      --name <name>             Nome planejado do perfil de provedor
-      --model <model>           Modelo planejado (troca o padrão)
-      --base-url <url>          URL base planejada (troca o padrão)
-      --api-key-env <name>      Variável de ambiente planejada da chave de API
-      --set-active              Inclui --set-active no comando add
-  -h, --help                    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpProviders))
 	return err
 }

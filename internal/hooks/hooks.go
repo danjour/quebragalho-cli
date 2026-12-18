@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
@@ -414,13 +415,13 @@ func Select(config Config, input SelectInput) []Definition {
 }
 
 func FormatList(config Config, diagnostics []Diagnostic) string {
-	state := "desativado"
+	titleKey := i18n.CLIOutputHooksListTitleDisabled
 	if config.Enabled {
-		state = "ativado"
+		titleKey = i18n.CLIOutputHooksListTitleEnabled
 	}
-	lines := []string{"Hooks do QG: " + state}
+	lines := []string{i18n.T(titleKey)}
 	if len(config.Hooks) == 0 {
-		lines = append(lines, "  Nenhum hook configurado.")
+		lines = append(lines, i18n.T(i18n.CLIOutputHooksListNone))
 	} else {
 		for _, hook := range config.Hooks {
 			matcher := ""
@@ -428,15 +429,15 @@ func FormatList(config Config, diagnostics []Diagnostic) string {
 				matcher = " " + hook.Matcher
 			}
 			command := strings.Join(append([]string{hook.Command}, hook.Args...), " ")
-			hookState := "desativado"
+			hookState := i18n.T(i18n.CLIOutputStateDisabled)
 			if hook.Enabled {
-				hookState = "ativado"
+				hookState = i18n.T(i18n.CLIOutputStateEnabled)
 			}
 			lines = append(lines, fmt.Sprintf("  %s [%s%s] %s - %s", hook.ID, hook.Event, matcher, hookState, command))
 		}
 	}
 	if len(diagnostics) > 0 {
-		lines = append(lines, "Diagnóstico de hooks:")
+		lines = append(lines, i18n.T(i18n.CLIOutputHooksListDiagnostics))
 		for _, diagnostic := range diagnostics {
 			lines = append(lines, fmt.Sprintf("  [%s] %s", diagnostic.Kind, diagnostic.Message))
 		}

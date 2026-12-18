@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 )
 
@@ -26,9 +27,9 @@ func (err *SessionLockedError) Error() string {
 		return ""
 	}
 	if err.PID > 0 {
-		return fmt.Sprintf("Esta sessão está aberta em outro terminal (PID %d). Feche lá ou use /fork.", err.PID)
+		return i18n.T(i18n.FinalSessionLockedPID, err.PID)
 	}
-	return "Esta sessão está aberta em outro terminal. Feche lá ou use /fork."
+	return i18n.T(i18n.FinalSessionLocked)
 }
 
 type SessionLock struct {

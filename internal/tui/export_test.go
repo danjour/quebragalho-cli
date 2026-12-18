@@ -88,6 +88,10 @@ func (m model) chatMaxScrollOffset() int {
 	return maxOffset
 }
 
+func (m model) completeLayoutIndexForTest() model {
+	return m.completeTranscriptLayoutIndex()
+}
+
 func (m model) scrollableTranscriptLayoutView(header string, body transcriptBodyLayout, footer string, width int, overlay string) string {
 	frame := m.scrollableTranscriptFrame(header, footer)
 	window := transcriptViewportForLayout(body, frame, m.chatScrollOffset).window()

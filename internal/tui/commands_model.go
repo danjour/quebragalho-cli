@@ -4,11 +4,12 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) dispatchProviderCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.connector == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Provedores\nO gerenciamento de provedores não está disponível nesta sessão. " + m.providerSetupGuidance()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.providers.unavailable", m.providerSetupGuidance())})
 		return m, nil
 	}
 	switch strings.ToLower(strings.TrimSpace(command.text)) {
@@ -22,7 +23,7 @@ func (m model) dispatchProviderCommand(command parsedCommand) (tea.Model, tea.Cm
 
 func (m model) dispatchConnectCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.connector == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conectar provedor\nA conexão de provedores não está disponível nesta sessão. " + m.providerSetupGuidance()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.connect.unavailable", m.providerSetupGuidance())})
 		return m, nil
 	}
 	return m.openProviderConnect(command.text)

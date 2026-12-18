@@ -65,10 +65,16 @@ type ReasoningBlock struct {
 	Data      string
 }
 
+type ClientToolUse struct {
+	Title  string `json:"title"`
+	Status string `json:"status,omitempty"`
+}
+
 type Message struct {
 	Role               MessageRole
 	Content            string
 	ToolCalls          []ToolCall
+	ClientTools        []ClientToolUse `json:"clientTools,omitempty"`
 	ToolCallID         string
 	ToolCallProviderID string
 	IsError            bool
@@ -169,6 +175,7 @@ type StreamEvent struct {
 	ResponseID         string
 	FinishReason       string
 	ReasoningBlocks    []ReasoningBlock
+	ClientTools        []ClientToolUse
 }
 
 type PermissionRequest struct {

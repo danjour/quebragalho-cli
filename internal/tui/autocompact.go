@@ -8,10 +8,9 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 )
-
-const autoCompactUsageText = "Auto-compact\nUso: /autocompact <n|off|auto>. n é o limite em tokens, a partir de 20k (ex.: /autocompact 400k). off desliga; auto volta ao automático."
 
 func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 	trimmed := strings.TrimSpace(arg)
@@ -24,7 +23,7 @@ func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 	}
 	limit, err := config.ParseAutoCompactLimit(trimmed)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: autoCompactUsageText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T(i18n.KeyTUIAutoCompactUsage)})
 		return m, nil
 	}
 	var notice string
@@ -37,15 +36,15 @@ func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 
 func (m model) applyAutoCompactLimit(limit int) (model, string, error) {
 	m.autoCompactLimit = limit
-	text := "Auto-compact: " + m.autoCompactSummary() + "."
+	text := i18n.T(i18n.KeyTUIAutoCompactApplied, m.autoCompactSummary())
 	if m.pending {
-		text += " Vale a partir da próxima mensagem."
+		text += i18n.T(i18n.KeyTUIAutoCompactNextMessageSuffix)
 	}
 	if strings.TrimSpace(m.userConfigPath) == "" {
 		return m, text, nil
 	}
 	if _, err := config.SetAutoCompactLimit(m.userConfigPath, limit); err != nil {
-		return m, text + " Não foi possível salvar na configuração: " + err.Error(), err
+		return m, text + i18n.T(i18n.KeyTUIAutoCompactSaveFailedSuffix, err.Error()), err
 	}
 	return m, text, nil
 }
@@ -55,14 +54,13 @@ func (m model) autoCompactSummaryParts() (value string, note string) {
 	effective := agent.AutoCompactThreshold(window, m.autoCompactLimit)
 	switch {
 	case m.autoCompactLimit < 0:
-		return "desligado", "só compacta se o provedor recusar por excesso"
+		return i18n.T(i18n.KeyTUIAutoCompactOff), i18n.T(i18n.KeyTUIAutoCompactOffNote)
 	case m.autoCompactLimit == 0:
-		return "automático", "compacta em " + strings.ToLower(formatContextWindow(effective)) + " tokens neste modelo"
+		return i18n.T(i18n.KeyTUIAutoCompactAuto), i18n.T(i18n.KeyTUIAutoCompactAutoNote, strings.ToLower(formatContextWindow(effective)))
 	case effective == m.autoCompactLimit:
 		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", ""
 	default:
-		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", "neste modelo compacta em " +
-			strings.ToLower(formatContextWindow(effective)) + "; a janela é de " + strings.ToLower(formatContextWindow(window))
+		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", i18n.T(i18n.KeyTUIAutoCompactModelNote, strings.ToLower(formatContextWindow(effective)), strings.ToLower(formatContextWindow(window)))
 	}
 }
 
@@ -75,7 +73,7 @@ func (m model) autoCompactSummary() string {
 }
 
 func (m model) autoCompactStatusText() string {
-	return "Auto-compact\nLimite: " + m.autoCompactSummary() + ".\nMude com /autocompact <n|off|auto> (ex.: /autocompact 400k)."
+	return i18n.T(i18n.KeyTUIAutoCompactStatus, m.autoCompactSummary())
 }
 
 const autoCompactStep = 50_000
@@ -83,12 +81,9 @@ const autoCompactStepMax = 2_000_000
 
 const autoCompactPromptMaxRunes = 12
 
-const autoCompactPromptInvalidText = "Valor inválido: número a partir de 20k, off ou auto."
+func autoCompactLowLimitLine1Text() string { return i18n.T("tui.final.autocompact.low1") }
 
-const (
-	autoCompactLowLimitLine1 = "Abaixo de 50k, o QG vai compactar quase todo"
-	autoCompactLowLimitLine2 = "turno e gastar mais chamadas."
-)
+func autoCompactLowLimitLine2Text() string { return i18n.T("tui.final.autocompact.low2") }
 
 type autoCompactPromptState struct {
 	input string
@@ -107,7 +102,7 @@ func (m model) openAutoCompactPrompt() model {
 
 func (m model) closeAutoCompactPromptDismiss() (model, tea.Cmd) {
 	m.autoCompactPrompt = nil
-	return m.showTransientNoticeInline("Auto-compact: nada alterado.", transientNoticeInfo), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.KeyTUIAutoCompactNothingChanged), transientNoticeInfo), nil
 }
 
 func stepAutoCompactLimit(current int, up bool) int {
@@ -157,7 +152,7 @@ func (m model) handleAutoCompactPromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		limit, err := config.ParseAutoCompactLimit(trimmed)
 		if err != nil {
-			p.err = autoCompactPromptInvalidText
+			p.err = i18n.T(i18n.KeyTUIAutoCompactInvalid)
 			return m, nil
 		}
 		var notice string
@@ -206,16 +201,16 @@ func (m model) autoCompactPromptOverlay(width int) string {
 	if p.input != "" {
 		value = qgTheme.ink.Render(p.input) + qgTheme.accent.Render("▌")
 	}
-	input := qgTheme.userPrompt.Render("limite > ") + value
+	input := qgTheme.userPrompt.Render(i18n.T("tui.final.autocompact.prompt")) + value
 	lines := []string{
-		qgTheme.ink.Render("Compacta a conversa sozinho ao chegar perto do"),
-		qgTheme.ink.Render("limite escolhido, mesmo que o modelo aceite mais."),
-		qgTheme.ink.Render("As mensagens antigas viram um resumo."),
-		qgTheme.ink.Render("Exemplo: /autocompact 400k"),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line1")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line2")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line3")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.example")),
 		"",
 	}
 	current, note := m.autoCompactSummaryParts()
-	lines = append(lines, qgTheme.ink.Render("Atual: "+current))
+	lines = append(lines, qgTheme.ink.Render(i18n.T("tui.final.autocompact.current", current)))
 	if note != "" {
 		lines = append(lines, qgTheme.faint.Render("("+note+")"))
 	}
@@ -224,16 +219,16 @@ func (m model) autoCompactPromptOverlay(width int) string {
 		lines = append(lines, qgTheme.red.Render(p.err), "")
 	} else if limit := p.current(); limit >= config.MinAutoCompactLimit && limit < autoCompactStep {
 		lines = append(lines,
-			qgTheme.amber.Render(autoCompactLowLimitLine1),
-			qgTheme.amber.Render(autoCompactLowLimitLine2),
+			qgTheme.amber.Render(autoCompactLowLimitLine1Text()),
+			qgTheme.amber.Render(autoCompactLowLimitLine2Text()),
 			"",
 		)
 	} else {
 		lines = append(lines, "")
 	}
 	lines = append(lines,
-		qgTheme.faint.Render("↑/↓ 50k em 50k · número, off ou auto"),
-		qgTheme.faint.Render("Enter salva · Esc cancela"),
+		qgTheme.faint.Render(i18n.T("tui.final.autocompact.footerStep")),
+		qgTheme.faint.Render(i18n.T("tui.final.autocompact.footerSave")),
 	)
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, "Auto-compact", lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }

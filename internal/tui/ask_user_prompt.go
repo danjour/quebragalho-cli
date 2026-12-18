@@ -1,15 +1,19 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const askUserTypeMyOwnLabel = "Digite outra resposta"
+
+func askUserTypeMyOwnText() string {
+	return i18n.T(i18n.KeyTUIAskUserTypeOwn)
+}
 
 type askUserAnswerState struct {
 	cursor   int    // selector index over [options..., type-my-own]
@@ -205,7 +209,7 @@ func askUserTabTitle(question agent.AskUserQuestion, index int) string {
 	}
 	question.Question = strings.TrimSpace(question.Question)
 	if question.Question == "" {
-		return "Pergunta " + strconv.Itoa(index+1)
+		return i18n.T(i18n.KeyTUIAskUserQuestionNumber, index+1)
 	}
 	const maxLen = 18
 	runes := []rune(question.Question)

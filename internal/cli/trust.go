@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
@@ -38,7 +39,7 @@ func trustCurrentDir(stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if err := workspacetrust.Trust(cwd); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Pasta de trabalho confiável: %s\n", cwd); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputTrustAdded, cwd)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -55,9 +56,9 @@ func trustList(args []string, stdout io.Writer, stderr io.Writer) int {
 			return exitSuccess
 		default:
 			if strings.HasPrefix(a, "-") {
-				return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em trust list: %q", a))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustListFlag, a))
 			}
-			return writeExecUsageError(stderr, fmt.Sprintf("argumento inesperado em trust list: %q", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustListUnexpectedArg, a))
 		}
 	}
 	roots, err := workspacetrust.List()
@@ -74,7 +75,7 @@ func trustList(args []string, stdout io.Writer, stderr io.Writer) int {
 		return exitSuccess
 	}
 	if len(roots) == 0 {
-		if _, err := fmt.Fprintln(stdout, "Nenhuma pasta de trabalho confiável."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputTrustNone)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -101,7 +102,7 @@ func trustRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		case a == "--json":
 			asJSON = true
 		case strings.HasPrefix(a, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em trust remove: %q", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustRemoveFlag, a))
 		default:
 			positional = append(positional, a)
 		}
@@ -139,22 +140,12 @@ func trustRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Pasta de trabalho removida da lista de confiáveis: %s\n", target); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputTrustRemoved, target)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
 }
 
 func writeTrustUsage(w io.Writer) {
-	_, _ = fmt.Fprint(w, `Uso:
-  qg trust                Confia na pasta de trabalho atual
-  qg trust list [--json]  Lista as raízes de pasta confiáveis
-  qg trust remove [--json] [path]
-                          Desconfia da pasta atual, ou de um caminho dado
-
-Confiar deixa o QG rodar hooks, plugins e servidores MCP do projeto da pasta
-(./.qg/hooks.json, ./.qg/plugins/, config MCP do projeto) e iniciar
-language servers para ela (rodam fora do ambiente isolado e podem
-executar código do projeto ao indexar). A confiança é exata por pasta.
-`)
+	_, _ = fmt.Fprint(w, helpText(i18n.CLIHelpTrust))
 }

@@ -2,12 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -40,7 +42,7 @@ func resolveQGAccountClient(stderr io.Writer, deps appDeps, quiet bool) (qgAccou
 	}
 	authed := discoveryCredentialProfile(profile)
 	if strings.TrimSpace(authed.APIKey) == "" {
-		return nil, codeForQuiet(quiet, exitProvider, writeExecUsageError(stderr, "nenhuma chave de API do Quebra Galho: rode qg login (ou qg login --device, ou exporte QG_API_KEY)"))
+		return nil, codeForQuiet(quiet, exitProvider, writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountNoAPIKey)))
 	}
 	return qgaccount.NewClient(authed.APIKey), exitSuccess
 }
@@ -61,7 +63,7 @@ func findQGProfile(resolved config.ResolvedConfig) (config.ProviderProfile, erro
 	if resolved.Provider.IsQGProfile() {
 		return resolved.Provider, nil
 	}
-	return config.ProviderProfile{}, fmt.Errorf("nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)")
+	return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorAccountNoQGProvider))
 }
 
 func runBalance(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -70,7 +72,7 @@ func runBalance(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if help {
-		if _, err := fmt.Fprint(stdout, "Uso: qg balance [--json]\n\nMostra o saldo atual da carteira do Quebra Galho (sempre consulta a API).\n\nOpções:\n      --json   Saída legível por máquina (decimais em texto, sem arredondar)\n"); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIHelpBalance)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -108,7 +110,7 @@ func runBalance(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	_, err = fmt.Fprintf(stdout, "Saldo disponível: %s\nSaldo padrão:     %s\nBônus:            %s\nMoeda:            %s\n", available, def, bonus, balance.Currency)
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputAccountBalance, available, def, bonus, balance.Currency))
 	if err != nil {
 		return exitCrash
 	}
@@ -121,7 +123,7 @@ func runKey(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if help {
-		if _, err := fmt.Fprint(stdout, "Uso: qg key [--json]\n\nMostra o perfil da chave de API do Quebra Galho ativa (apelido: qg whoami).\nA chave em si nunca é impressa.\n\nO perfil reflete a chave que esta execução resolve, nesta ordem: uma chave\ndireta no perfil, depois QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente,\ndepois a chave salva. Uma chave passada só ao `qg exec`, por exemplo com\n`qg exec --api-key-stdin`, vale para aquela execução acima de tudo.\n\nOpções:\n      --json   Saída legível por máquina\n"); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIHelpKey)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -142,12 +144,12 @@ func runKey(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		}
 		return exitSuccess
 	}
-	models := "todos"
+	models := helpText(i18n.CLIOutputAccountModelsAll)
 	if info.AllowedModels != nil {
 		models = strings.Join(info.AllowedModels, ", ")
 	}
-	_, err = fmt.Fprintf(stdout, "Nome:             %s\nPrefixo:          %s\nID:               %s\nCriada em:        %s\nPlano:            %s (%s)\nModelos permitidos: %s\n",
-		info.Name, info.KeyPrefix, info.ID, info.CreatedAt, info.Plan.Code, info.Plan.Type, models)
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputAccountKeyInfo,
+		info.Name, info.KeyPrefix, info.ID, info.CreatedAt, info.Plan.Code, info.Plan.Type, models))
 	if err != nil {
 		return exitCrash
 	}

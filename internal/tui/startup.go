@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -229,14 +230,14 @@ func (m model) brandCardColumn() []string {
 		qgTheme.ink.Bold(true).Render("quebra") + qgTheme.accent.Bold(true).Render("galho") + qgTheme.faint.Render(brandDomain),
 		brandTagline(),
 		"",
-		detail("diretório", shortenPath(m.cwd)),
+		detail(i18n.T("tui.final.startup.directory"), shortenPath(m.cwd)),
 	}
 	if branch := strings.TrimSpace(m.gitBranch); branch != "" {
 		column = append(column, detail("branch", branch))
 	}
-	column = append(column, detail("modelo", displayValue(m.displayModelID(strings.TrimSpace(m.modelName)), "sem modelo")))
+	column = append(column, detail(i18n.T("tui.final.startup.model"), displayValue(m.displayModelID(strings.TrimSpace(m.modelName)), i18n.T("tui.final.startup.noModel"))))
 	if version := displayVersion(m.appVersion); version != "" {
-		column = append(column, detail("versão", version))
+		column = append(column, detail(i18n.T("tui.final.startup.version"), version))
 	}
 	return column
 }
@@ -304,7 +305,7 @@ func brandWordmarkText() string {
 }
 
 func brandTagline() string {
-	return qgTheme.muted.Render(emptyStateTagline) + " " + qgTheme.red.Render(emptyStateHeart)
+	return qgTheme.muted.Render(i18n.T("tui.final.startup.tagline")) + " " + qgTheme.red.Render(emptyStateHeart)
 }
 
 func (m model) emptyStateOrientation() string {
@@ -338,13 +339,13 @@ func Wordmark() string {
 	for _, row := range rows {
 		lines = append(lines, strings.TrimRight(row, " "))
 	}
-	lines = append(lines, "", emptyStateTagline+" "+emptyStateHeart)
+	lines = append(lines, "", i18n.T("tui.final.startup.tagline")+" "+emptyStateHeart)
 	return strings.Join(lines, "\n")
 }
 
 func WordmarkForWidth(width int) string {
 	if width > 0 && width < brandWordmarkSmall.width {
-		return "quebragalho\n" + emptyStateTagline + " " + emptyStateHeart
+		return "quebragalho\n" + i18n.T("tui.final.startup.tagline") + " " + emptyStateHeart
 	}
 	return Wordmark()
 }

@@ -94,6 +94,7 @@ type Options struct {
 	ResponseStyle         string
 	Theme                 string
 	SavedTheme            string
+	Language              string
 	SavedResponseStyle    string
 	UpdateNotice          *updatenotice.Config
 	UpdateNoticeStateFile string

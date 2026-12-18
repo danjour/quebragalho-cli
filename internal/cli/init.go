@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentinit"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func runInit(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if wantsHelp(args) {
-		_, _ = io.WriteString(stdout, initHelp)
+		_, _ = io.WriteString(stdout, helpText(i18n.CLIHelpInit))
 		return exitSuccess
 	}
 
@@ -48,16 +49,3 @@ func wantsHelp(args []string) bool {
 	}
 	return false
 }
-
-const initHelp = `qg init — investiga o repositório e gera um AGENTS.md.
-
-Roda um turno do agente com uma varredura local do repo (linguagens, ferramentas
-de build/teste, CI, layout da pasta de trabalho), investiga as lacunas e escreve
-um AGENTS.md conciso na raiz do repo para as próximas execuções começarem
-com contexto.
-
-Uso:
-  qg init [exec flags]
-
-Aceita as mesmas flags de 'qg exec' (ex.: --model, -w/--worktree, --add-dir).
-`

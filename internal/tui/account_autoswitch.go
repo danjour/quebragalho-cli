@@ -13,6 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -20,7 +21,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-const accountAutoContinueInstruction = "Your previous reply was cut off when the account reached its usage limit. Continue exactly where it stopped, without repeating what was already written or redoing finished steps."
+const accountAutoContinueInstruction = accountswitch.ContinueInstruction
 
 type accountAutoTurn struct {
 	err         error
@@ -413,22 +414,22 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 	}
 	chosenName := displayValue(msg.chosen.Name, msg.chosen.ID)
 	if msg.fromLimit && (strings.TrimSpace(msg.partialText) != "" || msg.produced) {
-		window := "de uso"
+		window := i18n.T("tui.final.account.windowUsage")
 		if msg.hasHit {
 			window = accountAutoWindowText(msg.hit)
 		}
-		text := fmt.Sprintf("A conta %s atingiu o limite %s; continuei na conta %s.", msg.currentName, window, chosenName)
+		text := i18n.T("tui.final.account.limitContinued", msg.currentName, window, chosenName)
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		continued, continueCmd := next.launchAccountAutoContinue(msg, cmd)
 		queued, queueCmd := continued.launchQueuedAfterAutoSwitch()
 		return queued, tea.Batch(continueCmd, queueCmd)
 	}
 	if msg.fromLimit && strings.TrimSpace(msg.retryText) != "" {
-		window := "de uso"
+		window := i18n.T("tui.final.account.windowUsage")
 		if msg.hasHit {
 			window = accountAutoWindowText(msg.hit)
 		}
-		text := fmt.Sprintf("A conta %s atingiu o limite %s; continuei na conta %s.", msg.currentName, window, chosenName)
+		text := i18n.T("tui.final.account.limitContinued", msg.currentName, window, chosenName)
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		next = next.requeueStrandedInterleaves()
 		retryModel, retryCmd := next.launchPrompt(msg.retryText)
@@ -441,13 +442,13 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 	}
 	var text string
 	if msg.fromLimit {
-		text = fmt.Sprintf("Troquei para %s; mande a próxima mensagem para continuar.", chosenName)
+		text = i18n.T("tui.final.account.switchedSendNext", chosenName)
 	} else if msg.hasHit && msg.hit.HasPct {
-		text = fmt.Sprintf("A conta %s chegou a %d%% do limite %s; troquei para %s.", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), chosenName)
+		text = i18n.T("tui.final.account.switchedPct", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), chosenName)
 	} else if msg.hasHit {
-		text = fmt.Sprintf("A conta %s atingiu o limite %s; troquei para %s.", msg.currentName, accountAutoWindowText(msg.hit), chosenName)
+		text = i18n.T("tui.final.account.switchedLimit", msg.currentName, accountAutoWindowText(msg.hit), chosenName)
 	} else {
-		text = fmt.Sprintf("Troquei para %s; a próxima mensagem usa essa conta.", chosenName)
+		text = i18n.T("tui.final.account.switchedNextUses", chosenName)
 	}
 	next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	queued, queueCmd := next.launchQueuedAfterAutoSwitch()
@@ -484,28 +485,7 @@ func (m model) launchAccountAutoContinue(msg accountAutoSwitchMsg, switchCmd tea
 }
 
 func accountAutoConcatVisible(a, b string) string {
-	if a == "" {
-		return b
-	}
-	if b == "" {
-		return a
-	}
-	if strings.HasPrefix(b, a) {
-		return b
-	}
-	if strings.HasPrefix(a, b) {
-		return a
-	}
-	limit := len(a)
-	if len(b) < limit {
-		limit = len(b)
-	}
-	for overlap := limit; overlap > 0; overlap-- {
-		if strings.HasSuffix(a, b[:overlap]) {
-			return a + b[overlap:]
-		}
-	}
-	return a + b
+	return accountswitch.ConcatVisible(a, b)
 }
 
 func normalizeAccountAutoContinueChain(messages []qgruntime.Message) ([]qgruntime.Message, string, bool) {
@@ -616,7 +596,7 @@ func (m model) accountAutoMergeContinue(messages []qgruntime.Message, partial st
 		if keepThrough >= 0 {
 			appended, err := m.sessionStore.ReplaceTailEvents(m.activeSession.SessionID, keepThrough, []sessions.AppendEventInput{{Type: sessions.EventMessage, Payload: map[string]any{"role": "assistant", "content": merged}}})
 			if err != nil {
-				m = m.appendSystemNotice("Troca automática de conta: falha ao salvar a resposta mesclada: " + err.Error())
+				m = m.appendSystemNotice(i18n.T("tui.final.account.mergeFail", err.Error()))
 			} else {
 				kept := make([]sessions.Event, 0, len(m.sessionEvents)+len(appended))
 				for _, existing := range m.sessionEvents {
@@ -644,16 +624,16 @@ func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
 	}
 	volta := ""
 	if !reset.IsZero() {
-		volta = " Volta " + acpagent.FormatLimitResetPT(reset) + "."
+		volta = i18n.T("tui.final.account.volta", acpagent.FormatLimitResetPT(reset))
 	}
 	if msg.hasHit && msg.hit.HasPct {
-		return fmt.Sprintf("A conta %s chegou a %d%% do limite %s e não há outra conta disponível.%s", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), volta)
+		return i18n.T("tui.final.account.noAccountPct", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), volta)
 	}
 	if msg.hasHit {
-		return fmt.Sprintf("A conta %s atingiu o limite %s e não há outra conta disponível.%s", msg.currentName, accountAutoWindowText(msg.hit), volta)
+		return i18n.T("tui.final.account.noAccountLimit", msg.currentName, accountAutoWindowText(msg.hit), volta)
 	}
 	if msg.fromLimit {
-		return fmt.Sprintf("A conta %s atingiu o limite e não há outra conta disponível.%s", msg.currentName, volta)
+		return i18n.T("tui.final.account.noAccountFromLimit", msg.currentName, volta)
 	}
 	return ""
 }
@@ -661,13 +641,13 @@ func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
 func accountAutoWindowText(hit accountswitch.Hit) string {
 	switch strings.ToUpper(strings.TrimSpace(hit.Window)) {
 	case "P7D", "P1W":
-		return "semanal"
+		return i18n.T("tui.final.account.windowWeekly")
 	case "PT5H":
-		return "de 5 horas"
+		return i18n.T("tui.final.account.window5h")
 	case "P1D":
-		return "diário"
+		return i18n.T("tui.final.account.windowDaily")
 	case "P30D", "P1M":
-		return "mensal"
+		return i18n.T("tui.final.account.windowMonthly")
 	}
 	if hit.Meter.Window != "" {
 		if label := quotaWindowLabel(hit.Meter.Window); label != "" {
@@ -677,7 +657,7 @@ func accountAutoWindowText(hit accountswitch.Hit) string {
 	if strings.TrimSpace(hit.Meter.Label) != "" {
 		return strings.ToLower(strings.TrimSpace(hit.Meter.Label))
 	}
-	return "de uso"
+	return i18n.T("tui.final.account.windowUsage")
 }
 
 func normalizeAutoAccountID(id string) string {
@@ -690,11 +670,11 @@ func normalizeAutoAccountID(id string) string {
 func (m model) configAccountAutoSwitchValue() string {
 	switch config.NormalizeAccountAutoSwitch(m.accountAutoSwitch) {
 	case "98":
-		return "Ao chegar em 98%"
+		return i18n.T("tui.final.account.at98")
 	case "100":
-		return "Ao chegar em 100%"
+		return i18n.T("tui.final.account.at100")
 	default:
-		return "Desligada"
+		return i18n.T("tui.final.account.off")
 	}
 }
 

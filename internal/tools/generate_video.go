@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediagen"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
@@ -116,7 +117,7 @@ func (t *GenerateVideoTool) SpendingApprovalReason(ctx context.Context, args map
 		return "", err
 	}
 	if framePath != "" {
-		approval += "\nquadro inicial: " + framePath
+		approval += i18n.T(i18n.FinalVideoFirstFrameApproval, framePath)
 	}
 	return approval, nil
 }

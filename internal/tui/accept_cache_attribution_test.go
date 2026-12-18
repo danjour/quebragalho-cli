@@ -145,7 +145,7 @@ func TestAcceptCacheToolsChangedReason(t *testing.T) {
 		reason    string
 	}{
 		{"carga de tool adiada", "accept_loader", "ferramentas mudaram"},
-		{"controle sem carga", "read_it", "motivo desconhecido"},
+		{"controle sem carga", "read_it", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := tools.NewRegistry()
@@ -168,7 +168,11 @@ func TestAcceptCacheToolsChangedReason(t *testing.T) {
 				t.Fatalf("pré-condição: tool carregada no 2º request = %v", loaded)
 			}
 			status := acceptAttrStatus(t, m)
-			if !strings.Contains(status, "· "+tc.reason) || strings.Contains(status, "prefixo mudou") {
+			if tc.reason == "" {
+				if !strings.Contains(status, "cache ") || strings.Contains(status, "prefixo mudou") || strings.Contains(status, "motivo desconhecido") {
+					t.Fatalf("a queda depois de %s deveria mostrar só a taxa, sem motivo; statusline = %q", tc.name, status)
+				}
+			} else if !strings.Contains(status, "· "+tc.reason) || strings.Contains(status, "prefixo mudou") {
 				t.Fatalf("a queda depois de %s deveria mostrar %q; statusline = %q", tc.name, tc.reason, status)
 			}
 		})

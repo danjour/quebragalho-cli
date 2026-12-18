@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -39,41 +40,41 @@ func runSessions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	switch command {
 	case "list":
 		if len(remaining) != 0 {
-			return writeExecUsageError(stderr, "sessions list não aceita argumentos posicionais")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsListArgs))
 		}
 		return runSessionsList(store, options, stdout, stderr)
 	case "children":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions children precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions children"))
 		}
 		return runSessionsChildren(store, remaining[0], options, stdout, stderr)
 	case "lineage":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions lineage precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions lineage"))
 		}
 		return runSessionsLineage(store, remaining[0], options, stdout, stderr)
 	case "tree":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions tree precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions tree"))
 		}
 		return runSessionsTree(store, remaining[0], options, stdout, stderr)
 	case "rewind-plan":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions rewind-plan precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions rewind-plan"))
 		}
 		return runSessionsRewindPlan(store, remaining[0], options, stdout, stderr)
 	case "rewind":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions rewind precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions rewind"))
 		}
 		return runSessionsRewind(store, remaining[0], options, stdout, stderr)
 	case "compact-plan":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions compact-plan precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions compact-plan"))
 		}
 		return runSessionsCompactPlan(store, remaining[0], options, stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("comando sessions desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsUnknown, command))
 	}
 }
 
@@ -189,7 +190,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return command, remaining, options, false, execUsageError{fmt.Sprintf("flag sessions desconhecida %q", arg)}
+				return command, remaining, options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "sessions", arg)}
 			}
 			if !commandExplicit && len(remaining) == 0 && isSessionsCommand(arg) {
 				command = arg
@@ -197,7 +198,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 				continue
 			}
 			if !commandExplicit && len(remaining) == 0 {
-				return command, remaining, options, false, execUsageError{fmt.Sprintf("comando sessions desconhecido %q", arg)}
+				return command, remaining, options, false, execUsageError{helpText(i18n.CLIErrorSessionsUnknown, arg)}
 			}
 			remaining = append(remaining, arg)
 		}
@@ -208,7 +209,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 func parseNonEmptySessionsFlag(flag string, value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", execUsageError{flag + " precisa de um valor"}
+		return "", execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, flag)}
 	}
 	return trimmed, nil
 }
@@ -219,7 +220,7 @@ func parseSessionKindFlag(value string) (sessions.SessionKind, error) {
 	case sessions.SessionKindFork, sessions.SessionKindChild, sessions.SessionKindSide, sessions.SessionKindSpecDraft, sessions.SessionKindSpecImpl:
 		return kind, nil
 	default:
-		return "", execUsageError{fmt.Sprintf("valor inválido para --kind: %q. Valores: fork, child, side, spec-draft ou spec-impl.", value)}
+		return "", execUsageError{helpText(i18n.CLIErrorSessionsKindInvalid, value)}
 	}
 }
 
@@ -234,15 +235,15 @@ func isSessionsCommand(command string) bool {
 
 func validateSessionCommandFlags(command string, options sessionCommandOptions) error {
 	if options.kind != "" && command != "list" {
-		return execUsageError{"--kind só vale para sessions list"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsKindOnlyList)}
 	}
 	hasRewindFlag := options.sequence > 0 || strings.TrimSpace(options.eventID) != "" || options.excludeTarget
 	if hasRewindFlag && command != "rewind-plan" && command != "rewind" {
-		return execUsageError{"--sequence, --event e --exclude-target só valem para sessions rewind-plan e rewind"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsRewindFlags)}
 	}
 	hasCompactionFlag := options.preserveLast > 0 || options.maxPromptChars > 0
 	if hasCompactionFlag && command != "compact-plan" {
-		return execUsageError{"--preserve-last e --max-prompt-chars só valem para sessions compact-plan"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsCompactFlags)}
 	}
 	return nil
 }
@@ -368,11 +369,11 @@ func runSessionsRewind(store *sessions.Store, sessionID string, options sessionC
 		return writeSessionCommandError(stderr, err)
 	}
 	if session == nil {
-		return writeExecUsageError(stderr, "Sessão QG não encontrada: "+redact(sessionID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionNotFound, redact(sessionID)))
 	}
 	workspaceRoot := strings.TrimSpace(session.Cwd)
 	if workspaceRoot == "" {
-		return writeExecUsageError(stderr, "a sessão não tem pasta de trabalho registrada (cwd); não é possível restaurar os arquivos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionNoCwd))
 	}
 	keepThrough := plan.TargetSequence
 	if !plan.KeepTarget {
@@ -388,8 +389,8 @@ func runSessionsRewind(store *sessions.Store, sessionID string, options sessionC
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Sessão %s voltou para a sequência %d: arquivos restaurados: %d, excluídos: %d, ignorados: %d.\n",
-		redact(sessionID), keepThrough, report.FilesRestored, report.FilesDeleted, len(report.Skipped)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsRewindDone,
+		redact(sessionID), keepThrough, report.FilesRestored, report.FilesDeleted, len(report.Skipped))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -428,48 +429,48 @@ func writeSessionCommandError(stderr io.Writer, err error) int {
 
 func formatSessionCommandError(message string) string {
 	if rest, ok := strings.CutPrefix(message, "QG session not found: "); ok {
-		return "Sessão QG não encontrada: " + rest
+		return helpText(i18n.CLIErrorSessionNotFound, rest)
 	}
 	if rest, ok := strings.CutPrefix(message, "QG parent session not found: "); ok {
-		return "Sessão QG pai não encontrada: " + rest
+		return helpText(i18n.CLIErrorSessionParentNotFound, rest)
 	}
 	if rest, ok := strings.CutPrefix(message, "invalid qg session id "); ok {
-		return "id de sessão qg inválido " + rest
+		return helpText(i18n.CLIErrorSessionInvalidID, rest)
 	}
 	return message
 }
 
 func formatRewindPlan(plan sessions.RewindPlan) string {
 	return strings.Join([]string{
-		"Plano de retorno da sessão QG",
-		"sessão: " + redact(plan.SessionID),
-		"alvo: " + redact(plan.TargetEventID),
-		fmt.Sprintf("mantidos: %d", plan.KeptCount),
-		fmt.Sprintf("descartados: %d", plan.DroppedCount),
+		helpText(i18n.CLIOutputSessionsRewindTitle),
+		helpText(i18n.CLIOutputSessionsLineSession, redact(plan.SessionID)),
+		helpText(i18n.CLIOutputSessionsLineTarget, redact(plan.TargetEventID)),
+		helpText(i18n.CLIOutputSessionsLineKept, plan.KeptCount),
+		helpText(i18n.CLIOutputSessionsLineDropped, plan.DroppedCount),
 	}, "\n")
 }
 
 func formatCompactionPlan(plan sessions.CompactionPlan) string {
-	truncado := "não"
+	truncado := helpText(i18n.CLIOutputSessionsLineTruncatedNo)
 	if plan.Truncated {
-		truncado = "sim"
+		truncado = helpText(i18n.CLIOutputSessionsLineTruncatedYes)
 	}
 	lines := []string{
-		"Plano de compactação da sessão QG",
-		"sessão: " + redact(plan.SessionID),
-		fmt.Sprintf("compactáveis: %d", plan.CompactableCount),
-		fmt.Sprintf("preservados: %d", plan.PreservedCount),
-		fmt.Sprintf("caracteres da mensagem: %d", plan.PromptChars),
-		"truncado: " + truncado,
+		helpText(i18n.CLIOutputSessionsCompactTitle),
+		helpText(i18n.CLIOutputSessionsLineSession, redact(plan.SessionID)),
+		helpText(i18n.CLIOutputSessionsLineCompactable, plan.CompactableCount),
+		helpText(i18n.CLIOutputSessionsLinePreserved, plan.PreservedCount),
+		helpText(i18n.CLIOutputSessionsLinePromptChars, plan.PromptChars),
+		truncado,
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatSessionSnapshotsList(items []qgcommands.SessionSnapshot) string {
 	if len(items) == 0 {
-		return "Nenhuma sessão QG encontrada."
+		return helpText(i18n.CLIOutputSessionsNoneFound)
 	}
-	lines := []string{fmt.Sprintf("Sessões QG (%d):", len(items))}
+	lines := []string{helpText(i18n.CLIOutputSessionsListTitle, len(items))}
 	for _, session := range items {
 		lines = append(lines, "  "+formatSessionSnapshotLine(session))
 	}
@@ -477,7 +478,7 @@ func formatSessionSnapshotsList(items []qgcommands.SessionSnapshot) string {
 }
 
 func formatSessionSnapshotTree(node qgcommands.SessionTreeSnapshot) string {
-	lines := []string{"Árvore da sessão QG:"}
+	lines := []string{helpText(i18n.CLIOutputSessionsTreeTitle)}
 	appendSessionSnapshotTree(&lines, node, "")
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -533,31 +534,6 @@ func redact(value string) string {
 }
 
 func writeSessionsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sessions <command> [flags]
-
-Comandos:
-  list                  Lista sessões locais do QG
-  children <id>         Lista sessões filhas diretas de uma sessão pai
-  lineage <id>          Mostra o caminho da linhagem da raiz até a sessão
-  tree <id>             Mostra a árvore de sessões filhas
-  rewind-plan <id>      Pré-visualiza eventos mantidos e descartados
-                        (voltar a um ponto anterior)
-  rewind <id>           Restaura arquivos da pasta de trabalho
-                        e trunca o log até o ponto de restauração
-  compact-plan <id>     Pré-visualiza eventos compactados e preservados
-
-Opções:
-      --json            Imprime a saída em JSON
-      --kind <kind>     Filtra a lista por fork, child, side,
-                        spec-draft, spec-impl
-      --sequence <n>    Sequência alvo (rewind-plan, rewind)
-      --event <id>      Evento alvo por id (rewind-plan, rewind)
-      --exclude-target  Descarta o evento alvo (rewind-plan, rewind)
-      --preserve-last <n> Mantém eventos recentes no compact-plan
-      --max-prompt-chars <n> Limite de caracteres da mensagem
-                             de resumo do compact-plan
-  -h, --help            Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSessions))
 	return err
 }

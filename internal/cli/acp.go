@@ -11,21 +11,10 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
-
-const acpUsage = `qg acp — serve o Agent Client Protocol (ACP) via stdio
-
-Editores que falam ACP (Zed, JetBrains, Neovim, ...) criam este comando e usam
-o QG como backend via JSON-RPC 2.0 em stdin/stdout. O QG guarda seu provedor,
-modelo e chaves de API (BYOK); o editor só hospeda o fio da conversa.
-
-Uso:
-  qg acp
-
-Não é para rodar interativamente — aponte o ajuste de ACP / agente externo do
-seu editor para "qg acp".`
 
 var acpSignalContext = signalContext
 
@@ -33,7 +22,7 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 	for _, arg := range args {
 		switch arg {
 		case "-h", "--help", "help":
-			fmt.Fprintln(stdout, acpUsage)
+			fmt.Fprintln(stdout, helpText(i18n.CLIHelpACP))
 			return exitSuccess
 		default:
 			return writeExecUsageError(stderr, fmt.Sprintf("unknown acp flag %q", arg))

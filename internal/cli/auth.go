@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,12 +11,19 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-var authLoginRemovedMessage = "`qg auth login` não existe: para conectar um provedor com chave de API, rode `qg providers connect <provedor>`; para o Quebra Galho, rode `qg login` para salvar uma chave de API (" + humanKeyEnvHint() + " também valem no ambiente), depois rode `qg setup qg` (veja `qg setup --help`)"
+func authLoginRemovedText() string {
+	hint := humanKeyEnvHint()
+	if i18n.Resolve(helpUserLanguage(), os.Getenv) == i18n.EN {
+		hint = providercatalog.KeyEnvHint
+	}
+	return helpText(i18n.CLIErrorAuthLoginRemoved, hint)
+}
 
 func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
@@ -37,7 +45,7 @@ func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				return exitSuccess
 			}
 		}
-		return writeExecUsageError(stderr, authLoginRemovedMessage)
+		return writeExecUsageError(stderr, authLoginRemovedText())
 	case "logout":
 		return runAuthLogout(args[1:], stdout, stderr, deps)
 	case "status":
@@ -137,7 +145,7 @@ func oauthStorageSetting() (string, error) {
 	case "", "file", "encrypted-file", "keyring":
 		return storage, nil
 	default:
-		return "", fmt.Errorf("QG_OAUTH_STORAGE inválido: %q (valores aceitos: file, encrypted-file, keyring)", storage)
+		return "", errors.New(helpText(i18n.CLIErrorAuthStorageInvalid, storage))
 	}
 }
 
@@ -215,9 +223,9 @@ func runAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		}
 		return exitSuccess
 	}
-	msg := fmt.Sprintf("Nenhuma credencial guardada para %s.\n", provider)
+	msg := helpText(i18n.CLIOutputAuthLogoutNone, provider)
 	if removed {
-		msg = fmt.Sprintf("Desconectado de %s.\n", provider)
+		msg = helpText(i18n.CLIOutputAuthLogoutDone, provider)
 	}
 	if _, err := fmt.Fprint(stdout, msg); err != nil {
 		return exitCrash
@@ -287,7 +295,7 @@ func runAuthRefresh(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	if _, err := manager.Handle401(context.Background(), key); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Token OAuth de %s renovado.\n", provider); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputAuthTokenRenewed, provider)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -302,7 +310,7 @@ func runAuthRefreshWatch(manager *oauth.Manager, key, provider string, stdout io
 	scheduler := oauth.NewRefreshScheduler()
 	scheduler.Start(ctx, manager, key)
 	defer scheduler.Stop()
-	if _, err := fmt.Fprintf(stdout, "Monitorando %s — o token é renovado antes de expirar. Pressione Ctrl+C para parar.\n", provider); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputAuthWatching, provider)); err != nil {
 		return exitCrash
 	}
 	<-ctx.Done()
@@ -322,7 +330,7 @@ func runAuthReset(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return writeExecUsageError(stderr, fmt.Sprintf("qg auth reset takes no arguments (got %q)", parsed.positional[0]))
 	}
 	if !parsed.confirm {
-		return writeExecUsageError(stderr, "qg auth reset apaga todos os logins OAuth guardados e os tokens MCP compartilhados; rode de novo com --confirm para confirmar")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAuthResetConfirm))
 	}
 	manager, err := newAuthManager(deps)
 	if err != nil {
@@ -340,7 +348,7 @@ func runAuthReset(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintln(stdout, "Tokens OAuth guardados foram apagados."); err != nil {
+	if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputAuthResetDone)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -358,42 +366,6 @@ func filterAuthStatuses(statuses []oauth.Status, provider string) []oauth.Status
 }
 
 func writeAuthHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg auth <command>
-
-Comandos:
-  logout <provider>                               Apaga o login de um provedor
-  status [provider]                               Mostra login e expiração
-                                                  (nunca o token)
-  refresh <provider> [--watch]                    Força a atualização do token
-                                                  (--watch mantém atualizado)
-  reset --confirm [--json]                        Limpa todos os logins OAuth
-                                                  e tokens MCP compartilhados
-                                                  (repara stores corrompidos)
-
-O login do Quebra Galho usa chave de API: rode `+"`qg login`"+` para salvá-la —
-QG_API_KEY (ou QUEBRAGALHO_API_KEY) do ambiente também funciona; veja
-`+"`qg setup --help`"+`. Para um endpoint próprio,
-`+"`qg login --oauth <perfil> --base-url <url>`"+` faz login OAuth. Estes comandos
-gerenciam esses logins e os tokens gravados por versões anteriores.
-
-Nota: `+"`qg auth status`"+` cobre só os stores de tokens OAuth. Não inclui
-a chave de API do provedor Quebra Galho (cofre de credenciais / QG_API_KEY); use
-`+"`qg key`"+` para isso.
-
-Armazenamento: tokens ficam em $XDG_CONFIG_HOME/qg (troque com
-QG_OAUTH_TOKENS_PATH), criptografados em repouso por padrão com AES-256-GCM
-(um segredo por usuário ao lado do arquivo). QG_OAUTH_STORAGE=file grava em
-texto puro (0600) e QG_OAUTH_STORAGE=keyring usa o keyring do SO (macOS
-Keychain / Linux secret-tool). Um arquivo antigo em texto puro continua sendo
-lido e é criptografado na próxima gravação; versões anteriores do qg só leem o
-arquivo criptografado com QG_OAUTH_STORAGE=encrypted-file. Tokens de servidores
-MCP usam o mesmo store.
-
-Opções:
-      --watch    Mantém o token atualizado em primeiro plano (só refresh)
-      --json     Imprime o resultado em JSON (status/logout/reset)
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpAuth))
 	return err
 }

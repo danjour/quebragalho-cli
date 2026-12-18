@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -24,6 +26,7 @@ const (
 	configRowVoice             = "voz"
 	configRowSTT               = "ditado"
 	configRowTheme             = "tema"
+	configRowLanguage          = "idioma"
 	configRowStatusline        = "statusline"
 	configRowStyle             = "estilo"
 	configRowRecaps            = "recaps"
@@ -33,36 +36,37 @@ const (
 
 func ligadoDesligado(v bool) string {
 	if v {
-		return "ligado"
+		return i18n.T("tui.config.on")
 	}
-	return "desligado"
+	return i18n.T("tui.config.off")
 }
 
 func (m model) newConfigPicker() *commandPicker {
 	permissionLabel, _ := m.modeLabel()
 	items := []pickerItem{
-		{Group: "MODELO", Label: "Provedor", Value: configRowProvider, Meta: displayValue(m.providerName, "nenhum")},
-		{Group: "MODELO", Label: "Modelo", Value: configRowModel, Meta: displayValue(m.displayModelID(m.modelName), "nenhum")},
-		{Group: "MODELO", Label: "Papéis de modelo (roles)", Value: configRowRoles, Meta: m.configRolesValue()},
-		{Group: "MODELO", Label: "Nível de raciocínio", Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
-		{Group: "MODELO", Label: "Resumir conversa a partir de", Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
-		{Group: "MODELO", Label: "Troca automática de conta", Value: configRowAccountAutoSwitch, Meta: m.configAccountAutoSwitchValue()},
-		{Group: "EXECUÇÃO", Label: "Modo de permissão", Value: configRowPermission, Meta: permissionLabel, Detail: "Shift+Tab alterna"},
-		{Group: "EXECUÇÃO", Label: "Juiz de permissões", Value: configRowJudge, Meta: m.permissionJudgeDisplayValue()},
-		{Group: "EXECUÇÃO", Label: "Controle do computador", Value: configRowDesktop, Meta: ligadoDesligado(m.desktopControlEnabled)},
-		{Group: "EXECUÇÃO", Label: "Controle do navegador", Value: configRowBrowser, Meta: ligadoDesligado(m.browserControlEnabled)},
-		{Group: "VOZ", Label: "Modo de voz", Value: configRowVoice, Meta: ligadoDesligado(m.dictation.voiceModeEnabled)},
-		{Group: "VOZ", Label: "Modelo de ditado", Value: configRowSTT, Meta: m.dictation.currentModelLabel()},
-		{Group: "APARÊNCIA", Label: "Tema", Value: configRowTheme, Meta: m.themeDisplayLabel()},
-		{Group: "APARÊNCIA", Label: "Barra de status", Value: configRowStatusline, Meta: m.configStatuslineValue()},
-		{Group: "APARÊNCIA", Label: "Estilo de resposta", Value: configRowStyle, Meta: responseStyleLabel(displayValue(m.responseStyle, defaultResponseStyle))},
-		{Group: "APARÊNCIA", Label: "Resumo ao voltar", Value: configRowRecaps, Meta: ligadoDesligado(m.recapsEnabled)},
-		{Group: "CONEXÕES", Label: "Servidores MCP", Value: configRowMCP, Meta: m.configMCPValue()},
-		{Group: "CONEXÕES", Label: "Chave de API", Value: configRowAPIKey, Meta: m.configAPIKeyValue()},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.provider"), Value: configRowProvider, Meta: displayValue(m.providerName, i18n.T("tui.config.none"))},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.model"), Value: configRowModel, Meta: displayValue(m.displayModelID(m.modelName), i18n.T("tui.config.none"))},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.roles"), Value: configRowRoles, Meta: m.configRolesValue()},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.effort"), Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.autoCompact"), Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.accountAutoSwitch"), Value: configRowAccountAutoSwitch, Meta: m.configAccountAutoSwitchValue()},
+		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.permission"), Value: configRowPermission, Meta: permissionLabel, Detail: i18n.T("tui.config.permissionDetail")},
+		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.judge"), Value: configRowJudge, Meta: m.permissionJudgeDisplayValue()},
+		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.desktop"), Value: configRowDesktop, Meta: ligadoDesligado(m.desktopControlEnabled)},
+		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.browser"), Value: configRowBrowser, Meta: ligadoDesligado(m.browserControlEnabled)},
+		{Group: i18n.T("tui.config.group.voice"), Label: i18n.T("tui.config.voice"), Value: configRowVoice, Meta: ligadoDesligado(m.dictation.voiceModeEnabled)},
+		{Group: i18n.T("tui.config.group.voice"), Label: i18n.T("tui.config.stt"), Value: configRowSTT, Meta: m.dictation.currentModelLabel()},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.theme"), Value: configRowTheme, Meta: m.themeDisplayLabel()},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.language"), Value: configRowLanguage, Meta: m.configLanguageValue()},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.statusline"), Value: configRowStatusline, Meta: m.configStatuslineValue()},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.style"), Value: configRowStyle, Meta: responseStyleLabel(displayValue(m.responseStyle, defaultResponseStyle))},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.recaps"), Value: configRowRecaps, Meta: ligadoDesligado(m.recapsEnabled)},
+		{Group: i18n.T("tui.config.group.connections"), Label: i18n.T("tui.config.mcp"), Value: configRowMCP, Meta: m.configMCPValue()},
+		{Group: i18n.T("tui.config.group.connections"), Label: i18n.T("tui.config.apiKey"), Value: configRowAPIKey, Meta: m.configAPIKeyValue()},
 	}
 	return &commandPicker{
 		kind:     pickerConfig,
-		title:    "Configurações",
+		title:    i18n.T("tui.config.title"),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
@@ -71,7 +75,7 @@ func (m model) newConfigPicker() *commandPicker {
 func (m model) permissionJudgeDisplayValue() string {
 	model := strings.TrimSpace(m.permissionJudgeModel)
 	if model == "" {
-		return "desligado"
+		return i18n.T("tui.config.off")
 	}
 	return model
 }
@@ -94,7 +98,7 @@ func (m model) configAutoCompactValue() string {
 
 func (m model) configAPIKeyValue() string {
 	if m.providerProfile.UsesOAuth() {
-		return "conta (OAuth)"
+		return i18n.T("tui.config.apiKey.account")
 	}
 	set := strings.TrimSpace(m.providerProfile.APIKey) != "" || m.providerProfile.APIKeyStored
 	return apiKeyState(set)
@@ -102,16 +106,16 @@ func (m model) configAPIKeyValue() string {
 
 func (m model) configStatuslineValue() string {
 	if m.statuslineCfg.IsCustom() {
-		return "personalizada"
+		return i18n.T("tui.config.statusline.custom")
 	}
-	return "padrão"
+	return i18n.T("tui.config.statusline.default")
 }
 
 func (m model) configMCPValue() string {
 	if n := len(m.mcpViewState().Servers); n > 0 {
 		return pluralCount(n, "server")
 	}
-	return "nenhum"
+	return i18n.T("tui.config.none")
 }
 
 func (m model) refreshConfigPicker() model {
@@ -135,15 +139,25 @@ func (m model) refreshConfigPicker() model {
 
 func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 	switch strings.TrimSpace(item.Value) {
+	case configRowLanguage:
+		nextLanguage := nextLanguageSetting(m.language)
+		if err := m.persistLanguageSetting(nextLanguage); err != nil {
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.languageFail", err.Error()))
+		} else {
+			m.language = nextLanguage
+			i18n.SetLanguage(i18n.Resolve(m.language, os.Getenv))
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.language", m.configLanguageValue()), transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
 	case configRowRecaps:
 		m.recapsEnabled = !m.recapsEnabled
 		if !m.recapsEnabled {
 			m = m.cancelIdleRecap()
 		}
 		if err := m.persistRecapsEnabled(); err != nil {
-			m = m.appendSystemNotice("Resumo ao voltar: falha ao salvar: " + err.Error())
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.recapsFail", err.Error()))
 		} else {
-			m = m.showTransientNoticeInline("Resumo ao voltar "+ligadoDesligado(m.recapsEnabled)+".", transientNoticeSuccess)
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.recaps", ligadoDesligado(m.recapsEnabled)), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowAccountAutoSwitch:
@@ -153,9 +167,9 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 		m.accountAutoSwitchResumePending = false
 		m.accountAutoSwitchDeferred = nil
 		if err := m.persistAccountAutoSwitch(); err != nil {
-			m = m.appendSystemNotice("Troca automática de conta: falha ao salvar: " + err.Error())
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.accountFail", err.Error()))
 		} else {
-			m = m.showTransientNoticeInline("Troca automática de conta: "+m.configAccountAutoSwitchValue()+".", transientNoticeSuccess)
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.account", m.configAccountAutoSwitchValue()), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowJudge:
@@ -166,27 +180,27 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 			m.agentOptions.PermissionJudge = nil
 		}
 		if err := m.persistPermissionJudgeModel(); err != nil {
-			m = m.appendSystemNotice("Juiz de permissões: falha ao salvar: " + err.Error())
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.judgeFail", err.Error()))
 		} else {
-			m = m.showTransientNoticeInline("Juiz de permissões: "+m.permissionJudgeDisplayValue()+".", transientNoticeSuccess)
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.judge", m.permissionJudgeDisplayValue()), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowDesktop:
 		m.desktopControlEnabled = !m.desktopControlEnabled
 		m.syncDesktopControlTools()
 		if err := m.persistDesktopControlEnabled(); err != nil {
-			m = m.appendSystemNotice("Controle do computador: falha ao salvar: " + err.Error())
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.desktopFail", err.Error()))
 		} else {
-			m = m.showTransientNoticeInline("Controle do computador "+ligadoDesligado(m.desktopControlEnabled)+".", transientNoticeSuccess)
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.desktop", ligadoDesligado(m.desktopControlEnabled)), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowBrowser:
 		m.browserControlEnabled = !m.browserControlEnabled
 		m.syncBrowserControlTools()
 		if err := m.persistBrowserControlEnabled(); err != nil {
-			m = m.appendSystemNotice("Controle do navegador: falha ao salvar: " + err.Error())
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.browserFail", err.Error()))
 		} else {
-			m = m.showTransientNoticeInline("Controle do navegador "+ligadoDesligado(m.browserControlEnabled)+".", transientNoticeSuccess)
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.browser", ligadoDesligado(m.browserControlEnabled)), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowVoice:
@@ -235,10 +249,10 @@ func (m model) openConfigRowTarget(item pickerItem) (tea.Model, tea.Cmd) {
 
 func renderConfigPickerFooter(innerWidth int) string {
 	sep := qgTheme.faint.Render(" · ")
-	full := qgTheme.ink.Render("↑/↓") + qgTheme.faint.Render(" mover") + sep +
-		qgTheme.ink.Render("Enter") + qgTheme.faint.Render(" alterar") + sep +
-		qgTheme.faint.Render("digite para buscar") + sep +
-		qgTheme.ink.Render("Esc") + qgTheme.faint.Render(" fechar")
+	full := qgTheme.ink.Render("↑/↓") + qgTheme.faint.Render(i18n.T("tui.config.footer.move")) + sep +
+		qgTheme.ink.Render("Enter") + qgTheme.faint.Render(i18n.T("tui.config.footer.change")) + sep +
+		qgTheme.faint.Render(i18n.T("tui.config.footer.search")) + sep +
+		qgTheme.ink.Render("Esc") + qgTheme.faint.Render(i18n.T("tui.config.footer.close"))
 	return fitStyledLine(full, innerWidth)
 }
 
@@ -279,6 +293,54 @@ func (m model) syncBrowserControlTools() {
 		ArtifactsDir: localcontrol.ArtifactsDirFromConfig(m.cwd, m.localControl),
 	})...)
 	m.registry.RegisterBatch(batch)
+}
+
+func normalizeLanguageSetting(value string) string {
+	switch {
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "pt"):
+		return "pt"
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "en"):
+		return "en"
+	default:
+		return "auto"
+	}
+}
+
+func nextLanguageSetting(current string) string {
+	switch normalizeLanguageSetting(current) {
+	case "auto":
+		return "pt"
+	case "pt":
+		return "en"
+	default:
+		return "auto"
+	}
+}
+
+func languageDisplayName(lang i18n.Lang) string {
+	if lang == i18n.EN {
+		return "English"
+	}
+	return "Português"
+}
+
+func (m model) configLanguageValue() string {
+	switch normalizeLanguageSetting(m.language) {
+	case "pt":
+		return "Português"
+	case "en":
+		return "English"
+	default:
+		return i18n.T("tui.config.language.auto", languageDisplayName(m.detectedLanguage))
+	}
+}
+
+func (m model) persistLanguageSetting(language string) error {
+	if strings.TrimSpace(m.userConfigPath) == "" {
+		return nil
+	}
+	_, err := config.SetLanguage(m.userConfigPath, language)
+	return err
 }
 
 func (m model) persistPermissionJudgeModel() error {

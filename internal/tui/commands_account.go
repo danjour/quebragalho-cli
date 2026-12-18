@@ -3,7 +3,6 @@ package tui
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -25,7 +25,9 @@ import (
 
 const accountAddValue = "__add__"
 
-const accountSwitchPendingText = "A troca de conta vale a partir da próxima mensagem; espere a resposta atual terminar."
+func accountSwitchPendingNotice() string {
+	return i18n.T("tui.final.account.pending")
+}
 
 type accountNamePrompt struct {
 	rename    bool
@@ -343,9 +345,9 @@ func (m model) currentAccountID() string {
 
 func accountPickerItem(catalogID string, account agentaccounts.Account, current bool) pickerItem {
 	signedIn, email := agentaccounts.State(catalogID, account)
-	state := "desconectada"
+	state := i18n.T("tui.final.account.disconnectedFem")
 	if signedIn {
-		state = "conectada"
+		state = i18n.T("tui.final.account.connectedFem")
 	}
 	meta := state
 	if email != "" {
@@ -353,8 +355,8 @@ func accountPickerItem(catalogID string, account agentaccounts.Account, current 
 	}
 	label := displayValue(account.Name, account.ID)
 	if current {
-		meta += " · atual"
-		label += " (atual)"
+		meta += " · " + i18n.T("tui.final.account.currentWord")
+		label += " (" + i18n.T("tui.final.account.currentWord") + ")"
 	}
 	return pickerItem{Label: label, Value: account.ID, Meta: meta}
 }
@@ -374,15 +376,19 @@ func (m model) openAccountProviderPicker(preselect string) (model, tea.Cmd) {
 			if stored, err := agentaccounts.List(catalogID); err == nil {
 				count = len(stored)
 			}
-			meta = fmt.Sprintf("%d contas", count)
+			if count == 1 {
+				meta = i18n.T("tui.final.account.countOne")
+			} else {
+				meta = i18n.T("tui.final.account.countMany", count)
+			}
 			if name, found := m.accountInUseName(catalogID); found {
-				meta += " · em uso: " + name
+				meta += i18n.T("tui.final.account.inUse", name)
 			}
 		} else {
-			meta = "várias contas ainda não suportadas"
+			meta = i18n.T("tui.final.account.unsupported")
 		}
 		if catalogID == activeID {
-			meta += " · ativo"
+			meta += i18n.T("tui.final.account.activeSuffix")
 		}
 		if (preselect != "" && catalogID == preselect) || (preselect == "" && catalogID == activeID) {
 			selected = len(items)
@@ -390,7 +396,7 @@ func (m model) openAccountProviderPicker(preselect string) (model, tea.Cmd) {
 		}
 		items = append(items, pickerItem{Label: descriptor.Name, Value: catalogID, Meta: meta, Provider: catalogID})
 	}
-	m.picker = &commandPicker{kind: pickerAccount, title: "Contas · escolher provedor", items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 1}
+	m.picker = &commandPicker{kind: pickerAccount, title: i18n.T("tui.final.account.chooseProvider"), items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 1}
 	m.clearSuggestions()
 	return m, nil
 }
@@ -398,7 +404,7 @@ func (m model) openAccountProviderPicker(preselect string) (model, tea.Cmd) {
 func (m model) openAccountPicker(catalogID string) (model, tea.Cmd) {
 	entries, err := accountEntries(catalogID)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	currentID := "sistema"
@@ -418,15 +424,15 @@ func (m model) openAccountPicker(catalogID string) (model, tea.Cmd) {
 		}
 		items = append(items, accountPickerItem(catalogID, account, current))
 	}
-	items = append(items, pickerItem{Label: "Adicionar conta…", Value: accountAddValue})
-	m.picker = &commandPicker{kind: pickerAccount, title: "Contas do " + accountProviderName(catalogID), items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 2, accountCatalogID: catalogID}
+	items = append(items, pickerItem{Label: i18n.T("tui.final.account.add"), Value: accountAddValue})
+	m.picker = &commandPicker{kind: pickerAccount, title: i18n.T("tui.final.account.ofProvider", accountProviderName(catalogID)), items: items, allItems: append([]pickerItem{}, items...), selected: selected, accountLevel: 2, accountCatalogID: catalogID}
 	m.clearSuggestions()
 	return m, nil
 }
 
 func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	arg := strings.TrimSpace(command.text)
@@ -434,7 +440,7 @@ func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd
 		if catalogID, found := officialAccountProviderByArg(arg); found {
 			if !agentaccounts.Supported(catalogID) {
 				next, _ := m.openAccountProviderPicker(catalogID)
-				next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "várias contas ainda não suportadas para " + accountProviderName(catalogID)})
+				next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.unsupportedFor", accountProviderName(catalogID))})
 				return next, nil
 			}
 			return m.openAccountPicker(catalogID)
@@ -442,13 +448,13 @@ func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd
 	}
 	catalogID, ok := m.activeAccountCatalog()
 	if !ok {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.onlyProviders")})
 		return m, nil
 	}
 	if arg != "" {
 		account, found := resolveAccountArg(catalogID, arg)
 		if !found {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta\nConta %q não encontrada. Disponíveis: %s", arg, availableAccountNames(catalogID))})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.notFound", arg, availableAccountNames(catalogID))})
 			return m, nil
 		}
 		return m.switchOrLoginAccount(catalogID, account)
@@ -458,7 +464,7 @@ func (m model) dispatchAccountCommand(command parsedCommand) (tea.Model, tea.Cmd
 
 func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	activeID, hasActive := m.activeAccountCatalog()
@@ -466,11 +472,11 @@ func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Acco
 		if !agentaccounts.IsSistema(account.ID) {
 			if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
 				if _, ok := m.savedProfileForCatalog(catalogID); !ok {
-					m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conecte o %s primeiro com /connect.", accountProviderName(catalogID))})
+					m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.connectFirst", accountProviderName(catalogID))})
 					return m, nil
 				}
 				name := displayValue(account.Name, account.ID)
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s está desconectada; iniciando o login antes da troca.", name)})
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.disconnectedLogin", name)})
 				return m.startAccountLogin(catalogID, account, false)
 			}
 		}
@@ -479,7 +485,7 @@ func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Acco
 	if !agentaccounts.IsSistema(account.ID) {
 		if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
 			name := displayValue(account.Name, account.ID)
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s está desconectada; iniciando o login antes da troca.", name)})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.disconnectedLogin", name)})
 			return m.startAccountLogin(catalogID, account, false)
 		}
 	}
@@ -489,7 +495,7 @@ func (m model) switchOrLoginAccount(catalogID string, account agentaccounts.Acco
 func (m model) applyAccountSwitchCross(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
 	profile, ok := m.savedProfileForCatalog(catalogID)
 	if !ok {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conecte o %s primeiro com /connect.", accountProviderName(catalogID))})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.connectFirst", accountProviderName(catalogID))})
 		return m, nil
 	}
 	return m.applyAccountSwitchWithProfile(profile, catalogID, account, true)
@@ -509,11 +515,11 @@ func (m model) applyAccountSwitchWithProfile(nextProfile config.ProviderProfile,
 
 func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderProfile, catalogID string, account agentaccounts.Account, cross bool, quiet bool) (model, tea.Cmd) {
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	if m.newProvider == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nProvedor não pode ser reconstruído nesta sessão."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.noRebuild")})
 		return m, nil
 	}
 	if strings.TrimSpace(nextProfile.CatalogID) == "" {
@@ -532,12 +538,12 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 	}
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	nextProvider, err := m.newProvider(nextProfile)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	modelID := displayValue(m.modelName, nextProfile.Model)
@@ -551,7 +557,7 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 	}
 	m, err = m.applySwitchedProvider(nextProfile, metadata, nextProvider, modelID)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	m.invalidateModelPickerDiscovery(profileDiscoveryKey(nextProfile))
@@ -564,11 +570,11 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 	_, email := agentaccounts.State(catalogID, account)
 	text := ""
 	if cross {
-		text = fmt.Sprintf("Agora usando %s com a conta %s.", accountProviderName(catalogID), name)
+		text = i18n.T("tui.final.account.nowUsing", accountProviderName(catalogID), name)
 	} else if email != "" {
-		text = fmt.Sprintf("Conta trocada para %s (%s). A próxima mensagem usa essa conta.", name, email)
+		text = i18n.T("tui.final.account.switchedEmail", name, email)
 	} else {
-		text = fmt.Sprintf("Conta trocada para %s. A próxima mensagem usa essa conta.", name)
+		text = i18n.T("tui.final.account.switched", name)
 	}
 	if !quiet {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
@@ -623,7 +629,7 @@ func extractAccountLoginURL(line string) string {
 func (m model) startAccountLogin(catalogID string, account agentaccounts.Account, created bool) (model, tea.Cmd) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nprovedor desconhecido"})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.unknownProviderCmd")})
 		return m, nil
 	}
 	m.accountLoginSeq++
@@ -644,15 +650,15 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 			if descriptor.Agent.LoginHint != "" {
 				message = descriptor.Agent.LoginHint
 			} else {
-				message = "comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH"
+				message = i18n.T("tui.final.account.cmdMissing", descriptor.Agent.LoginCommand)
 			}
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + message})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", message)})
 			return m, nil
 		}
 		env, err := agentaccounts.Env(catalogID, account.ID, os.Environ())
 		if err != nil {
 			m.accountLogin = nil
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m, nil
 		}
 		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
@@ -665,14 +671,14 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 		if err != nil {
 			cancel()
 			m.accountLogin = nil
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m, nil
 		}
 		readPipe, writePipe, err := os.Pipe()
 		if err != nil {
 			cancel()
 			m.accountLogin = nil
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m, nil
 		}
 		cmd.Stdout = writePipe
@@ -682,7 +688,7 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 			_ = readPipe.Close()
 			_ = writePipe.Close()
 			m.accountLogin = nil
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m, nil
 		}
 		_ = writePipe.Close()
@@ -727,13 +733,13 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 	spec, err := acpagent.SpecFor(descriptor, descriptor.Agent.AuthMethod)
 	if err != nil {
 		m.accountLogin = nil
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	env, err := agentaccounts.Env(catalogID, account.ID, os.Environ())
 	if err != nil {
 		m.accountLogin = nil
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
@@ -796,29 +802,29 @@ func (m model) applyAccountLoginDone(msg accountLoginDoneMsg) (tea.Model, tea.Cm
 	}
 	m, _ = m.finishAccountLoginPending()
 	if msg.err != nil {
-		text := fmt.Sprintf("Login da conta %s não concluído: %s. A pasta da conta foi mantida; para tentar de novo rode /conta %s.", displayValue(pending.account.Name, msg.accountID), redaction.RedactString(msg.err.Error(), redaction.Options{}), msg.accountID)
+		text := i18n.T("tui.final.account.loginFailErr", displayValue(pending.account.Name, msg.accountID), redaction.RedactString(msg.err.Error(), redaction.Options{}), msg.accountID)
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
 	}
 	account, err := agentaccounts.Get(catalogID, msg.accountID)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
 	if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
-		text := fmt.Sprintf("Login da conta %s não concluído: o cliente terminou sem concluir o login. A pasta da conta foi mantida; para tentar de novo rode /conta %s.", displayValue(account.Name, account.ID), msg.accountID)
+		text := i18n.T("tui.final.account.loginIncomplete", displayValue(account.Name, account.ID), msg.accountID)
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		return m, nil
 	}
 	if pending.wasActive {
 		if activeCatalogID, ok := m.activeAccountCatalog(); !ok || activeCatalogID != catalogID || strings.TrimSpace(m.switchableActiveProfile().Name) != pending.profileName {
-			text := fmt.Sprintf("Login da conta %s concluído. O provedor ativo mudou; para usar essa conta rode /conta %s.", displayValue(pending.account.Name, pending.account.ID), msg.accountID)
+			text := i18n.T("tui.final.account.loginDoneProviderChanged", displayValue(pending.account.Name, pending.account.ID), msg.accountID)
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 			return m, nil
 		}
 	}
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	if pending.wasActive {
@@ -827,7 +833,7 @@ func (m model) applyAccountLoginDone(msg accountLoginDoneMsg) (tea.Model, tea.Cm
 	if _, ok := m.savedProfileForCatalog(catalogID); ok {
 		return m.applyAccountSwitchCross(catalogID, account)
 	}
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Login da conta %s concluído. Conecte o %s primeiro com /connect.", displayValue(account.Name, account.ID), accountProviderName(catalogID))})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.loginDoneConnect", displayValue(account.Name, account.ID), accountProviderName(catalogID))})
 	return m, nil
 }
 
@@ -852,14 +858,14 @@ func (m model) cancelAccountLogin() (model, tea.Cmd) {
 	if created {
 		if signedIn, _ := agentaccounts.State(catalogID, account); !signedIn {
 			if err := agentaccounts.Remove(catalogID, account.ID); err == nil {
-				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conexão cancelada; a conta %s não foi criada.", name)})
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.connectionCanceled", name)})
 				return m, nil
 			}
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conexão cancelada; a conta %s não foi criada.", name)})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.connectionCanceled", name)})
 			return m, nil
 		}
 	}
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Login cancelado; a conta %s continua desconectada.", name)})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.loginCanceled", name)})
 	return m, nil
 }
 
@@ -907,9 +913,9 @@ func (m model) accountLoginPanelView(width int) string {
 	}
 	innerWidth := maxInt(1, overlayWidth-4)
 	lines := []string{}
-	lines = append(lines, qgTheme.accent.Render(m.spinnerGlyph())+" "+qgTheme.ink.Render("Abrimos o navegador para você entrar."))
+	lines = append(lines, qgTheme.accent.Render(m.spinnerGlyph())+" "+qgTheme.ink.Render(i18n.T("tui.final.account.browserOpened")))
 	if pending.url != "" {
-		lines = append(lines, "", qgTheme.muted.Render("Se não abriu, use este link:"))
+		lines = append(lines, "", qgTheme.muted.Render(i18n.T("tui.final.account.linkFallback")))
 		for _, line := range wrapPlainText(pending.url, innerWidth) {
 			lines = append(lines, qgTheme.accent.Render(line))
 		}
@@ -921,15 +927,15 @@ func (m model) accountLoginPanelView(width int) string {
 		}
 	}
 	if pending.hasCode {
-		lines = append(lines, "", qgTheme.muted.Render("Se o site mostrar um código, cole aqui e aperte Enter"))
+		lines = append(lines, "", qgTheme.muted.Render(i18n.T("tui.final.account.codeHint")))
 		code := pending.code
 		if code == "" {
 			code = " "
 		}
 		lines = append(lines, qgTheme.ink.Render("> "+code))
 	}
-	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)), qgTheme.faint.Render("Enter enviar código   Esc cancelar"))
-	title := fmt.Sprintf("Conectando conta %s · %s", displayValue(pending.account.Name, pending.account.ID), pending.providerName)
+	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)), qgTheme.faint.Render(i18n.T("tui.final.account.loginFooter")))
+	title := i18n.T("tui.final.account.connectingTitle", displayValue(pending.account.Name, pending.account.ID), pending.providerName)
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
 
@@ -980,28 +986,28 @@ func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (
 	if catalogID == "" {
 		activeID, ok := m.activeAccountCatalog()
 		if !ok {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.onlyProviders")})
 			return m, nil
 		}
 		catalogID = activeID
 	}
 	if !agentaccounts.Supported(catalogID) {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nContas só existem para Claude, Codex e Antigravity."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.onlyProviders")})
 		return m, nil
 	}
 	if m.pending && !prompt.rename {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	name = strings.TrimSpace(name)
 	if prompt.rename {
 		if name == "" {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nInforme um nome para a conta."})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.nameRequired")})
 			return m.openAccountPicker(catalogID)
 		}
 		renamed, err := agentaccounts.Rename(catalogID, prompt.account.ID, name)
 		if err != nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m.openAccountPicker(catalogID)
 		}
 		if strings.EqualFold(strings.TrimSpace(m.accountStatusID), renamed.ID) {
@@ -1014,23 +1020,23 @@ func (m model) submitAccountNamePrompt(prompt *accountNamePrompt, name string) (
 			m.providerAccounts[providercatalog.NormalizeID(catalogID)] = renamed.ID
 			m = m.persistSessionProviderAccount()
 		}
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta renomeada para %s.", displayValue(renamed.Name, renamed.ID))})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.renamed", displayValue(renamed.Name, renamed.ID))})
 		return m.openAccountPicker(catalogID)
 	}
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 		return m, nil
 	}
 	if name == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\nInforme um nome para a nova conta."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.newNameRequired")})
 		return m, nil
 	}
 	account, err := agentaccounts.Add(catalogID, name)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		return m, nil
 	}
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta %s criada; iniciando o login.", displayValue(account.Name, account.ID))})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.createdLogin", displayValue(account.Name, account.ID))})
 	return m.startAccountLogin(catalogID, account, true)
 }
 
@@ -1040,7 +1046,7 @@ func (m model) accountNamePromptView(width int) string {
 	}
 	input := m.input
 	input.Prompt = "> "
-	input.Placeholder = "Digite um nome para a conta"
+	input.Placeholder = i18n.T("tui.final.account.namePlaceholder")
 	innerWidth := maxInt(1, width-4)
 	line := renderComposerInput(
 		input,
@@ -1051,11 +1057,11 @@ func (m model) accountNamePromptView(width int) string {
 		nil,
 		composerDimRange{},
 	)
-	title := "Nova conta"
-	footer := "Enter adicionar e entrar   Esc cancelar"
+	title := i18n.T("tui.final.account.newTitle")
+	footer := i18n.T("tui.final.account.addFooter")
 	if m.accountNamePrompt != nil && m.accountNamePrompt.rename {
-		title = "Renomear conta"
-		footer = "Enter renomear   Esc cancelar"
+		title = i18n.T("tui.final.account.renameTitle")
+		footer = i18n.T("tui.final.account.renameFooter")
 	}
 	lines := append(strings.Split(line, "\n"),
 		qgTheme.line.Render(strings.Repeat("─", innerWidth)),
@@ -1135,7 +1141,7 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 				profile := next.providerProfile
 				persisted, err := next.persistSelectedAccount(profile)
 				if err != nil {
-					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta padrão não salva: " + err.Error()})
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.defaultNotSaved", err.Error())})
 				} else if persisted {
 					for index := range next.savedProviders {
 						if strings.EqualFold(strings.TrimSpace(next.savedProviders[index].Name), strings.TrimSpace(profile.Name)) {
@@ -1145,9 +1151,9 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 					if activeID, ok := next.activeAccountCatalog(); ok && providercatalog.NormalizeID(activeID) == providercatalog.NormalizeID(catalogID) {
 						next.defaultProviderAccount = accountIDOrSistema(profile.Account)
 					}
-					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Conta padrão atualizada para %s.", displayValue(account.Name, account.ID))})
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.defaultUpdated", displayValue(account.Name, account.ID))})
 				} else {
-					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: "Provedor não cadastrado; conta não salva como padrão."})
+					next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.providerNotRegisteredAccount")})
 				}
 			}
 		}
@@ -1165,7 +1171,7 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 	if agentaccounts.IsSistema(account.ID) {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("A conta sistema é o login padrão do %s; não dá para renomear nem excluir.", accountProviderName(catalogID))})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.systemAccount", accountProviderName(catalogID))})
 		return m, nil, true
 	}
 	if keyCtrl(msg, 'r') {
@@ -1179,7 +1185,7 @@ func (m model) handleAccountPickerKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 
 func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (model, tea.Cmd) {
 	if agentaccounts.IsSistema(account.ID) {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("A conta sistema é o login padrão do %s; não dá para renomear nem excluir.", accountProviderName(catalogID))})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.systemAccount", accountProviderName(catalogID))})
 		return m.openAccountPicker(catalogID)
 	}
 	activeID, hasActive := m.activeAccountCatalog()
@@ -1187,12 +1193,12 @@ func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (m
 	var switchCmd tea.Cmd
 	if isSessionAccount {
 		if m.pending {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingText})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: accountSwitchPendingNotice()})
 			return m.openAccountPicker(catalogID)
 		}
 		sistema, err := agentaccounts.DefaultAccount(catalogID)
 		if err != nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 			return m.openAccountPicker(catalogID)
 		}
 		next, cmd := m.applyAccountSwitch(catalogID, sistema)
@@ -1209,13 +1215,13 @@ func (m model) deleteAccount(catalogID string, account agentaccounts.Account) (m
 		}
 	}
 	if err := agentaccounts.Remove(catalogID, account.ID); err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Conta\n" + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.errPrefix", err.Error())})
 		next, _ := m.openAccountPicker(catalogID)
 		return next, switchCmd
 	}
 	m = m.refreshAccountStatusName()
 	if runtime.GOOS == "darwin" && catalogID == "claude-agent" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.account.keychainNote")})
 	}
 	next, _ := m.openAccountPicker(catalogID)
 	return next, switchCmd

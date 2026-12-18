@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"os"
 	"strings"
@@ -58,7 +59,7 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 	}
 	current := strings.TrimSpace(deps.currentVersion)
 	if justInstalled != "" && justInstalled != current {
-		fmt.Fprintf(stderr, "[qg] a atualização para %s não ficou ativa. Abrindo a versão atual.\n", justInstalled)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorUpdateNotActive, justInstalled))
 		return 0, true
 	}
 	method := deps.installMethod
@@ -129,7 +130,7 @@ func runUpdateStartup(ctx context.Context, stderr io.Writer, deps updateStartupD
 	}
 	choice, err := deps.runPrompt(ctx, current, version, updatenotice.ChangelogURL(version), openURL, install)
 	if err != nil {
-		fmt.Fprintf(stderr, "[qg] Não foi possível exibir o aviso de atualização. Iniciando a versão atual.\n")
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorUpdateNoticeFailed))
 		return 0, true
 	}
 	switch choice {
@@ -201,6 +202,6 @@ func writeUpdateInstallFailure(stderr io.Writer, err error) int {
 	if runes := []rune(reason); len(runes) > 200 {
 		reason = string(runes[:200]) + "…"
 	}
-	fmt.Fprintf(stderr, "[qg] Não foi possível atualizar: %s. Iniciando a versão atual.\n", reason)
+	fmt.Fprint(stderr, helpText(i18n.CLIErrorUpdateInstallFailed, reason))
 	return 0
 }

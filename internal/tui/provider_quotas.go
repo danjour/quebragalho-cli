@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -160,57 +160,57 @@ func quotaWindowLabel(window string) string {
 	w := strings.ToUpper(strings.TrimSpace(window))
 	switch w {
 	case "PT5H":
-		return "5 horas"
+		return i18n.T("tui.final.quota.hours5")
 	case "P1D":
-		return "Diário"
+		return i18n.T("tui.final.quota.daily")
 	case "P7D":
-		return "Semanal"
+		return i18n.T("tui.final.quota.weekly")
 	case "P30D", "P1M":
-		return "Mensal"
+		return i18n.T("tui.final.quota.monthly")
 	}
 	if strings.HasPrefix(w, "PT") && strings.HasSuffix(w, "H") {
 		num := strings.TrimSuffix(strings.TrimPrefix(w, "PT"), "H")
 		if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil && n > 0 {
-			return fmt.Sprintf("%d horas", n)
+			return i18n.T("tui.final.quota.hoursN", n)
 		}
 	}
 	if strings.HasPrefix(w, "PT") && strings.HasSuffix(w, "M") {
 		num := strings.TrimSuffix(strings.TrimPrefix(w, "PT"), "M")
 		if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil && n > 0 {
-			return fmt.Sprintf("%d minutos", n)
+			return i18n.T("tui.final.quota.minutesN", n)
 		}
 	}
 	if strings.HasPrefix(w, "P") && strings.HasSuffix(w, "D") {
 		num := strings.TrimSuffix(strings.TrimPrefix(w, "P"), "D")
 		if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil && n > 0 {
 			if n == 1 {
-				return "Diário"
+				return i18n.T("tui.final.quota.daily")
 			}
 			if n == 7 {
-				return "Semanal"
+				return i18n.T("tui.final.quota.weekly")
 			}
 			if n == 30 {
-				return "Mensal"
+				return i18n.T("tui.final.quota.monthly")
 			}
-			return fmt.Sprintf("%d dias", n)
+			return i18n.T("tui.final.quota.daysN", n)
 		}
 	}
 	if strings.HasPrefix(w, "P") && strings.HasSuffix(w, "W") {
 		num := strings.TrimSuffix(strings.TrimPrefix(w, "P"), "W")
 		if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil && n > 0 {
 			if n == 1 {
-				return "Semanal"
+				return i18n.T("tui.final.quota.weekly")
 			}
-			return fmt.Sprintf("%d semanas", n)
+			return i18n.T("tui.final.quota.weeksN", n)
 		}
 	}
 	if strings.HasPrefix(w, "P") && strings.HasSuffix(w, "M") {
 		num := strings.TrimSuffix(strings.TrimPrefix(w, "P"), "M")
 		if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil && n > 0 {
 			if n == 1 {
-				return "Mensal"
+				return i18n.T("tui.final.quota.monthly")
 			}
-			return fmt.Sprintf("%d meses", n)
+			return i18n.T("tui.final.quota.monthsN", n)
 		}
 	}
 	return ""
@@ -218,17 +218,17 @@ func quotaWindowLabel(window string) string {
 
 func quotaPoolTitle(pool providerquota.Pool) string {
 	if strings.EqualFold(strings.TrimSpace(pool.ID), "plan") {
-		return "Plano"
+		return i18n.T("tui.final.quota.plan")
 	}
 	if strings.EqualFold(strings.TrimSpace(pool.ID), "credits") {
-		return "Créditos"
+		return i18n.T("tui.final.quota.credits")
 	}
 	label := stripControls(strings.TrimSpace(pool.Label), false)
 	if strings.EqualFold(strings.TrimSpace(label), "Gemini Models") {
-		return "Modelos Gemini"
+		return i18n.T("tui.final.quota.gemini")
 	}
 	if strings.EqualFold(strings.TrimSpace(label), "Claude and GPT models") {
-		return "Modelos Claude e GPT"
+		return i18n.T("tui.final.quota.claudeGpt")
 	}
 	if trimmed := strings.TrimSpace(label); len(trimmed) > 7 && strings.EqualFold(trimmed[len(trimmed)-7:], " weekly") {
 		if base := strings.TrimSpace(trimmed[:len(trimmed)-7]); base != "" {
@@ -241,19 +241,19 @@ func quotaPoolTitle(pool providerquota.Pool) string {
 func quotaWeekday(t time.Time) string {
 	switch t.Weekday() {
 	case time.Sunday:
-		return "dom."
+		return i18n.T("tui.final.quota.wd.dom")
 	case time.Monday:
-		return "seg."
+		return i18n.T("tui.final.quota.wd.seg")
 	case time.Tuesday:
-		return "ter."
+		return i18n.T("tui.final.quota.wd.ter")
 	case time.Wednesday:
-		return "qua."
+		return i18n.T("tui.final.quota.wd.qua")
 	case time.Thursday:
-		return "qui."
+		return i18n.T("tui.final.quota.wd.qui")
 	case time.Friday:
-		return "sex."
+		return i18n.T("tui.final.quota.wd.sex")
 	case time.Saturday:
-		return "sáb."
+		return i18n.T("tui.final.quota.wd.sab")
 	default:
 		return ""
 	}
@@ -272,15 +272,19 @@ func quotaResetText(t time.Time) string {
 	ly, lm, ld := local.Date()
 	hm := local.Format("15:04")
 	if ny == ly && nm == lm && nd == ld {
-		return "Redefine às " + hm
+		return i18n.T("tui.final.quota.resetAt", hm)
 	}
 	today := time.Date(ny, nm, nd, 0, 0, 0, 0, now.Location())
 	resetDay := time.Date(ly, lm, ld, 0, 0, 0, 0, local.Location())
 	diff := int(resetDay.Sub(today).Hours() / 24)
 	if diff >= 1 && diff <= 6 {
-		return "Redefine " + quotaWeekday(local) + " " + hm
+		return i18n.T("tui.final.quota.resetWeekday", quotaWeekday(local), hm)
 	}
-	return "Redefine " + local.Format("02/01") + " " + hm
+	date := local.Format("02/01")
+	if i18n.Language() == i18n.EN {
+		date = local.Format("01/02")
+	}
+	return i18n.T("tui.final.quota.resetDate", date, hm)
 }
 
 func quotaBarText(percent float64) string {
@@ -319,26 +323,26 @@ func quotaMeterLabel(meter providerquota.Meter) string {
 	}
 	if strings.TrimSpace(meter.Unit) != "" {
 		if strings.EqualFold(strings.TrimSpace(meter.Unit), "credits") {
-			return "Créditos"
+			return i18n.T("tui.final.quota.credits")
 		}
 		return stripControls(strings.TrimSpace(meter.Unit), false)
 	}
 	if strings.TrimSpace(meter.ID) != "" {
 		return stripControls(strings.TrimSpace(meter.ID), false)
 	}
-	return "Uso"
+	return i18n.T("tui.final.quota.usage")
 }
 
 func (m model) providerQuotasLines() []string {
 	p := m.picker
 	if p == nil {
-		return []string{"Consultando provedores…"}
+		return []string{i18n.T("tui.final.quota.checking")}
 	}
 	if len(p.providerQuotas) == 0 {
 		if !p.providersReady {
-			return []string{"Consultando provedores…"}
+			return []string{i18n.T("tui.final.quota.checking")}
 		}
-		return []string{"Nenhum cliente oficial conectado."}
+		return []string{i18n.T("tui.final.quota.noneConnected")}
 	}
 	lines := []string{}
 	for _, e := range p.providerQuotas {
@@ -346,11 +350,11 @@ func (m model) providerQuotasLines() []string {
 			lines = append(lines, "")
 		}
 		if e.Loading {
-			lines = append(lines, e.Name+": consultando…")
+			lines = append(lines, i18n.T("tui.final.quota.checkingName", e.Name))
 			continue
 		}
 		if e.NoInfo {
-			lines = append(lines, e.Name+": não informa uso do plano.")
+			lines = append(lines, i18n.T("tui.final.quota.noPlanUsage", e.Name))
 			continue
 		}
 		if strings.TrimSpace(e.Err) != "" {
@@ -358,7 +362,7 @@ func (m model) providerQuotasLines() []string {
 			continue
 		}
 		if e.Snapshot == nil {
-			lines = append(lines, e.Name+": não informa uso do plano.")
+			lines = append(lines, i18n.T("tui.final.quota.noPlanUsage", e.Name))
 			continue
 		}
 		visible := []providerquota.Pool{}
@@ -369,7 +373,7 @@ func (m model) providerQuotasLines() []string {
 			visible = append(visible, pool)
 		}
 		if len(visible) == 0 {
-			lines = append(lines, e.Name+": não informa uso do plano.")
+			lines = append(lines, i18n.T("tui.final.quota.noPlanUsage", e.Name))
 			continue
 		}
 		lines = append(lines, e.Name)
@@ -389,14 +393,14 @@ func (m model) providerQuotasLines() []string {
 			for i, meter := range pool.Meters {
 				label := labels[i]
 				if meter.Disabled {
-					poolLines = append(poolLines, "  "+qgTheme.muted.Render(label+": não se aplica agora"))
+					poolLines = append(poolLines, "  "+qgTheme.muted.Render(i18n.T("tui.final.quota.notNow", label)))
 					continue
 				}
 				if meter.UsedPercent != nil {
 					pct := *meter.UsedPercent
 					shown := int(math.Round(pct))
 					bar := quotaBarText(pct)
-					suffix := fmt.Sprintf("%d%% usado", shown)
+					suffix := i18n.T("tui.final.quota.usedPct", shown)
 					if reset := quotaResetText(meter.ResetsAt); reset != "" {
 						suffix += " · " + reset
 					}
@@ -427,7 +431,7 @@ func (m model) providerQuotasLines() []string {
 					if strings.TrimSpace(meter.Status) != "" {
 						poolLines = append(poolLines, "  "+label+": "+stripControls(strings.TrimSpace(meter.Status), false))
 					} else {
-						poolLines = append(poolLines, "  "+label+": sem dados")
+						poolLines = append(poolLines, "  "+i18n.T("tui.final.quota.noData", label))
 					}
 					continue
 				}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 	qgSandbox "github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
@@ -232,20 +233,6 @@ func formatSandboxCheckReport(report sandboxCheckReport) string {
 }
 
 func writeSandboxCheckHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg sandbox check <tool> [flags]
-
-Avalia a decisão do ambiente isolado para uma ação hipotética de ferramenta
-com a política resolvida, e mostra o plano, a decisão
-(allow/prompt/deny com risco e bloqueio, se houver) e qualquer permissão
-persistente da ferramenta. Segredos nos motivos são ocultados.
-
-Opções:
-      --side-effect <kind>   read | write | shell | network | none (padrão read)
-      --path <path>          Caminho alvo da ação (verificações read/write)
-      --reason <text>        Motivo registrado com o pedido
-      --json                 Imprime o snapshot legível por máquina
-  -h, --help                 Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSandboxCheck))
 	return err
 }

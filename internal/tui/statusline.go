@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -9,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 var statuslineFieldIDs = []string{
@@ -145,19 +145,19 @@ func (m model) customConfirmHintLine(width int) (string, bool) {
 	}
 	switch {
 	case m.exitConfirmActive:
-		text := ctrlCExitConfirmText
+		text := ctrlCExitConfirmLabel()
 		if m.videoJobs != nil {
 			if m.videoJobs.Downloading() {
-				text = "Download de vídeo em curso — Ctrl+C de novo sai e perde um vídeo já cobrado"
+				text = i18n.T(i18n.KeyTUIStatuslineVideoDownload)
 			} else if n := len(m.videoJobs.Active()); n > 0 {
-				text = fmt.Sprintf("%d vídeo(s) gerando — Ctrl+C de novo sai e cancela (devolve a reserva)", n)
+				text = i18n.T(i18n.KeyTUIStatuslineVideoGenerating, n)
 			}
 		}
 		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(text), width), true
 	case m.cancelConfirmActive:
-		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width), true
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmLabel()), width), true
 	case m.clearConfirmActive:
-		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width), true
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmLabel()), width), true
 	default:
 		return "", false
 	}
@@ -226,7 +226,7 @@ func (m model) statuslineSegment(id string, width int) string {
 	case "model":
 		if name := strings.TrimSpace(m.modelName); name != "" {
 			if account := m.accountStatusLabel(); account != "" {
-				name += " · conta " + account
+				name += " · " + i18n.T(i18n.KeyTUIStatuslineAccount, account)
 			}
 			return qgTheme.accent.Render(truncateDisplayWidth(name, 48))
 		}

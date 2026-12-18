@@ -3,11 +3,13 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
@@ -67,11 +69,29 @@ func (writer *execEventWriter) warning(message string) {
 		writer.writeStreamJSON(streamjson.Event{Type: streamjson.EventWarning, RunID: writer.runID, Message: message})
 		return
 	}
-	writer.writeStderr("[qg] Aviso: " + humanExecMessage(message) + "\n")
+	writer.writeStderr(helpText(i18n.CLIExecWarningPrefix, humanExecMessage(message)))
 }
 
 func humanExecMessage(message string) string {
-	if translated, ok := humanExecMessageTable[message]; ok {
+	switch message {
+	case "Unsafe permissions are active for this run because --dangerously-skip-permissions was passed.":
+		return helpText(i18n.CLIExecUnsafeSkip)
+	case "Unsafe permissions are active for this run because --auto high was passed.":
+		return helpText(i18n.CLIExecUnsafeAutoHigh)
+	case "Unsafe permissions are active for this run because --permission-mode unsafe was passed.":
+		return helpText(i18n.CLIExecUnsafePermissionMode)
+	case "run cancelled by signal":
+		return helpText(i18n.CLIExecRunCancelledSignal)
+	case "run stopped with work unfinished":
+		return helpText(i18n.CLIExecRunStoppedUnfinished)
+	case "Response was cut off at the output token limit and may be incomplete. Raise the model's max output tokens or ask qg to continue.":
+		return helpText(i18n.CLIExecResponseCutOff)
+	case "Response was withheld or cut by the provider's content filter and may be incomplete.":
+		return helpText(i18n.CLIExecResponseWithheld)
+	case "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.":
+		return helpText(i18n.CLIExecNoProvider, helpText(i18n.CLIExecKeyEnvHint))
+	}
+	if translated, ok := humanFinalMessage(message); ok {
 		return translated
 	}
 	if translated, ok := humanExecScratchWarning(message); ok {
@@ -80,15 +100,164 @@ func humanExecMessage(message string) string {
 	return message
 }
 
-var humanExecMessageTable = map[string]string{
-	"Unsafe permissions are active for this run because --dangerously-skip-permissions was passed.": "Permissões sem confirmação ativas nesta execução (--dangerously-skip-permissions): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"Unsafe permissions are active for this run because --auto high was passed.":                    "Permissões sem confirmação ativas nesta execução (--auto high): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"Unsafe permissions are active for this run because --permission-mode unsafe was passed.":       "Permissões sem confirmação ativas nesta execução (--permission-mode unsafe): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"run cancelled by signal":          "execução cancelada por sinal",
-	"run stopped with work unfinished": "execução parada com trabalho inacabado",
-	"Response was cut off at the output token limit and may be incomplete. Raise the model's max output tokens or ask qg to continue.":                                              "A resposta foi cortada no limite de tokens de saída e pode estar incompleta. Aumente o máximo de tokens de saída do modelo ou peça ao qg para continuar.",
-	"Response was withheld or cut by the provider's content filter and may be incomplete.":                                                                                          "A resposta foi retida ou cortada pelo filtro de conteúdo do provedor e pode estar incompleta.",
-	"No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.": "Nenhum provedor configurado. Defina " + strings.Replace(providercatalog.KeyEnvHint, "(or ", "(ou ", 1) + " no ambiente ou rode `qg login`, depois rode `qg setup qg` (veja `qg setup --help`), ou adicione .qg/config.json.",
+func humanFinalMessage(message string) (string, bool) {
+	switch message {
+	case "--api-key-stdin requer uma entrada padrão":
+		return helpText(i18n.FinalExecAPIKeyStdinNoInput), true
+	case "--api-key-stdin: entrada padrão vazia; envie a chave de API":
+		return helpText(i18n.FinalExecAPIKeyStdinEmpty), true
+	}
+	if rest, ok := strings.CutPrefix(message, "ler a chave de API da entrada padrão: "); ok {
+		return helpText(i18n.FinalExecAPIKeyReadFailed, rest), true
+	}
+	if rest, ok := strings.CutPrefix(message, "pré-checagem de conta falhou: "); ok {
+		return helpText(i18n.FinalAccountPrecheckFailed, rest), true
+	}
+	if label, rest, ok := strings.Cut(message, ": o servidor MCP "); ok {
+		if name, tail, quoted := unquotePrefix(rest); quoted && tail == " aparece mais de uma vez nesta execução" {
+			return helpText(i18n.FinalExecMCPDuplicate, label, name), true
+		}
+	}
+	if rest, ok := strings.CutPrefix(message, "o servidor MCP "); ok {
+		if name, tail, quoted := unquotePrefix(rest); quoted {
+			const authMiddle = " desta execução usa \"auth\"/\"oauth\", que não é aceito em --mcp-config nem em "
+			if strings.HasPrefix(tail, authMiddle) {
+				rest := strings.TrimPrefix(tail, authMiddle)
+				const authSuffix = "; passe a credencial num cabeçalho, por exemplo \"headers\": {\"Authorization\": \"Bearer ${TOKEN}\"}"
+				if env, found := strings.CutSuffix(rest, authSuffix); found {
+					return helpText(i18n.FinalExecMCPAuthNotAccepted, name, env), true
+				}
+			}
+			const existsSuffix = " desta execução já existe na configuração; use outro nome"
+			if tail == existsSuffix {
+				return helpText(i18n.FinalExecMCPNameExists, name), true
+			}
+		}
+	}
+	if rest, ok := strings.CutPrefix(message, "servidores MCP desta execução: a url do servidor "); ok {
+		if name, tail, quoted := unquotePrefix(rest); quoted && tail == ", depois de expandir ${VAR}, não é uma URL http ou https válida" {
+			return helpText(i18n.FinalExecMCPBadURL, name), true
+		}
+	}
+	if rest, ok := strings.CutPrefix(message, "servidores MCP desta execução: "); ok {
+		return helpText(i18n.FinalExecMCPBatchPrefix, rest), true
+	}
+	const emptySuffix = " está vazio: passe um JSON {\"mcpServers\": {...}} ou o caminho de um arquivo com ele"
+	if label, found := strings.CutSuffix(message, emptySuffix); found {
+		return helpText(i18n.FinalExecMCPSourceEmpty, label), true
+	}
+	if label, rest, ok := strings.Cut(message, ": não foi possível ler "); ok {
+		if path, tail, quoted := unquotePrefix(rest); quoted {
+			if errText, found := strings.CutPrefix(tail, ": "); found {
+				return helpText(i18n.FinalExecMCPReadFailed, label, path, errText), true
+			}
+		}
+	}
+	if where, rest, ok := strings.Cut(message, ": JSON inválido: "); ok {
+		return helpText(i18n.FinalExecMCPInvalidJSON, where, rest), true
+	}
+	if where, rest, ok := strings.Cut(message, ": chave "); ok {
+		if key, tail, quoted := unquotePrefix(rest); quoted && tail == " não é aceita; use só {\"mcpServers\": {\"<nome>\": {...}}}" {
+			return helpText(i18n.FinalExecMCPBadKey, where, key), true
+		}
+	}
+	if where, found := strings.CutSuffix(message, ": falta a chave \"mcpServers\""); found {
+		return helpText(i18n.FinalExecMCPMissingKey, where), true
+	}
+	if where, rest, ok := strings.Cut(message, ": \"mcpServers\" inválido: "); ok {
+		return helpText(i18n.FinalExecMCPInvalidServers, where, rest), true
+	}
+	if rest, ok := strings.CutPrefix(message, "conta trocada: "); ok {
+		if oldName, tail, found := strings.Cut(rest, " → "); found {
+			if newName, ok := strings.CutSuffix(tail, " (limite atingido)"); ok {
+				return helpText(i18n.FinalAccountSwitched, oldName, newName), true
+			}
+		}
+	}
+	if rest, ok := strings.CutPrefix(message, "trocar de conta para "); ok {
+		if name, found := strings.CutSuffix(rest, ": provedor não retornado"); found {
+			return helpText(i18n.FinalAccountSwitchNoProvider, name), true
+		}
+		if name, errText, found := strings.Cut(rest, ": "); found {
+			return helpText(i18n.FinalAccountSwitchFailed, name, errText), true
+		}
+	}
+	if rest, ok := strings.CutPrefix(message, "sem outra conta disponível: "); ok {
+		const resetMarker = " atingiu o limite. Volta "
+		if name, when, found := strings.Cut(rest, resetMarker); found {
+			if whenText, localized := strings.CutSuffix(when, "."); localized {
+				if translated, ok := humanFinalReset(whenText); ok {
+					return helpText(i18n.FinalAccountNoneAvailableReset, name, translated), true
+				}
+			}
+		}
+		if name, found := strings.CutSuffix(rest, " atingiu o limite."); found {
+			return helpText(i18n.FinalAccountNoneAvailable, name), true
+		}
+	}
+	return "", false
+}
+
+func humanFinalReset(when string) (string, bool) {
+	if hm, ok := strings.CutPrefix(when, "hoje às "); ok {
+		return helpText(i18n.FinalLimitResetToday, hm), true
+	}
+	if hm, ok := strings.CutPrefix(when, "amanhã às "); ok {
+		return helpText(i18n.FinalLimitResetTomorrow, hm), true
+	}
+	weekday, rest, found := strings.Cut(when, ", ")
+	if !found {
+		return "", false
+	}
+	date, hm, found := strings.Cut(rest, " às ")
+	if !found {
+		return "", false
+	}
+	key, ok := finalWeekdayKey(weekday)
+	if !ok {
+		return "", false
+	}
+	return helpText(i18n.FinalLimitResetWeekday, helpText(key), date, hm), true
+}
+
+func finalWeekdayKey(weekdayPT string) (i18n.Key, bool) {
+	switch weekdayPT {
+	case "segunda-feira":
+		return i18n.FinalWeekdayMonday, true
+	case "terça-feira":
+		return i18n.FinalWeekdayTuesday, true
+	case "quarta-feira":
+		return i18n.FinalWeekdayWednesday, true
+	case "quinta-feira":
+		return i18n.FinalWeekdayThursday, true
+	case "sexta-feira":
+		return i18n.FinalWeekdayFriday, true
+	case "sábado":
+		return i18n.FinalWeekdaySaturday, true
+	case "domingo":
+		return i18n.FinalWeekdaySunday, true
+	}
+	return "", false
+}
+
+func unquotePrefix(text string) (string, string, bool) {
+	if !strings.HasPrefix(text, "\"") {
+		return "", "", false
+	}
+	for i := 1; i < len(text); i++ {
+		if text[i] == '\\' {
+			i++
+			continue
+		}
+		if text[i] == '"' {
+			value, err := strconv.Unquote(text[:i+1])
+			if err != nil {
+				return "", "", false
+			}
+			return value, text[i+1:], true
+		}
+	}
+	return "", "", false
 }
 
 func humanExecScratchWarning(message string) (string, bool) {
@@ -111,11 +280,10 @@ func humanExecScratchWarning(message string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	noun := "arquivos temporários"
 	if rest[:countEnd] == "1" {
-		noun = "arquivo temporário"
+		return helpText(i18n.CLIExecScratchOne, rest[:countEnd], files), true
 	}
-	return "Esta execução deixou " + rest[:countEnd] + " " + noun + " sem rastrear no git: " + files + ". Revise antes de fazer commit.", true
+	return helpText(i18n.CLIExecScratchOther, rest[:countEnd], files), true
 }
 
 func (writer *execEventWriter) text(delta string) {
@@ -325,7 +493,7 @@ func humanPermissionJudgeApproval(event agent.PermissionEvent) string {
 	if reason := strings.TrimSpace(event.DecisionReason); reason != "" {
 		return reason
 	}
-	return "liberado pelo juiz (" + event.JudgeModel + ")"
+	return helpText(i18n.CLIExecJudgeAllowed, event.JudgeModel)
 }
 
 func permissionJudgeProbabilityPointer(model string, probability float64) *float64 {
@@ -338,13 +506,13 @@ func permissionJudgeProbabilityPointer(model string, probability float64) *float
 func humanPermissionAction(action agent.PermissionAction) string {
 	switch action {
 	case agent.PermissionActionPrompt:
-		return "requer aprovação"
+		return helpText(i18n.CLIExecPermissionPrompt)
 	case agent.PermissionActionAllow:
-		return "permitida"
+		return helpText(i18n.CLIExecPermissionAllowed)
 	case agent.PermissionActionDeny:
-		return "negada"
+		return helpText(i18n.CLIExecPermissionDenied)
 	case agent.PermissionActionCancel:
-		return "cancelada"
+		return helpText(i18n.CLIExecPermissionCancelled)
 	default:
 		return string(action)
 	}

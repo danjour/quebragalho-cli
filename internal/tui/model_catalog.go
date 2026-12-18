@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -37,29 +38,29 @@ func (m model) modelListText() string {
 	}
 	sections := []commandSection{
 		{
-			Title: "Ativo",
+			Title: i18n.T("tui.final.catalog.active"),
 			Lines: []string{
-				"Modelo ativo: " + displayValue(m.displayModelID(m.modelName), "nenhum"),
-				"provedor: " + displayValue(m.providerName, "nenhum"),
-				"nível: " + effortDisplayLabel(m.effortDisplay()),
+				i18n.T("tui.final.catalog.activeModel", displayValue(m.displayModelID(m.modelName), i18n.T("tui.final.modelView.none"))),
+				i18n.T("tui.final.catalog.providerLine", displayValue(m.providerName, i18n.T("tui.final.modelView.none"))),
+				i18n.T("tui.final.catalog.levelLine", effortDisplayLabel(m.effortDisplay())),
 			},
 		},
 		{
-			Title: "Modelos disponíveis:",
+			Title: i18n.T("tui.final.catalog.available"),
 			Lines: modelLines,
 		},
 	}
-	hints := []string{"use /model <id> para trocar o modelo desta sessão"}
+	hints := []string{i18n.T("tui.final.catalog.hint")}
 	otherLines := []string{}
 	for _, item := range m.secondaryModelPickerItems() {
-		otherLines = append(otherLines, "  "+item.OwnerProvider+"/"+item.Value+" - "+item.Group)
+		otherLines = append(otherLines, "  "+item.OwnerProvider+"/"+item.Value+" - "+pickerGroupLabel(item.Group))
 	}
 	if len(otherLines) > 0 {
-		sections = append(sections, commandSection{Title: "Outros provedores conectados:", Lines: otherLines})
-		hints = append(hints, "use /model <provedor>/<id> para trocar de provedor")
+		sections = append(sections, commandSection{Title: i18n.T("tui.final.catalog.otherProviders"), Lines: otherLines})
+		hints = append(hints, i18n.T("tui.final.catalog.hintProvider"))
 	}
 	return renderCommandOutput(commandOutput{
-		Title:    "Modelos",
+		Title:    i18n.T("tui.final.catalog.title"),
 		Status:   commandStatusOK,
 		Sections: sections,
 		Hints:    hints,
