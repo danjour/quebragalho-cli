@@ -67,6 +67,20 @@ func TestCJKWidthAlignmentAndTruncation(t *testing.T) {
 				}
 			}
 
+			paletteItems := []selectableListItem{
+				{Label: "/model", Description: "モデルを表示または切り替えます。長い説明文のテスト"},
+				{Label: "/resume", Description: "最近のセッションを一覧表示または再開方法を表示"},
+				{Label: "/compact", Description: "履歴を今すぐ圧縮するか状態を表示します（/compact status）"},
+			}
+			for _, width := range []int{40, 60, 80} {
+				palette := renderSuggestionPalette(paletteItems, 0, listScroll{}, width, "", "", "", false)
+				for _, line := range strings.Split(palette, "\n") {
+					if w := lipgloss.Width(line); w > width {
+						t.Errorf("picker palette line in %s overflowed %d cells (%d): %q", lang, width, w, line)
+					}
+				}
+			}
+
 			if got := formatUsageTokens(12635); got != "12,635" {
 				t.Errorf("formatUsageTokens(12635) in %s = %q, want 12,635", lang, got)
 			}
