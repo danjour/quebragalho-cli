@@ -65,6 +65,7 @@ const (
 	commandGatos
 	commandUnknown
 	commandAutoCompact
+	commandGitHub
 )
 
 type commandGroup string
@@ -257,6 +258,13 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupTools,
 		description: "Mostra servidores MCP.",
 		kind:        commandMCP,
+	},
+	{
+		name:        "/github",
+		usage:       "/github [login|setup-git]",
+		group:       commandGroupTools,
+		kind:        commandGitHub,
+		description: "Confere git, remoto e login no GitHub.",
 	},
 	{
 		name:        "/resume",

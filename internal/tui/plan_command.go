@@ -51,6 +51,8 @@ func planModeCommandUnavailable(command parsedCommand) bool {
 		return true
 	case commandMCP:
 		return strings.TrimSpace(command.text) != ""
+	case commandGitHub:
+		return strings.TrimSpace(command.text) != ""
 	case commandStatusline:
 		return strings.TrimSpace(command.text) != ""
 	default:

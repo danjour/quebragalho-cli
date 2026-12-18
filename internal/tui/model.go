@@ -129,6 +129,7 @@ type model struct {
 	doctorCommandSeq                int
 	doctorInFlight                  bool
 	doctorFrame                     int
+	githubCheckSeq                  int
 	activeSession                   sessions.Metadata
 	pendingSessionTitle             string
 	sessionEvents                   []sessions.Event
@@ -709,6 +710,26 @@ type mcpReconnectResultMsg struct {
 type doctorCommandResultMsg struct {
 	id   int
 	text string
+}
+
+type githubCheckMsg struct {
+	seq       int
+	text      string
+	sessionID string
+}
+
+type githubActionDoneMsg struct {
+	seq       int
+	action    string
+	err       error
+	sessionID string
+}
+
+type githubActionCheckMsg struct {
+	seq       int
+	action    string
+	report    githubReport
+	sessionID string
 }
 
 type sandboxSetupCommandResultMsg struct {
@@ -2270,6 +2291,12 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleSwarmSessions(msg)
 	case doctorCommandResultMsg:
 		return m.handleDoctorCommandResult(msg)
+	case githubCheckMsg:
+		return m.applyGitHubCheckMsg(msg)
+	case githubActionDoneMsg:
+		return m.applyGitHubActionDone(msg)
+	case githubActionCheckMsg:
+		return m.applyGitHubActionCheckMsg(msg)
 	case sandboxSetupCommandResultMsg:
 		return m.handleSandboxSetupCommandResult(msg)
 	case prStateMsg:
@@ -4386,6 +4413,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchPlanCommand(command)
 	case commandDoctor:
 		return m.dispatchDoctorCommand(command)
+	case commandGitHub:
+		return m.dispatchGitHubCommand(command)
 	case commandLogout:
 		return m.dispatchLogoutCommand(command)
 	case commandSearch:
