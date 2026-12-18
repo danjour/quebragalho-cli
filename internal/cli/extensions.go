@@ -479,7 +479,7 @@ func runMCPPermissionsRevoke(args []string, stdout io.Writer, stderr io.Writer, 
 			if err := writePrettyJSON(stdout, payload); err != nil {
 				return exitCrash
 			}
-		} else if _, err := fmt.Fprintf(stdout, "Permissões revogadas: %d (ferramenta MCP %s/%s).\n", revoked, serverName, positional[1]); err != nil {
+		} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsRevokedTool, revoked, serverName, positional[1])); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -498,7 +498,7 @@ func runMCPPermissionsRevoke(args []string, stdout io.Writer, stderr io.Writer, 
 		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Permissões revogadas: %d (servidor MCP %s).\n", revoked, serverName); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsRevokedServer, revoked, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -533,7 +533,7 @@ func runMCPPermissionsClear(args []string, stdout io.Writer, stderr io.Writer, d
 		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Permissões MCP apagadas: %d.\n", cleared); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsCleared, cleared)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

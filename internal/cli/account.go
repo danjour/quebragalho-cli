@@ -110,7 +110,7 @@ func runBalance(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	_, err = fmt.Fprintf(stdout, "Saldo disponível: %s\nSaldo padrão:     %s\nBônus:            %s\nMoeda:            %s\n", available, def, bonus, balance.Currency)
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputAccountBalance, available, def, bonus, balance.Currency))
 	if err != nil {
 		return exitCrash
 	}
@@ -144,12 +144,12 @@ func runKey(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		}
 		return exitSuccess
 	}
-	models := "todos"
+	models := helpText(i18n.CLIOutputAccountModelsAll)
 	if info.AllowedModels != nil {
 		models = strings.Join(info.AllowedModels, ", ")
 	}
-	_, err = fmt.Fprintf(stdout, "Nome:             %s\nPrefixo:          %s\nID:               %s\nCriada em:        %s\nPlano:            %s (%s)\nModelos permitidos: %s\n",
-		info.Name, info.KeyPrefix, info.ID, info.CreatedAt, info.Plan.Code, info.Plan.Type, models)
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputAccountKeyInfo,
+		info.Name, info.KeyPrefix, info.ID, info.CreatedAt, info.Plan.Code, info.Plan.Type, models))
 	if err != nil {
 		return exitCrash
 	}

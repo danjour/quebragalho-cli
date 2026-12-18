@@ -94,9 +94,9 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	} else {
 		key = strings.TrimSpace(parsed.apiKey)
 	}
-	keyPrompt := "Chave de API do Quebra Galho: "
+	keyPrompt := helpText(i18n.CLIOutputLoginKeyPromptQG)
 	if parsed.baseURL != "" {
-		keyPrompt = "Chave de API de " + parsed.name + ": "
+		keyPrompt = helpText(i18n.CLIOutputLoginKeyPromptFor, parsed.name)
 	}
 	if key == "" {
 		key, err = readLoginKeyPrompt(stdout, deps.stdin, keyPrompt)
@@ -138,7 +138,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if result.KeyStoreFallback {
 		warnKeyStoreFallback(stderr, result.ConfigPath)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e salva.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginAPIKeySaved, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -180,7 +180,7 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 	if err := dropProfileKey(result.ConfigPath, result.Provider.Name); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Login OAuth concluído e token validado.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginOAuthDone, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -264,7 +264,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	if result.KeyStoreFallback {
 		warnKeyStoreFallback(stderr, result.ConfigPath)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e salva.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginAPIKeySaved, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

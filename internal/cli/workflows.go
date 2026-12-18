@@ -161,7 +161,7 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 	if err := deps.releaseWorktree(context.Background(), releaseOptions, absPath); err != nil {
 		return writeExecUsageError(stderr, redactCLIString(err.Error()))
 	}
-	if _, err := fmt.Fprintf(stdout, "worktree liberada: %s\n", redactCLIString(absPath)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsReleased, redactCLIString(absPath))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -301,7 +301,7 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 			}
 
 			if !options.json {
-				if _, err := fmt.Fprintln(stdout, "Gerando mensagem de commit..."); err != nil {
+				if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsGeneratingCommit)); err != nil {
 					return exitCrash
 				}
 			}
@@ -706,10 +706,10 @@ func redactCLIString(value string) string {
 
 func formatWorktreeResult(result worktrees.Result) string {
 	lines := []string{
-		"Worktree QG pronta",
-		"nome: " + result.Name,
-		"caminho: " + result.Path,
-		"repositório: " + result.RepoRoot,
+		helpText(i18n.CLIOutputWorkflowsWorktreeTitle),
+		helpText(i18n.CLIOutputLineName, result.Name),
+		helpText(i18n.CLIOutputWorkflowsLinePath, result.Path),
+		helpText(i18n.CLIOutputWorkflowsLineRepo, result.RepoRoot),
 	}
 	if result.SourceBranch != "" {
 		lines = append(lines, "branch: "+result.SourceBranch)
@@ -718,7 +718,7 @@ func formatWorktreeResult(result worktrees.Result) string {
 		lines = append(lines, "commit: "+result.SourceCommit)
 	}
 	if result.Reused {
-		lines = append(lines, "reutilizada: sim")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsLineReused))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -726,11 +726,11 @@ func formatWorktreeResult(result worktrees.Result) string {
 func verifyStatusDisplay(status verify.Status) string {
 	switch status {
 	case verify.StatusPass:
-		return "aprovado"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusPass)
 	case verify.StatusFail:
-		return "reprovado"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusFail)
 	case verify.StatusError:
-		return "erro"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusError)
 	default:
 		return string(status)
 	}
@@ -738,12 +738,12 @@ func verifyStatusDisplay(status verify.Status) string {
 
 func formatVerifyReport(report verify.Report) string {
 	lines := []string{
-		"Verificação QG",
-		"raiz: " + report.Root,
-		fmt.Sprintf("resumo: total: %d, aprovados: %d, reprovados: %d, com erro: %d", report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
+		helpText(i18n.CLIOutputWorkflowsVerifyTitle),
+		helpText(i18n.CLIOutputLineRoot, report.Root),
+		helpText(i18n.CLIOutputWorkflowsVerifySummary, report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
 	}
 	if len(report.Results) == 0 {
-		lines = append(lines, "  (nenhuma verificação encontrada)")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyNone))
 		return strings.Join(lines, "\n")
 	}
 	for _, result := range report.Results {
@@ -754,76 +754,81 @@ func formatVerifyReport(report verify.Report) string {
 				if failure.Name == "" {
 					continue
 				}
-				detail := failure.Name
 				if failure.File != "" {
-					detail += " em " + failure.File
+					lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyFailureIn, failure.Name, failure.File))
+				} else {
+					lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyFailure, failure.Name))
 				}
-				lines = append(lines, "    falha: "+detail)
 			}
 		}
 		if result.Error != "" {
-			lines = append(lines, "    erro: "+result.Error)
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyErrorLine, result.Error))
 		}
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatVerifyTestSummary(summary *testrunner.Summary) string {
-	line := fmt.Sprintf("    testes: total: %d, aprovados: %d, reprovados: %d", summary.Total, summary.Passed, summary.Failed)
 	if summary.Skipped > 0 {
-		line += fmt.Sprintf(", %d ignorados", summary.Skipped)
+		return helpText(i18n.CLIOutputWorkflowsTestsLineSkipped, summary.Total, summary.Passed, summary.Failed, summary.Skipped)
 	}
-	return line
+	return helpText(i18n.CLIOutputWorkflowsTestsLine, summary.Total, summary.Passed, summary.Failed)
 }
 
 func formatVerifyLoopReport(report selfverify.Report) string {
 	lines := []string{
-		"Autoverificação QG",
+		helpText(i18n.CLIOutputWorkflowsLoopTitle),
 	}
 	if report.Root != "" {
-		lines = append(lines, "raiz: "+report.Root)
+		lines = append(lines, helpText(i18n.CLIOutputLineRoot, report.Root))
 	}
 	lines = append(lines,
-		fmt.Sprintf("tentativas: %d", len(report.Attempts)),
-		"parada: "+string(report.StopReason),
-		fmt.Sprintf("resumo: total: %d, aprovados: %d, reprovados: %d, com erro: %d", report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
+		helpText(i18n.CLIOutputWorkflowsLoopAttempts, len(report.Attempts)),
+		helpText(i18n.CLIOutputWorkflowsLoopStop, string(report.StopReason)),
+		helpText(i18n.CLIOutputWorkflowsVerifySummary, report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
 	)
 	for _, attempt := range report.Attempts {
-		status := "falhou"
 		if attempt.Report.OK {
-			status = "passou"
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopAttemptPass, attempt.Number))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopAttemptFail, attempt.Number))
 		}
-		lines = append(lines, fmt.Sprintf("  tentativa %d: %s", attempt.Number, status))
 		if attempt.Remediation != nil {
-			lines = append(lines, "    correção: "+formatRemediation(*attempt.Remediation))
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsRemediationLine, formatRemediation(*attempt.Remediation)))
 		}
 	}
 	if report.Error != "" {
-		lines = append(lines, "erro: "+report.Error)
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopErrorLine, report.Error))
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatRemediation(remediation selfverify.Remediation) string {
-	status := "não aplicada"
-	if remediation.Applied {
-		status = "aplicada"
-	}
-	details := []string{status}
+	details := []string{}
 	if remediation.Message != "" {
 		details = append(details, remediation.Message)
 	}
 	if remediation.Error != "" {
-		details = append(details, "erro: "+remediation.Error)
+		details = append(details, helpText(i18n.CLIOutputLineError, remediation.Error))
 	}
-	return strings.Join(details, " - ")
+	if len(details) == 0 {
+		if remediation.Applied {
+			return helpText(i18n.CLIOutputWorkflowsRemediationApplied)
+		}
+		return helpText(i18n.CLIOutputWorkflowsRemediationNot)
+	}
+	joined := strings.Join(details, " - ")
+	if remediation.Applied {
+		return helpText(i18n.CLIOutputWorkflowsRemediationWith, joined)
+	}
+	return helpText(i18n.CLIOutputWorkflowsRemediationNotWith, joined)
 }
 
 func formatChangeSummary(summary qggit.ChangeSummary) string {
 	lines := []string{
-		"Alterações QG",
-		"raiz: " + summary.Root,
-		fmt.Sprintf("arquivos: %d alterados", len(summary.Files)),
+		helpText(i18n.CLIOutputWorkflowsChangesTitle),
+		helpText(i18n.CLIOutputLineRoot, summary.Root),
+		helpText(i18n.CLIOutputWorkflowsFilesChanged, len(summary.Files)),
 	}
 	if summary.Branch != "" {
 		lines = append(lines, "branch: "+summary.Branch)
@@ -835,7 +840,7 @@ func formatChangeSummary(summary qggit.ChangeSummary) string {
 		lines = append(lines, "commit: "+summary.Commit)
 	}
 	if summary.Clean {
-		lines = append(lines, "limpo: true")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsCleanLine))
 		return strings.Join(lines, "\n")
 	}
 	for _, file := range summary.Files {
@@ -846,12 +851,12 @@ func formatChangeSummary(summary qggit.ChangeSummary) string {
 
 func formatCommitResult(result qggit.CommitResult) string {
 	lines := []string{
-		"Commit de alterações QG",
-		"raiz: " + result.Root,
-		"mensagem: " + result.Message,
+		helpText(i18n.CLIOutputWorkflowsCommitTitle),
+		helpText(i18n.CLIOutputLineRoot, result.Root),
+		helpText(i18n.CLIOutputWorkflowsLineMessage, result.Message),
 		fmt.Sprintf("dry-run: %t", result.DryRun),
-		fmt.Sprintf("efetivado: %t", result.Committed),
-		fmt.Sprintf("arquivos: %d alterados", len(result.Before.Files)),
+		helpText(i18n.CLIOutputWorkflowsCommittedLine, result.Committed),
+		helpText(i18n.CLIOutputWorkflowsFilesChanged, len(result.Before.Files)),
 	}
 	if result.CommitHash != "" {
 		lines = append(lines, "commit: "+result.CommitHash)
@@ -924,11 +929,11 @@ func runChangesPush(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return exitSuccess
 	}
 
-	dryRunStr := ""
 	if options.dryRun {
-		dryRunStr = " (simulação)"
-	}
-	if _, err := fmt.Fprintf(stdout, "Branch %s enviada para %s%s\n", result.Branch, result.Remote, dryRunStr); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushedDry, result.Branch, result.Remote)); err != nil {
+			return exitCrash
+		}
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushed, result.Branch, result.Remote)); err != nil {
 		return exitCrash
 	}
 	if result.Output != "" {
@@ -996,7 +1001,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	}
 
 	if !options.json {
-		if _, err := fmt.Fprintln(stdout, "Enviando a branch atual para definir o upstream..."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsSendingUpstream)); err != nil {
 			return exitCrash
 		}
 	}
@@ -1012,7 +1017,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesPush, err))
 	}
 	if !options.json {
-		if _, err := fmt.Fprintf(stdout, "Branch %s enviada para %s\n", pushResult.Branch, pushResult.Remote); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushed, pushResult.Branch, pushResult.Remote)); err != nil {
 			return exitCrash
 		}
 	}
@@ -1083,7 +1088,7 @@ func generateAutoCommitMessage(ctx context.Context, provider qgruntime.Provider,
 	msg = strings.TrimSuffix(msg, "```")
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
-		return "", fmt.Errorf("o provedor retornou uma mensagem de commit vazia")
+		return "", fmt.Errorf("%s", helpText(i18n.CLIOutputWorkflowsEmptyCommitMessage))
 	}
 	return msg, nil
 }
@@ -1225,7 +1230,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		if resolved, cfgErr := deps.resolveConfig(workspaceRoot, config.Overrides{}); cfgErr == nil && config.HasProviderProfile(resolved.Provider) {
 			if provider, provErr := deps.newProvider(resolved.Provider); provErr == nil {
 				if !opts.JSONMode {
-					fmt.Fprintln(stdout, "Gerando nome de branch...")
+					fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsGeneratingBranch))
 				}
 				genCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 				generated, genErr := generateAutoBranchSlug(genCtx, provider, resolved.Provider.Model, redactChangeSummary(summary))
@@ -1291,7 +1296,7 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 		}
 	}
 	if !opts.JSONMode {
-		fmt.Fprintf(stdout, "Branch %s criada (estava em %s)\n", result.Branch, plan.CurrentBranch)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchCreated, result.Branch, plan.CurrentBranch))
 	}
 	return result.Branch, plan.PushRemote, true, nil
 }

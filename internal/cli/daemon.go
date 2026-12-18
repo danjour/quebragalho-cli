@@ -106,7 +106,7 @@ func runDaemonForeground(paths daemon.Paths, stdout io.Writer, stderr io.Writer)
 
 func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writer) int {
 	if daemonReachable(paths) {
-		fmt.Fprintln(stdout, "o qg daemon já está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonAlreadyRunning))
 		return exitSuccess
 	}
 	exe, err := os.Executable()
@@ -129,7 +129,7 @@ func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writ
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "qg daemon iniciado (socket %s)\n", paths.Socket)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonStarted, paths.Socket))
 	return exitSuccess
 }
 
@@ -187,14 +187,14 @@ func runDaemonStop(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	client, err := daemon.Dial(paths.Socket)
 	if err != nil {
-		fmt.Fprintln(stdout, "o qg daemon não está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonNotRunning))
 		return exitSuccess
 	}
 	defer client.Close()
 	if err := client.Shutdown(); err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintln(stdout, "qg daemon parado")
+	fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonStopped))
 	return exitSuccess
 }
 
@@ -211,7 +211,7 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	client, err := daemon.Dial(paths.Socket)
 	if err != nil {
-		fmt.Fprintln(stdout, "o qg daemon não está em execução")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputDaemonNotRunning))
 		return exitSuccess
 	}
 	defer client.Close()
@@ -219,10 +219,10 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "daemon pid=%d versão=%d socket=%s\n", report.PID, report.Version, report.Socket)
-	fmt.Fprintf(stdout, "pool tamanho=%d ocupados=%d fila=%d\n", report.PoolSize, len(report.Workers), report.QueueDepth)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonStatusLine, report.PID, report.Version, report.Socket))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonPoolLine, report.PoolSize, len(report.Workers), report.QueueDepth))
 	for _, s := range report.Sessions {
-		fmt.Fprintf(stdout, "  sessão %s estado=%s linhas=%d\n", s.ID, s.State, s.Lines)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonSessionLine, s.ID, s.State, s.Lines))
 	}
 	return exitSuccess
 }
@@ -516,7 +516,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
-	fmt.Fprintf(stdout, "ponte remota do qg daemon escutando em %s (TLS)\n", addr)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonRemoteBridge, addr))
 	select {
 	case <-sigCh:
 		srv.Shutdown()
@@ -564,7 +564,7 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 		if err != nil {
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
-		fmt.Fprintf(stdout, "link %s -> %s em %s\n", link.LinkID, link.RemotePath, link.Address)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkShow, link.LinkID, link.RemotePath, link.Address))
 		return exitSuccess
 	}
 
@@ -583,13 +583,13 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	fmt.Fprintf(stdout, "%s enviado; repo remoto em %s\n", link.LinkID, link.RemotePath)
-	fmt.Fprintf(stdout, "rode com: qg daemon run --remote %s --cwd %s ...\n", link.Address, link.RemotePath)
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkSent, link.LinkID, link.RemotePath))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkRunHint, link.Address, link.RemotePath))
 	if strings.TrimSpace(out) != "" {
 		if err := link.Save(out); err != nil {
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
-		fmt.Fprintf(stdout, "link de sessão salvo em %s\n", out)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputDaemonLinkSaved, out))
 	}
 	return exitSuccess
 }

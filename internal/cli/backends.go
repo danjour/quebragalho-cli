@@ -175,7 +175,7 @@ func backendDoctorReport(deps appDeps) (qgcommands.BackendDoctorReport, error) {
 
 func formatBackendLifecycleSnapshot(snapshot qgcommands.BackendLifecycleSnapshot) string {
 	lines := []string{"Backends QG:"}
-	lines = append(lines, fmt.Sprintf("  Servidores MCP: %d", len(snapshot.MCPServers)))
+	lines = append(lines, helpText(i18n.CLIOutputBackendsMCPServers, len(snapshot.MCPServers)))
 	for _, server := range snapshot.MCPServers {
 		detail := server.Command
 		if detail == "" {
@@ -204,18 +204,18 @@ func formatBackendLifecycleSnapshot(snapshot qgcommands.BackendLifecycleSnapshot
 		if label == "" {
 			label = hook.ID
 		}
-		state := "desativado"
+		state := helpText(i18n.CLIOutputStateDisabled)
 		if hook.Enabled {
-			state = "ativado"
+			state = helpText(i18n.CLIOutputStateEnabled)
 		}
 		lines = append(lines, fmt.Sprintf("    - %s [%s] %s %s", label, hook.Event, state, hook.Command))
 	}
 
 	lines = append(lines, fmt.Sprintf("  Plugins: %d", len(snapshot.Plugins)))
 	for _, plugin := range snapshot.Plugins {
-		state := "desativado"
+		state := helpText(i18n.CLIOutputStateDisabled)
 		if plugin.Enabled {
-			state = "ativado"
+			state = helpText(i18n.CLIOutputStateEnabled)
 		}
 		lines = append(lines, fmt.Sprintf("    - %s [%s] %s tools=%d prompts=%d skills=%d hooks=%d", plugin.ID, plugin.Source, state, plugin.ToolCount, plugin.PromptCount, plugin.SkillCount, plugin.HookCount))
 	}
@@ -224,8 +224,8 @@ func formatBackendLifecycleSnapshot(snapshot qgcommands.BackendLifecycleSnapshot
 
 func formatBackendDoctorReport(report qgcommands.BackendDoctorReport) string {
 	lines := []string{
-		"Diagnóstico de backends QG",
-		"Geral: " + backendDoctorStatusDisplay(report.Status),
+		helpText(i18n.CLIOutputBackendsDoctorTitle),
+		helpText(i18n.CLIOutputBackendsDoctorOverall, backendDoctorStatusDisplay(report.Status)),
 	}
 	for _, check := range report.Checks {
 		target := ""
@@ -234,7 +234,7 @@ func formatBackendDoctorReport(report qgcommands.BackendDoctorReport) string {
 		}
 		lines = append(lines, fmt.Sprintf("[%s] %s%s - %s", backendDoctorStatusDisplay(check.Status), check.ID, target, check.Message))
 		if check.Action != "" {
-			lines = append(lines, "  ação: "+check.Action)
+			lines = append(lines, helpText(i18n.CLIOutputBackendsDoctorAction, check.Action))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -243,11 +243,11 @@ func formatBackendDoctorReport(report qgcommands.BackendDoctorReport) string {
 func backendDoctorStatusDisplay(status qgcommands.BackendDoctorStatus) string {
 	switch status {
 	case qgcommands.BackendDoctorStatusPass:
-		return "aprovado"
+		return helpText(i18n.CLIOutputBackendsStatusPass)
 	case qgcommands.BackendDoctorStatusWarn:
-		return "aviso"
+		return helpText(i18n.CLIOutputBackendsStatusWarn)
 	case qgcommands.BackendDoctorStatusFail:
-		return "reprovado"
+		return helpText(i18n.CLIOutputBackendsStatusFail)
 	default:
 		return string(status)
 	}

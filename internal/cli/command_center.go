@@ -404,7 +404,7 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 				"api key: "+providerCredentialState(provider.providerSummary),
 			)
 			if provider.Method != "" {
-				lines = append(lines, "login: "+providerLoginLabel(provider), "estado: "+providerStateLabel(provider.State, provider.Detail))
+				lines = append(lines, "login: "+providerLoginLabel(provider), helpText(i18n.CLIOutputCommandCenterStateLine, providerStateLabel(provider.State, provider.Detail)))
 			}
 			if provider.Message != "" {
 				lines = append(lines, "status: "+provider.Status+" - "+provider.Message)
@@ -413,7 +413,7 @@ func formatProviderSummaries(command string, providers []providerListEntry) stri
 		}
 		line := "  " + formatProviderLine(provider.providerSummary)
 		if provider.Method != "" {
-			line += " | login: " + providerLoginLabel(provider) + " | estado: " + providerStateLabel(provider.State, provider.Detail)
+			line += " | login: " + providerLoginLabel(provider) + helpText(i18n.CLIOutputCommandCenterStateSegment, providerStateLabel(provider.State, provider.Detail))
 		}
 		lines = append(lines, line)
 	}
@@ -431,26 +431,26 @@ func providerLoginLabel(provider providerListEntry) string {
 func providerMethodLabel(method string) string {
 	switch providerconnect.Method(method) {
 	case providerconnect.MethodOAuth:
-		return "conta (OAuth)"
+		return helpText(i18n.CLIOutputCommandCenterMethodOAuth)
 	case providerconnect.MethodAgent:
-		return "conta"
+		return helpText(i18n.CLIOutputCommandCenterMethodAgent)
 	}
-	return "chave de API"
+	return helpText(i18n.CLIOutputCommandCenterMethodAPIKey)
 }
 
 func providerStateLabel(state string, detail string) string {
 	label := state
 	switch providerconnect.State(state) {
 	case providerconnect.StateConnected:
-		label = "conectado"
+		label = helpText(i18n.CLIOutputCommandCenterStateConnected)
 	case providerconnect.StateInstalled:
-		label = "instalado (sessão não verificada)"
+		label = helpText(i18n.CLIOutputCommandCenterStateInstalled)
 	case providerconnect.StateExpired:
-		label = "expirado"
+		label = helpText(i18n.CLIOutputCommandCenterStateExpired)
 	case providerconnect.StateMissing:
-		label = "desconectado"
+		label = helpText(i18n.CLIOutputCommandCenterStateMissing)
 	case providerconnect.StateBindingError:
-		label = "erro de vínculo"
+		label = helpText(i18n.CLIOutputCommandCenterStateBinding)
 	}
 	if detail = strings.TrimSpace(detail); detail != "" {
 		label += " (" + detail + ")"
@@ -704,23 +704,23 @@ func enrichModelSnapshotJSON(entry map[string]any, live qgaccount.ModelInfo) {
 func formatLiveModelSuffix(live qgaccount.ModelInfo) string {
 	parts := make([]string, 0, 4)
 	if live.Pricing.Input != "" {
-		parts = append(parts, fmt.Sprintf("in %s/%s out %s por 1M", live.Pricing.Input, live.Pricing.Currency, live.Pricing.Output))
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterPricingLine, live.Pricing.Input, live.Pricing.Currency, live.Pricing.Output))
 	}
 	if live.PricingBRL.Input != "" {
 		parts = append(parts, fmt.Sprintf("R$ %s / R$ %s", live.PricingBRL.Input, live.PricingBRL.Output))
 	}
 	if live.AcceptsBonus {
-		parts = append(parts, "aceita bônus")
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterAcceptsBonus))
 	}
 	if live.Offer != nil {
-		offer := "oferta " + live.Offer.Type
+		offer := helpText(i18n.CLIOutputCommandCenterOffer, live.Offer.Type)
 		if live.Offer.DiscountPercent > 0 {
-			offer = fmt.Sprintf("%s -%d%%", offer, live.Offer.DiscountPercent)
+			offer = helpText(i18n.CLIOutputCommandCenterOfferDiscount, live.Offer.Type, live.Offer.DiscountPercent)
 		}
 		parts = append(parts, offer)
 	}
 	if names := liveCapabilityNames(live.Capabilities); names != "" {
-		parts = append(parts, "recursos: "+names)
+		parts = append(parts, helpText(i18n.CLIOutputCommandCenterCapabilities, names))
 	}
 	if live.Description != nil {
 		if description := strings.TrimSpace(*live.Description); description != "" {

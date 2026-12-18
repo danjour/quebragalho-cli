@@ -84,9 +84,9 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 		}
 		return exitSuccess
 	}
-	output := fmt.Sprintf("Provedor ativo: %s\n", cfg.ActiveProvider)
+	output := helpText(i18n.CLIOutputProviderActiveLine, cfg.ActiveProvider)
 	if next := providerCheckCommand(cfg.ActiveProvider, false); next != "" {
-		output += "próximo: " + next + "\n"
+		output += helpText(i18n.CLIOutputProviderNextLine, next)
 	}
 	if _, err := fmt.Fprint(stdout, output); err != nil {
 		return exitCrash
@@ -241,9 +241,9 @@ func providerSetupEnvVar(descriptor providercatalog.Descriptor, profile config.P
 }
 
 func formatProviderSetupPlan(plan providerSetupPlan) string {
-	lines := []string{"Plano de configuração do provedor"}
+	lines := []string{helpText(i18n.CLIOutputProviderSetupPlanTitle)}
 	if plan.EnvVar != "" {
-		lines = append(lines, "Defina "+plan.EnvVar+" com sua chave de API antes de rodar as verificações de conectividade.")
+		lines = append(lines, helpText(i18n.CLIOutputProviderSetupPlanEnv, plan.EnvVar))
 	}
 	commands := make([]string, 0, 3)
 	for _, command := range []string{plan.AddCommand, plan.CheckCommand, plan.UseCommand} {
@@ -252,7 +252,7 @@ func formatProviderSetupPlan(plan providerSetupPlan) string {
 		}
 	}
 	if len(commands) > 0 {
-		lines = append(lines, "Próximos comandos:")
+		lines = append(lines, helpText(i18n.CLIOutputProviderSetupPlanCommands))
 		lines = append(lines, commands...)
 	}
 	return strings.Join(lines, "\n")
@@ -341,7 +341,7 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Provedor %s removido\n", name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderRemoved, name)); err != nil {
 		return exitCrash
 	}
 	if keyErr != nil {
@@ -349,7 +349,7 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 			return exitCrash
 		}
 	} else if keyRemoved {
-		if _, err := fmt.Fprintln(stdout, "Chave de API guardada apagada."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputProviderKeyDeleted)); err != nil {
 			return exitCrash
 		}
 	}
@@ -358,12 +358,12 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 			return exitCrash
 		}
 	} else if oauthRemoved {
-		if _, err := fmt.Fprintln(stdout, "Login OAuth apagado."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputProviderOAuthDeleted)); err != nil {
 			return exitCrash
 		}
 	}
 	if active := strings.TrimSpace(cfg.ActiveProvider); active != "" {
-		if _, err := fmt.Fprintf(stdout, "Provedor ativo: %s\n", active); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderActiveLine, active)); err != nil {
 			return exitCrash
 		}
 	} else {
@@ -467,7 +467,7 @@ func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps 
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Provedor %s renomeado para %s\n", options.names[0], options.names[1]); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderRenamed, options.names[0], options.names[1])); err != nil {
 		return exitCrash
 	}
 	if oauthErr != nil {
@@ -475,7 +475,7 @@ func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps 
 			return exitCrash
 		}
 	} else if oauthMoved {
-		if _, err := fmt.Fprintln(stdout, "Login OAuth movido para o novo nome."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputProviderOAuthMoved)); err != nil {
 			return exitCrash
 		}
 	}
@@ -504,6 +504,7 @@ func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, option
 		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente), então não há perfil salvo para ativar.\nEle fica disponível enquanto a variável de ambiente estiver definida, mas só vale quando selecionado (por exemplo via QG_PROVIDER); remova a variável de ambiente para o QG parar de detectá-lo.",
 		options.name,
 	)
+	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedUse, options.name)
 	if options.json {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"activeProvider": resolved.ActiveProvider,
@@ -515,7 +516,7 @@ func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, option
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, message); err != nil {
+	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true
@@ -533,6 +534,7 @@ func reportUnpersistedProviderRemove(stdout, stderr io.Writer, deps appDeps, nam
 		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente) — não há nada para remover.\nRemova a variável de ambiente para o QG parar de detectá-lo.",
 		name,
 	)
+	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedRemove, name)
 	if jsonOutput {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"removed":        "",
@@ -546,7 +548,7 @@ func reportUnpersistedProviderRemove(stdout, stderr io.Writer, deps appDeps, nam
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, message); err != nil {
+	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true
@@ -564,6 +566,7 @@ func reportUnpersistedProviderRename(stdout, stderr io.Writer, deps appDeps, nam
 		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente), então não há perfil salvo para renomear.",
 		name,
 	)
+	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedRename, name)
 	if jsonOutput {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"renamed":    nil,
@@ -575,7 +578,7 @@ func reportUnpersistedProviderRename(stdout, stderr io.Writer, deps appDeps, nam
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, message); err != nil {
+	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true

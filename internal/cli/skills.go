@@ -87,7 +87,7 @@ func runSkillsList(dir string, options skillListOptions, stdout io.Writer, stder
 
 func formatSkillList(discovered []skills.Skill) string {
 	if len(discovered) == 0 {
-		return "Nenhuma skill encontrada."
+		return helpText(i18n.CLIOutputSkillsListNone)
 	}
 	lines := []string{"Skills QG:"}
 	for _, skill := range discovered {

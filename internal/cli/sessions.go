@@ -389,8 +389,8 @@ func runSessionsRewind(store *sessions.Store, sessionID string, options sessionC
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Sessão %s voltou para a sequência %d: arquivos restaurados: %d, excluídos: %d, ignorados: %d.\n",
-		redact(sessionID), keepThrough, report.FilesRestored, report.FilesDeleted, len(report.Skipped)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsRewindDone,
+		redact(sessionID), keepThrough, report.FilesRestored, report.FilesDeleted, len(report.Skipped))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -442,35 +442,35 @@ func formatSessionCommandError(message string) string {
 
 func formatRewindPlan(plan sessions.RewindPlan) string {
 	return strings.Join([]string{
-		"Plano de retorno da sessão QG",
-		"sessão: " + redact(plan.SessionID),
-		"alvo: " + redact(plan.TargetEventID),
-		fmt.Sprintf("mantidos: %d", plan.KeptCount),
-		fmt.Sprintf("descartados: %d", plan.DroppedCount),
+		helpText(i18n.CLIOutputSessionsRewindTitle),
+		helpText(i18n.CLIOutputSessionsLineSession, redact(plan.SessionID)),
+		helpText(i18n.CLIOutputSessionsLineTarget, redact(plan.TargetEventID)),
+		helpText(i18n.CLIOutputSessionsLineKept, plan.KeptCount),
+		helpText(i18n.CLIOutputSessionsLineDropped, plan.DroppedCount),
 	}, "\n")
 }
 
 func formatCompactionPlan(plan sessions.CompactionPlan) string {
-	truncado := "não"
+	truncado := helpText(i18n.CLIOutputSessionsLineTruncatedNo)
 	if plan.Truncated {
-		truncado = "sim"
+		truncado = helpText(i18n.CLIOutputSessionsLineTruncatedYes)
 	}
 	lines := []string{
-		"Plano de compactação da sessão QG",
-		"sessão: " + redact(plan.SessionID),
-		fmt.Sprintf("compactáveis: %d", plan.CompactableCount),
-		fmt.Sprintf("preservados: %d", plan.PreservedCount),
-		fmt.Sprintf("caracteres da mensagem: %d", plan.PromptChars),
-		"truncado: " + truncado,
+		helpText(i18n.CLIOutputSessionsCompactTitle),
+		helpText(i18n.CLIOutputSessionsLineSession, redact(plan.SessionID)),
+		helpText(i18n.CLIOutputSessionsLineCompactable, plan.CompactableCount),
+		helpText(i18n.CLIOutputSessionsLinePreserved, plan.PreservedCount),
+		helpText(i18n.CLIOutputSessionsLinePromptChars, plan.PromptChars),
+		truncado,
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatSessionSnapshotsList(items []qgcommands.SessionSnapshot) string {
 	if len(items) == 0 {
-		return "Nenhuma sessão QG encontrada."
+		return helpText(i18n.CLIOutputSessionsNoneFound)
 	}
-	lines := []string{fmt.Sprintf("Sessões QG (%d):", len(items))}
+	lines := []string{helpText(i18n.CLIOutputSessionsListTitle, len(items))}
 	for _, session := range items {
 		lines = append(lines, "  "+formatSessionSnapshotLine(session))
 	}
@@ -478,7 +478,7 @@ func formatSessionSnapshotsList(items []qgcommands.SessionSnapshot) string {
 }
 
 func formatSessionSnapshotTree(node qgcommands.SessionTreeSnapshot) string {
-	lines := []string{"Árvore da sessão QG:"}
+	lines := []string{helpText(i18n.CLIOutputSessionsTreeTitle)}
 	appendSessionSnapshotTree(&lines, node, "")
 	return strings.Join(lines, "\n") + "\n"
 }

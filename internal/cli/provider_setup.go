@@ -75,7 +75,7 @@ func runProvidersAdd(args []string, stdout io.Writer, stderr io.Writer, deps app
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Provedor %s adicionado a %s\n", profile.Name, configPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAdded, profile.Name, configPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -141,11 +141,11 @@ func runProvidersCheck(args []string, stdout io.Writer, stderr io.Writer, deps a
 	if options.connectivity {
 		status = providerHealthStatusLabel(health.Status)
 	}
-	if _, err := fmt.Fprintf(stdout, "Verificação do provedor\nnome: %s\nestado: %s\ntipo: %s\nmodelo: %s\nmodelo da API: %s\n", snapshot.Name, status, snapshot.ProviderKind, snapshot.Model, snapshot.APIModel); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderCheckReport, snapshot.Name, status, snapshot.ProviderKind, snapshot.Model, snapshot.APIModel)); err != nil {
 		return exitCrash
 	}
 	if options.connectivity {
-		if _, err := fmt.Fprintf(stdout, "conectividade: %s\n", health.Status); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectivityLine, health.Status)); err != nil {
 			return exitCrash
 		}
 		if check := health.PrimaryCheck(); check != nil {
@@ -155,7 +155,7 @@ func runProvidersCheck(args []string, stdout io.Writer, stderr io.Writer, deps a
 		}
 	}
 	for _, nextAction := range providerCheckNextActionsHuman(profile, options.connectivity, health) {
-		if _, err := fmt.Fprintf(stdout, "próximo: %s\n", nextAction); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderNextLine, nextAction)); err != nil {
 			return exitCrash
 		}
 	}
@@ -215,6 +215,9 @@ func humanKeyEnvHint() string {
 }
 
 func providerCheckNextActionsHuman(profile config.ProviderProfile, connectivity bool, health providerhealth.Result) []string {
+	if i18n.Language() == i18n.EN {
+		return providerCheckNextActions(profile, connectivity, health)
+	}
 	name := providerCheckName(profile)
 	checkCommand := providerCheckCommandOrActive(name, true)
 	if !connectivity {

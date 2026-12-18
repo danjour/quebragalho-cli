@@ -69,7 +69,7 @@ func runFFmpegStatus(stdout io.Writer, stderr io.Writer) int {
 	}
 	version := ffmpegVersionLine(ffmpegPath)
 	if version == "" {
-		version = "(versão desconhecida)"
+		version = helpText(i18n.CLIOutputFFmpegVersionUnknown)
 	}
 	_, _ = fmt.Fprintf(stdout, "ffmpeg: %s\n%s\n", ffmpegPath, version)
 	if ffprobePath != "" {
@@ -120,14 +120,14 @@ func runFFmpegDownload(root, baseURL string, stdout io.Writer, stderr io.Writer)
 		}
 		opts.Root = defaultRoot
 	}
-	_, _ = fmt.Fprintf(stdout, "Baixando ffmpeg %s (download único, ~115–170 MB conforme a plataforma)...\n", media.FFmpegVersion)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputFFmpegDownloading, media.FFmpegVersion))
 	ctx := context.Background()
 	ffmpegPath, ffprobePath, err := media.EnsureFFmpeg(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "ffmpeg: "+err.Error())
 		return exitCrash
 	}
-	_, _ = fmt.Fprintf(stdout, "ffmpeg pronto em %s\nffprobe em %s\n", ffmpegPath, ffprobePath)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputFFmpegReady, ffmpegPath, ffprobePath))
 	return exitSuccess
 }
 

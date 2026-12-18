@@ -72,7 +72,7 @@ func cronRun(store *cron.Store, now func() time.Time, args []string, stdout io.W
 	for {
 		select {
 		case <-ctx.Done():
-			fmt.Fprintln(stdout, "Agendador de cron parado.")
+			fmt.Fprintln(stdout, helpText(i18n.CLIOutputCronStopped))
 			return exitSuccess
 		case <-ticker.C:
 			fireDue()
@@ -178,7 +178,7 @@ func fireJob(store *cron.Store, now func() time.Time, job cron.Job, stdout io.Wr
 		return current, nil
 	})
 	if errors.Is(err, cron.ErrJobNotFound) {
-		fmt.Fprintf(stdout, "executou %s -> saída %d (tarefa removida durante a execução)\n", job.ID, code)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputCronRanRemoved, job.ID, code))
 		return
 	}
 	if aerr := store.AppendRun(job.ID, rec); aerr != nil {
@@ -188,7 +188,7 @@ func fireJob(store *cron.Store, now func() time.Time, job cron.Job, stdout io.Wr
 		fmt.Fprint(stderr, helpText(i18n.CLIErrorCronSaveState, job.ID, err))
 		persisted = job
 	}
-	fmt.Fprintf(stdout, "executou %s -> saída %d (próxima: %s)\n", job.ID, code, formatCronTime(persisted.NextRunAt))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputCronRanNext, job.ID, code, formatCronTime(persisted.NextRunAt)))
 }
 
 func claimFire(store *cron.Store, fired time.Time, id string) (bool, error) {

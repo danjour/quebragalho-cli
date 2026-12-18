@@ -84,7 +84,7 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 
-	if _, err := fmt.Fprintf(stdout, "Credenciais OAuth de %s guardadas.\n", serverName); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthSaved, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -125,10 +125,10 @@ func runMCPOAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps a
 		return exitSuccess
 	}
 	if removed {
-		if _, err := fmt.Fprintf(stdout, "Credenciais OAuth de %s removidas.\n", serverName); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthRemoved, serverName)); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Nenhuma credencial OAuth guardada para %s.\n", serverName); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPOAuthNoneStored, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

@@ -70,7 +70,7 @@ func runHooksAdd(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Hook %s [%s] salvo em %s.\n", saved.ID, saved.Event, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputHooksSaved, saved.ID, saved.Event, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -111,10 +111,10 @@ func runHooksRemove(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return exitSuccess
 	}
 	if removed {
-		if _, err := fmt.Fprintf(stdout, "Hook %s removido de %s.\n", hookID, path); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputHooksRemoved, hookID, path)); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Nenhum hook chamado %s configurado em %s.\n", hookID, path); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputHooksNoneConfigured, hookID, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -150,9 +150,9 @@ func runHooksToggle(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	if !found {
 		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHookNotConfigured, hookID, path))
 	}
-	state := "ativado"
+	stateKey := i18n.CLIOutputHooksEnabledNow
 	if disabled {
-		state = "desativado"
+		stateKey = i18n.CLIOutputHooksDisabledNow
 	}
 	if options.json {
 		payload := struct {
@@ -165,7 +165,7 @@ func runHooksToggle(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Hook %s agora está %s em %s.\n", hookID, state, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(stateKey, hookID, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

@@ -137,13 +137,13 @@ func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		}
 		return exitSuccess
 	}
-	_, err = fmt.Fprintf(stdout, "Uso de tokens (gateway)\nJanela:  %s → %s\nEscopo:  %s\nPedidos: %s\nEntrada: %s (inclui cache: %s)\nSaída:   %s\nTotal:   %s\n",
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputUsageGateway,
 		report.From, report.To, report.Scope,
 		formatCount(report.Requests),
 		formatCount(report.InputTokens), formatCount(report.CachedInputTokens),
 		formatCount(report.OutputTokens),
 		formatCount(report.Total()),
-	)
+	))
 	if err != nil {
 		return exitCrash
 	}
@@ -350,8 +350,8 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 
 func FormatReport(report usage.Report, insertions int, deletions int) string {
 	var builder strings.Builder
-	builder.WriteString("Relatório de uso (custo é uma estimativa reconstruída)\n\n")
-	fmt.Fprintf(&builder, "%-12s %11s %14s %14s\n", "data", "requisições", "tokens", "custo est.")
+	builder.WriteString(helpText(i18n.CLIOutputUsageReportTitle))
+	fmt.Fprintf(&builder, "%-12s %11s %14s %14s\n", helpText(i18n.CLIOutputUsageHeaderDate), helpText(i18n.CLIOutputUsageHeaderRequests), helpText(i18n.CLIOutputUsageHeaderTokens), helpText(i18n.CLIOutputUsageHeaderCost))
 	for _, bucket := range report.Buckets {
 		fmt.Fprintf(&builder, "%-12s %11d %14s %14s\n",
 			bucket.Date, bucket.Requests, formatCount(int64(bucket.TotalTokens)), formatUSD(bucket.TotalCost))
@@ -359,14 +359,13 @@ func FormatReport(report usage.Report, insertions int, deletions int) string {
 	fmt.Fprintf(&builder, "\n%-12s %11d %14s %14s\n",
 		"total", report.Total.Requests, formatCount(int64(report.Total.TotalTokens)), formatUSD(report.Total.TotalCost))
 
-	fmt.Fprintf(&builder, "\nLOC líquidas (estimativa): +%d / -%d = %d\n",
-		insertions, deletions, report.NetLOC)
+	fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageNetLOC, insertions, deletions, report.NetLOC))
 	if report.NetLOCPositive {
-		fmt.Fprintf(&builder, "tokens por LOC líquidas: %.1f\n", report.TokensPerNetLOC)
-		fmt.Fprintf(&builder, "custo est. por LOC líquidas: %s\n", formatUSD(report.CostPerNetLOC))
+		fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageTokensPerNetLOC, report.TokensPerNetLOC))
+		fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageCostPerNetLOC, formatUSD(report.CostPerNetLOC)))
 	} else {
-		builder.WriteString("tokens por LOC líquidas: n/d (LOC líquidas <= 0)\n")
-		builder.WriteString("custo est. por LOC líquidas: n/d (LOC líquidas <= 0)\n")
+		builder.WriteString(helpText(i18n.CLIOutputUsageTokensPerNetLOCNA))
+		builder.WriteString(helpText(i18n.CLIOutputUsageCostPerNetLOCNA))
 	}
 	return strings.TrimRight(builder.String(), "\n")
 }

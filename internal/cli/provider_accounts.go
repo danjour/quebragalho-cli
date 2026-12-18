@@ -237,22 +237,22 @@ func runProvidersAccountsList(args []string, stdout io.Writer, stderr io.Writer,
 			return exitCrash
 		}
 		if len(group.Accounts) == 0 {
-			if _, err := fmt.Fprintln(stdout, "  (nenhuma conta)"); err != nil {
+			if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputProviderAccountsNone)); err != nil {
 				return exitCrash
 			}
 			continue
 		}
 		for _, entry := range group.Accounts {
-			state := "desconectada"
+			state := helpText(i18n.CLIOutputProviderAccountsDisconnected)
 			if entry.SignedIn {
-				state = "conectada"
+				state = helpText(i18n.CLIOutputProviderAccountsConnected)
 			}
 			line := fmt.Sprintf("  %s (%s) — %s", entry.Name, entry.ID, state)
 			if entry.Email != "" {
 				line += " <" + entry.Email + ">"
 			}
 			if entry.Current {
-				line += " [em uso]"
+				line += helpText(i18n.CLIOutputProviderAccountsInUse)
 			}
 			if _, err := fmt.Fprintln(stdout, line); err != nil {
 				return exitCrash
@@ -287,11 +287,11 @@ func runProvidersAccountsAdd(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) criada para %s em %s\n", account.Name, account.ID, descriptor.Name, account.Home); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsCreated, account.Name, account.ID, descriptor.Name, account.Home)); err != nil {
 		return exitCrash
 	}
 	if parsed.noLogin {
-		if _, err := fmt.Fprintf(stdout, "Login pulado. Para entrar depois: `qg providers accounts login %s %s`\n", descriptor.ID, account.ID); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsLoginSkip, descriptor.ID, account.ID)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -380,11 +380,11 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		}
 	}
 	signedIn, email := agentaccounts.State(descriptor.ID, account)
-	state := "desconectada"
+	state := helpText(i18n.CLIOutputProviderAccountsDisconnected)
 	if signedIn {
-		state = "conectada"
+		state = helpText(i18n.CLIOutputProviderAccountsConnected)
 	}
-	line := fmt.Sprintf("Conta %s (%s) de %s: %s", account.Name, account.ID, descriptor.Name, state)
+	line := helpText(i18n.CLIOutputProviderAccountsLoginState, account.Name, account.ID, descriptor.Name, state)
 	if email != "" {
 		line += " <" + email + ">"
 	}
@@ -438,12 +438,12 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 	}
 	if accountID == "" {
-		if _, err := fmt.Fprintf(stdout, "%s agora usa a conta sistema (login padrão) nos perfis: %s\n", descriptor.Name, strings.Join(profileNames(matched), ", ")); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUseSystem, descriptor.Name, strings.Join(profileNames(matched), ", "))); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "%s agora usa a conta %s (%s) nos perfis: %s\n", descriptor.Name, accountName, accountID, strings.Join(profileNames(matched), ", ")); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUse, descriptor.Name, accountName, accountID, strings.Join(profileNames(matched), ", "))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -492,7 +492,7 @@ func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Write
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) de %s renomeada para %s\n", account.Name, account.ID, descriptor.Name, renamed.Name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRenamed, account.Name, account.ID, descriptor.Name, renamed.Name)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -550,16 +550,16 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 	}
 	accountDir := accountDirOf(account)
 	if !parsed.yes {
-		if _, err := fmt.Fprintf(stdout, "Nada foi removido. Seria apagada a pasta da conta %s (%s) de %s: %s\n", account.Name, account.ID, descriptor.Name, accountDir); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveDry, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
 			return exitCrash
 		}
 		if len(using) > 0 {
-			_, _ = fmt.Fprintf(stdout, "Os perfis %s voltariam para a conta sistema.\n", strings.Join(profileNames(using), ", "))
+			_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsProfilesBack, strings.Join(profileNames(using), ", ")))
 		}
 		if descriptor.ID == "claude-agent" {
 			_, _ = fmt.Fprintln(stdout, helpText(i18n.CLIErrorAccountKeychainNote))
 		}
-		_, _ = fmt.Fprintf(stdout, "Para remover de verdade, rode: `qg providers accounts remove %s %s --yes`\n", descriptor.ID, account.ID)
+		_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveHint, descriptor.ID, account.ID))
 		return exitUsage
 	}
 	if err := agentaccounts.Remove(descriptor.ID, account.ID); err != nil {
@@ -572,11 +572,11 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) de %s removida: %s\n", account.Name, account.ID, descriptor.Name, accountDir); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoved, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
 		return exitCrash
 	}
 	if len(using) > 0 {
-		if _, err := fmt.Fprintf(stdout, "Os perfis %s voltaram para a conta sistema.\n", strings.Join(profileNames(using), ", ")); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsProfilesReturned, strings.Join(profileNames(using), ", "))); err != nil {
 			return exitCrash
 		}
 	}

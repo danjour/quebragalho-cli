@@ -301,7 +301,7 @@ func writeSpecialistCreateResult(manifest specialist.Manifest, jsonOutput bool, 
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s criado em %s\n", manifest.Metadata.Name, manifest.FilePath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistCreated, manifest.Metadata.Name, manifest.FilePath)); err != nil {
 		return exitCrash
 	}
 	for _, warning := range manifest.Warnings {
@@ -324,7 +324,7 @@ func runSpecialistDelete(paths specialist.Paths, name string, options specialist
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s removido de %s\n", name, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistDeleted, name, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -358,7 +358,7 @@ func runSpecialistEdit(paths specialist.Paths, name string, options specialistOp
 	if err := runEditor(path); err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
-	if _, err := fmt.Fprintf(stdout, "Especialista %s editado em %s\n", name, path); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSpecialistEdited, name, path)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

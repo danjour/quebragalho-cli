@@ -82,14 +82,14 @@ func runSkillAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) 
 	}
 	lines := []string{}
 	if result.Updated {
-		lines = append(lines, fmt.Sprintf("Skill %q atualizada.", result.Name))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionSkillUpdated, result.Name))
 		lines = append(lines, fmt.Sprintf("  hash: %s -> %s", shortHash(result.PreviousHash), shortHash(result.Hash)))
 	} else {
-		lines = append(lines, fmt.Sprintf("Skill %q instalada.", result.Name))
-		lines = append(lines, "  hash: "+result.Hash)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionSkillInstalled, result.Name))
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, result.Hash))
 	}
-	lines = append(lines, "  origem: "+result.Source)
-	lines = append(lines, "  caminho: "+result.Path)
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, result.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, result.Path))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -125,17 +125,17 @@ func runSkillInfo(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		lines = append(lines, "  "+info.Skill.Description)
 	}
 	if info.Source != "" {
-		lines = append(lines, "  origem: "+info.Source)
+		lines = append(lines, helpText(i18n.CLIOutputLineSource, info.Source))
 	}
 	if info.Hash != "" {
-		lines = append(lines, "  hash: "+info.Hash)
-		drift := "não"
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, info.Hash))
 		if info.HashDrift {
-			drift = "sim"
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftYes))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftNo))
 		}
-		lines = append(lines, "  hash divergente: "+drift)
 	}
-	lines = append(lines, "  caminho: "+info.Skill.Path)
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, info.Skill.Path))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -162,7 +162,7 @@ func runSkillRemove(args []string, dir string, stdout io.Writer, stderr io.Write
 	if err := skills.Remove(dir, name); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitUsage)
 	}
-	if _, err := fmt.Fprintf(stdout, "Skill %q removida.\n", name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputDistributionSkillRemoved, name)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -205,15 +205,15 @@ func runPluginAdd(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	}
 	lines := []string{}
 	if result.Updated {
-		lines = append(lines, fmt.Sprintf("Plugin %s@%s atualizado.", result.ID, result.Version))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionPluginUpdated, result.ID, result.Version))
 		lines = append(lines, fmt.Sprintf("  hash: %s -> %s", shortHash(result.PreviousHash), shortHash(result.Hash)))
 	} else {
-		lines = append(lines, fmt.Sprintf("Plugin %s@%s instalado.", result.ID, result.Version))
-		lines = append(lines, "  hash: "+result.Hash)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionPluginInstalled, result.ID, result.Version))
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, result.Hash))
 	}
-	lines = append(lines, "  origem: "+result.Source)
-	lines = append(lines, "  caminho: "+result.ManifestPath)
-	lines = append(lines, "A ativação passa pelo fluxo normal de permissão; nenhum script de instalação foi executado.")
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, result.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, result.ManifestPath))
+	lines = append(lines, helpText(i18n.CLIOutputDistributionPluginActivation))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -240,7 +240,7 @@ func runPluginRemove(args []string, dir string, stdout io.Writer, stderr io.Writ
 	if err := plugins.Remove(dir, id); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitUsage)
 	}
-	if _, err := fmt.Fprintf(stdout, "Plugin %q removido.\n", id); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputDistributionPluginRemoved, id)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -284,14 +284,14 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 
 	plugin := info.Plugin
 	lines := []string{fmt.Sprintf("%s (%s) %s", plugin.ID, plugin.Name, plugin.Version)}
-	state := "ativado"
-	if !plugin.Enabled {
-		state = "desativado"
+	if plugin.Enabled {
+		lines = append(lines, helpText(i18n.CLIOutputDistributionStateEnabled))
+	} else {
+		lines = append(lines, helpText(i18n.CLIOutputDistributionStateDisabled))
 	}
-	lines = append(lines, "  estado: "+state)
-	lines = append(lines, "  origem: "+string(plugin.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, string(plugin.Source)))
 	if len(plugin.Tools) > 0 {
-		lines = append(lines, fmt.Sprintf("  ferramentas: %d", len(plugin.Tools)))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineTools, len(plugin.Tools)))
 	}
 	if len(plugin.Hooks) > 0 {
 		lines = append(lines, fmt.Sprintf("  hooks: %d", len(plugin.Hooks)))
@@ -303,17 +303,17 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		lines = append(lines, fmt.Sprintf("  prompts: %d", len(plugin.Prompts)))
 	}
 	if info.LockSource != "" {
-		lines = append(lines, "  origem do lock: "+info.LockSource)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineLockSource, info.LockSource))
 	}
 	if info.LockHash != "" {
-		lines = append(lines, "  hash do lock: "+info.LockHash)
-		drift := "não"
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineLockHash, info.LockHash))
 		if info.HashDrift {
-			drift = "sim"
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftYes))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftNo))
 		}
-		lines = append(lines, "  hash divergente: "+drift)
 	}
-	lines = append(lines, "  manifesto: "+plugin.ManifestPath)
+	lines = append(lines, helpText(i18n.CLIOutputLineManifest, plugin.ManifestPath))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -445,14 +445,14 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return exitSuccess
 	}
 	lines := []string{
-		fmt.Sprintf("Ferramenta %q criada em %s.", result.Name, result.PluginDir),
-		"  manifesto: " + result.ManifestPath,
-		"  entrada:   " + result.EntryPath,
+		helpText(i18n.CLIOutputDistributionToolCreated, result.Name, result.PluginDir),
+		helpText(i18n.CLIOutputLineManifest, result.ManifestPath),
+		helpText(i18n.CLIOutputDistributionLineEntry, result.EntryPath),
 		"",
-		"Próximos passos:",
-		"  1. Implemente o TODO no script de entrada.",
-		"  2. Rode `qg tools list` para confirmar o carregamento.",
-		"  3. A ferramenta é ativada pelo fluxo normal de permissão.",
+		helpText(i18n.CLIOutputDistributionNextStepsTitle),
+		helpText(i18n.CLIOutputDistributionNextStep1),
+		helpText(i18n.CLIOutputDistributionNextStep2),
+		helpText(i18n.CLIOutputDistributionNextStep3),
 	}
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
@@ -537,9 +537,9 @@ func toolboxItems(loaded []plugins.LoadedPlugin) []toolboxItem {
 func formatToolboxList(items []toolboxItem, diagnostics []plugins.Diagnostic, dir string) string {
 	lines := []string{}
 	if len(items) == 0 {
-		lines = append(lines, fmt.Sprintf("Nenhuma ferramenta de plugin QG encontrada em %s.", dir))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionToolboxNone, dir))
 	} else {
-		lines = append(lines, "Ferramentas QG:")
+		lines = append(lines, helpText(i18n.CLIOutputDistributionToolboxTitle))
 		for _, item := range items {
 			line := "  " + item.Name + " (" + item.Plugin + ")"
 			if item.Description != "" {
@@ -557,7 +557,7 @@ func formatToolboxDiagnostics(diagnostics []plugins.Diagnostic) []string {
 	if len(diagnostics) == 0 {
 		return nil
 	}
-	lines := []string{"Diagnóstico de ferramentas:"}
+	lines := []string{helpText(i18n.CLIOutputDistributionToolboxDiag)}
 	for _, diagnostic := range diagnostics {
 		line := fmt.Sprintf("  [%s] %s", diagnostic.Kind, diagnostic.Message)
 		lines = append(lines, line)

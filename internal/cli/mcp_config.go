@@ -116,11 +116,11 @@ func runMCPAdd(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return exitSuccess
 	}
 
-	action := "adicionado"
+	actionKey := i18n.CLIOutputMCPServerAdded
 	if updated {
-		action = "atualizado"
+		actionKey = i18n.CLIOutputMCPServerUpdated
 	}
-	if _, err := fmt.Fprintf(stdout, "Servidor MCP %s %s em %s.\n", options.serverName, action, configPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(actionKey, options.serverName, configPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -192,10 +192,10 @@ func runMCPRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return exitSuccess
 	}
 	if removed {
-		if _, err := fmt.Fprintf(stdout, "Servidor MCP %s removido de %s.\n", serverName, configPath); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPServerRemoved, serverName, configPath)); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Nenhum servidor MCP chamado %s configurado em %s.\n", serverName, configPath); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPServerNoneConfigured, serverName, configPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -275,15 +275,18 @@ func runMCPToggle(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return exitSuccess
 	}
 
-	state := "ativado"
+	stateKey := i18n.CLIOutputMCPServerNowEnabled
 	if disabled {
-		state = "desativado"
+		stateKey = i18n.CLIOutputMCPServerNowDisabled
 	}
-	if changed {
-		if _, err := fmt.Fprintf(stdout, "Servidor MCP %s agora está %s em %s.\n", serverName, state, configPath); err != nil {
-			return exitCrash
+	if !changed {
+		if disabled {
+			stateKey = i18n.CLIOutputMCPServerAlreadyDisabled
+		} else {
+			stateKey = i18n.CLIOutputMCPServerAlreadyEnabled
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Servidor MCP %s já estava %s em %s.\n", serverName, state, configPath); err != nil {
+	}
+	if _, err := fmt.Fprint(stdout, helpText(stateKey, serverName, configPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -344,7 +347,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 			}
 			return exitCrash
 		}
-		return writeAppError(stderr, message, exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIOutputMCPServerUnreachableDetail, serverName, mcp.MissingEnvError(serverName, missing)), exitCrash)
 	}
 	scoped := config.MCPConfig{Servers: map[string]config.MCPServerConfig{serverName: raw}}
 	if _, err := mcp.NormalizeConfig(scoped); err != nil {
@@ -406,7 +409,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Servidor MCP %s acessível. Ferramentas disponíveis: %d.\n", serverName, len(items)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPServerAccessible, serverName, len(items))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -456,7 +459,7 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerDisabled, serverName), exitCrash)
 	}
 	if !raw.ProjectConfigured {
-		if _, err := fmt.Fprintf(stdout, "Servidor MCP %s não é de projeto: dispensa aprovação.\n", serverName); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPServerNotProject, serverName)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -484,7 +487,7 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 	if err := approvals.Approve(mcp.ProjectApproval{ProjectRoot: cwd, ServerName: serverName, Identity: servers[0].Identity}); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Servidor MCP %s aprovado para o projeto %s.\n", serverName, cwd); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPServerApproved, serverName, cwd)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -509,7 +512,7 @@ func mcpApprovePromptDetails(server config.MCPServerConfig) string {
 		if len(args) > 0 {
 			target += " " + strings.Join(args, " ")
 		}
-		lines = append(lines, "  comando: "+target)
+		lines = append(lines, helpText(i18n.CLIOutputMCPApproveCmdLine, target))
 	} else {
 		lines = append(lines, "  url: "+redactMCPURL(server.URL, "***"))
 	}
@@ -539,10 +542,10 @@ func mcpApprovePromptDetails(server config.MCPServerConfig) string {
 		lines = append(lines, fmt.Sprintf("  timeout: %dms (%s)", server.Timeout, formatApproveTimeout(server.Timeout)))
 	}
 	if len(server.EnabledTools) > 0 {
-		lines = append(lines, "  ferramentas permitidas: "+strings.Join(server.EnabledTools, ", "))
+		lines = append(lines, helpText(i18n.CLIOutputMCPApproveToolsAllowed, strings.Join(server.EnabledTools, ", ")))
 	}
 	if len(server.DisabledTools) > 0 {
-		lines = append(lines, "  ferramentas bloqueadas: "+strings.Join(server.DisabledTools, ", "))
+		lines = append(lines, helpText(i18n.CLIOutputMCPApproveToolsBlocked, strings.Join(server.DisabledTools, ", ")))
 	}
 	if len(lines) == 0 {
 		return ""

@@ -10,6 +10,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/repomap"
@@ -156,52 +157,52 @@ func systemPromptFootprint(root string, modelID string) string {
 
 func Format(report Report) string {
 	lines := []string{
-		"Relatório de contexto do QG",
-		"pasta: " + report.Root,
+		i18n.T(i18n.CLIOutputContextTitle),
+		i18n.T(i18n.CLIOutputContextLineFolder, report.Root),
 	}
 	if report.ProviderName != "" {
-		lines = append(lines, "provedor: "+report.ProviderName)
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineProvider, report.ProviderName))
 	}
 	if report.ModelID != "" {
-		lines = append(lines, "modelo: "+report.ModelID)
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineModel, report.ModelID))
 	}
 	if report.APIModel != "" {
-		lines = append(lines, "modelo da API: "+report.APIModel)
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineAPIModel, report.APIModel))
 	}
 	if report.ContextWindow > 0 {
-		lines = append(lines, fmt.Sprintf("uso: %s/%s tokens (%.1f%%)", compactNumber(report.UsedTokens), compactNumber(report.ContextWindow), report.UsedFraction*100))
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineUsage, compactNumber(report.UsedTokens), compactNumber(report.ContextWindow), report.UsedFraction*100))
 	} else {
-		lines = append(lines, fmt.Sprintf("uso: %s tokens (janela de contexto desconhecida)", compactNumber(report.UsedTokens)))
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineUsageUnknown, compactNumber(report.UsedTokens)))
 	}
 	if report.ToolCount > 0 {
 		toolLine := contextToolLine(report.ToolCount, report.AvailableToolCount, report.DeferredToolCount)
 		lines = append(lines, toolLine)
 	}
 	if report.ProjectGuidelineFile != "" {
-		lines = append(lines, "diretrizes do projeto: "+report.ProjectGuidelineFile)
+		lines = append(lines, i18n.T(i18n.CLIOutputContextLineGuidelines, report.ProjectGuidelineFile))
 	}
-	lines = append(lines, "", "Categorias:")
+	lines = append(lines, "", i18n.T(i18n.CLIOutputContextCategoriesTitle))
 	for _, cat := range report.Categories {
 		name := humanCategoryName(cat)
 		if report.ContextWindow > 0 {
-			lines = append(lines, fmt.Sprintf("  %s: %s tokens (%.1f%%)", name, compactNumber(cat.Tokens), cat.Percent))
+			lines = append(lines, i18n.T(i18n.CLIOutputContextCategoryLine, name, compactNumber(cat.Tokens), cat.Percent))
 		} else {
-			lines = append(lines, fmt.Sprintf("  %s: %s tokens", name, compactNumber(cat.Tokens)))
+			lines = append(lines, i18n.T(i18n.CLIOutputContextCategoryTokensOnly, name, compactNumber(cat.Tokens)))
 		}
 	}
 	return strings.Join(lines, "\n")
 }
 
 func contextToolLine(exposed, available, deferred int) string {
-	head := fmt.Sprintf("ferramentas: %d expostas", exposed)
+	head := i18n.T(i18n.CLIOutputContextToolsOther, exposed)
 	if exposed == 1 {
-		head = fmt.Sprintf("ferramenta: %d exposta", exposed)
+		head = i18n.T(i18n.CLIOutputContextToolsOne, exposed)
 	}
 	if available <= exposed {
 		return head
 	}
-	head += ", " + contextCountNoun(available, "disponível", "disponíveis")
-	head += ", " + contextCountNoun(deferred, "adiada", "adiadas")
+	head += ", " + contextCountNoun(available, i18n.T(i18n.CLIOutputContextAvailableOne), i18n.T(i18n.CLIOutputContextAvailableOther))
+	head += ", " + contextCountNoun(deferred, i18n.T(i18n.CLIOutputContextDeferredOne), i18n.T(i18n.CLIOutputContextDeferredOther))
 	return head
 }
 
@@ -215,20 +216,20 @@ func contextCountNoun(n int, singular, plural string) string {
 func humanCategoryName(cat Category) string {
 	switch cat.Key {
 	case CategorySystemPrompt:
-		return "Prompt do sistema"
+		return i18n.T(i18n.CLIOutputContextCatSystemPrompt)
 	case CategoryProjectGuidelines:
-		return "Diretrizes do projeto"
+		return i18n.T(i18n.CLIOutputContextCatGuidelines)
 	case CategoryWorkspaceMap:
 		if rest, ok := strings.CutPrefix(cat.Name, "Workspace map (error: "); ok {
 			if detail, ok := strings.CutSuffix(rest, ")"); ok {
-				return "Mapa da pasta de trabalho (erro: " + detail + ")"
+				return i18n.T(i18n.CLIOutputContextCatWorkspaceMapError, detail)
 			}
 		}
-		return "Mapa da pasta de trabalho"
+		return i18n.T(i18n.CLIOutputContextCatWorkspaceMap)
 	case CategoryTools:
-		return "Ferramentas"
+		return i18n.T(i18n.CLIOutputContextCatTools)
 	case CategoryFree:
-		return "Livres"
+		return i18n.T(i18n.CLIOutputContextCatFree)
 	default:
 		return cat.Name
 	}

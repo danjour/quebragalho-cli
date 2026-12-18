@@ -77,7 +77,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	}
 	if key == "" {
 		var err error
-		key, err = readLoginKeyPrompt(stdout, deps.stdin, "Chave de API de "+descriptor.Name+": ")
+		key, err = readLoginKeyPrompt(stdout, deps.stdin, helpText(i18n.CLIOutputLoginKeyPromptFor, descriptor.Name))
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -104,7 +104,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	if err != nil {
 		return writeProviderConnectError(stderr, err, key)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e guardada no cofre de credenciais.\n%s\n", connectedProviderLine(result)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectAPIKeySaved, connectedProviderLine(result))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -132,7 +132,7 @@ func runProvidersConnectAgent(parsed providersConnectArgs, descriptor providerca
 	if err != nil {
 		return writeProviderConnectError(stderr, err, "")
 	}
-	if _, err := fmt.Fprintf(stdout, "Cliente oficial verificado. O login continua com ele; o qg não guarda credencial.\n%s\nO cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e as ferramentas do qg não são oferecidas a ele.\n", connectedProviderLine(result)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderConnectAgentDone, connectedProviderLine(result))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -164,12 +164,12 @@ func runProvidersDisconnect(args []string, stdout io.Writer, stderr io.Writer, d
 		return exitSuccess
 	}
 	if result.Method == providerconnect.MethodAgent {
-		if _, err := fmt.Fprintf(stdout, "Perfil %s removido. O login do cliente oficial não foi tocado; para sair da conta, use o próprio cliente.\n", name); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderDisconnectAgent, name)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Desconectado de %s: login e chave apagados. O perfil continua salvo; conecte de novo com `%s`.\n", result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID})); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderDisconnectAPIKey, result.Name, providerconnect.ReconnectCommand(config.ProviderProfile{Name: result.Name, CatalogID: result.CatalogID}))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -250,22 +250,21 @@ func oauthLinkOpener(ctx context.Context, stdout io.Writer, stderr io.Writer, de
 }
 
 func connectedProviderLine(result providerconnect.Result) string {
-	method := "chave de API"
+	method := helpText(i18n.CLIOutputProviderConnectMethodAPIKey)
 	switch result.Method {
 	case providerconnect.MethodOAuth:
-		method = "conta"
+		method = helpText(i18n.CLIOutputProviderConnectMethodOAuth)
 	case providerconnect.MethodAgent:
-		method = "cliente oficial"
+		method = helpText(i18n.CLIOutputProviderConnectMethodAgent)
 	}
 	display := strings.TrimSpace(result.ModelName)
 	if display == "" {
 		display = result.Model
 	}
-	line := fmt.Sprintf("Provedor %s conectado (%s, modelo %s)", result.Name, method, display)
 	if result.Active {
-		return line + " e agora ativo."
+		return helpText(i18n.CLIOutputProviderConnectLineActive, result.Name, method, display)
 	}
-	return line + "."
+	return helpText(i18n.CLIOutputProviderConnectLineInactive, result.Name, method, display)
 }
 
 func writeProviderConnectError(stderr io.Writer, err error, key string) int {

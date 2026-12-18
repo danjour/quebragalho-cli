@@ -37,9 +37,9 @@ func runCronWith(store *cron.Store, now func() time.Time, args []string, stdout 
 	case "list", "ls":
 		return cronList(store, now, rest, stdout, stderr)
 	case "rm", "remove":
-		return cronSimple(store, rest, stdout, stderr, func(id string) error { return store.Remove(id) }, "removida")
+		return cronSimple(store, rest, stdout, stderr, func(id string) error { return store.Remove(id) }, i18n.CLIOutputCronRemovedLine)
 	case "pause":
-		return cronSetStatus(store, rest, stdout, stderr, cron.StatusPaused, "pausada")
+		return cronSetStatus(store, rest, stdout, stderr, cron.StatusPaused, i18n.CLIOutputCronPausedLine)
 	case "resume":
 		return cronResume(store, now, rest, stdout, stderr)
 	case "run":
@@ -156,7 +156,7 @@ func cronAdd(store *cron.Store, now func() time.Time, args []string, stdout io.W
 		fmt.Fprintln(stderr, err.Error())
 		return exitCrash
 	}
-	fmt.Fprintf(stdout, "Tarefa de cron %s (%s) criada; próxima execução %s.\n", job.ID, expr, formatCronTime(job.NextRunAt))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputCronCreated, job.ID, expr, formatCronTime(job.NextRunAt)))
 	fmt.Fprintln(stdout, helpText(i18n.CLIErrorCronPlaintextWarning))
 	return exitSuccess
 }
@@ -191,7 +191,7 @@ func cronList(store *cron.Store, now func() time.Time, args []string, stdout io.
 		return exitSuccess
 	}
 	if len(jobs) == 0 {
-		fmt.Fprintln(stdout, "Nenhuma tarefa agendada.")
+		fmt.Fprintln(stdout, helpText(i18n.CLIOutputCronNone))
 		return exitSuccess
 	}
 	sort.Slice(jobs, func(i, j int) bool {
@@ -205,13 +205,13 @@ func cronList(store *cron.Store, now func() time.Time, args []string, stdout io.
 		return jobs[i].ID < jobs[j].ID
 	})
 	for _, j := range jobs {
-		fmt.Fprintf(stdout, "%s · %s · %s (próxima: %s) · #%d · %s\n",
-			j.ID, cronStatusDisplay(j.Status), j.Expr, formatCronTime(j.NextRunAt), j.FireCount, promptExcerpt(j.Prompt))
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputCronListLine,
+			j.ID, cronStatusDisplay(j.Status), j.Expr, formatCronTime(j.NextRunAt), j.FireCount, promptExcerpt(j.Prompt)))
 	}
 	return exitSuccess
 }
 
-func cronSimple(store *cron.Store, args []string, stdout io.Writer, stderr io.Writer, fn func(string) error, verb string) int {
+func cronSimple(store *cron.Store, args []string, stdout io.Writer, stderr io.Writer, fn func(string) error, verb i18n.Key) int {
 	if cronWantsHelp(args) {
 		writeCronHelp(stdout)
 		return exitSuccess
@@ -227,11 +227,11 @@ func cronSimple(store *cron.Store, args []string, stdout io.Writer, stderr io.Wr
 		fmt.Fprintln(stderr, err.Error())
 		return exitUsage
 	}
-	fmt.Fprintf(stdout, "Tarefa de cron %s %s.\n", args[0], verb)
+	fmt.Fprint(stdout, helpText(verb, args[0]))
 	return exitSuccess
 }
 
-func cronSetStatus(store *cron.Store, args []string, stdout io.Writer, stderr io.Writer, status string, verb string) int {
+func cronSetStatus(store *cron.Store, args []string, stdout io.Writer, stderr io.Writer, status string, verb i18n.Key) int {
 	if cronWantsHelp(args) {
 		writeCronHelp(stdout)
 		return exitSuccess
@@ -253,16 +253,16 @@ func cronSetStatus(store *cron.Store, args []string, stdout io.Writer, stderr io
 		fmt.Fprintln(stderr, err.Error())
 		return exitCrash
 	}
-	fmt.Fprintf(stdout, "Tarefa de cron %s %s.\n", job.ID, verb)
+	fmt.Fprint(stdout, helpText(verb, job.ID))
 	return exitSuccess
 }
 
 func cronStatusDisplay(status string) string {
 	switch status {
 	case cron.StatusActive:
-		return "ativa"
+		return helpText(i18n.CLIOutputCronStatusActive)
 	case cron.StatusPaused:
-		return "pausada"
+		return helpText(i18n.CLIOutputCronStatusPaused)
 	default:
 		return status
 	}
@@ -301,7 +301,7 @@ func cronResume(store *cron.Store, now func() time.Time, args []string, stdout i
 		fmt.Fprintln(stderr, err.Error())
 		return exitCrash
 	}
-	fmt.Fprintf(stdout, "Tarefa de cron %s retomada (próxima execução %s).\n", job.ID, next.Format(time.RFC3339))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputCronResumed, job.ID, next.Format(time.RFC3339)))
 	return exitSuccess
 }
 

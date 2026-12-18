@@ -39,7 +39,7 @@ func trustCurrentDir(stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if err := workspacetrust.Trust(cwd); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Pasta de trabalho confiável: %s\n", cwd); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputTrustAdded, cwd)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -75,7 +75,7 @@ func trustList(args []string, stdout io.Writer, stderr io.Writer) int {
 		return exitSuccess
 	}
 	if len(roots) == 0 {
-		if _, err := fmt.Fprintln(stdout, "Nenhuma pasta de trabalho confiável."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputTrustNone)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -140,7 +140,7 @@ func trustRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "Pasta de trabalho removida da lista de confiáveis: %s\n", target); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputTrustRemoved, target)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

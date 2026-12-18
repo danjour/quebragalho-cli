@@ -223,9 +223,9 @@ func runAuthLogout(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		}
 		return exitSuccess
 	}
-	msg := fmt.Sprintf("Nenhuma credencial guardada para %s.\n", provider)
+	msg := helpText(i18n.CLIOutputAuthLogoutNone, provider)
 	if removed {
-		msg = fmt.Sprintf("Desconectado de %s.\n", provider)
+		msg = helpText(i18n.CLIOutputAuthLogoutDone, provider)
 	}
 	if _, err := fmt.Fprint(stdout, msg); err != nil {
 		return exitCrash
@@ -295,7 +295,7 @@ func runAuthRefresh(args []string, stdout io.Writer, stderr io.Writer, deps appD
 	if _, err := manager.Handle401(context.Background(), key); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Token OAuth de %s renovado.\n", provider); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputAuthTokenRenewed, provider)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -310,7 +310,7 @@ func runAuthRefreshWatch(manager *oauth.Manager, key, provider string, stdout io
 	scheduler := oauth.NewRefreshScheduler()
 	scheduler.Start(ctx, manager, key)
 	defer scheduler.Stop()
-	if _, err := fmt.Fprintf(stdout, "Monitorando %s — o token é renovado antes de expirar. Pressione Ctrl+C para parar.\n", provider); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputAuthWatching, provider)); err != nil {
 		return exitCrash
 	}
 	<-ctx.Done()
@@ -348,7 +348,7 @@ func runAuthReset(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintln(stdout, "Tokens OAuth guardados foram apagados."); err != nil {
+	if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputAuthResetDone)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess

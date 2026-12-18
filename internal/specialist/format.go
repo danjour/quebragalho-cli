@@ -3,25 +3,27 @@ package specialist
 import (
 	"fmt"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func FormatList(result LoadResult) string {
-	lines := []string{"Especialistas do QG:"}
+	lines := []string{i18n.T(i18n.CLIOutputSpecialistListTitle)}
 	for _, warning := range result.Warnings {
-		lines = append(lines, "  aviso: "+warning)
+		lines = append(lines, i18n.T(i18n.CLIOutputSpecialistListWarning, warning))
 	}
 	if len(result.Specialists) == 0 {
-		lines = append(lines, "  (nenhum)")
+		lines = append(lines, i18n.T(i18n.CLIOutputSpecialistListNone))
 		return strings.Join(lines, "\n")
 	}
 	for _, manifest := range result.Specialists {
 		lines = append(lines, fmt.Sprintf("  %s [%s] - %s", manifest.Metadata.Name, manifest.Location, manifest.Metadata.Description))
 		tools := formatTools(manifest)
 		if tools != "" {
-			lines = append(lines, "    ferramentas: "+tools)
+			lines = append(lines, i18n.T(i18n.CLIOutputSpecialistListTools, tools))
 		}
 		if len(manifest.Warnings) > 0 {
-			lines = append(lines, "    avisos: "+strings.Join(manifest.Warnings, "; "))
+			lines = append(lines, i18n.T(i18n.CLIOutputSpecialistListWarnings, strings.Join(manifest.Warnings, "; ")))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -67,7 +69,7 @@ func FormatPaths(paths Paths) string {
 
 func formatTools(manifest Manifest) string {
 	if len(manifest.Metadata.Tools) == 0 && len(manifest.ResolvedTools) > 0 {
-		return strings.Join(manifest.ResolvedTools, ", ") + " (padrão)"
+		return i18n.T(i18n.CLIOutputSpecialistToolsDefault, strings.Join(manifest.ResolvedTools, ", "))
 	}
 	if len(manifest.ResolvedTools) == 0 {
 		return strings.Join(manifest.Metadata.Tools, ", ")

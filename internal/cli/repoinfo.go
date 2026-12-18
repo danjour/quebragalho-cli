@@ -92,9 +92,9 @@ func repoInfoRow(label, value string) string {
 
 func repoInfoFileCountLabel(n int) string {
 	if n == 1 {
-		return "1 arquivo"
+		return helpText(i18n.CLIOutputRepoInfoFileOne)
 	}
-	return fmt.Sprintf("%d arquivos", n)
+	return helpText(i18n.CLIOutputRepoInfoFileOther, n)
 }
 
 func repoInfoCommitLabel(n int) string {
@@ -106,23 +106,23 @@ func repoInfoCommitLabel(n int) string {
 
 func repoInfoAgeLabel(n int) string {
 	if n == 1 {
-		return "1 dia"
+		return helpText(i18n.CLIOutputRepoInfoAgeOne)
 	}
-	return fmt.Sprintf("%d dias", n)
+	return helpText(i18n.CLIOutputRepoInfoAgeOther, n)
 }
 
 func repoInfoPackageSuffix(n int) string {
 	if n == 1 {
-		return " (1 pacote)"
+		return helpText(i18n.CLIOutputRepoInfoPackageOne)
 	}
-	return fmt.Sprintf(" (%d pacotes)", n)
+	return helpText(i18n.CLIOutputRepoInfoPackageOther, n)
 }
 
 func formatRepoInfo(info repoinfo.Info) string {
 	var b strings.Builder
-	b.WriteString(repoInfoRow("Arquivos", fmt.Sprint(info.FileCount)))
-	b.WriteString(repoInfoRow("Pastas", fmt.Sprintf("%d (profundidade máx. %d)", info.DirectoryCount, info.MaxDepth)))
-	b.WriteString(repoInfoRow("LOC estimadas", fmt.Sprint(info.LOCEstimate)))
+	b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelFiles), fmt.Sprint(info.FileCount)))
+	b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelDirs), helpText(i18n.CLIOutputRepoInfoDirsValue, info.DirectoryCount, info.MaxDepth)))
+	b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelLOC), fmt.Sprint(info.LOCEstimate)))
 	if info.CommitCount != nil {
 		b.WriteString(repoInfoRow("Commits", fmt.Sprint(*info.CommitCount)))
 	}
@@ -133,10 +133,10 @@ func formatRepoInfo(info repoinfo.Info) string {
 		b.WriteString(repoInfoRow("Tags", fmt.Sprint(*info.TagCount)))
 	}
 	if info.PrimaryLanguage != "" {
-		b.WriteString(repoInfoRow("Linguagem principal", info.PrimaryLanguage))
+		b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelLanguage), info.PrimaryLanguage))
 	}
 	if len(info.Languages) > 0 {
-		b.WriteString("Linguagens:\n")
+		b.WriteString(helpText(i18n.CLIOutputRepoInfoLanguagesTitle))
 		shown := info.Languages
 		extra := 0
 		if len(shown) > repoInfoTopLanguages {
@@ -147,35 +147,35 @@ func formatRepoInfo(info repoinfo.Info) string {
 			fmt.Fprintf(&b, "  %-14s ~%d LOC  (%s)\n", lang.Name, lang.LOCEstimate, repoInfoFileCountLabel(lang.FileCount))
 		}
 		if extra > 0 {
-			fmt.Fprintf(&b, "  +%d outras\n", extra)
+			fmt.Fprint(&b, helpText(i18n.CLIOutputRepoInfoMoreLanguages, extra))
 		}
 	}
 	workspaceType := info.WorkspaceType
 	if workspaceType == "none" {
-		workspaceType = "nenhum"
+		workspaceType = helpText(i18n.CLIOutputRepoInfoWorkspaceNone)
 	}
 	workspaceValue := workspaceType
 	if info.WorkspacePackageCount > 0 {
 		workspaceValue += repoInfoPackageSuffix(info.WorkspacePackageCount)
 	}
 	b.WriteString(repoInfoRow("Monorepo", workspaceValue))
-	writeRepoInfoList(&b, "Ferramentas de build", info.BuildTools)
-	writeRepoInfoList(&b, "Ferramentas de teste", info.TestTools)
+	writeRepoInfoList(&b, helpText(i18n.CLIOutputRepoInfoLabelBuild), info.BuildTools)
+	writeRepoInfoList(&b, helpText(i18n.CLIOutputRepoInfoLabelTest), info.TestTools)
 	writeRepoInfoList(&b, "CI/CD", info.CICD)
 	if info.Branch != "" {
 		b.WriteString(repoInfoRow("Branch", info.Branch))
 	}
 	if info.RemoteURL != "" {
-		b.WriteString(repoInfoRow("Remoto", info.RemoteURL))
+		b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelRemote), info.RemoteURL))
 	}
 	if info.AgeDays != nil {
-		b.WriteString(repoInfoRow("Idade", repoInfoAgeLabel(*info.AgeDays)))
+		b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelAge), repoInfoAgeLabel(*info.AgeDays)))
 	}
 	if info.Contributors90d != nil {
-		b.WriteString(repoInfoRow("Contribuidores", fmt.Sprintf("%d (últimos 90d)", *info.Contributors90d)))
+		b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelContributors), helpText(i18n.CLIOutputRepoInfoContributorsValue, *info.Contributors90d)))
 	}
 	if info.CommitVelocity30d != nil {
-		b.WriteString(repoInfoRow("Ritmo", fmt.Sprintf("%s (últimos 30d)", repoInfoCommitLabel(*info.CommitVelocity30d))))
+		b.WriteString(repoInfoRow(helpText(i18n.CLIOutputRepoInfoLabelPace), helpText(i18n.CLIOutputRepoInfoVelocityValue, repoInfoCommitLabel(*info.CommitVelocity30d))))
 	}
 	return b.String()
 }
