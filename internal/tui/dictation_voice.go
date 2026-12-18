@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) handleKeyboardEnhancements(msg tea.KeyboardEnhancementsMsg) model {
@@ -43,16 +44,16 @@ func (m model) voiceCaptureStatus() string {
 	switch m.dictation.phase {
 	case dictStarting, dictRecording:
 		if m.dictation.spaceHeld {
-			return "solte para parar"
+			return i18n.T(i18n.TUIDictationReleaseToStop)
 		}
-		return "pressione Ctrl+Space para parar"
+		return i18n.T(i18n.TUIDictationPressToStop)
 	case dictTranscribing:
-		return "transcrevendo…"
+		return i18n.T(i18n.TUIDictationTranscribing)
 	default:
 		if m.voiceHoldWarming() {
-			return "continue segurando…"
+			return i18n.T(i18n.TUIDictationKeepHolding)
 		}
-		return "segure Espaço para ditar"
+		return i18n.T(i18n.TUIDictationHoldToDictate)
 	}
 }
 
@@ -105,23 +106,22 @@ func (m model) handleSTTMicChecked(msg sttMicCheckedMsg) model {
 		return m
 	}
 	if msg.err != nil {
-		return m.appendSystemNotice("Não foi possível testar o microfone: " + dictationErrorText(msg.err))
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationMicTestFailed, dictationErrorText(msg.err)))
 	}
 	if msg.check.Silent {
 		return m.appendSystemNotice(m.micSilentText())
 	}
-	return m.showTransientNoticeInline("Microfone funcionando. Segure Espaço e fale.", transientNoticeSuccess)
+	return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationMicOK), transientNoticeSuccess)
 }
 
 func (m model) micSilentText() string {
-	const lead = "O microfone não está entregando som. "
 	switch m.dictation.platform {
 	case dictation.PlatformDarwin:
-		return lead + "Em Ajustes do Sistema > Privacidade e Segurança > Microfone, permita o seu terminal e rode /voice de novo. Se o macOS acabou de pedir a permissão, aceite e rode /voice de novo."
+		return i18n.T(i18n.TUIDictationMicSilentDarwin)
 	case dictation.PlatformWindows:
-		return lead + "Em Configurações > Privacidade e segurança > Microfone, ligue \"Permitir que aplicativos da área de trabalho acessem o microfone\" e rode /voice de novo."
+		return i18n.T(i18n.TUIDictationMicSilentWindows)
 	default:
-		return lead + "Confira o microfone padrão do sistema e rode /voice de novo."
+		return i18n.T(i18n.TUIDictationMicSilentDefault)
 	}
 }
 
@@ -254,7 +254,7 @@ func (m model) activateVoiceHold(hold voiceHold, now time.Time) (model, tea.Cmd,
 	m.dictation.hold.lastAt = now
 	m.dictation.hold.spent = true
 	if m.dictation.downloading {
-		return m.appendDictationNotice("downloading", "Ainda configurando o motor de ditado — um momento."), nil, true
+		return m.appendDictationNotice("downloading", i18n.T(i18n.TUIDictationDownloadingNotice)), nil, true
 	}
 	next, vcmd := m.startDictationWithVoice(true, false)
 	if !next.dictation.active() {

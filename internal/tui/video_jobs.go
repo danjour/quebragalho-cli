@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
@@ -72,9 +73,9 @@ func (m model) videoJobsLine(width int) string {
 		if strings.TrimSpace(name) == "" {
 			name = active[0].Model
 		}
-		line = fmt.Sprintf("◐ Vídeo %d%% · %s · /video acompanha e cancela", active[0].Progress, name)
+		line = i18n.T(i18n.TUIVideoJobLineOne, active[0].Progress, name)
 		if active[0].Status == "downloading" {
-			line = fmt.Sprintf("◐ Baixando vídeo · %s · /video acompanha", name)
+			line = i18n.T(i18n.TUIVideoJobLineDownloading, name)
 		}
 	} else {
 		peak := 0
@@ -83,7 +84,7 @@ func (m model) videoJobsLine(width int) string {
 				peak = job.Progress
 			}
 		}
-		line = fmt.Sprintf("◐ %d vídeos gerando · %d%% · /video acompanha e cancela", len(active), peak)
+		line = i18n.T(i18n.TUIVideoJobLineMany, len(active), peak)
 	}
 	return fitStyledLine(line, width)
 }
@@ -94,27 +95,27 @@ func (m model) handleVideoJobEvent(event mediajobs.Event) (model, tea.Cmd) {
 		if event.Kind == mediajobs.EventCreated {
 			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 				kind: rowSystem,
-				text: fmt.Sprintf("Gerando vídeo com %s (job %s). Acompanhe com /video.", videoEventModel(event), event.JobID),
+				text: i18n.T(i18n.TUIVideoGenerating, videoEventModel(event), event.JobID),
 			})
-			m = m.persistVideoMilestone(fmt.Sprintf("Gerando vídeo com %s (job %s).", videoEventModel(event), event.JobID))
+			m = m.persistVideoMilestone(fmt.Sprintf("Gerando vídeo com %s (job %s).", videoEventModelPT(event), event.JobID))
 		}
 		return m, nil
 	case mediajobs.EventCompleted:
 		caption := videoCompletionCaption(event)
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: caption})
-		m = m.persistVideoMilestone(caption)
+		m = m.persistVideoMilestone(videoCompletionCaptionPT(event))
 		m.videoNotes.push(fmt.Sprintf("O vídeo terminou e foi salvo em %s (job %s). Mostre o caminho ao usuário.", event.Path, event.JobID))
 		return m, nil
 	case mediajobs.EventFailed:
-		text := fmt.Sprintf("Vídeo falhou (job %s): %s", event.JobID, strings.TrimSpace(event.Message))
+		text := i18n.T(i18n.TUIVideoFailed, event.JobID, strings.TrimSpace(event.Message))
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: text})
-		m = m.persistVideoMilestone(text)
+		m = m.persistVideoMilestone(fmt.Sprintf("Vídeo falhou (job %s): %s", event.JobID, strings.TrimSpace(event.Message)))
 		m.videoNotes.push(fmt.Sprintf("O vídeo (job %s) falhou: %s Avise o usuário.", event.JobID, strings.TrimSpace(event.Message)))
 		return m, nil
 	case mediajobs.EventCancelled:
-		text := fmt.Sprintf("Vídeo cancelado (job %s); a reserva foi devolvida.", event.JobID)
+		text := i18n.T(i18n.TUIVideoCanceled, event.JobID)
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: text})
-		m = m.persistVideoMilestone(text)
+		m = m.persistVideoMilestone(fmt.Sprintf("Vídeo cancelado (job %s); a reserva foi devolvida.", event.JobID))
 		return m, nil
 	default:
 		return m, nil
@@ -127,7 +128,7 @@ func (m model) persistVideoMilestone(text string) model {
 	}
 	next, err := m.appendSessionEvent(sessions.EventMessage, map[string]any{"role": "system", "content": text})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "erro ao gravar a sessão: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T(i18n.TUIVideoSessionSaveError, err)})
 		return m
 	}
 	return next
@@ -136,16 +137,16 @@ func (m model) persistVideoMilestone(text string) model {
 func videoCancelReportText(report mediajobs.CancelReport) string {
 	var parts []string
 	if len(report.Cancelled) > 0 {
-		parts = append(parts, fmt.Sprintf("%d vídeo(s) cancelado(s); a reserva foi devolvida.", len(report.Cancelled)))
+		parts = append(parts, i18n.T(i18n.TUIVideoReportCanceled, len(report.Cancelled)))
 	}
 	if len(report.Downloading) > 0 {
-		parts = append(parts, fmt.Sprintf("%d já pronto(s) e baixando (cobrado(s), chegam em instantes, não dá para cancelar): %s.", len(report.Downloading), strings.Join(report.Downloading, ", ")))
+		parts = append(parts, i18n.T(i18n.TUIVideoReportDownloading, len(report.Downloading), strings.Join(report.Downloading, ", ")))
 	}
 	for _, failure := range report.Failed {
-		parts = append(parts, fmt.Sprintf("Falha ao cancelar %s: %s.", failure.JobID, strings.TrimSpace(failure.Err.Error())))
+		parts = append(parts, i18n.T(i18n.TUIVideoReportCancelFailed, failure.JobID, strings.TrimSpace(failure.Err.Error())))
 	}
 	if len(parts) == 0 {
-		return "Nenhum vídeo a cancelar."
+		return i18n.T(i18n.TUIVideoReportNone)
 	}
 	return strings.Join(parts, " ")
 }
@@ -153,15 +154,36 @@ func videoCancelReportText(report mediajobs.CancelReport) string {
 func videoQuitWarning(report mediajobs.CancelReport) string {
 	var parts []string
 	if len(report.Downloading) > 0 {
-		parts = append(parts, fmt.Sprintf("Vídeo(s) já cobrado(s) sem download concluído (saída durante o salvamento): %s. Confira qg-media/ ou gere de novo.", strings.Join(report.Downloading, ", ")))
+		parts = append(parts, i18n.T(i18n.TUIVideoQuitCharged, strings.Join(report.Downloading, ", ")))
 	}
 	for _, failure := range report.Failed {
-		parts = append(parts, fmt.Sprintf("Falha ao cancelar %s na saída: %s.", failure.JobID, strings.TrimSpace(failure.Err.Error())))
+		parts = append(parts, i18n.T(i18n.TUIVideoQuitCancelFailed, failure.JobID, strings.TrimSpace(failure.Err.Error())))
 	}
 	return strings.Join(parts, " ")
 }
 
 func videoCompletionCaption(event mediajobs.Event) string {
+	path := strings.ReplaceAll(strings.TrimSpace(event.Path), "\n", " ")
+	model := strings.ReplaceAll(strings.TrimSpace(firstNonEmpty(event.Display, event.Model)), "\n", " ")
+	cost := ""
+	if raw := strings.TrimSpace(event.CostBRL); raw != "" {
+		if formatted, err := qgaccount.FormatBRL(raw); err == nil {
+			cost = formatted
+		}
+	}
+	switch {
+	case model != "" && cost != "":
+		return i18n.T(i18n.TUIVideoSavedModelCost, path, model, cost)
+	case model != "":
+		return i18n.T(i18n.TUIVideoSavedModel, path, model)
+	case cost != "":
+		return i18n.T(i18n.TUIVideoSavedCost, path, cost)
+	default:
+		return i18n.T(i18n.TUIVideoSaved, path)
+	}
+}
+
+func videoCompletionCaptionPT(event mediajobs.Event) string {
 	var caption strings.Builder
 	caption.WriteString("Vídeo salvo em ")
 	caption.WriteString(strings.ReplaceAll(strings.TrimSpace(event.Path), "\n", " "))
@@ -179,13 +201,21 @@ func videoCompletionCaption(event mediajobs.Event) string {
 }
 
 func videoEventModel(event mediajobs.Event) string {
+	return videoEventModelWith(event, i18n.T(i18n.TUIVideoModelFallback))
+}
+
+func videoEventModelPT(event mediajobs.Event) string {
+	return videoEventModelWith(event, "o modelo de vídeo")
+}
+
+func videoEventModelWith(event mediajobs.Event, fallback string) string {
 	if strings.TrimSpace(event.Display) != "" {
 		return strings.TrimSpace(event.Display)
 	}
 	if strings.TrimSpace(event.Model) != "" {
 		return strings.TrimSpace(event.Model)
 	}
-	return "o modelo de vídeo"
+	return fallback
 }
 
 func firstNonEmpty(values ...string) string {

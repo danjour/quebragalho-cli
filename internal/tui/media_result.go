@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -13,18 +14,18 @@ func mediaCaptionFromMeta(meta map[string]string) (string, bool) {
 		return "", false
 	}
 	path = strings.ReplaceAll(path, "\n", " ")
-	var caption strings.Builder
-	caption.WriteString("Imagem salva em ")
-	caption.WriteString(path)
-	if model := strings.TrimSpace(meta[tools.MediaModelMetaKey]); model != "" {
-		caption.WriteString(" · modelo ")
-		caption.WriteString(strings.ReplaceAll(model, "\n", " "))
+	model := strings.ReplaceAll(strings.TrimSpace(meta[tools.MediaModelMetaKey]), "\n", " ")
+	cost := mediaCostText(meta)
+	switch {
+	case model != "" && cost != "":
+		return i18n.T(i18n.TUIMediaImageSavedModelCost, path, model, cost), true
+	case model != "":
+		return i18n.T(i18n.TUIMediaImageSavedModel, path, model), true
+	case cost != "":
+		return i18n.T(i18n.TUIMediaImageSavedCost, path, cost), true
+	default:
+		return i18n.T(i18n.TUIMediaImageSaved, path), true
 	}
-	if cost := mediaCostText(meta); cost != "" {
-		caption.WriteString(" · custo ")
-		caption.WriteString(cost)
-	}
-	return caption.String(), true
 }
 
 func mediaCostText(meta map[string]string) string {
