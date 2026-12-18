@@ -195,9 +195,24 @@ func (reader *messageReader) readHeaderFramed(firstLine string) (rpcMessage, err
 	return decodeMessage(body)
 }
 
+var errMessageSkipped = errors.New("MCP message skipped")
+
 func (writer *messageWriter) write(message rpcMessage) error {
 	writer.mu.Lock()
 	defer writer.mu.Unlock()
+	return writer.writeLocked(message)
+}
+
+func (writer *messageWriter) writeUnless(message rpcMessage, skip func() bool) error {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	if skip != nil && skip() {
+		return errMessageSkipped
+	}
+	return writer.writeLocked(message)
+}
+
+func (writer *messageWriter) writeLocked(message rpcMessage) error {
 	if message.JSONRPC == "" {
 		message.JSONRPC = "2.0"
 	}

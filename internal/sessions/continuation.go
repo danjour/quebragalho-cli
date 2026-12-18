@@ -250,6 +250,9 @@ func deepCopyMessages(messages []qgruntime.Message) []qgruntime.Message {
 		if message.ChangedFiles != nil {
 			out[i].ChangedFiles = append([]string(nil), message.ChangedFiles...)
 		}
+		if message.ClientTools != nil {
+			out[i].ClientTools = append([]qgruntime.ClientToolUse(nil), message.ClientTools...)
+		}
 		out[i].Images = qgruntime.CloneImageBlocks(message.Images)
 	}
 	return out
@@ -320,11 +323,13 @@ func mergeToolCallAssistants(messages []qgruntime.Message) []qgruntime.Message {
 			continue
 		}
 		var calls []qgruntime.ToolCall
+		var clientTools []qgruntime.ClientToolUse
 		var results []qgruntime.Message
 		for index < len(messages) {
 			current := messages[index]
 			if current.Role == qgruntime.MessageRoleAssistant && len(current.ToolCalls) > 0 && strings.TrimSpace(current.Content) == "" && current.Reasoning == nil && len(current.Images) == 0 {
 				calls = append(calls, current.ToolCalls...)
+				clientTools = append(clientTools, current.ClientTools...)
 				index++
 				continue
 			}
@@ -335,7 +340,7 @@ func mergeToolCallAssistants(messages []qgruntime.Message) []qgruntime.Message {
 			}
 			break
 		}
-		merged := qgruntime.Message{Role: qgruntime.MessageRoleAssistant, ToolCalls: calls}
+		merged := qgruntime.Message{Role: qgruntime.MessageRoleAssistant, ToolCalls: calls, ClientTools: qgruntime.NormalizeClientToolUses(clientTools)}
 		out = append(out, merged)
 		out = append(out, results...)
 	}

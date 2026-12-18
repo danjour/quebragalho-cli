@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
@@ -69,9 +70,14 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
+	serveCtx, stopSignals := signalContext()
+	defer stopSignals()
+	lifetimeCtx, cancelLifetime := context.WithCancel(serveCtx)
+	defer cancelLifetime()
 	registry := newServeRegistry(workspaceRoot, scope, options.allowUnsafeTools)
+	var subagentTool *specialist.SubagentTool
 	if options.subagents {
-		registry, err = newSubagentRegistry(workspaceRoot, options)
+		registry, subagentTool, err = newSubagentRegistry(workspaceRoot, options, lifetimeCtx)
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -82,13 +88,18 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 
-	err = mcp.Serve(context.Background(), deps.stdin, stdout, registry, mcp.ServeOptions{
+	err = mcp.Serve(serveCtx, deps.stdin, stdout, registry, mcp.ServeOptions{
 		Name:              "qg",
 		Version:           version,
 		PermissionGranted: options.allowUnsafeTools || options.subagents,
 		WorkspaceRoot:     workspaceRoot,
 		Scope:             scope,
+		OnLoopEnd:         cancelLifetime,
 	})
+	cancelLifetime()
+	if subagentTool != nil {
+		subagentTool.WaitForTrackedRuns(5 * time.Second)
+	}
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
@@ -122,35 +133,41 @@ func applySubagentEnv(raw string) error {
 	return nil
 }
 
-func newSubagentRegistry(workspaceRoot string, options serveOptions) (*tools.Registry, error) {
+func newSubagentRegistry(workspaceRoot string, options serveOptions, baseContext context.Context) (*tools.Registry, *specialist.SubagentTool, error) {
+	if baseContext == nil {
+		baseContext = context.Background()
+	}
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
+		return nil, nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
 	}
 	executor := specialist.Executor{Paths: paths}
 	resolveOptions, err := config.DefaultResolveOptions(workspaceRoot)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver opções de configuração: %w", err)
+		return nil, nil, fmt.Errorf("subagents: resolver opções de configuração: %w", err)
 	}
 	excludeProject, _ := resolveTrust(workspaceRoot)
 	resolveOptions.ProjectUntrusted = excludeProject
 	resolved, err := config.Resolve(resolveOptions)
 	if err != nil {
-		return nil, fmt.Errorf("subagents: resolver provedores configurados: %w", err)
+		return nil, nil, fmt.Errorf("subagents: resolver provedores configurados: %w", err)
 	}
 	providers := resolved.Providers
 	executor.ConfiguredProviders = func() ([]config.ProviderProfile, error) {
 		return providers, nil
 	}
 	registry := tools.NewRegistry()
-	registry.Register(specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
+	subagentTool := specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
 		Cwd:              workspaceRoot,
 		PermissionMode:   options.permissionMode,
 		Depth:            options.depth,
 		CallingSessionID: options.callingSessionID,
 		TaskRoleModel:    resolved.Preferences.RoleModel(config.RoleTask),
-	}))
-	return registry, nil
+		BaseContext:      baseContext,
+	})
+	registry.Register(subagentTool)
+	registry.Register(specialist.NewSubagentWaitTool(subagentTool))
+	return registry, subagentTool, nil
 }
 
 func newServeRegistry(workspaceRoot string, scope tools.PathScope, allowUnsafeTools bool) *tools.Registry {
@@ -297,8 +314,9 @@ Opções:
                                (recursos + ferramentas)
       --add-dir <path>        Raiz extra de recursos/ferramentas (repetível)
       --allow-unsafe-tools    Expõe ferramentas de escrita e shell ao host MCP
-      --subagents             Expõe só a ferramenta subagent (subagente em
-                               outro provedor/modelo configurado)
+      --subagents             Expõe só as ferramentas subagent e
+                               subagent_wait (subagente em outro
+                               provedor/modelo configurado)
       --permission-mode <m>   Modo de permissão do subagente (com --subagents):
                                plan/spec-draft/auto/member-auto/ask/unsafe
       --depth <n>             Profundidade atual (com --subagents)

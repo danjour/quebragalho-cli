@@ -328,6 +328,7 @@ type Result struct {
 	FinalAnswer         string
 	Turns               int
 	Messages            []Message
+	ClientTools         []qgruntime.ClientToolUse
 	LoadedDeferredTools []string
 	StopReason          StopReason
 	FinishReason        string

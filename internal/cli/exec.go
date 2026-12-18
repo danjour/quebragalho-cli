@@ -865,10 +865,14 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 		return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", err.Error())
 	}
-	sessionRecorder.append(sessions.EventMessage, map[string]any{
+	assistantPayload := map[string]any{
 		"role":    "assistant",
 		"content": result.FinalAnswer,
-	})
+	}
+	if tools := qgruntime.NormalizeClientToolUses(result.ClientTools); len(tools) > 0 {
+		assistantPayload["clientTools"] = tools
+	}
+	sessionRecorder.append(sessions.EventMessage, assistantPayload)
 
 	if notice := result.TruncationNotice(); notice != "" {
 		writer.warning(notice)

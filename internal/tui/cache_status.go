@@ -144,7 +144,7 @@ func decideCacheDropReason(in cacheDropInputs) string {
 	case systemChanged:
 		return "prefixo mudou"
 	default:
-		return "motivo desconhecido"
+		return ""
 	}
 }
 
@@ -315,7 +315,11 @@ func (m model) cacheSessionLines() []string {
 		lines = append(lines, "Quedas nesta sessão")
 		for i := len(m.cacheDrops) - 1; i >= 0; i-- {
 			drop := m.cacheDrops[i]
-			lines = append(lines, drop.at.Local().Format("15:04")+" · "+fmt.Sprintf("%d%%", cacheHitPercent(drop.hit))+" · "+drop.reason)
+			line := drop.at.Local().Format("15:04") + " · " + fmt.Sprintf("%d%%", cacheHitPercent(drop.hit))
+			if strings.TrimSpace(drop.reason) != "" {
+				line += " · " + strings.TrimSpace(drop.reason)
+			}
+			lines = append(lines, line)
 		}
 	}
 	return lines

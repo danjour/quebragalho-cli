@@ -229,12 +229,14 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 		emitText := func(content string) {
 			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: content})
 		}
+		clientTools := newClientToolTracker()
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if update.Kind == "tool_call" || update.Kind == "tool_call_update" {
 				p.clientToolMu.Lock()
 				p.clientToolEvents++
 				p.clientToolMu.Unlock()
 			}
+			clientTools.record(update)
 			if event, ok := streamEvent(update); ok {
 				if event.Type == qgruntime.StreamEventText && strings.TrimSpace(event.Content) != "" {
 					denialMu.Lock()
@@ -256,6 +258,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 				queue.push(event)
 			}
 		})
+		toolsUsed := clientTools.snapshot()
 		limitFilter.finish(err != nil && p.isUsageLimitError(err), emitText)
 		denialMu.Lock()
 		permissionDenied := err == nil && denied && !sawVisibleText
@@ -285,9 +288,9 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 
 		switch {
 		case ctx.Err() != nil:
-			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: "provider stream error: " + ctx.Err().Error()})
+			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: "provider stream error: " + ctx.Err().Error(), ClientTools: toolsUsed})
 		case err != nil:
-			event := qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: p.describe(err)}
+			event := qgruntime.StreamEvent{Type: qgruntime.StreamEventError, Error: p.describe(err), ClientTools: toolsUsed}
 			if !p.isUsageLimitError(err) {
 				event.Err = err
 			}
@@ -297,7 +300,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			if permissionDenied {
 				reason = qgruntime.FinishReasonPermissionDenied
 			}
-			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: reason})
+			providerio.SendEvent(ctx, events, qgruntime.StreamEvent{Type: qgruntime.StreamEventDone, FinishReason: reason, ClientTools: toolsUsed})
 		}
 		close(events)
 		p.mu.Lock()
@@ -348,6 +351,76 @@ func finishReason(stop string) string {
 	default:
 		return ""
 	}
+}
+
+type clientToolTracker struct {
+	mu   sync.Mutex
+	list []qgruntime.ClientToolUse
+	byID map[string]int
+}
+
+func newClientToolTracker() *clientToolTracker {
+	return &clientToolTracker{byID: map[string]int{}}
+}
+
+func clientToolTerminal(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "completed", "complete", "succeeded", "success", "ok", "failed", "error", "cancelled", "canceled":
+		return true
+	}
+	return false
+}
+
+func (tracker *clientToolTracker) setStatus(index int, status string) {
+	status = strings.TrimSpace(status)
+	if status == "" || clientToolTerminal(tracker.list[index].Status) {
+		return
+	}
+	tracker.list[index].Status = status
+}
+
+func (tracker *clientToolTracker) record(update acpclient.Update) {
+	if update.Kind != "tool_call" && update.Kind != "tool_call_update" {
+		return
+	}
+	title := strings.TrimSpace(update.Title)
+	id := strings.TrimSpace(update.ToolCallID)
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if id != "" {
+		if index, ok := tracker.byID[id]; ok {
+			if title != "" && strings.TrimSpace(tracker.list[index].Title) == "" {
+				tracker.list[index].Title = title
+			}
+			tracker.setStatus(index, update.Status)
+			return
+		}
+	}
+	if update.Kind == "tool_call_update" && id == "" && title != "" {
+		for index := range tracker.list {
+			if tracker.list[index].Title == title {
+				if id != "" {
+					tracker.byID[id] = index
+				}
+				tracker.setStatus(index, update.Status)
+				return
+			}
+		}
+	}
+	if len(tracker.list) >= qgruntime.MaxClientToolsPerMessage || (title == "" && id == "") {
+		return
+	}
+	index := len(tracker.list)
+	tracker.list = append(tracker.list, qgruntime.ClientToolUse{Title: title, Status: strings.TrimSpace(update.Status)})
+	if id != "" {
+		tracker.byID[id] = index
+	}
+}
+
+func (tracker *clientToolTracker) snapshot() []qgruntime.ClientToolUse {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	return qgruntime.NormalizeClientToolUses(tracker.list)
 }
 
 func streamEvent(update acpclient.Update) (qgruntime.StreamEvent, bool) {
@@ -641,10 +714,12 @@ func isOfferedQGSubagent(cwd string, request qgruntime.CompletionRequest, req ac
 	mcpTool := strings.TrimSpace(req.MCPTool)
 	var isSubagent bool
 	if mcpServer != "" || mcpTool != "" {
-		isSubagent = mcpServer == "qg" && mcpTool == "subagent"
+		isSubagent = mcpServer == "qg" && (mcpTool == "subagent" || mcpTool == "subagent_wait")
 	} else {
 		isSubagent = strings.TrimSpace(req.Name) == "mcp__qg__subagent" ||
-			strings.TrimSpace(req.Title) == "mcp__qg__subagent"
+			strings.TrimSpace(req.Title) == "mcp__qg__subagent" ||
+			strings.TrimSpace(req.Name) == "mcp__qg__subagent_wait" ||
+			strings.TrimSpace(req.Title) == "mcp__qg__subagent_wait"
 	}
 	if !isSubagent {
 		return false
@@ -1033,6 +1108,17 @@ func renderTranscript(messages []qgruntime.Message) string {
 			for _, call := range message.ToolCalls {
 				text += fmt.Sprintf("\n[tool call %s %s]", call.Name, strings.TrimSpace(call.Arguments))
 			}
+			if tools := qgruntime.NormalizeClientToolUses(message.ClientTools); len(tools) > 0 {
+				parts := make([]string, 0, len(tools))
+				for _, tool := range tools {
+					label := tool.Title
+					if status := clientToolStatusLabel(tool.Status); status != "" {
+						label += " (" + status + ")"
+					}
+					parts = append(parts, label)
+				}
+				text += "\nFerramentas usadas: " + strings.Join(parts, "; ")
+			}
 			conversation = append(conversation, "Assistant:\n"+strings.TrimSpace(text))
 		case qgruntime.MessageRoleTool:
 			conversation = append(conversation, "Tool result:\n"+content)
@@ -1046,6 +1132,21 @@ func renderTranscript(messages []qgruntime.Message) string {
 	out.WriteString("\n\n" + strings.Join(conversation, "\n\n"))
 	out.WriteString("\n\nReply as the assistant to the last user message.")
 	return out.String()
+}
+
+func clientToolStatusLabel(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "":
+		return ""
+	case "completed", "complete", "succeeded", "success", "ok":
+		return "concluída"
+	case "failed", "error":
+		return "falhou"
+	case "pending", "in_progress", "running":
+		return ""
+	default:
+		return strings.TrimSpace(status)
+	}
 }
 
 type eventQueue struct {

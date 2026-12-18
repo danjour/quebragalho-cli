@@ -245,8 +245,8 @@ Por baixo, a ferramenta `Task` aceita o parâmetro opcional `model` no formato
 `claude-agent/haiku`). Sem `model`, vale o modelo do manifesto do especialista,
 depois o papel `task` da configuração, depois o modelo da sessão principal.
 Fora do qg, o mesmo subagente fica disponível para clientes oficiais pelo
-servidor MCP `qg serve --mcp --subagents`, que expõe só a ferramenta
-`subagent`. O `--permission-mode` desse servidor define o poder do subagente:
+servidor MCP `qg serve --mcp --subagents`, que expõe só as ferramentas
+`subagent` e `subagent_wait`. O `--permission-mode` desse servidor define o poder do subagente:
 `plan` e `spec-draft` são só leitura; `ask`, `auto` e `member-auto` rodam como
 no modo automático — o subagente edita arquivos na pasta e roda comandos sob
 as regras do sandbox, e a aprovação acontece quando o cliente aprova a
