@@ -297,7 +297,7 @@ func writeCommand(t *testing.T, script commandScript) string {
 				":qgWaitReady",
 				"if exist \""+readyFile+"\" goto qgReady",
 				"set /a QG_READY_TRIES+=1",
-				"if %QG_READY_TRIES% GEQ "+itoa(providerCommandReadyWaitAttempts)+" goto qgReady",
+				"if %QG_READY_TRIES% GEQ "+itoa(providerCommandReadyWaitAttempts)+" set QG_READY_TRIES=0",
 				"ping -n 2 127.0.0.1 >nul",
 				"goto qgWaitReady",
 				":qgReady",

@@ -330,7 +330,9 @@ func TestStatusLineAcceptance_DefaultStatusLineSpawnsNoProcess(t *testing.T) {
 			p := startSLPump(t, newSLChattyModel(t, env, 5), 120, 40)
 			slSubmitTurn(t, p, nil, 1)
 			if configured {
-				if !waitForFile(p, spawned, 2*time.Second) {
+				if _, ok := p.waitFor(8*time.Second, func(frame string) bool {
+					return strings.Contains(slFooter(plainFrame(frame)), "SL-C")
+				}); !ok {
 					t.Fatal("control: the shim saw no statusline run, so it cannot see a spawn")
 				}
 			} else {

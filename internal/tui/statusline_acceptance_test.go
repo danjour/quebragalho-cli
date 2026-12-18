@@ -357,7 +357,7 @@ func startSLPump(t *testing.T, m model, width, height int) *slPump {
 	t.Cleanup(func() {
 		p.waitFor(5*time.Second, func(string) bool {
 			current, ok := p.m.(model)
-			return !ok || !current.pending
+			return !ok || (!current.pending && !current.statuslineCmdInFlight)
 		})
 		close(p.done)
 	})
