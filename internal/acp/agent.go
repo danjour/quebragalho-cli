@@ -513,9 +513,6 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			provider = nextProvider
 			if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
 				autoSelection = acpAutoAccountValue(chosen.ID)
-			} else {
-				currentAccount, _ := sess.accountState()
-				autoSelection = currentAccount
 			}
 			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
 			autoNotices = append(autoNotices, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
@@ -601,7 +598,6 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		},
 		OnReasoning: func(text string) {
 			if strings.HasPrefix(text, "→") {
-				autoClientTools++
 				autoAttemptToolText.WriteString(text)
 			}
 			note.thought(text)
@@ -697,9 +693,6 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		provider = nextProvider
 		if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
 			autoSelection = acpAutoAccountValue(chosen.ID)
-		} else {
-			currentAccount, _ := sess.accountState()
-			autoSelection = currentAccount
 		}
 		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
@@ -722,11 +715,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				}
 				if fallbackText != "" {
 					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
-				} else if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
-					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 				}
 			} else if partial != "" {
 				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 			}
 			autoContinuation = continuation
 			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)
