@@ -12,6 +12,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
@@ -70,26 +71,26 @@ func (m model) handleEffortCommand(args string) (model, string) {
 		m.reasoningEffort = ""
 		m.requestedEffort = ""
 		m = m.persistSessionModelSelection()
-		return m, m.effortStatusCard("auto", "Auto é a preferência local: não envia reasoning_effort. O esforço aplicado pelo servidor não é informado.")
+		return m, m.effortStatusCard("auto", i18n.T(i18n.KeyTUIEffortAutoNote))
 	}
 
 	requested := modelregistry.ReasoningEffort(normalized)
 	if !modelregistry.ValidReasoningEffort(requested) {
-		return m, m.effortStatusCard(m.effortDisplay(), "Nível de raciocínio desconhecido: "+raw)
+		return m, m.effortStatusCard(m.effortDisplay(), i18n.T(i18n.KeyTUIEffortUnknownLevel, raw))
 	}
 	efforts := m.panelReasoningEfforts()
 	if len(efforts) == 0 {
-		return m, m.effortStatusCard("", "O modelo ativo não oferece controles de nível de raciocínio.")
+		return m, m.effortStatusCard("", i18n.T(i18n.KeyTUIEffortNoControls))
 	}
 	if !reasoningEffortAllowed(efforts, requested) {
 		return m, m.effortStatusCard(m.effortDisplay(),
-			fmt.Sprintf("Nível de raciocínio %q não suportado por %s.", effortDisplayLabel(string(requested)), displayValue(m.displayModelID(m.modelName), "o modelo ativo")))
+			i18n.T(i18n.KeyTUIEffortUnsupported, effortDisplayLabel(string(requested)), displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUIEffortActiveModel))))
 	}
 
 	m.reasoningEffort = requested
 	m.requestedEffort = ""
 	m = m.persistSessionModelSelection()
-	return m, m.effortStatusCard(string(requested), "Preferência de nível de raciocínio salva nesta sessão.")
+	return m, m.effortStatusCard(string(requested), i18n.T(i18n.KeyTUIEffortSavedNote))
 }
 
 func (m model) discoveredModelsForActiveProvider() []providermodeldiscovery.Model {
@@ -102,14 +103,14 @@ func (m model) effortStatusCard(value string, detail string) string {
 		active = "auto"
 	}
 	fields := []commandField{
-		{Key: "nível ativo", Value: effortDisplayLabel(active)},
-		{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
+		{Key: i18n.T(i18n.KeyTUIEffortActiveLevelLabel), Value: effortDisplayLabel(active)},
+		{Key: i18n.T(i18n.KeyTUIEffortModelLabel), Value: displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionNone))},
 	}
 	return renderCommandCardTranscript(commandCard{
-		Title:   "Nível",
-		Summary: []string{"nível ativo: " + effortDisplayLabel(active)},
+		Title:   i18n.T(i18n.KeyTUIEffortTitle),
+		Summary: []string{i18n.T(i18n.KeyTUIEffortActiveSummary, effortDisplayLabel(active))},
 		Sections: []commandCardSection{{
-			Title:  "Estado",
+			Title:  i18n.T(i18n.KeyTUISessionState),
 			Fields: fields,
 			Lines:  []string{detail},
 		}},
@@ -119,30 +120,30 @@ func (m model) effortStatusCard(value string, detail string) string {
 func (m model) effortText() string {
 	efforts := m.panelReasoningEfforts()
 	fields := []commandField{
-		{Key: "preferência local", Value: m.effortPreference()},
-		{Key: "auto", Value: "não envia reasoning_effort; default do servidor não confirmado"},
-		{Key: "nível ativo", Value: effortDisplayLabel(m.effortDisplay())},
-		{Key: "modelo", Value: displayValue(m.displayModelID(m.modelName), "nenhum")},
+		{Key: i18n.T(i18n.KeyTUIEffortLocalPreferenceLabel), Value: m.effortPreference()},
+		{Key: "auto", Value: i18n.T(i18n.KeyTUIEffortAutoValue)},
+		{Key: i18n.T(i18n.KeyTUIEffortActiveLevelLabel), Value: effortDisplayLabel(m.effortDisplay())},
+		{Key: i18n.T(i18n.KeyTUIEffortModelLabel), Value: displayValue(m.displayModelID(m.modelName), i18n.T(i18n.KeyTUISessionNone))},
 	}
-	actions := []string{"use /effort <valor> para trocar", "/effort auto para limpar"}
+	actions := []string{i18n.T(i18n.KeyTUIEffortActionUse), i18n.T(i18n.KeyTUIEffortActionClear)}
 	if len(efforts) == 0 {
-		fields = append(fields, commandField{Key: "disponíveis", Value: "API não informa níveis disponíveis"})
+		fields = append(fields, commandField{Key: i18n.T(i18n.KeyTUIEffortAvailableLabel), Value: i18n.T(i18n.KeyTUIEffortAPINoLevels)})
 		return renderCommandCardTranscript(commandCard{
-			Title:    "Nível",
-			Summary:  []string{"nível ativo: " + effortDisplayLabel(m.effortDisplay()), "API não informa níveis disponíveis"},
-			Sections: []commandCardSection{{Title: "Estado", Fields: fields}},
+			Title:    i18n.T(i18n.KeyTUIEffortTitle),
+			Summary:  []string{i18n.T(i18n.KeyTUIEffortActiveSummary, effortDisplayLabel(m.effortDisplay())), i18n.T(i18n.KeyTUIEffortAPINoLevels)},
+			Sections: []commandCardSection{{Title: i18n.T(i18n.KeyTUISessionState), Fields: fields}},
 			Actions:  actions,
 		})
 	}
-	fields = append(fields, commandField{Key: "disponíveis", Value: joinReasoningEffortLabels(efforts)})
-	levelsSummary := fmt.Sprintf("%d níveis suportados", len(efforts))
+	fields = append(fields, commandField{Key: i18n.T(i18n.KeyTUIEffortAvailableLabel), Value: joinReasoningEffortLabels(efforts)})
+	levelsSummary := i18n.T(i18n.KeyTUIEffortLevelsMany, len(efforts))
 	if len(efforts) == 1 {
-		levelsSummary = "1 nível suportado"
+		levelsSummary = i18n.T(i18n.KeyTUIEffortLevelsOne)
 	}
 	return renderCommandCardTranscript(commandCard{
-		Title:    "Nível",
-		Summary:  []string{"nível ativo: " + effortDisplayLabel(m.effortDisplay()), levelsSummary},
-		Sections: []commandCardSection{{Title: "Estado", Fields: fields}},
+		Title:    i18n.T(i18n.KeyTUIEffortTitle),
+		Summary:  []string{i18n.T(i18n.KeyTUIEffortActiveSummary, effortDisplayLabel(m.effortDisplay())), levelsSummary},
+		Sections: []commandCardSection{{Title: i18n.T(i18n.KeyTUISessionState), Fields: fields}},
 		Actions:  actions,
 	})
 }
@@ -193,9 +194,9 @@ func (m model) effortSubstitutionNotice() string {
 	}
 	requested := effortDisplayLabel(string(m.reasoningEffort))
 	if current == "" {
-		return fmt.Sprintf("%s não oferece nível de raciocínio; ignorando o nível %s.", m.displayModelID(m.modelName), requested)
+		return i18n.T(i18n.KeyTUIEffortSubstNoLevel, m.displayModelID(m.modelName), requested)
 	}
-	return fmt.Sprintf("Nível de raciocínio %q não suportado por %s; usando %s.", requested, m.displayModelID(m.modelName), effortDisplayLabel(string(current)))
+	return i18n.T(i18n.KeyTUIEffortSubstUnsupported, requested, m.displayModelID(m.modelName), effortDisplayLabel(string(current)))
 }
 
 func (m model) announceEffortSubstitution() model {
@@ -494,13 +495,13 @@ func canonicalResponseStyleInput(raw string) string {
 func responseStyleLabel(value string) string {
 	switch value {
 	case "balanced":
-		return "equilibrado"
+		return i18n.T(i18n.KeyTUIStyleLabelBalanced)
 	case "concise":
-		return "conciso"
+		return i18n.T(i18n.KeyTUIStyleLabelConcise)
 	case "explanatory":
-		return "explicativo"
+		return i18n.T(i18n.KeyTUIStyleLabelExplanatory)
 	case "review":
-		return "revisão"
+		return i18n.T(i18n.KeyTUIStyleLabelReview)
 	default:
 		return value
 	}
@@ -513,30 +514,30 @@ func (m model) handleStyleCommand(args string) (model, string, error) {
 		return m, m.styleText(), nil
 	}
 	if !responseStyleAllowed(arg) {
-		return m, "Estilo\nEstilo desconhecido: " + raw, nil
+		return m, i18n.T(i18n.KeyTUIStyleUnknown, raw), nil
 	}
 	m.responseStyle = arg
 	saveErr := m.saveResponseStyle()
 	lines := []string{
-		"Estilo",
-		"estilo ativo: " + responseStyleLabel(m.responseStyle),
+		i18n.T(i18n.KeyTUIStyleTitle),
+		i18n.T(i18n.KeyTUIStyleActiveLine, responseStyleLabel(m.responseStyle)),
 	}
 	switch {
 	case saveErr != nil:
-		lines = append(lines, "nota: não foi possível salvar a preferência de estilo ("+saveErr.Error()+")")
+		lines = append(lines, i18n.T(i18n.KeyTUIStyleSaveFailedNote, saveErr.Error()))
 	case strings.TrimSpace(m.userConfigPath) == "":
-		lines = append(lines, "Vale só nesta sessão: sem caminho de config, a preferência não foi salva.")
+		lines = append(lines, i18n.T(i18n.KeyTUIStyleSessionOnlyNote))
 	default:
-		lines = append(lines, "Estilo: "+responseStyleLabel(m.responseStyle)+" · salvo")
+		lines = append(lines, i18n.T(i18n.KeyTUIStyleSavedLine, responseStyleLabel(m.responseStyle)))
 	}
 	return m, strings.Join(lines, "\n"), saveErr
 }
 
 func (m model) styleAppliedNotice() string {
 	if strings.TrimSpace(m.userConfigPath) == "" {
-		return "Estilo: " + responseStyleLabel(m.responseStyle) + " · só nesta sessão"
+		return i18n.T(i18n.KeyTUIStyleSessionOnlyLine, responseStyleLabel(m.responseStyle))
 	}
-	return "Estilo: " + responseStyleLabel(m.responseStyle) + " · salvo"
+	return i18n.T(i18n.KeyTUIStyleSavedLine, responseStyleLabel(m.responseStyle))
 }
 
 func (m model) saveResponseStyle() error {
@@ -549,7 +550,7 @@ func (m model) saveResponseStyle() error {
 
 func (m model) styleResultNotice(saveErr error) (string, transientNoticeTone) {
 	if saveErr != nil {
-		return "Estilo: " + responseStyleLabel(m.responseStyle) + " · não salvo (" + shortErrorText(saveErr) + ")", transientNoticeWarning
+		return i18n.T(i18n.KeyTUIStyleNotSavedLine, responseStyleLabel(m.responseStyle), shortErrorText(saveErr)), transientNoticeWarning
 	}
 	return m.styleAppliedNotice(), transientNoticeSuccess
 }
@@ -564,16 +565,16 @@ func shortErrorText(err error) string {
 
 func (m model) styleText() string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Estilo",
+		Title:  i18n.T(i18n.KeyTUIStyleTitle),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Estado",
+			Title: i18n.T(i18n.KeyTUISessionState),
 			Lines: []string{
-				"estilo ativo: " + responseStyleLabel(m.responseStyle),
-				"disponíveis: balanced (equilibrado), concise (conciso), explanatory (explicativo), review (revisão)",
+				i18n.T(i18n.KeyTUIStyleActiveLine, responseStyleLabel(m.responseStyle)),
+				i18n.T(i18n.KeyTUIStyleAvailableLine),
 			},
 		}},
-		Hints: []string{"use /style sem argumento para abrir o seletor, ou /style <valor> para trocar direto"},
+		Hints: []string{i18n.T(i18n.KeyTUIStyleHint)},
 	})
 }
 
@@ -631,12 +632,12 @@ func (m model) handleMegaBrainCommand(args string) (model, string) {
 		m.megaBrain = false
 	case "status":
 	default:
-		return m, "Uso: /mega-brain [on|off|status]"
+		return m, i18n.T(i18n.KeyTUISessionMegaUsage)
 	}
 	if m.megaBrain {
-		return m, "Mega Brain experimental ativo. O QG roda a suíte do projeto após cada edição; o resultado é evidência extra e a conferência final continua."
+		return m, i18n.T(i18n.KeyTUISessionMegaOn)
 	}
-	return m, "Mega Brain experimental inativo."
+	return m, i18n.T(i18n.KeyTUISessionMegaOff)
 }
 
 func responseStyleAllowed(value string) bool {
@@ -709,7 +710,7 @@ func (m model) handleRewindCommand(args string) (model, string) {
 		return m, "Rewind\ncannot rewind while a run is in progress."
 	}
 	if m.compactInFlight {
-		return m, "Rewind\nCompactação em andamento. Tente de novo quando ela terminar."
+		return m, i18n.T(i18n.KeyTUISessionRewindCompacting)
 	}
 	if len(m.flushRunIDs) > 0 {
 		return m, "Rewind\ncannot rewind while a cancelled run is still flushing — retry in a moment."
@@ -965,7 +966,7 @@ func (m model) compactActiveSession() (model, CompactResult, qgruntime.Usage, er
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
 	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
-	m.resetFlushFrontier("· compactado ·")
+	m.resetFlushFrontier(i18n.T(i18n.KeyTUISessionMarkerCompacted))
 
 	return m, CompactResult{
 		Compacted:    len(events) < len(beforeEvents)+1,
@@ -1145,7 +1146,7 @@ func (m model) recordCompactionUsage(modelID string, event qgruntime.Usage) (mod
 	var err error
 	m, err = m.appendSessionEvent(sessions.EventUsage, payload)
 	if err != nil {
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "erro ao gravar a sessão: " + err.Error()})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: i18n.T(i18n.KeyTUISessionWriteFailed, err.Error())})
 	}
 	var goalChanged bool
 	if normalized, _, normErr := usage.Normalize(event); normErr == nil && normalized.TotalTokens > 0 {
@@ -1273,11 +1274,11 @@ func isUnpricedUsageError(err error) bool {
 
 func (m model) usageSummaryText() string {
 	if m.usageTracker == nil {
-		return "uso indisponível"
+		return i18n.T(i18n.KeyTUISessionUsageUnavailable)
 	}
 	summary := m.usageTracker.Summary()
 	if summary.RecordCount == 0 && m.unpricedRequests == 0 {
-		return "ainda sem uso"
+		return i18n.T(i18n.KeyTUISessionUsageNoneYet)
 	}
 	if summary.RecordCount == 0 {
 		return formatUnpricedUsage(m.unpricedRequests, m.unpricedTokens)
@@ -1290,7 +1291,7 @@ func (m model) usageSummaryText() string {
 
 func (m model) cacheEfficiencyText() string {
 	if m.usageTracker == nil {
-		return "uso indisponível"
+		return i18n.T(i18n.KeyTUISessionUsageUnavailable)
 	}
 	summary := m.usageTracker.Summary()
 	if summary.InputTokens <= 0 {
@@ -1298,15 +1299,14 @@ func (m model) cacheEfficiencyText() string {
 	}
 	text := usage.FormatCacheEfficiency(summary)
 	if summary.RecordCount > 5 && summary.CacheHitRate() < 0.5 {
-		text += " — baixa; o prefixo pode estar instável"
+		text += i18n.T(i18n.KeyTUISessionCacheLowSuffix)
 	}
 	return text
 }
 
 func formatUnpricedUsage(requests int, tokens int) string {
-	requestLabel := "chamadas"
 	if requests == 1 {
-		requestLabel = "chamada"
+		return i18n.T(i18n.KeyTUISessionUnpricedOne, requests, tokens)
 	}
-	return fmt.Sprintf("%d %s, %d tokens, custo indisponível", requests, requestLabel, tokens)
+	return i18n.T(i18n.KeyTUISessionUnpricedMany, requests, tokens)
 }

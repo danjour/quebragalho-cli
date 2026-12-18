@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type permissionOption struct {
@@ -31,25 +32,25 @@ func permissionOptions(request agent.PermissionRequest) []permissionOption {
 		seen[decision] = true
 		switch decision {
 		case agent.PermissionDecisionAllow:
-			options = append(options, permissionOption{label: "permitir uma vez", hotkey: "a", choice: permissionDecisionAllow})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAllowOnce), hotkey: "a", choice: permissionDecisionAllow})
 		case agent.PermissionDecisionAllowStrict:
-			options = append(options, permissionOption{label: "permitir com revisão", hotkey: "r", choice: permissionDecisionAllowStrict})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAllowWithReview), hotkey: "r", choice: permissionDecisionAllowStrict})
 		case agent.PermissionDecisionAllowForSession:
-			options = append(options, permissionOption{label: "permitir nesta sessão", hotkey: "s", choice: permissionDecisionAllowForSession})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAllowForSession), hotkey: "s", choice: permissionDecisionAllowForSession})
 		case agent.PermissionDecisionAllowPrefix:
-			options = append(options, permissionOption{label: "permitir prefixo de comando nesta sessão", hotkey: "p", choice: permissionDecisionAllowPrefix})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAllowPrefixSession), hotkey: "p", choice: permissionDecisionAllowPrefix})
 		case agent.PermissionDecisionAlwaysAllowPrefix:
-			options = append(options, permissionOption{label: "sempre permitir prefixo de comando", hotkey: "y", choice: permissionDecisionAlwaysAllowPrefix})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAlwaysAllowPrefix), hotkey: "y", choice: permissionDecisionAlwaysAllowPrefix})
 		case agent.PermissionDecisionAlwaysAllow:
-			options = append(options, permissionOption{label: "sempre permitir", hotkey: "y", choice: permissionDecisionAlwaysAllow})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionAlwaysAllow), hotkey: "y", choice: permissionDecisionAlwaysAllow})
 		case agent.PermissionDecisionDeny:
-			options = append(options, permissionOption{label: "negar", hotkey: "d", choice: permissionDecisionDeny})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionDeny), hotkey: "d", choice: permissionDecisionDeny})
 		case agent.PermissionDecisionCancel:
-			options = append(options, permissionOption{label: "cancelar", hotkey: "n", choice: permissionDecisionCancel})
+			options = append(options, permissionOption{label: i18n.T(i18n.KeyTUIPermissionCancel), hotkey: "n", choice: permissionDecisionCancel})
 		}
 	}
 	if len(options) == 0 {
-		return []permissionOption{{label: "negar", hotkey: "d", choice: permissionDecisionDeny}}
+		return []permissionOption{{label: i18n.T(i18n.KeyTUIPermissionDeny), hotkey: "d", choice: permissionDecisionDeny}}
 	}
 	return options
 }

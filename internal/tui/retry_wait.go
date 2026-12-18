@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type retryWaitState struct {
@@ -43,8 +45,8 @@ func (m model) retryWaitSegment() string {
 	}
 	summary := strings.TrimSpace(wait.summary)
 	if summary == "" {
-		summary = "modelo"
+		summary = i18n.T(i18n.KeyTUIRetryModel)
 	}
-	return fmt.Sprintf("%s · tentando novamente em %s… %d/%d",
+	return i18n.T(i18n.KeyTUIRetryWaiting,
 		summary, formatRetryCountdown(wait.deadline.Sub(m.now())), wait.attempt, wait.max)
 }

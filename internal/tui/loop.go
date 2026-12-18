@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 // The /loop command repeats a prompt or slash command in one of two modes:
@@ -78,9 +79,9 @@ func (l *loopState) due(now time.Time) bool {
 
 func (l *loopState) cadenceText() string {
 	if l.mode == loopModeSelfPaced {
-		return "ritmo próprio"
+		return i18n.T(i18n.KeyTUILoopCadenceSelfPaced)
 	}
-	return "a cada " + formatLoopDuration(l.interval)
+	return i18n.T(i18n.KeyTUILoopCadenceEvery, formatLoopDuration(l.interval))
 }
 
 type loopAction int
@@ -187,9 +188,9 @@ func parseLoopInterval(token string) (time.Duration, bool) {
 func clampLoopInterval(d time.Duration) (time.Duration, string) {
 	switch {
 	case d < loopMinInterval:
-		return loopMinInterval, fmt.Sprintf("intervalo elevado para o mínimo de %s", formatLoopDuration(loopMinInterval))
+		return loopMinInterval, i18n.T(i18n.KeyTUILoopIntervalRaised, formatLoopDuration(loopMinInterval))
 	case d > loopMaxInterval:
-		return loopMaxInterval, fmt.Sprintf("intervalo reduzido para o máximo de %s", formatLoopDuration(loopMaxInterval))
+		return loopMaxInterval, i18n.T(i18n.KeyTUILoopIntervalLowered, formatLoopDuration(loopMaxInterval))
 	default:
 		return d, ""
 	}
@@ -222,7 +223,7 @@ func (m model) startLoop(cmd loopCommand) (model, tea.Cmd) {
 		return m.appendLoopSystem(reason), nil
 	}
 	if cmd.mode == loopModeSelfPaced && strings.HasPrefix(strings.TrimSpace(cmd.prompt), "/") {
-		return m.appendLoopSystem("Um loop de /command precisa de intervalo — ex.: /loop 5m " + strings.Fields(cmd.prompt)[0] + ". O ritmo próprio (sem intervalo) é para uma meta livre."), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopNeedsInterval, strings.Fields(cmd.prompt)[0])), nil
 	}
 	m.loopCounter++
 	id := "L" + strconv.Itoa(m.loopCounter)
@@ -239,40 +240,39 @@ func (m model) startLoop(cmd loopCommand) (model, tea.Cmd) {
 	if cmd.note != "" {
 		note = " (" + cmd.note + ")"
 	}
-	m = m.appendLoopSystem(fmt.Sprintf(
-		"Loop %s iniciado — %s%s. Roda enquanto esta sessão está ociosa; pare com /loop stop %s.",
+	m = m.appendLoopSystem(i18n.T(i18n.KeyTUILoopStarted,
 		id, loop.cadenceText(), note, id))
 	return m.ensureLoopTick()
 }
 
 func (m model) stopLoop(id string) (model, tea.Cmd) {
 	if len(m.loops) == 0 {
-		return m.appendLoopSystem("Nenhum loop ativo."), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopNoActive)), nil
 	}
 	if id == "" {
 		if len(m.loops) == 1 {
-			return m.removeLoop(m.loops[0].id, "Loop "+m.loops[0].id+" parado.").ensureLoopTick()
+			return m.removeLoop(m.loops[0].id, i18n.T(i18n.KeyTUILoopStoppedID, m.loops[0].id)).ensureLoopTick()
 		}
-		return m.appendLoopSystem("Vários loops ativos — use /loop stop <id> ou /loop stop all.\n" + m.loopListText()), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopSeveralActive, m.loopListText())), nil
 	}
 	if m.findLoop(id) == nil {
-		return m.appendLoopSystem("Nenhum loop " + id + ". " + m.loopListText()), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopNotFound, id, m.loopListText())), nil
 	}
-	return m.removeLoop(id, "Loop "+id+" parado.").ensureLoopTick()
+	return m.removeLoop(id, i18n.T(i18n.KeyTUILoopStoppedID, id)).ensureLoopTick()
 }
 
 func (m model) stopAllLoops() (model, tea.Cmd) {
 	if len(m.loops) == 0 {
-		return m.appendLoopSystem("Nenhum loop ativo."), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopNoActive)), nil
 	}
 	n := len(m.loops)
 	m.loops = nil
 	m.loopSeq++ // invalidate the pending poll tick
 	m.loopTicking = false
 	if n == 1 {
-		return m.appendLoopSystem("Loop parado."), nil
+		return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopStopped)), nil
 	}
-	return m.appendLoopSystem(fmt.Sprintf("Todos os %d loops parados.", n)), nil
+	return m.appendLoopSystem(i18n.T(i18n.KeyTUILoopAllStopped, n)), nil
 }
 
 func (m model) fireDueLoopIfIdle() (model, tea.Cmd) {
@@ -337,26 +337,26 @@ func (m model) advanceLoop(id, finalAnswer string, runErr error) model {
 	switch {
 	case done:
 		if l.iteration == 1 {
-			return m.removeLoop(id, fmt.Sprintf("Loop %s concluído — a tarefa foi dada como pronta após 1 iteração.", id))
+			return m.removeLoop(id, i18n.T(i18n.KeyTUILoopDoneOne, id))
 		}
-		return m.removeLoop(id, fmt.Sprintf("Loop %s concluído — a tarefa foi dada como pronta após %d iterações.", id, l.iteration))
+		return m.removeLoop(id, i18n.T(i18n.KeyTUILoopDoneMany, id, l.iteration))
 	case l.failRun >= loopMaxFailures:
 		if l.failRun == 1 {
-			return m.removeLoop(id, fmt.Sprintf("Loop %s parado após 1 iteração com falha.", id))
+			return m.removeLoop(id, i18n.T(i18n.KeyTUILoopFailOne, id))
 		}
-		return m.removeLoop(id, fmt.Sprintf("Loop %s parado após %d iterações com falha seguidas.", id, l.failRun))
+		return m.removeLoop(id, i18n.T(i18n.KeyTUILoopFailMany, id, l.failRun))
 	case l.iteration >= l.iterationCap():
 		if l.iteration == 1 {
-			return m.removeLoop(id, fmt.Sprintf("Loop %s parado no limite de 1 iteração.", id))
+			return m.removeLoop(id, i18n.T(i18n.KeyTUILoopCapOne, id))
 		}
-		return m.removeLoop(id, fmt.Sprintf("Loop %s parado no limite de %d iterações.", id, l.iteration))
+		return m.removeLoop(id, i18n.T(i18n.KeyTUILoopCapMany, id, l.iteration))
 	case !l.createdAt.IsZero() && m.now().Sub(l.createdAt) >= loopMaxAge:
-		return m.removeLoop(id, fmt.Sprintf("Loop %s expirado após %s.", id, formatLoopDuration(loopMaxAge)))
+		return m.removeLoop(id, i18n.T(i18n.KeyTUILoopExpired, id, formatLoopDuration(loopMaxAge)))
 	case l.repeatRun >= loopDoomThreshold:
 		if l.repeatRun == 1 {
-			return m.removeLoop(id, fmt.Sprintf("Loop %s parado — 1 resultado idêntico em sequência (sem progresso).", id))
+			return m.removeLoop(id, i18n.T(i18n.KeyTUILoopRepeatOne, id))
 		}
-		return m.removeLoop(id, fmt.Sprintf("Loop %s parado — %d resultados idênticos em sequência (sem progresso).", id, l.repeatRun))
+		return m.removeLoop(id, i18n.T(i18n.KeyTUILoopRepeatMany, id, l.repeatRun))
 	}
 
 	if l.mode == loopModeSelfPaced {
@@ -482,53 +482,47 @@ func (m model) loopFooterSummary() string {
 			next = l.nextRunAt
 		}
 	}
-	label := fmt.Sprintf("%d loop", len(m.loops))
+	label := i18n.T(i18n.KeyTUILoopCountOne, len(m.loops))
 	if len(m.loops) != 1 {
-		label += "s"
+		label = i18n.T(i18n.KeyTUILoopCountMany, len(m.loops))
 	}
 	if next.IsZero() {
 		return label
 	}
-	return label + " · próximo " + next.Format("3:04pm")
+	return i18n.T(i18n.KeyTUILoopNextAt, label, next.Format("3:04pm"))
 }
 
 func (m model) loopListText() string {
 	if len(m.loops) == 0 {
-		return "Nenhum loop ativo."
+		return i18n.T(i18n.KeyTUILoopNoActive)
 	}
 	var b strings.Builder
-	b.WriteString("Loops ativos:\n")
+	b.WriteString(i18n.T(i18n.KeyTUILoopListHeader))
 	now := m.now()
 	for _, l := range m.loops {
-		when := "em execução"
+		when := i18n.T(i18n.KeyTUILoopListWhenRunning)
 		if !l.nextRunAt.IsZero() {
 			if d := l.nextRunAt.Sub(now); d > 0 {
-				when = "próximo em " + formatLoopDuration(d.Round(time.Second))
+				when = i18n.T(i18n.KeyTUILoopListWhenNext, formatLoopDuration(d.Round(time.Second)))
 			} else {
-				when = "agora"
+				when = i18n.T(i18n.KeyTUILoopListWhenNow)
 			}
 		}
-		fmt.Fprintf(&b, "  %s · %s · iteração %d · %s · %s\n",
+		fmt.Fprintf(&b, i18n.T(i18n.KeyTUILoopListLine),
 			l.id, l.cadenceText(), l.iteration, when, truncateLoopPrompt(l.prompt))
 	}
-	b.WriteString("Pare com /loop stop <id> ou /loop stop all.")
+	b.WriteString(i18n.T(i18n.KeyTUILoopListStopHint))
 	return b.String()
 }
 
 func loopUsageText() string {
-	return "Repita uma mensagem ou comando:\n" +
-		"  /loop 5m /babysit-prs   — roda um comando a cada 5 minutos\n" +
-		"  /loop watch CI every 2m — forma de intervalo no fim\n" +
-		"  /loop keep tidying docs — ritmo próprio (o modelo escolhe a própria cadência e para quando termina)\n" +
-		"  /loop list              — mostra os loops ativos\n" +
-		"  /loop stop [id|all]     — para um loop\n" +
-		"Loops rodam enquanto esta sessão está ociosa e param quando você a fecha."
+	return i18n.T(i18n.KeyTUILoopUsage)
 }
 
 func (m model) validateLoopTarget(prompt string) (string, bool) {
 	p := strings.TrimSpace(prompt)
 	if p == "" {
-		return "Nada para repetir — informe uma mensagem ou um /command.", false
+		return i18n.T(i18n.KeyTUILoopNothingToRepeat), false
 	}
 	if strings.HasPrefix(p, "/") {
 		switch parseCommand(p).kind {
@@ -536,10 +530,10 @@ func (m model) validateLoopTarget(prompt string) (string, bool) {
 		case commandUnknown:
 			name, _ := splitUserCommand(p)
 			if _, ok := m.lookupUserCommand(name); !ok {
-				return "Sem comando /" + name + " — um loop só roda uma mensagem ou um /command personalizado existente.", false
+				return i18n.T(i18n.KeyTUILoopNoSuchCommand, name), false
 			}
 		default:
-			return "Um loop só roda uma mensagem ou um /command personalizado, não um embutido como " + strings.Fields(p)[0] + ".", false
+			return i18n.T(i18n.KeyTUILoopNotBuiltin, strings.Fields(p)[0]), false
 		}
 	}
 	return "", true

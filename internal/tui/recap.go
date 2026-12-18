@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
@@ -218,18 +219,18 @@ func (m model) handleConfigCommand(arg string) (model, string) {
 			m = m.cancelIdleRecap()
 		}
 		if err := m.persistRecapsEnabled(); err != nil {
-			return m, "Configuração\nFalha ao salvar a preferência de recaps: " + err.Error()
+			return m, i18n.T(i18n.KeyTUIRecapSaveFailed, err.Error())
 		}
-		return m, "Configuração\nrecaps: " + onOff(m.recapsEnabled)
+		return m, i18n.T(i18n.KeyTUIRecapStatus, onOff(m.recapsEnabled))
 	default:
 		return m, renderCommandOutput(commandOutput{
-			Title:  "Configuração",
+			Title:  i18n.T(i18n.KeyTUIRecapSettingsTitle),
 			Status: commandStatusWarning,
 			Sections: []commandSection{{
-				Title: "Uso",
-				Lines: []string{"Ajuste desconhecido: " + arg + " (uso: recaps on|off)"},
+				Title: i18n.T(i18n.KeyTUIRecapUsageTitle),
+				Lines: []string{i18n.T(i18n.KeyTUIRecapUnknownSetting, arg)},
 			}},
-			Hints: []string{"abra /config para ajustar com busca"},
+			Hints: []string{i18n.T(i18n.KeyTUIRecapHint)},
 		})
 	}
 }

@@ -8,10 +8,9 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 )
-
-const autoCompactUsageText = "Auto-compact\nUso: /autocompact <n|off|auto>. n é o limite em tokens, a partir de 20k (ex.: /autocompact 400k). off desliga; auto volta ao automático."
 
 func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 	trimmed := strings.TrimSpace(arg)
@@ -24,7 +23,7 @@ func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 	}
 	limit, err := config.ParseAutoCompactLimit(trimmed)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: autoCompactUsageText})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T(i18n.KeyTUIAutoCompactUsage)})
 		return m, nil
 	}
 	var notice string
@@ -37,15 +36,15 @@ func (m model) handleAutoCompactCommand(arg string) (model, tea.Cmd) {
 
 func (m model) applyAutoCompactLimit(limit int) (model, string, error) {
 	m.autoCompactLimit = limit
-	text := "Auto-compact: " + m.autoCompactSummary() + "."
+	text := i18n.T(i18n.KeyTUIAutoCompactApplied, m.autoCompactSummary())
 	if m.pending {
-		text += " Vale a partir da próxima mensagem."
+		text += i18n.T(i18n.KeyTUIAutoCompactNextMessageSuffix)
 	}
 	if strings.TrimSpace(m.userConfigPath) == "" {
 		return m, text, nil
 	}
 	if _, err := config.SetAutoCompactLimit(m.userConfigPath, limit); err != nil {
-		return m, text + " Não foi possível salvar na configuração: " + err.Error(), err
+		return m, text + i18n.T(i18n.KeyTUIAutoCompactSaveFailedSuffix, err.Error()), err
 	}
 	return m, text, nil
 }
@@ -55,14 +54,13 @@ func (m model) autoCompactSummaryParts() (value string, note string) {
 	effective := agent.AutoCompactThreshold(window, m.autoCompactLimit)
 	switch {
 	case m.autoCompactLimit < 0:
-		return "desligado", "só compacta se o provedor recusar por excesso"
+		return i18n.T(i18n.KeyTUIAutoCompactOff), i18n.T(i18n.KeyTUIAutoCompactOffNote)
 	case m.autoCompactLimit == 0:
-		return "automático", "compacta em " + strings.ToLower(formatContextWindow(effective)) + " tokens neste modelo"
+		return i18n.T(i18n.KeyTUIAutoCompactAuto), i18n.T(i18n.KeyTUIAutoCompactAutoNote, strings.ToLower(formatContextWindow(effective)))
 	case effective == m.autoCompactLimit:
 		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", ""
 	default:
-		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", "neste modelo compacta em " +
-			strings.ToLower(formatContextWindow(effective)) + "; a janela é de " + strings.ToLower(formatContextWindow(window))
+		return config.FormatAutoCompactLimit(m.autoCompactLimit) + " tokens", i18n.T(i18n.KeyTUIAutoCompactModelNote, strings.ToLower(formatContextWindow(effective)), strings.ToLower(formatContextWindow(window)))
 	}
 }
 
@@ -75,15 +73,13 @@ func (m model) autoCompactSummary() string {
 }
 
 func (m model) autoCompactStatusText() string {
-	return "Auto-compact\nLimite: " + m.autoCompactSummary() + ".\nMude com /autocompact <n|off|auto> (ex.: /autocompact 400k)."
+	return i18n.T(i18n.KeyTUIAutoCompactStatus, m.autoCompactSummary())
 }
 
 const autoCompactStep = 50_000
 const autoCompactStepMax = 2_000_000
 
 const autoCompactPromptMaxRunes = 12
-
-const autoCompactPromptInvalidText = "Valor inválido: número a partir de 20k, off ou auto."
 
 const (
 	autoCompactLowLimitLine1 = "Abaixo de 50k, o QG vai compactar quase todo"
@@ -107,7 +103,7 @@ func (m model) openAutoCompactPrompt() model {
 
 func (m model) closeAutoCompactPromptDismiss() (model, tea.Cmd) {
 	m.autoCompactPrompt = nil
-	return m.showTransientNoticeInline("Auto-compact: nada alterado.", transientNoticeInfo), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.KeyTUIAutoCompactNothingChanged), transientNoticeInfo), nil
 }
 
 func stepAutoCompactLimit(current int, up bool) int {
@@ -157,7 +153,7 @@ func (m model) handleAutoCompactPromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		limit, err := config.ParseAutoCompactLimit(trimmed)
 		if err != nil {
-			p.err = autoCompactPromptInvalidText
+			p.err = i18n.T(i18n.KeyTUIAutoCompactInvalid)
 			return m, nil
 		}
 		var notice string

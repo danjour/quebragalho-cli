@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -99,7 +100,7 @@ func renderCommandCard(card commandCard) string {
 	}
 
 	if actions := compactCommandCardList(card.Actions); len(actions) > 0 {
-		lines = append(lines, "ações: "+strings.Join(actions, " | "))
+		lines = append(lines, i18n.T(i18n.KeyTUICommandActionsLabel, strings.Join(actions, " | ")))
 	}
 
 	return strings.Join(lines, "\n")
@@ -170,7 +171,7 @@ func formatCommandOutput(output commandOutput) string {
 	}
 	for _, hint := range output.Hints {
 		if text := compactCommandOutputText(hint); text != "" {
-			lines = append(lines, "dica: "+text)
+			lines = append(lines, i18n.T(i18n.KeyTUICommandHintPrefix)+" "+text)
 		}
 	}
 

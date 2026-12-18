@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 )
 
@@ -64,9 +65,9 @@ func (m model) updateNoticeForms() []string {
 		return nil
 	}
 	return []string{
-		qgTheme.amber.Render("nova versão "+version) + qgTheme.muted.Render(" · reinicie para instalar"),
-		qgTheme.amber.Render("nova "+version) + qgTheme.muted.Render(" · reinicie"),
-		qgTheme.amber.Render("nova " + version),
+		qgTheme.amber.Render(i18n.T(i18n.KeyTUIUpdateNewVersion, version)) + qgTheme.muted.Render(i18n.T(i18n.KeyTUIUpdateRestartToInstall)),
+		qgTheme.amber.Render(i18n.T(i18n.KeyTUIUpdateNew, version)) + qgTheme.muted.Render(i18n.T(i18n.KeyTUIUpdateRestart)),
+		qgTheme.amber.Render(i18n.T(i18n.KeyTUIUpdateNew, version)),
 	}
 }
 

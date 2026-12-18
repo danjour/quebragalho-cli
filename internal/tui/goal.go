@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -21,14 +22,14 @@ const goalContinuationPrompt = "Continue the active goal from where you stopped.
 func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 	action, rest := splitGoalCommand(args)
 	if rest != "" && (action == "status" || action == "pause" || action == "resume" || action == "clear") {
-		return m.appendGoalError("Uso: /goal " + action), nil
+		return m.appendGoalError(i18n.T(i18n.KeyTUIGoalUsageAction, action)), nil
 	}
 	switch action {
 	case "status":
 		return m.appendGoalStatus(), nil
 	case "pause":
 		if m.activeSession.Goal == nil {
-			return m.appendGoalError("Nenhuma meta definida para esta sessão."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalNoGoal)), nil
 		}
 		if m.pending {
 			m.cancelRun()
@@ -37,10 +38,10 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 		return m.setGoalStatus(sessions.GoalStatusPaused, "paused by user"), nil
 	case "resume":
 		if m.pending {
-			return m.appendGoalError("Já há uma execução em andamento."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalRunInProgress)), nil
 		}
 		if m.activeSession.Goal == nil {
-			return m.appendGoalError("Nenhuma meta definida para esta sessão."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalNoGoal)), nil
 		}
 		if m.activeSession.Goal.TokenBudget > 0 &&
 			m.activeSession.Goal.TokensUsed >= m.activeSession.Goal.TokenBudget {
@@ -50,13 +51,13 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 					m.sessionEvents = append(m.sessionEvents, event)
 				}
 			}
-			return m.appendGoalError("O orçamento de tokens esgotou. Aumente com /goal edit --tokens N <objective>."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalBudgetExhaustedResume)), nil
 		}
 		m = m.setGoalStatus(sessions.GoalStatusActive, "")
 		return m.launchGoalContinuationIfReady()
 	case "clear":
 		if m.activeSession.Goal == nil {
-			return m.appendGoalError("Nenhuma meta definida para esta sessão."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalNoGoal)), nil
 		}
 		if m.pending {
 			m.cancelRun()
@@ -67,7 +68,7 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 		}
 		m.activeSession = updated
 		m.sessionEvents = append(m.sessionEvents, event)
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: "Meta apagada."})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: i18n.T(i18n.KeyTUIGoalDeleted)})
 		return m, nil
 	case "edit":
 		objective, budget, err := parseGoalObjective(rest)
@@ -75,10 +76,10 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 			return m.appendGoalError(err.Error()), nil
 		}
 		if m.activeSession.Goal == nil {
-			return m.appendGoalError("Nenhuma meta definida para esta sessão."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalNoGoal)), nil
 		}
 		if m.pending {
-			return m.appendGoalError("Pause a execução atual antes de editar a meta."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalPauseBeforeEdit)), nil
 		}
 		if !goalBudgetSpecified(rest) {
 			budget = m.activeSession.Goal.TokenBudget
@@ -89,26 +90,26 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 		}
 		m.activeSession = updated
 		m.sessionEvents = append(m.sessionEvents, event)
-		message := "Meta atualizada e retomada: " + objective
+		message := i18n.T(i18n.KeyTUIGoalUpdatedResumed, objective)
 		if updated.Goal.Status == sessions.GoalStatusBudgetLimited {
-			message = "Meta atualizada, mas o orçamento de tokens segue esgotado. Aumente o orçamento ou use --tokens 0 para remover o limite."
+			message = i18n.T(i18n.KeyTUIGoalUpdatedBudget)
 		}
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: message})
 		return m.launchGoalContinuationIfReady()
 	case "create":
 		if m.pending {
-			return m.appendGoalError("Já há uma execução em andamento."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalRunInProgress)), nil
 		}
 		objective, budget, err := parseGoalObjective(rest)
 		if err != nil {
 			return m.appendGoalError(err.Error()), nil
 		}
 		if m.activeSession.Goal != nil {
-			return m.appendGoalError("Esta sessão já tem uma meta. Use /goal edit <objective> ou /goal clear antes."), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalAlreadyExists)), nil
 		}
 		m, err = m.ensureActiveSession(objective)
 		if err != nil {
-			return m.appendGoalError("erro ao criar sessão: " + err.Error()), nil
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalSessionCreateFailed, err.Error())), nil
 		}
 		updated, event, err := m.sessionStore.CreateGoal(m.activeSession.SessionID, objective, budget)
 		if err != nil {
@@ -118,7 +119,7 @@ func (m model) handleGoalCommand(args string) (model, tea.Cmd) {
 		m.sessionEvents = append(m.sessionEvents, event)
 		return m.launchPrompt(objective)
 	default:
-		return m.appendGoalError("Ação desconhecida. Use /goal, /goal pause, /goal resume, /goal edit <objective> ou /goal clear."), nil
+		return m.appendGoalError(i18n.T(i18n.KeyTUIGoalUnknownAction)), nil
 	}
 }
 
@@ -141,29 +142,29 @@ func splitGoalCommand(args string) (string, string) {
 func parseGoalObjective(input string) (string, int, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
-		return "", 0, fmt.Errorf("é preciso informar o objetivo da meta")
+		return "", 0, fmt.Errorf("%s", i18n.T(i18n.KeyTUIGoalObjectiveRequired))
 	}
 	budget := 0
 	if strings.HasPrefix(input, "--tokens") {
 		fields := strings.Fields(input)
 		if len(fields) < 3 || fields[0] != "--tokens" {
-			return "", 0, fmt.Errorf("uso: /goal [--tokens N] <objective>")
+			return "", 0, fmt.Errorf("%s", i18n.T(i18n.KeyTUIGoalUsageTokens))
 		}
 		value, err := strconv.Atoi(fields[1])
 		if err != nil || value < 0 {
-			return "", 0, fmt.Errorf("o orçamento de tokens da meta deve ser um inteiro não negativo")
+			return "", 0, fmt.Errorf("%s", i18n.T(i18n.KeyTUIGoalBudgetInvalid))
 		}
 		budget = value
 		input = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input[len("--tokens"):]), fields[1]))
 	}
 	if input == "" {
-		return "", 0, fmt.Errorf("é preciso informar o objetivo da meta")
+		return "", 0, fmt.Errorf("%s", i18n.T(i18n.KeyTUIGoalObjectiveRequired))
 	}
 	if count := utf8.RuneCountInString(input); count > sessions.GoalObjectiveMaxLength {
 		return "", 0, fmt.Errorf(
-			"o objetivo tem %s caracteres e o limite é %s; coloque os detalhes num arquivo (ex.: SPEC.md) e cite o arquivo na meta",
-			qgaccount.GroupThousands(strconv.Itoa(count)),
-			qgaccount.GroupThousands(strconv.Itoa(sessions.GoalObjectiveMaxLength)),
+			"%s", i18n.T(i18n.KeyTUIGoalObjectiveTooLong,
+				qgaccount.GroupThousands(strconv.Itoa(count)),
+				qgaccount.GroupThousands(strconv.Itoa(sessions.GoalObjectiveMaxLength))),
 		)
 	}
 	return input, budget, nil
@@ -191,29 +192,28 @@ func (m model) appendGoalStatus() model {
 	if goal == nil {
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 			kind: rowSystem,
-			text: "Meta\nestado: nenhum\nComece uma com /goal <objective>.",
+			text: i18n.T(i18n.KeyTUIGoalStatusNone),
 		})
 		return m
 	}
-	budget := "ilimitado"
+	budget := i18n.T(i18n.KeyTUIGoalBudgetUnlimited)
 	if goal.TokenBudget > 0 {
 		budget = fmt.Sprintf("%d / %d tokens", goal.TokensUsed, goal.TokenBudget)
 	} else if goal.TokensUsed > 0 {
-		budget = fmt.Sprintf("%d tokens usados", goal.TokensUsed)
+		budget = i18n.T(i18n.KeyTUIGoalBudgetUsedTokens, goal.TokensUsed)
 	}
 	lines := []string{
-		"Meta",
-		"estado: " + goalStatusDisplay(goal.Status),
-		"objetivo: " + goal.Objective,
-		"orçamento: " + budget,
-		fmt.Sprintf(
-			"continuações automáticas: %d / %d",
+		i18n.T(i18n.KeyTUIGoalTitle),
+		i18n.T(i18n.KeyTUIGoalStateLine, goalStatusDisplay(goal.Status)),
+		i18n.T(i18n.KeyTUIGoalObjectiveLine, goal.Objective),
+		i18n.T(i18n.KeyTUIGoalBudgetLine, budget),
+		i18n.T(i18n.KeyTUIGoalContinuationsLine,
 			goal.ContinuationCount,
 			goalContinuationLimit(goal),
 		),
 	}
 	if goal.StatusReason != "" {
-		lines = append(lines, "motivo: "+goal.StatusReason)
+		lines = append(lines, i18n.T(i18n.KeyTUIGoalReasonLine, goal.StatusReason))
 	}
 	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: strings.Join(lines, "\n")})
 	return m
@@ -230,23 +230,23 @@ func (m model) goalFooterSummary() string {
 	if m.activeSession.Goal == nil {
 		return ""
 	}
-	return "meta " + goalStatusDisplay(m.activeSession.Goal.Status)
+	return i18n.T(i18n.KeyTUIGoalFooter, goalStatusDisplay(m.activeSession.Goal.Status))
 }
 
 func goalStatusDisplay(status sessions.GoalStatus) string {
 	switch status {
 	case sessions.GoalStatusActive:
-		return "ativa"
+		return i18n.T(i18n.KeyTUIGoalStatusActive)
 	case sessions.GoalStatusPaused:
-		return "pausada"
+		return i18n.T(i18n.KeyTUIGoalStatusPaused)
 	case sessions.GoalStatusBlocked:
-		return "bloqueada"
+		return i18n.T(i18n.KeyTUIGoalStatusBlocked)
 	case sessions.GoalStatusBudgetLimited:
-		return "orçamento esgotado"
+		return i18n.T(i18n.KeyTUIGoalStatusBudgetLimited)
 	case sessions.GoalStatusUsageLimited:
-		return "limite de uso"
+		return i18n.T(i18n.KeyTUIGoalStatusUsageLimited)
 	case sessions.GoalStatusComplete:
-		return "concluída"
+		return i18n.T(i18n.KeyTUIGoalStatusComplete)
 	default:
 		return string(status)
 	}
@@ -255,30 +255,30 @@ func goalStatusDisplay(status sessions.GoalStatus) string {
 func goalStatusSentence(status sessions.GoalStatus) string {
 	switch status {
 	case sessions.GoalStatusActive:
-		return "Meta ativa."
+		return i18n.T(i18n.KeyTUIGoalSentenceActive)
 	case sessions.GoalStatusPaused:
-		return "Meta pausada."
+		return i18n.T(i18n.KeyTUIGoalSentencePaused)
 	case sessions.GoalStatusBlocked:
-		return "Meta bloqueada."
+		return i18n.T(i18n.KeyTUIGoalSentenceBlocked)
 	case sessions.GoalStatusBudgetLimited:
-		return "Meta com orçamento esgotado."
+		return i18n.T(i18n.KeyTUIGoalSentenceBudgetLimited)
 	case sessions.GoalStatusUsageLimited:
-		return "Meta com limite de uso."
+		return i18n.T(i18n.KeyTUIGoalSentenceUsageLimited)
 	case sessions.GoalStatusComplete:
-		return "Meta concluída."
+		return i18n.T(i18n.KeyTUIGoalSentenceComplete)
 	default:
 		return "Meta " + string(status) + "."
 	}
 }
 
 func (m model) appendGoalError(message string) model {
-	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "Meta: " + message})
+	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: i18n.T(i18n.KeyTUIGoalErrorPrefix, message)})
 	return m
 }
 
 func (m model) setGoalStatus(status sessions.GoalStatus, reason string) model {
 	if m.sessionStore == nil || m.activeSession.SessionID == "" || m.activeSession.Goal == nil {
-		return m.appendGoalError("Estado da meta indisponível.")
+		return m.appendGoalError(i18n.T(i18n.KeyTUIGoalStateUnavailable))
 	}
 	updated, event, err := m.sessionStore.UpdateGoal(m.activeSession.SessionID, status, reason)
 	if err != nil {
@@ -343,8 +343,7 @@ func (m model) launchGoalContinuationIfReady() (model, tea.Cmd) {
 		if event != nil && updated.Goal != nil && updated.Goal.Status == sessions.GoalStatusPaused {
 			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 				kind: rowSystem,
-				text: fmt.Sprintf(
-					"Meta pausada após %d continuações automáticas. Revise o progresso e use /goal resume para continuar.",
+				text: i18n.T(i18n.KeyTUIGoalPausedAfterContinuations,
 					goalContinuationLimit(updated.Goal),
 				),
 			})
@@ -354,7 +353,7 @@ func (m model) launchGoalContinuationIfReady() (model, tea.Cmd) {
 	goal = updated.Goal
 	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 		kind: rowSystem,
-		text: "Continuando meta: " + goalContinuationSummary(goal.Objective),
+		text: i18n.T(i18n.KeyTUIGoalContinuing, goalContinuationSummary(goal.Objective)),
 	})
 	prompt := m.sessionPrompt(goalContinuationPrompt)
 	m, err = m.appendSessionEvent(sessions.EventMessage, map[string]any{
@@ -362,7 +361,7 @@ func (m model) launchGoalContinuationIfReady() (model, tea.Cmd) {
 		"content": goalContinuationPrompt,
 	})
 	if err != nil {
-		return m.appendGoalError("erro ao gravar a sessão: " + err.Error()), nil
+		return m.appendGoalError(i18n.T(i18n.KeyTUISessionWriteFailed, err.Error())), nil
 	}
 	runCtx, cancel := context.WithCancel(m.ctx)
 	m = m.beginRun(cancel)
@@ -407,12 +406,12 @@ func (m model) reconcileGoalAfterRun(usageEvents []qgruntime.Usage, runErr error
 			reason,
 		)
 		if updateErr != nil {
-			return m.appendGoalError("pausa após erro: " + updateErr.Error())
+			return m.appendGoalError(i18n.T(i18n.KeyTUIGoalPauseAfterError, updateErr.Error()))
 		}
 		loaded = &updated
-		message := "Meta pausada porque a execução parou com erro. Use /goal resume para continuar."
+		message := i18n.T(i18n.KeyTUIGoalPausedAfterError)
 		if status == sessions.GoalStatusUsageLimited {
-			message = "Meta parada no limite de uso do provedor. Use /goal resume quando houver capacidade."
+			message = i18n.T(i18n.KeyTUIGoalPausedUsageLimit)
 		}
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: message})
 	}

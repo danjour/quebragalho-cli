@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/media"
 )
@@ -99,17 +100,17 @@ func (m model) openAttachment(chip attachmentChip) (model, tea.Cmd) {
 		}
 		info := m.pendingVideoInfos[chip.index]
 		if info.gif {
-			return m.openOriginalFile("o GIF", info.label, info.source, gifOriginalExt)
+			return m.openOriginalFile(i18n.T(i18n.KeyTUINoticeNounGIF), info.label, info.source, gifOriginalExt)
 		}
-		return m.openOriginalFile("o vídeo", info.label, info.source, videoOriginalExt)
+		return m.openOriginalFile(i18n.T(i18n.KeyTUINoticeNounVideo), info.label, info.source, videoOriginalExt)
 	case attachmentChipDocument:
 		if chip.index >= len(m.pendingDocuments) {
 			return m, nil
 		}
 		doc := m.pendingDocuments[chip.index]
-		noun := "o documento"
+		noun := i18n.T(i18n.KeyTUINoticeNounDocument)
 		if attachmentExt(doc.path) == ".pdf" {
-			noun = "o PDF"
+			noun = i18n.T(i18n.KeyTUINoticeNounPDF)
 		}
 		return m.openOriginalFile(noun, doc.label, doc.path, documentOriginalExt)
 	}
@@ -129,12 +130,12 @@ func (m model) openPendingImage(index int) (model, tea.Cmd) {
 		return m, openAttachmentCmd(m.pendingImageTemps[index])
 	}
 	if len(m.pendingImageTemps) != len(m.pendingImages) {
-		return m.appendImageNotice("Não foi possível abrir a imagem: o anexo está fora de sincronia."), nil
+		return m.appendImageNotice(i18n.T(i18n.KeyTUINoticeImageOutOfSync)), nil
 	}
 	block := m.pendingImages[index]
 	copyPath, err := saveClipboardTempFile(block.Data, clipboardMediaTypeExt(block.MediaType))
 	if err != nil {
-		return m.appendImageNotice("Não foi possível abrir a imagem: falha ao gravar uma cópia temporária."), nil
+		return m.appendImageNotice(i18n.T(i18n.KeyTUINoticeImageTempCopyFailed)), nil
 	}
 	m.pendingImageTemps[index] = copyPath
 	return m, openAttachmentCmd(copyPath)
@@ -143,10 +144,10 @@ func (m model) openPendingImage(index int) (model, tea.Cmd) {
 func (m model) openOriginalFile(noun, label, path string, allowed func(ext string) bool) (model, tea.Cmd) {
 	resolved, ok := resolveAttachmentOriginal(path)
 	if !ok {
-		return m.appendImageNotice("Não foi possível abrir " + noun + " " + label + ": o arquivo original não existe mais."), nil
+		return m.appendImageNotice(i18n.T(i18n.KeyTUINoticeOpenNoLongerExists, noun, label)), nil
 	}
 	if !allowed(attachmentExt(resolved)) {
-		return m.appendImageNotice("Não foi possível abrir " + noun + " " + label + ": a extensão do arquivo original não é aceita para abrir."), nil
+		return m.appendImageNotice(i18n.T(i18n.KeyTUINoticeOpenExtNotAccepted, noun, label)), nil
 	}
 	return m, openAttachmentCmd(resolved)
 }

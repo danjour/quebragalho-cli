@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
@@ -275,7 +276,7 @@ func execStatuslineRun(ctx context.Context, command, stdin string, env []string,
 	cmd.Stdout = kept
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
-		return statuslineCmdMsg{errNote: "statusline: comando falhou (erro de execução)"}
+		return statuslineCmdMsg{errNote: i18n.T(i18n.KeyTUIStatuslineCmdFailedExec)}
 	}
 	proc.afterStart()
 	defer proc.close()
@@ -287,13 +288,13 @@ func execStatuslineRun(ctx context.Context, command, stdin string, env []string,
 		if timeoutLabel <= 0 {
 			timeoutLabel = timeout
 		}
-		return statuslineCmdMsg{errNote: "statusline: comando estourou o tempo (" + timeoutLabel.String() + ")"}
+		return statuslineCmdMsg{errNote: i18n.T(i18n.KeyTUIStatuslineCmdTimeout, timeoutLabel.String())}
 	case waitErr != nil:
 		proc.killOnFailure()
 		if errors.Is(waitErr, exec.ErrWaitDelay) && text != "" {
 			return statuslineCmdMsg{lines: sanitizeStatuslineOutput(text)}
 		}
-		return statuslineCmdMsg{errNote: "statusline: comando falhou (" + shortCmdError(waitErr) + ")"}
+		return statuslineCmdMsg{errNote: i18n.T(i18n.KeyTUIStatuslineCmdFailed, shortCmdError(waitErr))}
 	default:
 		return statuslineCmdMsg{lines: sanitizeStatuslineOutput(text)}
 	}
@@ -319,9 +320,9 @@ const statuslineSanitizeWidth = 1024
 
 func shortCmdError(err error) string {
 	if exit, ok := err.(*exec.ExitError); ok {
-		return "saída " + strconv.Itoa(exit.ExitCode())
+		return i18n.T(i18n.KeyTUIStatuslineCmdExit, exit.ExitCode())
 	}
-	return "erro de execução"
+	return i18n.T(i18n.KeyTUIStatuslineCmdExecError)
 }
 
 func (m model) statuslineCommandActive() bool {
