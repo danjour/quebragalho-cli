@@ -85,6 +85,7 @@ func runProviderCommand(command string, timeout time.Duration, env []string) ([]
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
+	deadlineAt := time.Now().Add(timeout)
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 
@@ -105,6 +106,14 @@ func runProviderCommand(command string, timeout time.Duration, env []string) ([]
 			return stdout.snapshot(), stderr.snapshot(), result.err
 		}
 		proc = result.proc
+		if !time.Now().Before(deadlineAt) {
+			go func() {
+				proc.Terminate()
+				_ = cmd.Wait()
+				proc.Close()
+			}()
+			return stdout.snapshot(), stderr.snapshot(), fmt.Errorf("%w: starting the command exceeded %s", errProviderCommandTimeout, timeout)
+		}
 	case <-deadline.C:
 		go func() {
 			result := <-started
