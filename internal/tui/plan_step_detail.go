@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type planStepWork struct {
@@ -107,28 +109,28 @@ func (m model) appendPlanStepCard(stepIndex int, explanation string, loading boo
 	})
 
 	if note := strings.TrimSpace(step.notes); note != "" {
-		label := "Plano"
+		label := i18n.T("tui.plan.section.plan")
 		if done {
-			label = "Notas"
+			label = i18n.T("tui.plan.section.notes")
 		}
 		sections = append(sections, commandSection{Title: label, Lines: planWrapText(note, 76)})
 	}
 
 	if len(changes) > 0 {
 		sections = append(sections, commandSection{
-			Title: fmt.Sprintf("Arquivos alterados (%d)", len(changes)),
+			Title: i18n.T("tui.plan.filesChanged", len(changes)),
 			Lines: planChangeLines(changes),
 		})
 	}
 	if len(commands) > 0 {
 		sections = append(sections, commandSection{
-			Title: fmt.Sprintf("Comandos executados (%d)", len(commands)),
+			Title: i18n.T("tui.plan.commandsRun", len(commands)),
 			Lines: planCommandLines(commands),
 		})
 	}
 
 	card := renderPlanCard(commandOutput{
-		Title:    fmt.Sprintf("Passo %d de %d do plano · %s", stepIndex+1, len(m.plan.steps), planStepStateLabel(step.status)),
+		Title:    i18n.T("tui.plan.stepTitle", stepIndex+1, len(m.plan.steps), planStepStateLabel(step.status)),
 		Status:   planStepDetailStatus(step.status),
 		Sections: sections,
 		Hints:    []string{planStepDetailHint(step.status)},
@@ -143,70 +145,81 @@ func planStepExplanationKey(step planStep) string {
 func (m model) planStepOutcomeLines(step planStep, nChanges, nCommands int) []string {
 	switch step.status {
 	case "completed":
-		head := "Concluído."
+		head := i18n.T("tui.plan.outcome.completed")
 		if d := formatPlanStepDuration(step.completedAt.Sub(step.startedAt)); d != "" {
-			head = "Concluído em " + d + "."
+			head = i18n.T("tui.plan.outcome.completedIn", d)
 		}
-		return []string{head, planWorkTally("Concluído", nChanges, nCommands)}
+		return []string{head, planWorkTally("done", nChanges, nCommands)}
 	case "failed":
-		head := "Falhou."
+		head := i18n.T("tui.plan.outcome.failed")
 		if d := formatPlanStepDuration(step.completedAt.Sub(step.startedAt)); d != "" {
-			head = "Falhou após " + d + "."
+			head = i18n.T("tui.plan.outcome.failedAfter", d)
 		}
-		return []string{head, planWorkTally("Tentado", nChanges, nCommands)}
+		return []string{head, planWorkTally("attempted", nChanges, nCommands)}
 	case "in_progress":
-		head := "Em andamento."
+		head := i18n.T("tui.plan.outcome.inProgress")
 		if d := formatPlanStepDuration(m.planNow().Sub(step.startedAt)); d != "" {
-			head = "Em andamento há " + d + "."
+			head = i18n.T("tui.plan.outcome.inProgressFor", d)
 		}
-		return []string{head, planWorkTally("Até agora", nChanges, nCommands)}
+		return []string{head, planWorkTally("soFar", nChanges, nCommands)}
 	default:
-		return []string{"Ainda não começou; veja o que fará."}
+		return []string{i18n.T("tui.plan.outcome.notStarted")}
 	}
 }
 
 func planStepExplanationTitle(status string) string {
 	switch status {
 	case "completed", "failed":
-		return "O que foi feito"
+		return i18n.T("tui.plan.explanationTitle.done")
 	case "in_progress":
-		return "O que está sendo feito"
+		return i18n.T("tui.plan.explanationTitle.inProgress")
 	default:
-		return "O que será feito"
+		return i18n.T("tui.plan.explanationTitle.pending")
 	}
 }
 
 func (m model) planStepExplanationLines(step planStep, explanation string, loading bool) []string {
 	if loading {
-		return []string{"Escrevendo explicação…"}
+		return []string{i18n.T("tui.plan.explanation.loading")}
 	}
 	if e := strings.TrimSpace(explanation); e != "" {
 		return planWrapText(e, 76)
 	}
 	switch step.status {
 	case "completed":
-		return planWrapText("Este passo terminou. Os arquivos e comandos tocados estão listados abaixo.", 76)
+		return planWrapText(i18n.T("tui.plan.fallback.completed"), 76)
 	case "failed":
-		return planWrapText("Este passo falhou. O que ele tentou está listado abaixo.", 76)
+		return planWrapText(i18n.T("tui.plan.fallback.failed"), 76)
 	case "in_progress":
-		return planWrapText("Trabalho em andamento. Alterações e comandos aparecem abaixo conforme acontecem.", 76)
+		return planWrapText(i18n.T("tui.plan.fallback.inProgress"), 76)
 	default:
-		return planWrapText("Quando o agente chegar nele, alterações e comandos aparecem aqui.", 76)
+		return planWrapText(i18n.T("tui.plan.fallback.pending"), 76)
 	}
 }
 
 func planWorkTally(verb string, nChanges, nCommands int) string {
 	if nChanges == 0 && nCommands == 0 {
-		return "Sem alterações ou comandos ainda."
+		return i18n.T("tui.plan.tally.none")
 	}
-	var parts []string
-	if nChanges > 0 {
-		parts = append(parts, pluralNoun(nChanges, "arquivo alterado", "arquivos alterados"))
+	prefix := "tui.plan.tally." + verb + "."
+	switch {
+	case nChanges > 0 && nCommands > 0 && nChanges == 1 && nCommands == 1:
+		return i18n.T(i18n.Key(prefix + "bothOneOne"))
+	case nChanges > 0 && nCommands > 0 && nChanges == 1:
+		return i18n.T(i18n.Key(prefix+"bothOneMany"), nCommands)
+	case nChanges > 0 && nCommands > 0 && nCommands == 1:
+		return i18n.T(i18n.Key(prefix+"bothManyOne"), nChanges)
+	case nChanges > 0 && nCommands > 0:
+		return i18n.T(i18n.Key(prefix+"bothManyMany"), nChanges, nCommands)
+	case nChanges == 1:
+		return i18n.T(i18n.Key(prefix + "changesOne"))
+	case nChanges > 0:
+		return i18n.T(i18n.Key(prefix+"changesMany"), nChanges)
+	case nCommands == 1:
+		return i18n.T(i18n.Key(prefix + "commandsOne"))
+	default:
+		return i18n.T(i18n.Key(prefix+"commandsMany"), nCommands)
 	}
-	if nCommands > 0 {
-		parts = append(parts, pluralNoun(nCommands, "comando", "comandos"))
-	}
-	return verb + ": " + strings.Join(parts, ", ") + "."
 }
 
 func planChangeLines(items []planStepWork) []string {
@@ -270,13 +283,13 @@ func planDetailExcerpt(detail string, max int) []string {
 func planStepStateLabel(status string) string {
 	switch status {
 	case "completed":
-		return "concluído"
+		return i18n.T("tui.plan.state.done")
 	case "failed":
-		return "falhou"
+		return i18n.T("tui.plan.state.failed")
 	case "in_progress":
-		return "em andamento"
+		return i18n.T("tui.plan.state.inProgress")
 	default:
-		return "a seguir"
+		return i18n.T("tui.plan.state.pending")
 	}
 }
 
@@ -294,11 +307,11 @@ func planStepDetailStatus(status string) commandStatus {
 func planStepDetailHint(status string) string {
 	switch status {
 	case "completed", "failed":
-		return "o que foi feito neste passo"
+		return i18n.T("tui.plan.hint.done")
 	case "in_progress":
-		return "o que este passo está fazendo agora"
+		return i18n.T("tui.plan.hint.inProgress")
 	default:
-		return "o que este passo fará"
+		return i18n.T("tui.plan.hint.pending")
 	}
 }
 

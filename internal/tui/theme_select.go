@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type themeMode string
@@ -106,14 +107,14 @@ func (m model) handleThemeCommand(args string) (model, string) {
 		return m, m.themeStateText()
 	}
 	if !validThemeMode(arg) {
-		return m, "Tema\nTema desconhecido: " + arg + " (use /theme sem argumento para escolher na lista)"
+		return m, i18n.T("tui.theme.unknown", arg)
 	}
 	m.themeMode = resolveThemeMode(arg)
 	active := string(applyTheme(m.themeMode, m.hasDarkBg))
 	lines := []string{
-		"Tema",
-		"tema ativo: " + active,
-		"A rolagem já impressa mantém as cores anteriores; a saída nova usa o novo tema.",
+		i18n.T("tui.theme.title"),
+		i18n.T("tui.theme.active", active),
+		i18n.T("tui.theme.scrolledNote"),
 	}
 	if note := m.persistThemePreference(); note != "" {
 		lines = append(lines, note)
@@ -123,12 +124,12 @@ func (m model) handleThemeCommand(args string) (model, string) {
 
 func (m model) themeAppliedNotice() string {
 	if m.themeMode == themeSystem {
-		return "Tema: Sistema"
+		return i18n.T("tui.theme.appliedSystem")
 	}
 	if entry, ok := lookupTheme(string(m.themeMode)); ok {
-		return "Tema: " + entry.Label
+		return i18n.T("tui.theme.applied", entry.Label)
 	}
-	return "Tema: " + string(m.themeMode)
+	return i18n.T("tui.theme.applied", string(m.themeMode))
 }
 
 func (m model) persistThemePreference() string {
@@ -136,29 +137,29 @@ func (m model) persistThemePreference() string {
 		return ""
 	}
 	if _, err := config.SetTheme(m.userConfigPath, string(m.themeMode)); err != nil {
-		return "nota: não foi possível salvar a preferência de tema (" + err.Error() + ")"
+		return i18n.T("tui.theme.saveNote", err.Error())
 	}
 	return ""
 }
 
 func (m model) themeStateText() string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Tema",
+		Title:  i18n.T("tui.theme.title"),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Estado",
+			Title: i18n.T("tui.theme.state.title"),
 			Lines: []string{
-				"tema ativo: " + m.themeDisplayLabel(),
-				"disponíveis: " + strings.Join(themeModes, ", "),
+				i18n.T("tui.theme.active", m.themeDisplayLabel()),
+				i18n.T("tui.theme.available", strings.Join(themeModes, ", ")),
 			},
 		}},
-		Hints: []string{"use /theme sem argumento para abrir o seletor, ou /theme <nome> para trocar direto"},
+		Hints: []string{i18n.T("tui.theme.hint")},
 	})
 }
 
 func (m model) themeDisplayLabel() string {
 	if m.themeMode == themeSystem {
-		return "Sistema"
+		return i18n.T("tui.theme.system")
 	}
 	if entry, ok := lookupTheme(string(m.themeMode)); ok {
 		return entry.Label

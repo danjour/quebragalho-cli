@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -27,7 +27,7 @@ func (wizard *mcpAddWizardState) render(width int) string {
 		qgTheme.line.Render(strings.Repeat("-", innerWidth)),
 	}
 	if wizard.err != "" {
-		lines = append(lines, qgTheme.red.Render("erro: "+wizard.err), "")
+		lines = append(lines, qgTheme.red.Render(i18n.T("tui.mcp.wizard.error", wizard.err)), "")
 	}
 	switch wizard.step {
 	case mcpAddWizardStepName:
@@ -47,22 +47,22 @@ func (wizard *mcpAddWizardState) render(width int) string {
 		qgTheme.line.Render(strings.Repeat("-", innerWidth)),
 		qgTheme.faint.Render(wizard.footer()),
 	)
-	block := styledBlockFillTitle(overlayWidth, "Adicionar servidor MCP", lines, qgTheme.lineStrong, lipgloss.NewStyle())
+	block := styledBlockFillTitle(overlayWidth, i18n.T("tui.mcp.wizard.title"), lines, qgTheme.lineStrong, lipgloss.NewStyle())
 	return centerRenderedBlock(block, width)
 }
 
 func (wizard *mcpAddWizardState) renderNameStep(width int) []string {
-	value := displayValue(strings.TrimSpace(wizard.serverName), "digite um nome estável")
+	value := displayValue(strings.TrimSpace(wizard.serverName), i18n.T("tui.mcp.wizard.step.name.prompt"))
 	return []string{
-		qgTheme.accent.Render("Nome do servidor"),
+		qgTheme.accent.Render(i18n.T("tui.mcp.wizard.step.name.label")),
 		fitStyledLine(qgTheme.ink.Render("> "+value), width),
-		qgTheme.faint.Render("Padrão: " + mcpAddWizardTypes[clampInt(wizard.selectedType, 0, len(mcpAddWizardTypes)-1)].Label),
-		qgTheme.faint.Render("Use letras minúsculas, números, traços ou sublinhados."),
+		qgTheme.faint.Render(i18n.T("tui.mcp.wizard.step.name.default", mcpAddWizardTypeLabel(mcpAddWizardTypes[clampInt(wizard.selectedType, 0, len(mcpAddWizardTypes)-1)].ID))),
+		qgTheme.faint.Render(i18n.T("tui.mcp.wizard.step.name.hint")),
 	}
 }
 
 func (wizard *mcpAddWizardState) renderTypeStep(width int) []string {
-	lines := []string{qgTheme.accent.Render("Tipo de servidor")}
+	lines := []string{qgTheme.accent.Render(i18n.T("tui.mcp.wizard.step.type.label"))}
 	for index, item := range mcpAddWizardTypes {
 		marker := "  "
 		surface := transparentSurface
@@ -70,9 +70,9 @@ func (wizard *mcpAddWizardState) renderTypeStep(width int) []string {
 			marker = "> "
 			surface = qgTheme.onSel
 		}
-		line := marker + item.Label
-		if item.Meta != "" {
-			line += "  " + item.Meta
+		line := marker + mcpAddWizardTypeLabel(item.ID)
+		if meta := mcpAddWizardTypeMeta(item.ID); meta != "" {
+			line += "  " + meta
 		}
 		lines = append(lines, fillPaletteLine(surface(qgTheme.ink).Render(line), width, surface))
 	}
@@ -80,10 +80,10 @@ func (wizard *mcpAddWizardState) renderTypeStep(width int) []string {
 }
 
 func (wizard *mcpAddWizardState) renderEndpointStep(width int) []string {
-	title := "URL do endpoint"
+	title := i18n.T("tui.mcp.wizard.step.endpoint.url")
 	placeholder := "https://example.com/mcp"
 	if !wizard.isRemote() {
-		title = "Comando"
+		title = i18n.T("tui.mcp.wizard.step.endpoint.command")
 		placeholder = "npx -y @modelcontextprotocol/server-filesystem ."
 	}
 	value := displayValue(strings.TrimSpace(wizard.endpoint), placeholder)
@@ -94,22 +94,22 @@ func (wizard *mcpAddWizardState) renderEndpointStep(width int) []string {
 }
 
 func (wizard *mcpAddWizardState) renderHeaderStep(width int) []string {
-	value := displayValue(strings.TrimSpace(wizard.headerInput), "pressione Enter para pular")
+	value := displayValue(strings.TrimSpace(wizard.headerInput), i18n.T("tui.mcp.wizard.step.header.prompt"))
 	return []string{
-		qgTheme.accent.Render("Adicionar cabeçalho"),
+		qgTheme.accent.Render(i18n.T("tui.mcp.wizard.step.header.label")),
 		fitStyledLine(qgTheme.ink.Render("> "+redaction.RedactString(value, redaction.Options{})), width),
-		qgTheme.faint.Render(`Cole "Chave: Valor" ou "Chave=Valor".`),
+		qgTheme.faint.Render(i18n.T("tui.mcp.wizard.step.header.hint")),
 	}
 }
 
 func (wizard *mcpAddWizardState) renderConfirmStep(width int) []string {
 	lines := []string{
-		qgTheme.accent.Render("Revisar configuração"),
-		"servidor: " + qgTheme.ink.Render(wizard.serverName),
-		"tipo: " + qgTheme.ink.Render(strings.ToUpper(wizard.serverType)),
+		qgTheme.accent.Render(i18n.T("tui.mcp.wizard.step.confirm.label")),
+		i18n.T("tui.mcp.wizard.step.confirm.server", qgTheme.ink.Render(wizard.serverName)),
+		i18n.T("tui.mcp.wizard.step.confirm.type", qgTheme.ink.Render(strings.ToUpper(wizard.serverType))),
 	}
 	if source := strings.TrimSpace(wizard.sourceLabel); source != "" {
-		lines = append(lines, "fonte: "+qgTheme.ink.Render(source))
+		lines = append(lines, i18n.T("tui.mcp.wizard.step.confirm.source", qgTheme.ink.Render(source)))
 	}
 	if sourceURL := strings.TrimSpace(wizard.sourceURL); sourceURL != "" {
 		lines = append(lines, "docs: "+qgTheme.ink.Render(redactMCPWizardDisplayValue(sourceURL)))
@@ -117,18 +117,18 @@ func (wizard *mcpAddWizardState) renderConfirmStep(width int) []string {
 	if wizard.isRemote() {
 		lines = append(lines, "url: "+qgTheme.ink.Render(redactMCPWizardDisplayValue(wizard.endpoint)))
 		if wizard.headerKey != "" {
-			lines = append(lines, "cabeçalho: "+qgTheme.ink.Render(wizard.headerKey+"=[REDACTED]"))
+			lines = append(lines, i18n.T("tui.mcp.wizard.step.confirm.header", qgTheme.ink.Render(wizard.headerKey+"=[REDACTED]")))
 		}
 	} else {
-		lines = append(lines, "comando: "+qgTheme.ink.Render(redactMCPWizardCommand(wizard.endpoint)))
+		lines = append(lines, i18n.T("tui.mcp.wizard.step.confirm.command", qgTheme.ink.Render(redactMCPWizardCommand(wizard.endpoint))))
 	}
 	if len(wizard.prerequisites) > 0 {
-		lines = append(lines, "", qgTheme.accent.Render("Pré-requisitos"))
+		lines = append(lines, "", qgTheme.accent.Render(i18n.T("tui.mcp.wizard.step.confirm.prereqs")))
 		for _, item := range wizard.prerequisites {
 			lines = append(lines, "  - "+qgTheme.ink.Render(item))
 		}
 	}
-	lines = append(lines, "", qgTheme.faint.Render("Enter salva e testa o servidor."))
+	lines = append(lines, "", qgTheme.faint.Render(i18n.T("tui.mcp.wizard.step.confirm.footer")))
 	for index, line := range lines {
 		lines[index] = fitStyledLine(line, width)
 	}
@@ -139,27 +139,27 @@ func (wizard *mcpAddWizardState) renderResultStep(width int) []string {
 	result := wizard.result
 	title := result.Title
 	if title == "" {
-		title = "Problema de configuração do MCP"
+		title = i18n.T("tui.mcp.wizard.result.problemTitle")
 	}
-	state := displayValue(result.State, "não salvo")
-	transport := "HTTP remoto"
+	state := displayValue(result.State, i18n.T("tui.mcp.wizard.result.notSaved"))
+	transport := mcpAddWizardTypeLabel("http")
 	if !wizard.isRemote() {
-		transport = "Stdio local"
+		transport = mcpAddWizardTypeLabel("stdio")
 	} else if wizard.serverType == "sse" {
-		transport = "SSE remoto"
+		transport = mcpAddWizardTypeLabel("sse")
 	}
 	lines := []string{
 		qgTheme.accent.Render(title),
-		qgTheme.ink.Bold(true).Render(displayValue(wizard.serverName, "sem nome")) + "  " + qgTheme.faint.Render(state),
+		qgTheme.ink.Bold(true).Render(displayValue(wizard.serverName, i18n.T("tui.mcp.noName"))) + "  " + qgTheme.faint.Render(state),
 		qgTheme.faint.Render(transport),
 	}
 	if result.Message != "" {
 		lines = append(lines, fitStyledLine(qgTheme.red.Render(result.Message), width))
 	}
 	if !result.Saved {
-		lines = append(lines, qgTheme.faint.Render("Nenhuma configuração foi salva ainda."))
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.mcp.wizard.result.noneSaved")))
 	} else {
-		lines = append(lines, fmt.Sprintf("Ferramentas encontradas: %d", maxInt(0, result.ToolCount)))
+		lines = append(lines, i18n.T("tui.mcp.wizard.result.toolsFound", maxInt(0, result.ToolCount)))
 	}
 	lines = append(lines, "")
 	for index, action := range wizard.resultActionLabels() {
@@ -208,22 +208,22 @@ func (wizard *mcpAddWizardState) resultActionLabels() []string {
 	case wizard == nil:
 		return nil
 	case wizard.result.Connected:
-		return []string{"Usar servidor", "Gerenciar ferramentas", "Editar configuração", "Desativar servidor"}
+		return []string{i18n.T("tui.mcp.wizard.action.use"), i18n.T("tui.mcp.wizard.action.manage"), i18n.T("tui.mcp.wizard.action.edit"), i18n.T("tui.mcp.wizard.action.disable")}
 	case wizard.result.Saved:
-		return []string{"Tentar conectar de novo", "Editar configuração", "Desativar servidor", "Remover servidor"}
+		return []string{i18n.T("tui.mcp.wizard.action.retry"), i18n.T("tui.mcp.wizard.action.edit"), i18n.T("tui.mcp.wizard.action.disable"), i18n.T("tui.mcp.wizard.action.remove")}
 	default:
-		return []string{"Editar URL", "Salvar desativado", "Descartar"}
+		return []string{i18n.T("tui.mcp.wizard.action.editUrl"), i18n.T("tui.mcp.wizard.action.saveDisabled"), i18n.T("tui.mcp.wizard.action.discard")}
 	}
 }
 
 func (wizard *mcpAddWizardState) footer() string {
 	switch wizard.step {
 	case mcpAddWizardStepType:
-		return "↑/↓ escolher   Enter continuar   Esc fechar"
+		return i18n.T("tui.mcp.wizard.footer.type")
 	case mcpAddWizardStepResult:
-		return "Enter escolher   r tentar de novo   s salvar desativado   d descartar"
+		return i18n.T("tui.mcp.wizard.footer.result")
 	default:
-		return "Enter continuar   ← voltar   Esc fechar"
+		return i18n.T("tui.mcp.wizard.footer.default")
 	}
 }
 
@@ -243,11 +243,11 @@ func mcpAddWizardStepLine(step mcpAddWizardStep) string {
 		step  mcpAddWizardStep
 		label string
 	}{
-		{mcpAddWizardStepName, "1 nome"},
-		{mcpAddWizardStepType, "2 tipo"},
-		{mcpAddWizardStepEndpoint, "3 endpoint"},
-		{mcpAddWizardStepHeader, "4 autenticação"},
-		{mcpAddWizardStepConfirm, "5 confirmar"},
+		{mcpAddWizardStepName, i18n.T("tui.mcp.wizard.progress.1")},
+		{mcpAddWizardStepType, i18n.T("tui.mcp.wizard.progress.2")},
+		{mcpAddWizardStepEndpoint, i18n.T("tui.mcp.wizard.progress.3")},
+		{mcpAddWizardStepHeader, i18n.T("tui.mcp.wizard.progress.4")},
+		{mcpAddWizardStepConfirm, i18n.T("tui.mcp.wizard.progress.5")},
 	}
 	parts := make([]string, 0, len(steps))
 	for _, item := range steps {

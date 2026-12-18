@@ -5,31 +5,32 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
 )
 
 func doctorCommandOutput(report doctor.Report, backend *qgcommands.BackendLifecycleSnapshot) commandOutput {
 	sections := []commandSection{{
-		Title: "Resumo",
+		Title: i18n.T("tui.doctor.summary.title"),
 		Lines: doctorSummaryLines(report.Checks),
 	}}
 
 	provider, platform, other := doctorCheckSections(report.Checks)
-	sections = appendNonEmptyDoctorSection(sections, "Provedor", provider)
-	sections = appendNonEmptyDoctorSection(sections, "Plataforma", platform)
-	sections = appendNonEmptyDoctorSection(sections, "Outros", other)
+	sections = appendNonEmptyDoctorSection(sections, i18n.T("tui.doctor.provider"), provider)
+	sections = appendNonEmptyDoctorSection(sections, i18n.T("tui.doctor.platform"), platform)
+	sections = appendNonEmptyDoctorSection(sections, i18n.T("tui.doctor.other"), other)
 	if backend != nil {
 		sections = append(sections, doctorBackendSection(*backend))
 	}
 	if actions := doctorActions(report.Checks, backend); len(actions) > 0 {
 		sections = append(sections, commandSection{
-			Title: "Ações",
+			Title: i18n.T("tui.doctor.actions"),
 			Lines: actions,
 		})
 	}
 
 	return commandOutput{
-		Title:    "Diagnóstico",
+		Title:    i18n.T("tui.doctor.title"),
 		Status:   doctorCommandStatus(report),
 		Sections: sections,
 	}
@@ -86,34 +87,27 @@ func doctorSummaryLines(checks []doctor.Check) []string {
 	if attention == 0 {
 		return []string{
 			doctorHealthyLabel(pass),
-			"Todos os sistemas principais estão prontos.",
+			i18n.T("tui.doctor.allReady"),
 		}
 	}
 	return []string{
-		fmt.Sprintf("%s %s", doctorCheckCountLabel(attention), doctorAttentionVerb(attention)),
+		doctorAttentionLabel(attention),
 		doctorHealthyLabel(pass),
 	}
 }
 
 func doctorHealthyLabel(count int) string {
 	if count == 1 {
-		return "1 verificação saudável"
+		return i18n.T("tui.doctor.healthyOne")
 	}
-	return fmt.Sprintf("%d verificações saudáveis", count)
+	return i18n.T("tui.doctor.healthyMany", count)
 }
 
-func doctorCheckCountLabel(count int) string {
+func doctorAttentionLabel(count int) string {
 	if count == 1 {
-		return "1 verificação"
+		return i18n.T("tui.doctor.attentionOne")
 	}
-	return fmt.Sprintf("%d verificações", count)
-}
-
-func doctorAttentionVerb(count int) string {
-	if count == 1 {
-		return "precisa de atenção"
-	}
-	return "precisam de atenção"
+	return i18n.T("tui.doctor.attentionMany", count)
 }
 
 func doctorStatusCounts(checks []doctor.Check) (pass int, warn int, fail int) {
@@ -155,7 +149,7 @@ func doctorBackendSection(backend qgcommands.BackendLifecycleSnapshot) commandSe
 	return commandSection{
 		Title: "Backend",
 		Fields: []commandField{
-			{Key: "Servidores MCP", Value: fmt.Sprintf("%d", len(backend.MCPServers))},
+			{Key: i18n.T("tui.doctor.backend.servers"), Value: fmt.Sprintf("%d", len(backend.MCPServers))},
 			{Key: "Hooks", Value: fmt.Sprintf("%d", len(backend.Hooks))},
 			{Key: "Plugins", Value: fmt.Sprintf("%d", len(backend.Plugins))},
 		},
@@ -181,19 +175,19 @@ func doctorActions(checks []doctor.Check, backend *qgcommands.BackendLifecycleSn
 		message := strings.ToLower(check.Message)
 		switch check.ID {
 		case "provider.config", "provider.model":
-			add("qg login - conectar ao Quebra Galho pelo terminal")
-			add("/doctor fix - reparo guiado do diagnóstico")
+			add(i18n.T("tui.doctor.action.login"))
+			add(i18n.T("tui.doctor.action.fix"))
 		case "provider.connectivity":
-			add("/doctor --connectivity - testa o endpoint do provedor")
+			add(i18n.T("tui.doctor.action.connectivity"))
 		case "sandbox.backend":
 			if remedy := doctorCheckDetailString(check, "remedy"); remedy != "" {
 				add(remedy)
 			} else if strings.Contains(message, "unavailable") {
-				add("qg sandbox policy --effective - mostra o backend do ambiente isolado e a aplicação")
+				add(i18n.T("tui.doctor.action.sandbox"))
 			}
 		case "lsp.servers":
 			if strings.Contains(message, "missing") {
-				add("instale os language servers ausentes - reativa a análise de código")
+				add(i18n.T("tui.doctor.action.lsp"))
 			}
 		}
 	}

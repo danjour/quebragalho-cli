@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/background"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
@@ -56,7 +57,7 @@ func (m model) openSelectedSubagent() (model, tea.Cmd) {
 		sessionID = row.key
 	}
 	if strings.TrimSpace(sessionID) == "" {
-		m = m.showTransientNoticeInline("sessão ainda desconhecida", transientNoticeWarning)
+		m = m.showTransientNoticeInline(i18n.T("tui.subagents.notice.unknownSession"), transientNoticeWarning)
 		return m, nil
 	}
 	title := row.name
@@ -201,7 +202,7 @@ func (m model) buildStopCmd(key string) tea.Cmd {
 	row, ok := m.subagents.rowByKey(key)
 	if !ok || row.state != subagentRunning {
 		return func() tea.Msg {
-			return subagentStopDoneMsg{key: key, err: fmt.Errorf("subagente já terminou")}
+			return subagentStopDoneMsg{key: key, err: fmt.Errorf("%s", i18n.T("tui.subagents.err.finished"))}
 		}
 	}
 	sessionID := row.sessionID
@@ -215,7 +216,7 @@ func (m model) buildStopCmd(key string) tea.Cmd {
 		lister, ok := m.subagentTaskTool()
 		if !ok {
 			return func() tea.Msg {
-				return subagentStopDoneMsg{key: key, err: fmt.Errorf("sem acesso ao TaskStop")}
+				return subagentStopDoneMsg{key: key, err: fmt.Errorf("%s", i18n.T("tui.subagents.err.noTaskStop"))}
 			}
 		}
 		return func() tea.Msg {
@@ -225,7 +226,7 @@ func (m model) buildStopCmd(key string) tea.Cmd {
 	pid, ok := liveChildPIDFunc(sessionID)
 	if !ok || pid <= 0 {
 		return func() tea.Msg {
-			return subagentStopDoneMsg{key: key, err: fmt.Errorf("sessão ainda sem processo")}
+			return subagentStopDoneMsg{key: key, err: fmt.Errorf("%s", i18n.T("tui.subagents.err.noProcess"))}
 		}
 	}
 	return func() tea.Msg {
@@ -357,9 +358,9 @@ func (m model) renderSubchatPanelFooter(width int) (string, bool) {
 		if row, ok := m.subchatPanelRow(); ok {
 			name = row.name
 		}
-		return qgTheme.amber.Render(fmt.Sprintf("parar %q? (s/n)", name)), true
+		return qgTheme.amber.Render(i18n.T("tui.subagents.confirmStop", name)), true
 	}
-	left := "Esc volta para a conversa principal · x para este subagente"
+	left := i18n.T("tui.subagents.subchat.footerLeft")
 	order := m.subchatPanelOrder()
 	index := m.subchat.panelIndex
 	if len(m.subchat.panelOrder) == 0 {
@@ -377,12 +378,12 @@ func (m model) renderSubchatPanelFooter(width int) (string, bool) {
 			}
 		}
 	}
-	right := fmt.Sprintf("%d de %d · ←→ outro subagente", index+1, len(order))
+	right := i18n.T("tui.subagents.subchat.footerRight", index+1, len(order))
 	return joinHeaderLine(qgTheme.faint.Render(left), qgTheme.faint.Render(right), width), true
 }
 
 func subchatReadonlyBox(width int) string {
-	text := "Conversa do subagente: só leitura enquanto ele trabalha"
+	text := i18n.T("tui.subagents.readonlyBox")
 	inner := maxInt(len([]rune(text))+2, 20)
 	if inner > maxInt(0, width-2) {
 		inner = maxInt(0, width-2)
@@ -582,9 +583,16 @@ func formatPanelTokens(n int64) string {
 		return strconv.FormatInt(n, 10)
 	}
 	if n < 1_000_000 {
-		return strings.Replace(strconv.FormatFloat(float64(n)/1000, 'f', 1, 64), ".", ",", 1) + "k"
+		return strings.Replace(strconv.FormatFloat(float64(n)/1000, 'f', 1, 64), ".", panelDecimalSep(), 1) + "k"
 	}
-	return strings.Replace(strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64), ".", ",", 1) + "M"
+	return strings.Replace(strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64), ".", panelDecimalSep(), 1) + "M"
+}
+
+func panelDecimalSep() string {
+	if i18n.Language() == i18n.EN {
+		return "."
+	}
+	return ","
 }
 
 func formatPanelCostBRL(cost float64) string {
@@ -592,9 +600,9 @@ func formatPanelCostBRL(cost float64) string {
 		cost = 0
 	}
 	if cost > 0 && cost < 0.01 {
-		return "~R$ " + strings.Replace(strconv.FormatFloat(cost, 'f', 3, 64), ".", ",", 1)
+		return "~R$ " + strings.Replace(strconv.FormatFloat(cost, 'f', 3, 64), ".", panelDecimalSep(), 1)
 	}
-	return "~R$ " + strings.Replace(strconv.FormatFloat(cost, 'f', 2, 64), ".", ",", 1)
+	return "~R$ " + strings.Replace(strconv.FormatFloat(cost, 'f', 2, 64), ".", panelDecimalSep(), 1)
 }
 
 func (panel *subagentsPanel) totals(now time.Time) (total, running int, elapsed time.Duration, tokens int64, hasTokens bool, cost float64, hasCost bool) {
@@ -629,9 +637,9 @@ func (panel *subagentsPanel) totals(now time.Time) (total, running int, elapsed 
 
 func subagentCountNoun(total int) string {
 	if total == 1 {
-		return "1 subagente"
+		return i18n.T("tui.subagents.countOne")
 	}
-	return fmt.Sprintf("%d subagentes", total)
+	return i18n.T("tui.subagents.countMany", total)
 }
 
 func (panel *subagentsPanel) compactSummary(now time.Time) string {
@@ -639,7 +647,7 @@ func (panel *subagentsPanel) compactSummary(now time.Time) string {
 	if total == 0 {
 		return ""
 	}
-	parts := []string{"● " + subagentCountNoun(total), fmt.Sprintf("%d rodando", running)}
+	parts := []string{"● " + subagentCountNoun(total), i18n.T("tui.subagents.running", running)}
 	parts = append(parts, "⏱ "+formatSpecialistElapsed(elapsed))
 	if hasTokens {
 		parts = append(parts, formatPanelTokens(tokens)+" tok")
@@ -666,28 +674,28 @@ func subagentStateIcon(state subagentRunState) string {
 func subagentStateWord(state subagentRunState) string {
 	switch state {
 	case subagentRunning:
-		return "rodando"
+		return i18n.T("tui.subagents.state.running")
 	case subagentDone:
-		return "pronto"
+		return i18n.T("tui.subagents.state.done")
 	case subagentFailed:
-		return "falhou"
+		return i18n.T("tui.subagents.state.failed")
 	default:
-		return "parado"
+		return i18n.T("tui.subagents.state.stopped")
 	}
 }
 
 func stateCountsLabel(counts map[subagentRunState]int) string {
 	order := []subagentRunState{subagentRunning, subagentDone, subagentFailed, subagentStopped}
-	words := map[subagentRunState]string{
-		subagentRunning: "RODANDO",
-		subagentDone:    "PRONTO",
-		subagentFailed:  "COM ERRO",
-		subagentStopped: "PARADO",
+	words := map[subagentRunState]i18n.Key{
+		subagentRunning: "tui.subagents.counts.running",
+		subagentDone:    "tui.subagents.counts.done",
+		subagentFailed:  "tui.subagents.counts.failed",
+		subagentStopped: "tui.subagents.counts.stopped",
 	}
 	parts := []string{}
 	for _, state := range order {
 		if counts[state] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[state], words[state]))
+			parts = append(parts, i18n.T(words[state], counts[state]))
 		}
 	}
 	return strings.Join(parts, " · ")
@@ -721,14 +729,14 @@ func (m model) renderSubagentsExpanded(width int, now time.Time) string {
 		counts[row.state]++
 	}
 	_, _, elapsed, tokens, hasTokens, cost, hasCost := m.subagents.totals(now)
-	total := "TOTAL ⏱ " + formatSpecialistElapsed(elapsed)
+	total := i18n.T("tui.subagents.total", formatSpecialistElapsed(elapsed))
 	if hasTokens {
 		total += " · " + formatPanelTokens(tokens) + " tok"
 	}
 	if hasCost {
 		total += " · " + formatPanelCostBRL(cost)
 	}
-	header := "SUBAGENTES · " + stateCountsLabel(counts)
+	header := i18n.T("tui.subagents.header", stateCountsLabel(counts))
 	lines := []string{qgTheme.faint.Render(header + "  " + total)}
 	for index, row := range rows {
 		icon := subagentStateIcon(row.state)
@@ -743,7 +751,7 @@ func (m model) renderSubagentsExpanded(width int, now time.Time) string {
 		}
 		text := styled + " " + row.name
 		if strings.TrimSpace(row.detail) != "" {
-			text += " " + strings.TrimSpace(row.detail)
+			text += " " + subagentDetailLabel(strings.TrimSpace(row.detail))
 		}
 		text += " · " + subagentStateWord(row.state)
 		text += " · ⏱ " + formatSpecialistElapsed(subagentElapsed(row, now))
@@ -766,9 +774,9 @@ func (m model) renderSubagentsExpanded(width int, now time.Time) string {
 				break
 			}
 		}
-		lines = append(lines, qgTheme.amber.Render(fmt.Sprintf("parar %q? (s/n)", name)))
+		lines = append(lines, qgTheme.amber.Render(i18n.T("tui.subagents.confirmStop", name)))
 	} else {
-		lines = append(lines, qgTheme.faint.Render("↑↓ escolhe · Enter abre a conversa · x para (pede confirmação) · Ctrl+G recolhe"))
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.subagents.expandedHint")))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -783,7 +791,7 @@ func (m model) subagentsCompactLine(width int) string {
 	if summary == "" {
 		return ""
 	}
-	hint := "clique, ↓ ou Ctrl+G para ampliar"
+	hint := i18n.T("tui.subagents.compactHint")
 	head := summary
 	tail := ""
 	if index := strings.Index(summary, " "); index >= 0 {
@@ -798,6 +806,19 @@ func (m model) subagentsCompactLine(width int) string {
 		line = fitStyledLine(line, width)
 	}
 	return line
+}
+
+func subagentDetailLabel(detail string) string {
+	switch detail {
+	case "turno encerrado":
+		return i18n.T("tui.subagents.detail.turnEnded")
+	case "execução cancelada":
+		return i18n.T("tui.subagents.detail.cancelled")
+	case "parado":
+		return i18n.T("tui.subagents.state.stopped")
+	default:
+		return detail
+	}
 }
 
 func (panel *subagentsPanel) setSwarmSessions(sessions map[string]string) {

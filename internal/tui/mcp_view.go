@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type MCPViewState struct {
@@ -71,35 +73,35 @@ type MCPOAuthServerView struct {
 
 func renderMCPView(state MCPViewState, width int) string {
 	lines := []string{
-		"Gerenciar servidores MCP",
+		i18n.T("tui.mcp.manager.title"),
 		pluralCount(len(state.Servers), "server"),
 		"",
 	}
 
 	if !hasMCPViewContent(state) {
 		lines = append(lines,
-			"MCPs do usuário",
-			"  Nenhum servidor MCP configurado.",
-			"  › Adicionar servidor MCP    qg mcp add <name> --url <url>",
-			"  › Adicionar MCP stdio local qg mcp add <name> -- <command> [args...]",
-			"  › Listar configurados       qg mcp list",
+			i18n.T("tui.mcp.manager.userTitle"),
+			i18n.T("tui.mcp.manager.noneConfigured"),
+			i18n.T("tui.mcp.view.empty.addRemote"),
+			i18n.T("tui.mcp.view.empty.addStdio"),
+			i18n.T("tui.mcp.view.empty.list"),
 			"",
-			"Ações",
-			"  adicionar remoto · adicionar stdio · listar · verificar",
+			i18n.T("tui.mcp.actions"),
+			i18n.T("tui.mcp.view.empty.actions"),
 		)
 		return fitMCPManagerLines(lines, width)
 	}
 
 	if len(state.Servers) > 0 {
-		lines = append(lines, "MCPs do usuário")
+		lines = append(lines, i18n.T("tui.mcp.manager.userTitle"))
 		lines = append(lines, mcpManagerServerLines(state.Servers)...)
 	}
 	if len(state.Tools) > 0 {
-		lines = append(lines, "", "Ferramentas")
+		lines = append(lines, "", i18n.T("tui.mcp.view.toolsTitle"))
 		lines = append(lines, mcpToolLines(state.Tools)...)
 	}
 	if hasMCPPermissionSummary(state.Permissions) {
-		lines = append(lines, "", "Permissões")
+		lines = append(lines, "", i18n.T("tui.mcp.view.permissionsTitle"))
 		for _, line := range mcpPermissionLines(state.Permissions) {
 			lines = append(lines, "  "+line)
 		}
@@ -111,11 +113,11 @@ func renderMCPView(state MCPViewState, width int) string {
 
 	lines = append(lines,
 		"",
-		"Ações",
-		"  adicionar: qg mcp add <name> --url <url>",
-		"  desconectar: qg mcp disable <name>",
-		"  reconectar: qg mcp enable <name>",
-		"  remover: qg mcp remove <name>",
+		i18n.T("tui.mcp.actions"),
+		i18n.T("tui.mcp.view.action.add"),
+		i18n.T("tui.mcp.view.action.disconnect"),
+		i18n.T("tui.mcp.view.action.reconnect"),
+		i18n.T("tui.mcp.view.action.remove"),
 	)
 	return fitMCPManagerLines(lines, width)
 }
@@ -143,8 +145,8 @@ func hasMCPPermissionActivity(summary MCPPermissionSummary) bool {
 func mcpManagerServerLines(servers []MCPServerView) []string {
 	lines := make([]string, 0, len(servers)*3)
 	for index, server := range servers {
-		name := displayValue(strings.TrimSpace(server.Name), "sem nome")
-		transport := displayValue(strings.TrimSpace(server.Transport), "desconhecido")
+		name := displayValue(strings.TrimSpace(server.Name), i18n.T("tui.mcp.noName"))
+		transport := displayValue(strings.TrimSpace(server.Transport), i18n.T("tui.mcp.unknown"))
 		prefix := "  "
 		if index == 0 {
 			prefix = "› "
@@ -154,7 +156,7 @@ func mcpManagerServerLines(servers []MCPServerView) []string {
 		if server.Glyph != "" {
 			header = prefix + mcpManagerServerPanelLine(name, server, transport)
 		} else {
-			state := displayValue(strings.TrimSpace(server.State), "configurado")
+			state := displayValue(strings.TrimSpace(server.State), i18n.T("tui.mcp.configured"))
 			parts := []string{name, state}
 			if auth := strings.TrimSpace(server.Auth); auth != "" {
 				parts = append(parts, auth)
@@ -164,7 +166,7 @@ func mcpManagerServerLines(servers []MCPServerView) []string {
 			}
 			parts = append(parts, transport)
 			if origin := strings.TrimSpace(server.Origin); origin != "" {
-				parts = append(parts, "origem: "+origin)
+				parts = append(parts, i18n.T("tui.mcp.origin", origin))
 			}
 			header = prefix + strings.Join(parts, " · ")
 		}
@@ -176,7 +178,7 @@ func mcpManagerServerLines(servers []MCPServerView) []string {
 			if detail := strings.TrimSpace(server.Detail); detail != "" {
 				lines = append(lines, "  ✘ "+detail)
 			} else {
-				lines = append(lines, "  ✘ falhou ao conectar")
+				lines = append(lines, i18n.T("tui.mcp.view.failedConnect"))
 			}
 		}
 		if actions := strings.TrimSpace(mcpServerActionLine(server)); actions != "" {
@@ -195,7 +197,7 @@ func mcpManagerServerPanelLine(name string, server MCPServerView, transport stri
 		parts = append(parts, server.CountLabel)
 	}
 	if origin := strings.TrimSpace(server.Origin); origin != "" {
-		parts = append(parts, "origem: "+origin)
+		parts = append(parts, i18n.T("tui.mcp.origin", origin))
 	}
 	parts = append(parts, transport)
 	return strings.Join(parts, " · ")
@@ -205,7 +207,7 @@ func mcpToolLines(tools []MCPToolView) []string {
 	grouped := map[string][]MCPToolView{}
 	order := []string{}
 	for _, tool := range tools {
-		serverName := displayValue(strings.TrimSpace(tool.ServerName), "desconhecido")
+		serverName := displayValue(strings.TrimSpace(tool.ServerName), i18n.T("tui.mcp.unknown"))
 		if _, ok := grouped[serverName]; !ok {
 			order = append(order, serverName)
 		}
@@ -215,7 +217,7 @@ func mcpToolLines(tools []MCPToolView) []string {
 	lines := make([]string, 0, len(tools)+len(order))
 	for _, serverName := range order {
 		serverTools := grouped[serverName]
-		lines = append(lines, commandBullet(fmt.Sprintf("%s ferramentas (%d)", serverName, len(serverTools))))
+		lines = append(lines, commandBullet(i18n.T("tui.mcp.view.toolsHeader", serverName, len(serverTools))))
 		for _, tool := range serverTools {
 			lines = append(lines, "  "+commandBullet(mcpToolLine(tool)))
 		}
@@ -232,8 +234,8 @@ func mcpToolLine(tool MCPToolView) string {
 		name = "mcp_tool"
 	}
 
-	sideEffect := displayValue(strings.TrimSpace(tool.SideEffect), "desconhecido")
-	permission := displayValue(strings.TrimSpace(tool.Permission), "perguntar")
+	sideEffect := displayValue(strings.TrimSpace(tool.SideEffect), i18n.T("tui.mcp.unknown"))
+	permission := displayValue(strings.TrimSpace(tool.Permission), i18n.T("tui.mcp.tool.permissionFallback"))
 	displayName := displayValue(strings.TrimSpace(tool.Name), name)
 	line := fmt.Sprintf("%s [%s/%s]", displayName, sideEffect, permission)
 	if name != "" && name != displayName {
@@ -273,22 +275,24 @@ func hasMCPPermissionSummary(summary MCPPermissionSummary) bool {
 
 func mcpPermissionLines(summary MCPPermissionSummary) []string {
 	lines := []string{
-		"modo: " + displayValue(strings.TrimSpace(summary.Mode), "desconhecido"),
-		fmt.Sprintf("autorizações persistentes: %d", summary.GrantCount),
-		fmt.Sprintf("autorizações de servidor: %d", summary.ServerGrants),
-		fmt.Sprintf("autorizações de ferramenta: %d", summary.ToolGrants),
-		fmt.Sprintf("solicitadas nesta sessão: %d", summary.PromptCount),
-		fmt.Sprintf("negadas nesta sessão: %d", summary.DeniedCount),
+		i18n.T("tui.mcp.view.permission.mode", displayValue(strings.TrimSpace(summary.Mode), i18n.T("tui.mcp.unknown"))),
+		i18n.T("tui.mcp.view.permission.persistent", summary.GrantCount),
+		i18n.T("tui.mcp.view.permission.server", summary.ServerGrants),
+		i18n.T("tui.mcp.view.permission.tool", summary.ToolGrants),
+		i18n.T("tui.mcp.view.permission.requested", summary.PromptCount),
+		i18n.T("tui.mcp.view.permission.denied", summary.DeniedCount),
 	}
 	if len(summary.Grants) == 0 {
 		return lines
 	}
 	for _, grant := range summary.Grants {
-		target := displayValue(strings.TrimSpace(grant.Target), "desconhecido")
-		autonomy := displayValue(strings.TrimSpace(grant.Autonomy), "desconhecido")
-		line := fmt.Sprintf("%s [%s]", target, autonomy)
+		target := displayValue(strings.TrimSpace(grant.Target), i18n.T("tui.mcp.unknown"))
+		autonomy := displayValue(strings.TrimSpace(grant.Autonomy), i18n.T("tui.mcp.unknown"))
+		var line string
 		if approvedAt := strings.TrimSpace(grant.ApprovedAt); approvedAt != "" {
-			line += " aprovado em " + approvedAt
+			line = i18n.T("tui.mcp.view.permission.grantApproved", target, autonomy, approvedAt)
+		} else {
+			line = fmt.Sprintf("%s [%s]", target, autonomy)
 		}
 		lines = append(lines, commandBullet(line))
 	}
@@ -298,31 +302,31 @@ func mcpPermissionLines(summary MCPPermissionSummary) []string {
 func mcpOAuthLines(servers []MCPOAuthServerView) []string {
 	lines := make([]string, 0, len(servers))
 	for _, server := range servers {
-		name := displayValue(strings.TrimSpace(server.ServerName), "sem nome")
+		name := displayValue(strings.TrimSpace(server.ServerName), i18n.T("tui.mcp.noName"))
 		parts := []string{name}
 		if server.Configured {
-			parts = append(parts, "configurado")
+			parts = append(parts, i18n.T("tui.mcp.configured"))
 			if server.HasToken {
 				parts = append(parts, "token")
 			} else {
-				parts = append(parts, "sem token")
+				parts = append(parts, i18n.T("tui.mcp.view.oauth.noToken"))
 			}
 			if server.HasRefreshToken {
 				parts = append(parts, "refresh")
 			}
 			if server.Expired {
-				parts = append(parts, "expirado")
+				parts = append(parts, i18n.T("tui.mcp.view.oauth.expired"))
 			} else if !server.ExpiresAt.IsZero() {
-				parts = append(parts, "expira em", server.ExpiresAt.UTC().Format(time.RFC3339))
+				parts = append(parts, i18n.T("tui.mcp.view.oauth.expiresAt", server.ExpiresAt.UTC().Format(time.RFC3339)))
 			}
 			if tokenType := strings.TrimSpace(server.TokenType); tokenType != "" {
 				parts = append(parts, tokenType)
 			}
 			if len(server.Scopes) > 0 {
-				parts = append(parts, "escopos", strings.Join(server.Scopes, ","))
+				parts = append(parts, i18n.T("tui.mcp.view.oauth.scopes"), strings.Join(server.Scopes, ","))
 			}
 		} else {
-			parts = append(parts, "não configurado")
+			parts = append(parts, i18n.T("tui.mcp.view.oauth.notConfigured"))
 		}
 		lines = append(lines, commandBullet(strings.Join(parts, " ")))
 		if actions := mcpOAuthActionLine(server); actions != "" {
@@ -347,7 +351,7 @@ func mcpServerActionLine(server MCPServerView) string {
 	if strings.EqualFold(strings.TrimSpace(server.Auth), "oauth") {
 		actions = append(actions, "qg mcp oauth login "+name)
 	}
-	return "    ações: " + strings.Join(actions, " | ")
+	return i18n.T("tui.mcp.view.actionsLine", strings.Join(actions, " | "))
 }
 
 func mcpOAuthActionLine(server MCPOAuthServerView) string {
@@ -364,7 +368,7 @@ func mcpOAuthActionLine(server MCPOAuthServerView) string {
 	if server.Expired && !server.HasRefreshToken {
 		actions = append(actions, "qg mcp oauth refresh "+name)
 	}
-	return "    ações: " + strings.Join(dedupeStrings(actions), " | ")
+	return i18n.T("tui.mcp.view.actionsLine", strings.Join(dedupeStrings(actions), " | "))
 }
 
 func dedupeStrings(values []string) []string {
@@ -394,14 +398,14 @@ func pluralCount(count int, noun string) string {
 	switch noun {
 	case "server":
 		if count == 1 {
-			return "1 servidor"
+			return i18n.T("tui.mcp.count.serverOne")
 		}
-		return fmt.Sprintf("%d servidores", count)
+		return i18n.T("tui.mcp.count.serverMany", count)
 	case "tool":
 		if count == 1 {
-			return "1 ferramenta"
+			return i18n.T("tui.mcp.count.toolOne")
 		}
-		return fmt.Sprintf("%d ferramentas", count)
+		return i18n.T("tui.mcp.count.toolMany", count)
 	default:
 		if count == 1 {
 			return "1 " + noun

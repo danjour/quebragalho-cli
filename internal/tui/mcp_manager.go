@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -43,17 +45,19 @@ type mcpManagerItem struct {
 type mcpMarketplaceEntry struct {
 	ID             string
 	Name           string
-	Description    string
 	Meta           string
 	InstallCommand string
 	Tags           []string
+}
+
+func mcpMarketplaceDescription(entry mcpMarketplaceEntry) string {
+	return i18n.T(i18n.Key("tui.mcp.market." + entry.ID + ".description"))
 }
 
 var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "filesystem",
 		Name:           "Filesystem",
-		Description:    "Lê e gerencia arquivos numa pasta de trabalho explícita.",
 		Meta:           "stdio · official · files",
 		InstallCommand: "/mcp add filesystem -- npx -y @modelcontextprotocol/server-filesystem .",
 		Tags:           []string{"files", "local", "official", "workspace"},
@@ -61,7 +65,6 @@ var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "memory",
 		Name:           "Memory",
-		Description:    "Memória persistente de grafo de conhecimento para fatos de projeto duradouros.",
 		Meta:           "stdio · official · memory",
 		InstallCommand: "/mcp add memory -- npx -y @modelcontextprotocol/server-memory",
 		Tags:           []string{"memory", "knowledge", "official"},
@@ -69,7 +72,6 @@ var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "fetch",
 		Name:           "Fetch",
-		Description:    "Busca e converte conteúdo web para contexto legível pelo modelo.",
 		Meta:           "stdio · official · web",
 		InstallCommand: "/mcp add fetch -- npx -y @modelcontextprotocol/server-fetch",
 		Tags:           []string{"web", "fetch", "official"},
@@ -77,7 +79,6 @@ var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "sequential-thinking",
 		Name:           "Sequential Thinking",
-		Description:    "Raciocínio estruturado passo a passo como ferramenta MCP.",
 		Meta:           "stdio · official · reasoning",
 		InstallCommand: "/mcp add sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking",
 		Tags:           []string{"reasoning", "planning", "official"},
@@ -85,7 +86,6 @@ var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "context7",
 		Name:           "Context7",
-		Description:    "Documentação e exemplos atualizados de bibliotecas via MCP HTTP.",
 		Meta:           "http · docs · remote",
 		InstallCommand: "/mcp add context7 --url https://mcp.context7.com/mcp",
 		Tags:           []string{"docs", "libraries", "context7", "remote"},
@@ -93,7 +93,6 @@ var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "playwright",
 		Name:           "Playwright",
-		Description:    "Automação de navegador e inspeção de páginas via MCP do Playwright.",
 		Meta:           "stdio · browser · @playwright/mcp",
 		InstallCommand: "/mcp add playwright -- npx -y @playwright/mcp",
 		Tags:           []string{"browser", "automation", "testing", "playwright"},
@@ -274,7 +273,7 @@ func (m model) mcpManagerItems() []mcpManagerItem {
 	installed := make(map[string]bool, len(state.Servers))
 	items := make([]mcpManagerItem, 0, len(state.Servers)+len(mcpMarketplaceCatalog)+3)
 	for _, server := range state.Servers {
-		name := displayValue(strings.TrimSpace(server.Name), "sem nome")
+		name := displayValue(strings.TrimSpace(server.Name), i18n.T("tui.mcp.noName"))
 		installed[strings.ToLower(name)] = true
 		item := mcpManagerItem{
 			Kind:   mcpManagerItemServer,
@@ -297,9 +296,9 @@ func (m model) mcpManagerItems() []mcpManagerItem {
 		}
 	}
 	for _, item := range []mcpManagerItem{
-		{Kind: mcpManagerItemAddRemote, Name: "custom-remote", Label: "Adicionar servidor MCP", Meta: "qg mcp add <name> --url <url>", Detail: "custom remote http sse url"},
-		{Kind: mcpManagerItemAddStdio, Name: "custom-stdio", Label: "Adicionar MCP stdio local", Meta: "qg mcp add <name> -- <command> [args...]", Detail: "custom local stdio command"},
-		{Kind: mcpManagerItemList, Name: "list", Label: "Listar configurados", Meta: "qg mcp list", Detail: "configured installed servers"},
+		{Kind: mcpManagerItemAddRemote, Name: "custom-remote", Label: i18n.T("tui.mcp.wizard.title"), Meta: "qg mcp add <name> --url <url>", Detail: "custom remote http sse url"},
+		{Kind: mcpManagerItemAddStdio, Name: "custom-stdio", Label: i18n.T("tui.mcp.manager.addStdio"), Meta: "qg mcp add <name> -- <command> [args...]", Detail: "custom local stdio command"},
+		{Kind: mcpManagerItemList, Name: "list", Label: i18n.T("tui.mcp.manager.listConfigured"), Meta: "qg mcp list", Detail: "configured installed servers"},
 	} {
 		if mcpManagerItemMatches(item, query) {
 			items = append(items, item)
@@ -322,7 +321,7 @@ func mcpMarketplaceItem(entry mcpMarketplaceEntry) mcpManagerItem {
 		Name:           entry.ID,
 		Label:          entry.Name,
 		Meta:           entry.Meta,
-		Detail:         strings.Join(append([]string{entry.Description, entry.InstallCommand}, entry.Tags...), " "),
+		Detail:         strings.Join(append([]string{mcpMarketplaceDescription(entry), entry.InstallCommand}, entry.Tags...), " "),
 		InstallCommand: entry.InstallCommand,
 	}
 }
@@ -337,20 +336,20 @@ func mcpManagerItemMatches(item mcpManagerItem, query string) bool {
 }
 
 func mcpManagerServerMeta(server MCPServerView) string {
-	state := displayValue(strings.TrimSpace(server.State), "configurado")
+	state := displayValue(strings.TrimSpace(server.State), i18n.T("tui.mcp.configured"))
 	parts := []string{mcpManagerServerGlyph(server) + " " + state}
 	if auth := strings.TrimSpace(server.Auth); auth != "" {
 		parts = append(parts, auth)
 	}
 	if server.NeedsAuth {
-		parts = append(parts, "precisa autenticar")
+		parts = append(parts, i18n.T("tui.mcp.needsAuth"))
 	}
 	if server.ToolCount > 0 {
 		parts = append(parts, pluralCount(server.ToolCount, "tool"))
 	}
-	parts = append(parts, displayValue(strings.TrimSpace(server.Transport), "desconhecido"))
+	parts = append(parts, displayValue(strings.TrimSpace(server.Transport), i18n.T("tui.mcp.unknown")))
 	if origin := strings.TrimSpace(server.Origin); origin != "" {
-		parts = append(parts, "origem: "+origin)
+		parts = append(parts, i18n.T("tui.mcp.origin", origin))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -389,10 +388,10 @@ func (m model) mcpManagerOverlay(width int) string {
 	lines := []string{
 		fillPaletteLine(qgTheme.ink.Bold(true).Render(pluralCount(len(state.Servers), "server")), innerWidth, transparentSurface),
 		fillPaletteLine(renderMCPManagerSearchLine(m.mcpManager.query, innerWidth), innerWidth, transparentSurface),
-		qgTheme.accent.Bold(true).Render("MCPs do usuário"),
+		qgTheme.accent.Bold(true).Render(i18n.T("tui.mcp.manager.userTitle")),
 	}
 	if len(state.Servers) == 0 {
-		lines = append(lines, qgTheme.faint.Render("  Nenhum servidor MCP configurado."))
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.mcp.manager.noneConfigured")))
 	}
 	itemLines, _ := m.renderMCPManagerItemLines(innerWidth, items)
 	lines = append(lines, itemLines...)
@@ -401,22 +400,22 @@ func (m model) mcpManagerOverlay(width int) string {
 		lines = append(lines, detail...)
 	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
-	lines = append(lines, fillPaletteLine(qgTheme.faint.Render("digite para buscar   ↑/↓ navegar   Enter abrir   Alt+d desativar   Esc sair"), innerWidth, transparentSurface))
-	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, "Gerenciar servidores MCP", lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
+	lines = append(lines, fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.footer")), innerWidth, transparentSurface))
+	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, i18n.T("tui.mcp.manager.title"), lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
 
 func renderMCPManagerSearchLine(query string, width int) string {
 	query = strings.TrimSpace(query)
-	prompt := qgTheme.userPrompt.Render("buscar > ")
+	prompt := qgTheme.userPrompt.Render(i18n.T("tui.mcp.manager.searchPrompt"))
 	if query == "" {
-		return fitStyledLine(prompt+qgTheme.faint.Render("Servidores MCP, ferramentas, docs..."), width)
+		return fitStyledLine(prompt+qgTheme.faint.Render(i18n.T("tui.mcp.manager.searchPlaceholder")), width)
 	}
 	return fitStyledLine(prompt+qgTheme.ink.Render(query), width)
 }
 
 func (m model) renderMCPManagerItemLines(width int, items []mcpManagerItem) ([]string, []int) {
 	if len(items) == 0 {
-		return []string{fillPaletteLine(qgTheme.faint.Render("  nenhuma ação de MCP"), width, transparentSurface)}, []int{-1}
+		return []string{fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.noActions")), width, transparentSurface)}, []int{-1}
 	}
 	maxVisible := minInt(mcpManagerMaxVisible, len(items))
 	start := m.mcpManager.scroll.resolve(len(items), maxVisible, m.mcpManager.selected)
@@ -455,7 +454,7 @@ func mcpManagerItemGroup(kind mcpManagerItemKind) string {
 	case mcpManagerItemMarketplace:
 		return "Marketplace"
 	case mcpManagerItemAddRemote, mcpManagerItemAddStdio, mcpManagerItemList:
-		return "Ações"
+		return i18n.T("tui.mcp.actions")
 	default:
 		return ""
 	}
@@ -474,12 +473,12 @@ func (m model) mcpManagerSelectionDetail(width int) []string {
 		}
 		state := m.mcpViewState()
 		header := qgTheme.ink.Bold(true).Render(server.Name) + " " +
-			qgTheme.faint.Render(server.Transport+" · "+server.State+" · origem: "+displayValue(server.Origin, "usuário"))
+			qgTheme.faint.Render(server.Transport+" · "+server.State+" · "+i18n.T("tui.mcp.origin", displayValue(server.Origin, i18n.T("tui.mcp.origin.user"))))
 		lines := []string{
 			fillPaletteLine(header, width, transparentSurface),
 		}
 		if server.NeedsAuth {
-			lines = append(lines, fitStyledLine(qgTheme.faint.Render("⚠ precisa autenticar: Alt+o roda qg mcp oauth login "+server.Name), width))
+			lines = append(lines, fitStyledLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.authWarning", server.Name)), width))
 		}
 		if target := strings.TrimSpace(server.Target); target != "" {
 			lines = append(lines, fitStyledLine(qgTheme.faint.Render(target), width))
@@ -487,14 +486,17 @@ func (m model) mcpManagerSelectionDetail(width int) []string {
 		if toolNames := mcpManagerServerToolNames(state.Tools, server.Name, 6); len(toolNames) > 0 {
 			lines = append(lines, fitStyledLine(qgTheme.faint.Render("tools: "+strings.Join(toolNames, ", ")), width))
 		}
-		action := "Alt+d desativar"
-		if strings.EqualFold(strings.TrimSpace(server.State), "disabled") {
-			action = "Alt+e ativar"
+		disabled := strings.EqualFold(strings.TrimSpace(server.State), "disabled")
+		actionsKey := "tui.mcp.manager.actionsEnabled"
+		switch {
+		case disabled && server.NeedsAuth:
+			actionsKey = "tui.mcp.manager.actionsDisabledAuth"
+		case disabled:
+			actionsKey = "tui.mcp.manager.actionsDisabled"
+		case server.NeedsAuth:
+			actionsKey = "tui.mcp.manager.actionsEnabledAuth"
 		}
-		actions := "Enter reconectar   Alt+c reconectar   " + action + "   Alt+r remover"
-		if server.NeedsAuth {
-			actions += "   Alt+o autenticar"
-		}
+		actions := i18n.T(i18n.Key(actionsKey))
 		lines = append(lines, fillPaletteLine(qgTheme.faint.Render(actions), width, transparentSurface))
 		return lines
 	case mcpManagerItemMarketplace:
@@ -504,14 +506,14 @@ func (m model) mcpManagerSelectionDetail(width int) []string {
 		if detail := firstMCPMarketplaceDetailLine(item); detail != "" {
 			lines = append(lines, fitStyledLine(qgTheme.faint.Render(detail), width))
 		}
-		lines = append(lines, fillPaletteLine(qgTheme.faint.Render("Enter preenche a entrada: "+item.InstallCommand), width, transparentSurface))
+		lines = append(lines, fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.fillEntry", item.InstallCommand)), width, transparentSurface))
 		return lines
 	case mcpManagerItemAddRemote:
-		return []string{fillPaletteLine(qgTheme.faint.Render("Enter preenche a entrada: /mcp add <name> --url <url>"), width, transparentSurface)}
+		return []string{fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.fillRemote")), width, transparentSurface)}
 	case mcpManagerItemAddStdio:
-		return []string{fillPaletteLine(qgTheme.faint.Render("Enter preenche a entrada: /mcp add <name> -- <command> [args...]"), width, transparentSurface)}
+		return []string{fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.fillStdio")), width, transparentSurface)}
 	case mcpManagerItemList:
-		return []string{fillPaletteLine(qgTheme.faint.Render("Enter roda qg mcp list e atualiza este gerenciador."), width, transparentSurface)}
+		return []string{fillPaletteLine(qgTheme.faint.Render(i18n.T("tui.mcp.manager.fillList")), width, transparentSurface)}
 	default:
 		return nil
 	}
