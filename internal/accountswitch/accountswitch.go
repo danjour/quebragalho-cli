@@ -13,7 +13,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 )
 
-const ContinueInstruction = "Your previous reply was cut off when the account reached its usage limit. Continue exactly where it stopped, without repeating what was already written or redoing finished steps."
+const ContinueInstruction = "Your previous reply was cut off when the account reached its usage limit. Continue exactly where it stopped, without repeating what was already written or redoing finished steps. Before repeating any action that may already have taken effect, verify the current state and only redo it if it has not happened yet."
 
 func ConcatVisible(a, b string) string {
 	if a == "" {

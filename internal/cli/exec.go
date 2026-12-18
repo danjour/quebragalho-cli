@@ -601,7 +601,6 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		},
 		OnReasoning: func(delta string) {
 			if strings.HasPrefix(delta, "→") {
-				autoClientTools++
 				autoAttemptToolText.WriteString(delta)
 			}
 			writer.reasoning(delta)
@@ -767,6 +766,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			agentOptions.ModelSwitcher = modelSwitcher
 			agentOptions.ModelSessionSwitcher = modelSessionSwitcher
 		}
+		agentOptions.Summarizer = summarizerFactory(resolved, deps.newProvider)
 		closeProvider(stderr, oldProvider)
 		writer.warning(fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 		if writer.err != nil {
@@ -790,11 +790,12 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				}
 				if fallbackText != "" {
 					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
-				} else if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
-					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 				}
 			} else if partial != "" {
 				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 			}
 			autoContinuation = continuation
 			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)
