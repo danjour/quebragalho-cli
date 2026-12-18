@@ -68,6 +68,7 @@ func (m model) scrollChatExtendingSelection(delta int, msg tea.MouseMsg) model {
 	if !m.transcriptSelection.dragging {
 		return m
 	}
+	m.completeTranscriptLayoutIndex()
 	if line, ok := m.nearestTranscriptLineAtMouse(msg); ok {
 		m.transcriptSelection.cursor = transcriptSelectionPointForMouse(line, mouseX(msg))
 	}

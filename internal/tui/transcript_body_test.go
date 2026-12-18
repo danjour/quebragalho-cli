@@ -188,7 +188,7 @@ func TestScrollableTranscriptItemsViewMatchesFullLayout(t *testing.T) {
 	items := m.transcriptBodyItems(width, "", false)
 	full := layoutTranscriptBodyItems(items)
 
-	got := m.scrollableTranscriptItemsView(header, items, footer, width, "")
+	got := m.scrollableTranscriptItemsView(header, items, footer, width, "", false)
 	want := m.scrollableTranscriptLayoutView(header, full, footer, width, "")
 
 	if got != want {
@@ -224,7 +224,7 @@ func assertStreamingInterimMatchesFullLayout(t *testing.T, m model, adjust func(
 		items := caseModel.transcriptBodyItems(width, "", false)
 		full := layoutTranscriptBodyItems(items)
 		caseModel.chatScrollOffset = offset
-		got := caseModel.scrollableTranscriptItemsView(header, items, footer, width, "")
+		got := caseModel.scrollableTranscriptItemsView(header, items, footer, width, "", false)
 		want := caseModel.scrollableTranscriptLayoutView(header, full, footer, width, "")
 		if got != want {
 			t.Fatalf("offset=%d: visible streaming item view changed output\nwant:\n%s\n\ngot:\n%s", offset, want, got)
@@ -293,7 +293,7 @@ func TestStreamingFrameStylesOnlyVisibleLines(t *testing.T) {
 	header := m.pinnedTitleBar(width)
 	footer := m.footerView(width)
 	items := m.transcriptBodyItems(width, "", false)
-	_ = m.scrollableTranscriptItemsView(header, items, footer, width, "")
+	_ = m.scrollableTranscriptItemsView(header, items, footer, width, "", false)
 
 	streamMarkdownCache.mu.Lock()
 	styled := len(streamMarkdownCache.ink.lines) + len(streamMarkdownCache.marker.lines)
