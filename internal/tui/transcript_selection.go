@@ -1187,7 +1187,7 @@ func (m model) transcriptEdgeScrollDelta(msg tea.MouseMsg) (int, bool) {
 
 func (m model) dragToEdgeScroll(delta int, x int) model {
 	m = m.scrollChat(delta)
-	m.completeTranscriptLayoutIndex()
+	m = m.completeTranscriptLayoutIndex()
 	_, window, layout := m.transcriptHitTestLayout()
 	target := window.start
 	if delta < 0 {
@@ -1270,7 +1270,7 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 			}
 			return m, nil, true
 		}
-		m.completeTranscriptLayoutIndex()
+		m = m.completeTranscriptLayoutIndex()
 		if exactLine, ok := m.transcriptLineAtMouse(msg); ok {
 			line = exactLine
 		}
@@ -1283,7 +1283,7 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 		if !m.transcriptSelection.dragging || mouseEvent(msg).Button == tea.MouseNone {
 			return m, nil, false
 		}
-		m.completeTranscriptLayoutIndex()
+		m = m.completeTranscriptLayoutIndex()
 		if line, ok := m.transcriptLineAtMouse(msg); ok {
 			m.transcriptSelection.cursor = transcriptSelectionPointForMouse(line, mouseX(msg))
 			m = m.stopEdgeScroll()
@@ -1309,7 +1309,7 @@ func (m model) handleTranscriptSelectionMouse(msg tea.MouseMsg) (model, tea.Cmd,
 		if !m.transcriptSelection.active {
 			return m, nil, false
 		}
-		m.completeTranscriptLayoutIndex()
+		m = m.completeTranscriptLayoutIndex()
 		m = m.stopEdgeScroll()
 		if line, ok := m.transcriptLineAtMouse(msg); ok {
 			m.transcriptSelection.cursor = transcriptSelectionPointForMouse(line, mouseX(msg))
@@ -1341,7 +1341,7 @@ func (m model) toggleTranscriptRow(rowIndex int) model {
 }
 
 func (m model) selectedTranscriptText() string {
-	m.completeTranscriptLayoutIndex()
+	m = m.completeTranscriptLayoutIndex()
 	_, items, _ := m.transcriptHitTestSource()
 	layout := layoutTranscriptBodyItems(items)
 	parts := []string{}

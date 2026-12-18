@@ -2886,6 +2886,7 @@ func (m model) scrollChat(delta int) model {
 		idx.ensureCore(m, viewport.height)
 		m.chatScrollOffset = idx.derivedOffset(viewport.height)
 		if m.chatScrollOffset == 0 {
+			idx.anchorFromOffset(0, viewport.height)
 			m.chatBodyLines = 0
 		} else {
 			m.chatBodyLines = idx.total()
@@ -2945,17 +2946,23 @@ func (m model) syncChatScroll() model {
 		m.chatBodyLines = 0
 		return m
 	}
-	if viewport, idx, ok := m.chatViewportWithIndex(); ok && idx != nil {
+	viewport, idx, ok := m.chatViewportWithIndex()
+	if ok && idx != nil {
 		derived := idx.derivedOffset(viewport.height)
-		m.chatScrollOffset = derived
 		if derived <= 0 {
+			idx.anchorFromOffset(0, viewport.height)
+			m.chatScrollOffset = 0
 			m.chatBodyLines = 0
 		} else {
+			m.chatScrollOffset = derived
 			m.chatBodyLines = idx.total()
 		}
 		return m
 	}
-	current, maxOffset := m.chatScrollMetrics()
+	var current, maxOffset int
+	if ok {
+		current, maxOffset = viewport.totalLines, viewport.maxOffset()
+	}
 	m.chatScrollOffset = clampInt(m.chatScrollOffset, 0, maxOffset)
 	if m.chatScrollOffset <= 0 {
 		m.chatBodyLines = 0
