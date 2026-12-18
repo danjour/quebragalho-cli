@@ -668,7 +668,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		"role":    "assistant",
 		"content": result.FinalAnswer,
 	}
-	if tools := qgruntime.ClientToolsFromMessages(result.Messages); len(tools) > 0 {
+	if tools := qgruntime.NormalizeClientToolUses(result.ClientTools); len(tools) > 0 {
 		assistantPayload["clientTools"] = tools
 	}
 	sessionRecorder.append(sessions.EventMessage, assistantPayload)

@@ -382,7 +382,7 @@ func (tracker *clientToolTracker) record(update acpclient.Update) {
 			return
 		}
 	}
-	if update.Kind == "tool_call_update" && title != "" {
+	if update.Kind == "tool_call_update" && id == "" && title != "" {
 		for index := range tracker.list {
 			if tracker.list[index].Title == title {
 				if id != "" {
@@ -393,7 +393,7 @@ func (tracker *clientToolTracker) record(update acpclient.Update) {
 			}
 		}
 	}
-	if title == "" || len(tracker.list) >= qgruntime.MaxClientToolsPerMessage {
+	if len(tracker.list) >= qgruntime.MaxClientToolsPerMessage || (title == "" && id == "") {
 		return
 	}
 	index := len(tracker.list)

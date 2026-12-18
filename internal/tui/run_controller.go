@@ -770,7 +770,7 @@ func (c *runController) finishRun() tea.Msg {
 		"role":    "assistant",
 		"content": result.FinalAnswer,
 	}
-	if tools := qgruntime.ClientToolsFromMessages(result.Messages); len(tools) > 0 {
+	if tools := qgruntime.NormalizeClientToolUses(result.ClientTools); len(tools) > 0 {
 		assistantPayload["clientTools"] = tools
 	}
 	c.queueLiveEvents([]pendingSessionEvent{{

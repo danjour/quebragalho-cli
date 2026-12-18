@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -326,17 +327,32 @@ func (server toolServer) callTool(ctx context.Context, rawParams json.RawMessage
 func (server toolServer) startProgressNotifications(ctx context.Context, token json.RawMessage) func() {
 	done := make(chan struct{})
 	finished := make(chan struct{})
+	var stopped atomic.Bool
 	go func() {
 		defer close(finished)
 		var progress int64
-		send := func() {
+		send := func() bool {
 			raw, err := json.Marshal(map[string]any{"progressToken": token, "progress": progress})
 			if err != nil {
-				return
+				return false
 			}
-			_ = server.writer.write(rpcMessage{Method: "notifications/progress", Params: raw})
+			message := rpcMessage{Method: "notifications/progress", Params: raw}
+			written := make(chan error, 1)
+			go func() {
+				written <- server.writer.writeUnless(message, stopped.Load)
+			}()
+			select {
+			case err := <-written:
+				return err == nil
+			case <-ctx.Done():
+				return false
+			case <-done:
+				return false
+			}
 		}
-		send()
+		if !send() {
+			return
+		}
 		interval := progressNotificationInterval
 		if interval <= 0 {
 			interval = 15 * time.Second
@@ -351,11 +367,14 @@ func (server toolServer) startProgressNotifications(ctx context.Context, token j
 				return
 			case <-ticker.C:
 				progress++
-				send()
+				if !send() {
+					return
+				}
 			}
 		}
 	}()
 	return func() {
+		stopped.Store(true)
 		close(done)
 		<-finished
 	}

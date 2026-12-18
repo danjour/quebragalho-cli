@@ -208,6 +208,14 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 
 		collected, err := recovery.collect(ctx, lifecycle.provider, stream, request, exposed, callRetry, forwardingOpts)
 		if err != nil {
+			if len(collected.ClientTools) > 0 {
+				runTurn.messages = append(runTurn.messages, qgruntime.Message{
+					Role:        qgruntime.MessageRoleAssistant,
+					Content:     collected.Text,
+					ClientTools: collected.ClientTools,
+				})
+				result.ClientTools = append(result.ClientTools, collected.ClientTools...)
+			}
 			result.Messages = runTurn.snapshot()
 			return result, err
 		}
@@ -223,6 +231,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			ClientTools: collected.ClientTools,
 			Reasoning:   collected.ReasoningBlocks,
 		})
+		result.ClientTools = append(result.ClientTools, collected.ClientTools...)
 		runTurn.suffixFused = false
 		runTurn.emitStep(options)
 
@@ -272,9 +281,13 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		runTurn.appendSuffixNote(nudge)
 	}
 	finalExposed, _ := partitionToolsCached(registry, permissionMode, options, runTurn.loaded, runTurn.toolDefCache)
-	if answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, lifecycle.provider, planner, runTurn.messages, finalExposed, options); strings.TrimSpace(answer) != "" {
+	answer, finalMessages, finishReason := finalAnswerAfterMaxTurns(ctx, lifecycle.provider, planner, runTurn.messages, finalExposed, options)
+	if strings.TrimSpace(answer) != "" {
 		result.FinalAnswer = answer
 		result.FinishReason = finishReason
+		if len(finalMessages) > 0 {
+			result.ClientTools = append(result.ClientTools, finalMessages[len(finalMessages)-1].ClientTools...)
+		}
 		result.Messages = copyMessages(finalMessages)
 		runTurn.messages = finalMessages
 		runTurn.emitStep(options)
@@ -283,6 +296,10 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 			result.IncompleteReason = "reached the max-turns limit without completing"
 		}
 		return result, nil
+	}
+	if len(finalMessages) > len(runTurn.messages) {
+		result.ClientTools = append(result.ClientTools, finalMessages[len(finalMessages)-1].ClientTools...)
+		runTurn.messages = finalMessages
 	}
 
 	result.FinalAnswer = maxTurnsAnswer
@@ -380,7 +397,16 @@ func finalAnswerAfterMaxTurns(ctx context.Context, provider Provider, planner *c
 	})
 	finalGenSpan.End()
 	if ctx.Err() != nil || collected.Error != "" || strings.TrimSpace(collected.Text) == "" {
-		return "", messages, ""
+		if len(collected.ClientTools) == 0 {
+			return "", messages, ""
+		}
+		preserved := copyMessages(messages)
+		preserved = append(preserved, qgruntime.Message{
+			Role:        qgruntime.MessageRoleAssistant,
+			Content:     collected.Text,
+			ClientTools: collected.ClientTools,
+		})
+		return "", preserved, ""
 	}
 	finalMessages = append(finalMessages, qgruntime.Message{
 		Role:        qgruntime.MessageRoleAssistant,

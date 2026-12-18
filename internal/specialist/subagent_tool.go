@@ -292,7 +292,15 @@ func (tool *SubagentTool) waitForRun(ctx context.Context, id string, state *suba
 	}
 	select {
 	case <-state.done:
-		return state.result
+		result := state.result
+		if result.Meta != nil {
+			meta := make(map[string]string, len(result.Meta))
+			for key, value := range result.Meta {
+				meta[key] = value
+			}
+			result.Meta = meta
+		}
+		return result
 	case <-ctx.Done():
 		if state.cancel != nil {
 			state.cancel()
@@ -302,6 +310,35 @@ func (tool *SubagentTool) waitForRun(ctx context.Context, id string, state *suba
 		return stillRunningSubagentResult(id)
 	case <-timer.C:
 		return stillRunningSubagentResult(id)
+	}
+}
+
+func (tool *SubagentTool) WaitForTrackedRuns(timeout time.Duration) {
+	if tool == nil {
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		tool.mu.Lock()
+		var dones []chan struct{}
+		for _, id := range tool.order {
+			state := tool.runs[id]
+			if state != nil && !state.finished {
+				dones = append(dones, state.done)
+			}
+		}
+		tool.mu.Unlock()
+		if len(dones) == 0 {
+			return
+		}
+		for _, done := range dones {
+			select {
+			case <-done:
+			case <-timer.C:
+				return
+			}
+		}
 	}
 }
 
