@@ -37,6 +37,7 @@ func (err CommandError) Error() string {
 type ConfigSnapshot struct {
 	Runtime        string             `json:"runtime"`
 	ActiveProvider string             `json:"activeProvider,omitempty"`
+	Language       string             `json:"language,omitempty"`
 	MaxTurns       int                `json:"maxTurns"`
 	Providers      []ProviderSnapshot `json:"providers"`
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -98,13 +99,13 @@ func parseProvidersAccountsArgs(args []string) (providersAccountsArgs, error) {
 func accountsCatalogID(input string) (providercatalog.Descriptor, error) {
 	descriptor, ok := providercatalog.Get(strings.TrimSpace(input))
 	if !ok {
-		return providercatalog.Descriptor{}, fmt.Errorf("provedor %q não está no catálogo; veja `qg providers catalog`", input)
+		return providercatalog.Descriptor{}, errors.New(helpText(i18n.CLIErrorProviderNotInCatalog, input))
 	}
 	if !agentaccounts.Supported(descriptor.ID) {
 		if descriptor.ID == "devin-agent" {
-			return descriptor, errors.New("contas múltiplas ainda não são suportadas para o Devin")
+			return descriptor, errors.New(helpText(i18n.CLIErrorDevinMultiAccounts))
 		}
-		return descriptor, fmt.Errorf("contas múltiplas ainda não são suportadas para %s", descriptor.Name)
+		return descriptor, errors.New(helpText(i18n.CLIErrorMultiAccounts, descriptor.Name))
 	}
 	return descriptor, nil
 }
@@ -127,7 +128,7 @@ func readUserConfigProfiles(deps appDeps) ([]config.ProviderProfile, string, err
 	}
 	var cfg config.FileConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, path, fmt.Errorf("config inválida em %s: %w", path, err)
+		return nil, path, fmt.Errorf(helpText(i18n.CLIErrorProviderConfigInvalid), path, err)
 	}
 	return cfg.Providers, path, nil
 }
@@ -182,7 +183,7 @@ func runProvidersAccountsList(args []string, stdout io.Writer, stderr io.Writer,
 		return exitSuccess
 	}
 	if len(parsed.positional) > 1 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts list [<catalog-id>] [--json]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsListUsage))
 	}
 	catalogIDs := agentaccounts.SupportedIDs()
 	descriptors := map[string]providercatalog.Descriptor{}
@@ -236,22 +237,22 @@ func runProvidersAccountsList(args []string, stdout io.Writer, stderr io.Writer,
 			return exitCrash
 		}
 		if len(group.Accounts) == 0 {
-			if _, err := fmt.Fprintln(stdout, "  (nenhuma conta)"); err != nil {
+			if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputProviderAccountsNone)); err != nil {
 				return exitCrash
 			}
 			continue
 		}
 		for _, entry := range group.Accounts {
-			state := "desconectada"
+			state := helpText(i18n.CLIOutputProviderAccountsDisconnected)
 			if entry.SignedIn {
-				state = "conectada"
+				state = helpText(i18n.CLIOutputProviderAccountsConnected)
 			}
 			line := fmt.Sprintf("  %s (%s) — %s", entry.Name, entry.ID, state)
 			if entry.Email != "" {
 				line += " <" + entry.Email + ">"
 			}
 			if entry.Current {
-				line += " [em uso]"
+				line += helpText(i18n.CLIOutputProviderAccountsInUse)
 			}
 			if _, err := fmt.Fprintln(stdout, line); err != nil {
 				return exitCrash
@@ -273,7 +274,7 @@ func runProvidersAccountsAdd(args []string, stdout io.Writer, stderr io.Writer, 
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts add <catalog-id> <nome> [--no-login]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsAddUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
@@ -286,11 +287,11 @@ func runProvidersAccountsAdd(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) criada para %s em %s\n", account.Name, account.ID, descriptor.Name, account.Home); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsCreated, account.Name, account.ID, descriptor.Name, account.Home)); err != nil {
 		return exitCrash
 	}
 	if parsed.noLogin {
-		if _, err := fmt.Fprintf(stdout, "Login pulado. Para entrar depois: `qg providers accounts login %s %s`\n", descriptor.ID, account.ID); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsLoginSkip, descriptor.ID, account.ID)); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -310,14 +311,14 @@ func runProvidersAccountsLogin(args []string, stdout io.Writer, stderr io.Writer
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts login <catalog-id> <conta>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsLoginUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema usa o login padrão do cliente; entre com o próprio cliente oficial")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemLogin))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {
@@ -329,7 +330,7 @@ func runProvidersAccountsLogin(args []string, stdout io.Writer, stderr io.Writer
 func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccounts.Account, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	retryHint := fmt.Sprintf("`qg providers accounts login %s %s`", descriptor.ID, account.ID)
 	fail := func(message string) int {
-		_, _ = fmt.Fprintf(stderr, "[qg] %s\n[qg] A pasta da conta foi mantida. Para tentar de novo: %s\n", message, retryHint)
+		_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorAccountDirKept, message, retryHint))
 		return exitCrash
 	}
 	env, err := agentaccounts.Env(descriptor.ID, account.ID, os.Environ())
@@ -343,7 +344,7 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 			if descriptor.Agent.LoginHint != "" {
 				return fail(descriptor.Agent.LoginHint)
 			}
-			return fail("comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH")
+			return fail(helpText(i18n.CLIErrorLoginCommandNotFound, descriptor.Agent.LoginCommand))
 		}
 		cmd := exec.Command(loginPath, descriptor.Agent.LoginArgs...)
 		cmd.Env = env
@@ -354,7 +355,7 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 		if err := cmd.Run(); err != nil {
-			return fail(fmt.Sprintf("login de %s não concluído: %v", account.Name, err))
+			return fail(helpText(i18n.CLIErrorAccountLoginNotDone, account.Name, err))
 		}
 	} else {
 		ctx, stop := signalContext()
@@ -373,17 +374,17 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		}
 		if _, err := probe(ctx, acpagent.Options{Spec: spec, LookPath: lookPath, Account: account.ID, Env: env}, spec.AuthMethod); err != nil {
 			if ctx.Err() != nil {
-				return fail("login cancelado")
+				return fail(helpText(i18n.CLIErrorAccountLoginCancelled))
 			}
-			return fail(fmt.Sprintf("login de %s não concluído: %s", account.Name, redaction.ErrorMessage(err, redaction.Options{})))
+			return fail(helpText(i18n.CLIErrorAccountLoginNotDoneMsg, account.Name, redaction.ErrorMessage(err, redaction.Options{})))
 		}
 	}
 	signedIn, email := agentaccounts.State(descriptor.ID, account)
-	state := "desconectada"
+	state := helpText(i18n.CLIOutputProviderAccountsDisconnected)
 	if signedIn {
-		state = "conectada"
+		state = helpText(i18n.CLIOutputProviderAccountsConnected)
 	}
-	line := fmt.Sprintf("Conta %s (%s) de %s: %s", account.Name, account.ID, descriptor.Name, state)
+	line := helpText(i18n.CLIOutputProviderAccountsLoginState, account.Name, account.ID, descriptor.Name, state)
 	if email != "" {
 		line += " <" + email + ">"
 	}
@@ -405,7 +406,7 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts use <catalog-id> <conta|sistema>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsUseUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
@@ -427,7 +428,7 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 	}
 	matched := profilesForCatalog(profiles, descriptor.ID)
 	if len(matched) == 0 {
-		return writeExecUsageError(stderr, fmt.Sprintf("nenhum perfil de %s conectado; rode `qg providers connect %s` primeiro", descriptor.Name, descriptor.ID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderAccountsNoProfile, descriptor.Name, descriptor.ID))
 	}
 	for _, profile := range matched {
 		updated := profile
@@ -437,12 +438,12 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 	}
 	if accountID == "" {
-		if _, err := fmt.Fprintf(stdout, "%s agora usa a conta sistema (login padrão) nos perfis: %s\n", descriptor.Name, strings.Join(profileNames(matched), ", ")); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUseSystem, descriptor.Name, strings.Join(profileNames(matched), ", "))); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprintf(stdout, "%s agora usa a conta %s (%s) nos perfis: %s\n", descriptor.Name, accountName, accountID, strings.Join(profileNames(matched), ", ")); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUse, descriptor.Name, accountName, accountID, strings.Join(profileNames(matched), ", "))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -468,14 +469,14 @@ func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if len(parsed.positional) != 3 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts rename <catalog-id> <conta> <novo-nome>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsRenameUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema não pode ser renomeada")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemRename))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {
@@ -491,7 +492,7 @@ func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Write
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) de %s renomeada para %s\n", account.Name, account.ID, descriptor.Name, renamed.Name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRenamed, account.Name, account.ID, descriptor.Name, renamed.Name)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -509,14 +510,14 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts remove <catalog-id> <conta> [--yes]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsRemoveUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema não pode ser removida")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemRemove))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {
@@ -549,16 +550,16 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 	}
 	accountDir := accountDirOf(account)
 	if !parsed.yes {
-		if _, err := fmt.Fprintf(stdout, "Nada foi removido. Seria apagada a pasta da conta %s (%s) de %s: %s\n", account.Name, account.ID, descriptor.Name, accountDir); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveDry, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
 			return exitCrash
 		}
 		if len(using) > 0 {
-			_, _ = fmt.Fprintf(stdout, "Os perfis %s voltariam para a conta sistema.\n", strings.Join(profileNames(using), ", "))
+			_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsProfilesBack, strings.Join(profileNames(using), ", ")))
 		}
 		if descriptor.ID == "claude-agent" {
-			_, _ = fmt.Fprintln(stdout, "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida.")
+			_, _ = fmt.Fprintln(stdout, helpText(i18n.CLIErrorAccountKeychainNote))
 		}
-		_, _ = fmt.Fprintf(stdout, "Para remover de verdade, rode: `qg providers accounts remove %s %s --yes`\n", descriptor.ID, account.ID)
+		_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveHint, descriptor.ID, account.ID))
 		return exitUsage
 	}
 	if err := agentaccounts.Remove(descriptor.ID, account.ID); err != nil {
@@ -571,16 +572,16 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
 	}
-	if _, err := fmt.Fprintf(stdout, "Conta %s (%s) de %s removida: %s\n", account.Name, account.ID, descriptor.Name, accountDir); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoved, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
 		return exitCrash
 	}
 	if len(using) > 0 {
-		if _, err := fmt.Fprintf(stdout, "Os perfis %s voltaram para a conta sistema.\n", strings.Join(profileNames(using), ", ")); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsProfilesReturned, strings.Join(profileNames(using), ", "))); err != nil {
 			return exitCrash
 		}
 	}
 	if descriptor.ID == "claude-agent" {
-		if _, err := fmt.Fprintln(stdout, "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIErrorAccountKeychainNote)); err != nil {
 			return exitCrash
 		}
 	}
@@ -595,34 +596,6 @@ func accountDirOf(account agentaccounts.Account) string {
 }
 
 func writeProvidersAccountsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg providers accounts list [<catalog-id>] [--json]
-  qg providers accounts add <catalog-id> <nome> [--no-login]
-  qg providers accounts login <catalog-id> <conta>
-  qg providers accounts use <catalog-id> <conta|sistema>
-  qg providers accounts rename <catalog-id> <conta> <novo-nome>
-  qg providers accounts remove <catalog-id> <conta> [--yes]
-
-Contas nomeadas por cliente oficial (claude-agent, codex-agent e
-antigravity-agent): cada conta é uma pasta com o login daquele cliente, e o
-perfil conectado passa a usar essa conta. A conta sistema é o login padrão,
-sem pasta própria do qg. Contas múltiplas ainda não são suportadas para o
-Devin.
-
-List mostra a conta sistema e as contas salvas de cada cliente, com o estado
-(conectada ou desconectada), o e-mail quando conhecido e a conta em uso.
-Add cria a pasta da conta e entra com o cliente oficial apontado para ela;
---no-login só cria a pasta. Login entra de novo numa conta existente. Use
-define qual conta o perfil do cliente usa (sistema volta ao padrão). Rename
-muda só o nome exibido da conta, sem mudar a pasta dela. Remove
-apaga a pasta da conta (exige --yes) e volta os perfis que a usavam para a
-conta sistema.
-
-Opções:
-      --json                    Imprime a lista em JSON (list)
-      --no-login                Só cria a pasta da conta (add)
-      --yes                     Confirma a remoção da pasta da conta (remove)
-  -h, --help                    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpProvidersAccounts))
 	return err
 }

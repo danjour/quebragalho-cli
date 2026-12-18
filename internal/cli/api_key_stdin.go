@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"os"
 	"strings"
@@ -10,10 +11,8 @@ import (
 	"golang.org/x/term"
 )
 
-const apiKeyArgvWarning = "aviso: --api-key deixa a chave no histórico do shell e na lista de processos; prefira QG_API_KEY ou --api-key-stdin."
-
 func warnAPIKeyArgv(stderr io.Writer) {
-	_, _ = fmt.Fprintln(stderr, apiKeyArgvWarning)
+	_, _ = fmt.Fprintln(stderr, helpText(i18n.CLIErrorAPIKeyArgvWarning))
 }
 
 func readAPIKeyStdin(stdin io.Reader, stderr io.Writer) (string, error) {
@@ -21,7 +20,7 @@ func readAPIKeyStdin(stdin io.Reader, stderr io.Writer) (string, error) {
 		return "", errors.New("--api-key-stdin requer uma entrada padrão")
 	}
 	if file, ok := stdin.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-		if _, err := fmt.Fprint(stderr, "Chave de API: "); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorAPIKeyPrompt)); err != nil {
 			return "", err
 		}
 		hidden, err := term.ReadPassword(int(file.Fd()))

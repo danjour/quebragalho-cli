@@ -9,6 +9,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -35,7 +36,7 @@ type mcpLegacyListOptions struct {
 
 func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando plugins obrigatório. Use `qg plugins list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginsRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -56,7 +57,7 @@ func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		result, err := deps.loadPlugins(plugins.LoadOptions{Cwd: cwd})
 		if err != nil {
@@ -84,13 +85,13 @@ func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	case "remove", "rm":
 		return runPluginRemove(args[1:], deps.pluginsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando plugins desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginsUnknown, args[0]))
 	}
 }
 
 func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando hooks obrigatório. Use `qg hooks list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHooksRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -111,7 +112,7 @@ func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		result, err := deps.loadHooks(hooks.LoadOptions{Cwd: cwd})
 		if err != nil {
@@ -141,7 +142,7 @@ func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	case "disable":
 		return runHooksToggle(args[1:], stdout, stderr, deps, true)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando hooks desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHooksUnknown, args[0]))
 	}
 }
 
@@ -154,7 +155,7 @@ func runMCPWithContext(ctx context.Context, args []string, stdout io.Writer, std
 		ctx = context.Background()
 	}
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp obrigatório. Use `qg mcp permissions list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -183,7 +184,7 @@ func runMCPWithContext(ctx context.Context, args []string, stdout io.Writer, std
 	case "list":
 		return runMCPLegacyList(args[1:], stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPUnknown, args[0]))
 	}
 }
 
@@ -208,7 +209,7 @@ func runMCPLegacyList(args []string, stdout io.Writer, stderr io.Writer, deps ap
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
@@ -338,7 +339,7 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		ctx = context.Background()
 	}
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp tools obrigatório. Use `qg mcp tools list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPToolsRequired))
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		if err := writeMCPToolsHelp(stdout); err != nil {
@@ -361,7 +362,7 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		registry := tools.NewRegistry()
 		mcpRuntime, mcpSkip, err := registerMCPToolsForWorkspace(ctx, cwd, registry, deps, mcp.AutonomyLow, cwd)
@@ -386,13 +387,13 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		}
 		return exitSuccess
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp tools desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPToolsUnknown, args[0]))
 	}
 }
 
 func runMCPPermissions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp permissions obrigatório. Use `qg mcp permissions list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPPermissionsRequired))
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		if err := writeMCPPermissionsHelp(stdout); err != nil {
@@ -439,7 +440,7 @@ func runMCPPermissions(args []string, stdout io.Writer, stderr io.Writer, deps a
 	case "clear":
 		return runMCPPermissionsClear(args[1:], stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp permissions desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPPermissionsUnknown, args[0]))
 	}
 }
 
@@ -478,7 +479,7 @@ func runMCPPermissionsRevoke(args []string, stdout io.Writer, stderr io.Writer, 
 			if err := writePrettyJSON(stdout, payload); err != nil {
 				return exitCrash
 			}
-		} else if _, err := fmt.Fprintf(stdout, "Permissões revogadas: %d (ferramenta MCP %s/%s).\n", revoked, serverName, positional[1]); err != nil {
+		} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsRevokedTool, revoked, serverName, positional[1])); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
@@ -497,7 +498,7 @@ func runMCPPermissionsRevoke(args []string, stdout io.Writer, stderr io.Writer, 
 		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Permissões revogadas: %d (servidor MCP %s).\n", revoked, serverName); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsRevokedServer, revoked, serverName)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -515,7 +516,7 @@ func runMCPPermissionsClear(args []string, stdout io.Writer, stderr io.Writer, d
 		return exitSuccess
 	}
 	if !options.confirm {
-		return writeExecUsageError(stderr, "Passe --confirm para apagar todas as permissões MCP persistentes.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPConfirmClear))
 	}
 	store, err := deps.newMCPStore()
 	if err != nil {
@@ -532,7 +533,7 @@ func runMCPPermissionsClear(args []string, stdout io.Writer, stderr io.Writer, d
 		if err := writePrettyJSON(stdout, payload); err != nil {
 			return exitCrash
 		}
-	} else if _, err := fmt.Fprintf(stdout, "Permissões MCP apagadas: %d.\n", cleared); err != nil {
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputMCPPermsCleared, cleared)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -547,7 +548,7 @@ func parsePluginListArgs(args []string) (pluginListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag plugins list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "plugins list", arg)}
 		}
 	}
 	return options, false, nil
@@ -562,7 +563,7 @@ func parseHookListArgs(args []string) (hookListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag hooks list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "hooks list", arg)}
 		}
 	}
 	return options, false, nil
@@ -579,7 +580,7 @@ func parseMCPCommandOptions(args []string) (mcpCommandOptions, bool, error) {
 		case "--confirm":
 			options.confirm = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag mcp desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp", arg)}
 		}
 	}
 	return options, false, nil
@@ -596,7 +597,7 @@ func parseMCPLegacyListArgs(args []string) (mcpLegacyListOptions, bool, error) {
 		case "--tools":
 			options.tools = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag mcp list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp list", arg)}
 		}
 	}
 	return options, false, nil
@@ -615,7 +616,7 @@ func parseMCPPositionalCommand(args []string) (mcpCommandOptions, []string, bool
 			options.confirm = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return options, positional, false, execUsageError{fmt.Sprintf("flag mcp permissions desconhecida %q", arg)}
+				return options, positional, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp permissions", arg)}
 			}
 			positional = append(positional, arg)
 		}
@@ -624,113 +625,41 @@ func parseMCPPositionalCommand(args []string) (mcpCommandOptions, []string, bool
 }
 
 func writePluginsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins <command>
-
-Comandos:
-  list                 Lista plugins locais do QG
-  info <id>            Mostra detalhes do plugin e metadados do lockfile
-  add <git-url|path>   Instala plugin (manifesto validado, fixado
-                       em plugins.lock)
-  remove <id>          Remove um plugin instalado e sua entrada do lockfile
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPlugins))
 	return err
 }
 
 func writePluginsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins list [flags]
-
-Opções:
-      --json    Imprime os dados de plugins locais em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginsList))
 	return err
 }
 
 func writeHooksHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg hooks <command>
-
-Comandos:
-  list      Lista hooks configurados do QG
-  add       Adiciona ou atualiza um hook
-  remove    Remove um hook por id
-  enable    Ativa um hook por id
-  disable   Desativa um hook por id
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooks))
 	return err
 }
 
 func writeHooksListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg hooks list [flags]
-
-Opções:
-      --json    Imprime a config de hooks em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpHooksList))
 	return err
 }
 
 func writeMCPHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp <command>
-
-Comandos:
-  add <server>      Adiciona ou atualiza um servidor MCP na config do usuário
-  remove <server>   Remove um servidor MCP da config do usuário
-  enable <server>   Ativa um servidor MCP da config do usuário
-  disable <server>  Desativa um servidor MCP da config do usuário
-  check <server>    Conecta a um servidor MCP e lista suas ferramentas
-  approve <server>  Aprova um servidor MCP de projeto para este projeto
-  list              Lista servidores MCP configurados ou ferramentas (--tools)
-  oauth             Gerencia credenciais OAuth de servidores MCP remotos
-  permissions       Gerencia permissões persistentes de ferramentas MCP
-  tools             Inspeciona ferramentas MCP configuradas
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCP))
 	return err
 }
 
 func writeMCPLegacyListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp list [flags]
-
-Opções:
-      --json     Imprime servidores ou ferramentas MCP em JSON
-      --tools    Conecta aos servidores ativos e lista ferramentas MCP
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPList))
 	return err
 }
 
 func writeMCPToolsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp tools <command>
-
-Comandos:
-  list    Lista ferramentas MCP configuradas
-
-Opções:
-      --json    Imprime ferramentas MCP em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPTools))
 	return err
 }
 
 func writeMCPPermissionsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg mcp permissions <command>
-
-Comandos:
-  list                  Lista todas as permissões MCP persistentes
-  revoke <server> [<tool>] Revoga a permissão de um servidor ou ferramenta MCP
-  clear --confirm       Limpa todas as permissões MCP persistentes
-
-Opções:
-      --json       Imprime o resultado do comando em JSON
-      --confirm    Confirma a limpeza destrutiva
-  -h, --help       Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpMCPPermissions))
 	return err
 }

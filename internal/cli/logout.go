@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
@@ -111,30 +112,17 @@ func runLogout(args []string, stdout, stderr io.Writer, deps appDeps) int {
 }
 
 func writeLogoutHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso: qg logout [--json]
-
-Remove a chave de API salva do Quebra Galho do cofre de credenciais, o
-marcador apiKeyStored, qualquer apiKey inline em config.json e tokens
-OAuth legados.
-O perfil continua em config.json; a próxima abertura interativa mostra o login.
-
-QG_API_KEY / QUEBRAGALHO_API_KEY no seu ambiente não são tocadas: remova-as
-você para sair por completo.
-
-Opções:
-      --json   Imprime o resultado em JSON
-  -h, --help   Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpLogout))
 	return err
 }
 
 func logoutMessage(result LogoutResult) string {
-	msg := "Já desconectado: nenhuma credencial Quebra Galho guardada."
+	msg := helpText(i18n.CLIErrorLogoutDisconnectedNone)
 	if result.Removed {
-		msg = "Desconectado do Quebra Galho."
+		msg = helpText(i18n.CLIErrorLogoutDisconnected)
 	}
 	if result.EnvStillActive != "" {
-		msg += fmt.Sprintf("\nAtenção: %s continua definido no seu ambiente e segue ativo; remova-o para desconectar de vez.", result.EnvStillActive)
+		msg += "\n" + helpText(i18n.CLIErrorLogoutEnvStillActive, result.EnvStillActive)
 	}
 	return msg
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
@@ -72,7 +73,7 @@ func runWorktrees(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return runWorktreesRelease(args, stdout, stderr, deps)
 	}
 	if command != "prepare" {
-		return writeExecUsageError(stderr, fmt.Sprintf("comando worktrees desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesUnknown, command))
 	}
 	options, help, err := parseWorktreeCommandArgs(args)
 	if err != nil {
@@ -131,17 +132,17 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 		case strings.HasPrefix(arg, "--cwd="):
 			cwdFlag = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
 		case strings.HasPrefix(arg, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em worktrees release: %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesReleaseFlag, arg))
 		default:
 			if path != "" {
-				return writeExecUsageError(stderr, "caminho da worktree informado mais de uma vez")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreePathTwice))
 			}
 			path = arg
 		}
 	}
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return writeExecUsageError(stderr, "worktrees release precisa do caminho da worktree")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesReleaseNeedsPath))
 	}
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -160,7 +161,7 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 	if err := deps.releaseWorktree(context.Background(), releaseOptions, absPath); err != nil {
 		return writeExecUsageError(stderr, redactCLIString(err.Error()))
 	}
-	if _, err := fmt.Fprintf(stdout, "worktree liberada: %s\n", redactCLIString(absPath)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsReleased, redactCLIString(absPath))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -281,26 +282,26 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 				MaxDiffBytes: options.maxDiffBytes,
 			})
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível inspecionar as alterações. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesInspect, err))
 			}
 			if summary.Clean {
-				return writeExecUsageError(stderr, "nada para commitar")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNothingToCommit))
 			}
 
 			resolved, err := deps.resolveConfig(workspaceRoot, config.Overrides{})
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível carregar a configuração. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesLoadConfig, err))
 			}
 			if !config.HasProviderProfile(resolved.Provider) {
-				return writeExecUsageError(stderr, "nenhum provedor configurado para gerar a mensagem de commit")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNoProvider))
 			}
 			provider, err := deps.newProvider(resolved.Provider)
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível criar o provedor. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesCreateProvider, err))
 			}
 
 			if !options.json {
-				if _, err := fmt.Fprintln(stdout, "Gerando mensagem de commit..."); err != nil {
+				if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsGeneratingCommit)); err != nil {
 					return exitCrash
 				}
 			}
@@ -310,7 +311,7 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 			defer cancel()
 			msg, err := generateAutoCommitMessage(genCtx, provider, resolved.Provider.Model, safeSummary)
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível gerar a mensagem de commit. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesCommitMessage, err))
 			}
 			message = msg
 		} else {
@@ -342,7 +343,7 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	case "pr", "pull-request":
 		return runChangesPR(args, stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("comando changes desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesUnknown, command))
 	}
 }
 
@@ -387,7 +388,7 @@ func parseWorktreeCommandArgs(args []string) (worktreeCommandOptions, bool, erro
 		case strings.HasPrefix(arg, "--cwd="):
 			options.cwd = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag worktrees desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "worktrees", arg)}
 		default:
 			if err := setWorktreeName(&options, arg); err != nil {
 				return options, false, err
@@ -403,7 +404,7 @@ func setWorktreeName(options *worktreeCommandOptions, value string) error {
 		return nil
 	}
 	if options.name != "" {
-		return execUsageError{"nome da worktree informado mais de uma vez"}
+		return execUsageError{helpText(i18n.CLIErrorWorktreeNameTwice)}
 	}
 	options.name = name
 	return nil
@@ -471,9 +472,9 @@ func parseVerifyCommandArgs(args []string) (verifyCommandOptions, bool, error) {
 			}
 			options.attempts = attempts
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag verify desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "verify", arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento verify inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnexpectedAreaArg, "verify", arg)}
 		}
 	}
 	return options, false, nil
@@ -509,7 +510,7 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 		case strings.HasPrefix(arg, "--base="):
 			v := strings.TrimSpace(strings.TrimPrefix(arg, "--base="))
 			if v == "" || flagValueLooksLikeOption(v) {
-				return options, false, execUsageError{"--base precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--base")}
 			}
 			options.baseRef = v
 		case arg == "-m" || arg == "--message":
@@ -578,34 +579,34 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 		case arg == "-a" || arg == "--auto":
 			options.auto = true
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag changes desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "changes", arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento changes inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnexpectedAreaArg, "changes", arg)}
 		}
 	}
 	if command != "commit" && options.hasMessage {
-		return options, false, execUsageError{"--message só vale para `qg changes commit`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesMessageCommitOnly)}
 	}
 	if command == "commit" && options.hasMessage && options.auto {
-		return options, false, execUsageError{"não dá para usar --message e --auto juntos"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesMessageAutoBoth)}
 	}
 	if command != "commit" && command != "push" && options.dryRun {
-		return options, false, execUsageError{"--dry-run só vale para commit ou push"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesDryRunOnly)}
 	}
 	if command != "commit" && command != "push" && command != "pr" && options.auto {
-		return options, false, execUsageError{"--auto só vale para commit, push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesAutoOnly)}
 	}
 	if command != "inspect" && options.baseRef != "" {
-		return options, false, execUsageError{"--base só vale para `qg changes inspect`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesBaseOnly)}
 	}
 	if command != "push" && command != "pr" && (options.remote != "" || options.force) {
-		return options, false, execUsageError{"--remote e --force só valem para push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesRemoteForceOnly)}
 	}
 	if command != "pr" && (options.title != "" || options.body != "" || options.fill || options.draft) {
-		return options, false, execUsageError{"--title, --body, --fill e --draft só valem para `qg changes pr`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesTitleOnlyPR)}
 	}
 	if command != "push" && command != "pr" && options.yes {
-		return options, false, execUsageError{"--yes só vale para push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesYesOnly)}
 	}
 	return options, false, nil
 }
@@ -613,11 +614,11 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 func parsePositiveIntFlag(flag string, value string) (int, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return 0, execUsageError{flag + " precisa de um valor"}
+		return 0, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, flag)}
 	}
 	number, err := strconv.Atoi(trimmed)
 	if err != nil || number <= 0 {
-		return 0, execUsageError{fmt.Sprintf("%s %q inválido: use um inteiro positivo.", flag, value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorWorkflowsPositiveInt, flag, value)}
 	}
 	return number, nil
 }
@@ -705,10 +706,10 @@ func redactCLIString(value string) string {
 
 func formatWorktreeResult(result worktrees.Result) string {
 	lines := []string{
-		"Worktree QG pronta",
-		"nome: " + result.Name,
-		"caminho: " + result.Path,
-		"repositório: " + result.RepoRoot,
+		helpText(i18n.CLIOutputWorkflowsWorktreeTitle),
+		helpText(i18n.CLIOutputLineName, result.Name),
+		helpText(i18n.CLIOutputWorkflowsLinePath, result.Path),
+		helpText(i18n.CLIOutputWorkflowsLineRepo, result.RepoRoot),
 	}
 	if result.SourceBranch != "" {
 		lines = append(lines, "branch: "+result.SourceBranch)
@@ -717,7 +718,7 @@ func formatWorktreeResult(result worktrees.Result) string {
 		lines = append(lines, "commit: "+result.SourceCommit)
 	}
 	if result.Reused {
-		lines = append(lines, "reutilizada: sim")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsLineReused))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -725,11 +726,11 @@ func formatWorktreeResult(result worktrees.Result) string {
 func verifyStatusDisplay(status verify.Status) string {
 	switch status {
 	case verify.StatusPass:
-		return "aprovado"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusPass)
 	case verify.StatusFail:
-		return "reprovado"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusFail)
 	case verify.StatusError:
-		return "erro"
+		return helpText(i18n.CLIOutputWorkflowsVerifyStatusError)
 	default:
 		return string(status)
 	}
@@ -737,12 +738,12 @@ func verifyStatusDisplay(status verify.Status) string {
 
 func formatVerifyReport(report verify.Report) string {
 	lines := []string{
-		"Verificação QG",
-		"raiz: " + report.Root,
-		fmt.Sprintf("resumo: total: %d, aprovados: %d, reprovados: %d, com erro: %d", report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
+		helpText(i18n.CLIOutputWorkflowsVerifyTitle),
+		helpText(i18n.CLIOutputLineRoot, report.Root),
+		helpText(i18n.CLIOutputWorkflowsVerifySummary, report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
 	}
 	if len(report.Results) == 0 {
-		lines = append(lines, "  (nenhuma verificação encontrada)")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyNone))
 		return strings.Join(lines, "\n")
 	}
 	for _, result := range report.Results {
@@ -753,76 +754,81 @@ func formatVerifyReport(report verify.Report) string {
 				if failure.Name == "" {
 					continue
 				}
-				detail := failure.Name
 				if failure.File != "" {
-					detail += " em " + failure.File
+					lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyFailureIn, failure.Name, failure.File))
+				} else {
+					lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyFailure, failure.Name))
 				}
-				lines = append(lines, "    falha: "+detail)
 			}
 		}
 		if result.Error != "" {
-			lines = append(lines, "    erro: "+result.Error)
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsVerifyErrorLine, result.Error))
 		}
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatVerifyTestSummary(summary *testrunner.Summary) string {
-	line := fmt.Sprintf("    testes: total: %d, aprovados: %d, reprovados: %d", summary.Total, summary.Passed, summary.Failed)
 	if summary.Skipped > 0 {
-		line += fmt.Sprintf(", %d ignorados", summary.Skipped)
+		return helpText(i18n.CLIOutputWorkflowsTestsLineSkipped, summary.Total, summary.Passed, summary.Failed, summary.Skipped)
 	}
-	return line
+	return helpText(i18n.CLIOutputWorkflowsTestsLine, summary.Total, summary.Passed, summary.Failed)
 }
 
 func formatVerifyLoopReport(report selfverify.Report) string {
 	lines := []string{
-		"Autoverificação QG",
+		helpText(i18n.CLIOutputWorkflowsLoopTitle),
 	}
 	if report.Root != "" {
-		lines = append(lines, "raiz: "+report.Root)
+		lines = append(lines, helpText(i18n.CLIOutputLineRoot, report.Root))
 	}
 	lines = append(lines,
-		fmt.Sprintf("tentativas: %d", len(report.Attempts)),
-		"parada: "+string(report.StopReason),
-		fmt.Sprintf("resumo: total: %d, aprovados: %d, reprovados: %d, com erro: %d", report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
+		helpText(i18n.CLIOutputWorkflowsLoopAttempts, len(report.Attempts)),
+		helpText(i18n.CLIOutputWorkflowsLoopStop, string(report.StopReason)),
+		helpText(i18n.CLIOutputWorkflowsVerifySummary, report.Summary.Total, report.Summary.Passed, report.Summary.Failed, report.Summary.Errors),
 	)
 	for _, attempt := range report.Attempts {
-		status := "falhou"
 		if attempt.Report.OK {
-			status = "passou"
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopAttemptPass, attempt.Number))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopAttemptFail, attempt.Number))
 		}
-		lines = append(lines, fmt.Sprintf("  tentativa %d: %s", attempt.Number, status))
 		if attempt.Remediation != nil {
-			lines = append(lines, "    correção: "+formatRemediation(*attempt.Remediation))
+			lines = append(lines, helpText(i18n.CLIOutputWorkflowsRemediationLine, formatRemediation(*attempt.Remediation)))
 		}
 	}
 	if report.Error != "" {
-		lines = append(lines, "erro: "+report.Error)
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsLoopErrorLine, report.Error))
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatRemediation(remediation selfverify.Remediation) string {
-	status := "não aplicada"
-	if remediation.Applied {
-		status = "aplicada"
-	}
-	details := []string{status}
+	details := []string{}
 	if remediation.Message != "" {
 		details = append(details, remediation.Message)
 	}
 	if remediation.Error != "" {
-		details = append(details, "erro: "+remediation.Error)
+		details = append(details, helpText(i18n.CLIOutputLineError, remediation.Error))
 	}
-	return strings.Join(details, " - ")
+	if len(details) == 0 {
+		if remediation.Applied {
+			return helpText(i18n.CLIOutputWorkflowsRemediationApplied)
+		}
+		return helpText(i18n.CLIOutputWorkflowsRemediationNot)
+	}
+	joined := strings.Join(details, " - ")
+	if remediation.Applied {
+		return helpText(i18n.CLIOutputWorkflowsRemediationWith, joined)
+	}
+	return helpText(i18n.CLIOutputWorkflowsRemediationNotWith, joined)
 }
 
 func formatChangeSummary(summary qggit.ChangeSummary) string {
 	lines := []string{
-		"Alterações QG",
-		"raiz: " + summary.Root,
-		fmt.Sprintf("arquivos: %d alterados", len(summary.Files)),
+		helpText(i18n.CLIOutputWorkflowsChangesTitle),
+		helpText(i18n.CLIOutputLineRoot, summary.Root),
+		helpText(i18n.CLIOutputWorkflowsFilesChanged, len(summary.Files)),
 	}
 	if summary.Branch != "" {
 		lines = append(lines, "branch: "+summary.Branch)
@@ -834,7 +840,7 @@ func formatChangeSummary(summary qggit.ChangeSummary) string {
 		lines = append(lines, "commit: "+summary.Commit)
 	}
 	if summary.Clean {
-		lines = append(lines, "limpo: true")
+		lines = append(lines, helpText(i18n.CLIOutputWorkflowsCleanLine))
 		return strings.Join(lines, "\n")
 	}
 	for _, file := range summary.Files {
@@ -845,12 +851,12 @@ func formatChangeSummary(summary qggit.ChangeSummary) string {
 
 func formatCommitResult(result qggit.CommitResult) string {
 	lines := []string{
-		"Commit de alterações QG",
-		"raiz: " + result.Root,
-		"mensagem: " + result.Message,
+		helpText(i18n.CLIOutputWorkflowsCommitTitle),
+		helpText(i18n.CLIOutputLineRoot, result.Root),
+		helpText(i18n.CLIOutputWorkflowsLineMessage, result.Message),
 		fmt.Sprintf("dry-run: %t", result.DryRun),
-		fmt.Sprintf("efetivado: %t", result.Committed),
-		fmt.Sprintf("arquivos: %d alterados", len(result.Before.Files)),
+		helpText(i18n.CLIOutputWorkflowsCommittedLine, result.Committed),
+		helpText(i18n.CLIOutputWorkflowsFilesChanged, len(result.Before.Files)),
 	}
 	if result.CommitHash != "" {
 		lines = append(lines, "commit: "+result.CommitHash)
@@ -859,78 +865,17 @@ func formatCommitResult(result qggit.CommitResult) string {
 }
 
 func writeWorktreesHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg worktrees prepare [flags] [name]
-  qg worktrees release [flags] <path>
-
-Prepara uma worktree git isolada para uma tarefa do QG.
-
-prepare trava a worktree que cria para a limpeza automática do QG nunca
-removê-la durante o uso. release destrava uma worktree criada pelo prepare,
-quando você termina, para a limpeza poder recuperá-la se ficar obsoleta.
-Se a pasta da worktree foi apagada à mão, rode release com -C apontando
-para o repositório de origem para limpar o lock órfão.
-
-Opções do prepare:
-      --name <name>       Nome da worktree (padrão: tarefa com timestamp)
-      --dir <path>        Pasta base das worktrees do QG
-  -C, --cwd <path>        Pasta do repositório de origem
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-
-Opções do release:
-  -C, --cwd <path>        Pasta do repositório de origem; necessária quando a
-                          pasta da worktree já foi apagada e você
-                          não está dentro do repositório de origem
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpWorktrees))
 	return err
 }
 
 func writeVerifyHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg verify [flags]
-
-Detecta e executa verificações locais da pasta de trabalho.
-
-Opções:
-  -C, --cwd <path>        Pasta de trabalho
-      --only <ids>        Executa só verificações com ids correspondentes
-      --timeout-ms <n>    Timeout por verificação em milissegundos
-      --attempts <n>      Executa um loop limitado de autoverificação
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpVerify))
 	return err
 }
 
 func writeChangesHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg changes inspect [flags]
-  qg changes commit [flags]
-  qg changes push [flags]
-  qg changes pr [flags]
-
-Inspeciona mudanças git locais, faz commit e push, e cria pull requests.
-
-Opções:
-  -C, --cwd <path>        Pasta de trabalho
-      --base <ref>        Compara com <ref>...HEAD em vez da árvore de trabalho
-      --diff-bytes <n>    Máximo de bytes de diff incluídos
-  -m, --message <text>    Mensagem de commit para `+"`qg changes commit`"+`
-      --dry-run           Prévia do commit/push sem alterar o git
-      --remote <name>     Remoto do push (padrão: upstream ou origin)
-      --force             Usa force-with-lease no push
-      --title <text>      Título do PR
-      --body <text>       Corpo do PR
-      --fill              Preenche título e corpo do PR pelos commits
-      --draft             Cria o PR como rascunho
-      --yes               Confirma o push para uma branch padrão/protegida
-  -a, --auto              Usa o LLM: commit gera a mensagem, push/pr nomeiam
-                          a branch autocriada (envia o diff ao provedor)
-      --json              Imprime a saída em JSON
-  -h, --help              Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpChanges))
 	return err
 }
 
@@ -984,11 +929,11 @@ func runChangesPush(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return exitSuccess
 	}
 
-	dryRunStr := ""
 	if options.dryRun {
-		dryRunStr = " (simulação)"
-	}
-	if _, err := fmt.Fprintf(stdout, "Branch %s enviada para %s%s\n", result.Branch, result.Remote, dryRunStr); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushedDry, result.Branch, result.Remote)); err != nil {
+			return exitCrash
+		}
+	} else if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushed, result.Branch, result.Remote)); err != nil {
 		return exitCrash
 	}
 	if result.Output != "" {
@@ -1011,7 +956,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return exitSuccess
 	}
 	if !options.fill && options.title == "" {
-		return writeExecUsageError(stderr, "informe --fill ou --title para rodar sem interação")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNeedsTitle))
 	}
 	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, deps)
 	if err != nil {
@@ -1051,12 +996,12 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 
 	if deps.isUnbornRemote != nil {
 		if unborn, unbornErr := deps.isUnbornRemote(context.Background(), workspaceRoot, targetRemote); unbornErr == nil && unborn {
-			return writeExecUsageError(stderr, fmt.Sprintf("não é possível abrir pull request no remoto %s, que ainda está vazio; envie primeiro a branch padrão", targetRemote))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorPRRemoteEmpty, targetRemote))
 		}
 	}
 
 	if !options.json {
-		if _, err := fmt.Fprintln(stdout, "Enviando a branch atual para definir o upstream..."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsSendingUpstream)); err != nil {
 			return exitCrash
 		}
 	}
@@ -1069,10 +1014,10 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		AllowPushDefaultBranch: options.yes,
 	})
 	if err != nil {
-		return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível enviar automaticamente. Detalhe: %v", err))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesPush, err))
 	}
 	if !options.json {
-		if _, err := fmt.Fprintf(stdout, "Branch %s enviada para %s\n", pushResult.Branch, pushResult.Remote); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchPushed, pushResult.Branch, pushResult.Remote)); err != nil {
 			return exitCrash
 		}
 	}
@@ -1143,7 +1088,7 @@ func generateAutoCommitMessage(ctx context.Context, provider qgruntime.Provider,
 	msg = strings.TrimSuffix(msg, "```")
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
-		return "", fmt.Errorf("o provedor retornou uma mensagem de commit vazia")
+		return "", fmt.Errorf("%s", helpText(i18n.CLIOutputWorkflowsEmptyCommitMessage))
 	}
 	return msg, nil
 }
@@ -1197,7 +1142,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		targetRemote := envstr.FirstNonEmpty(requestedRemote, remote)
 		exists, existsErr := deps.remoteHasBranch(ctx, workspaceRoot, targetRemote, currentBranch)
 		if existsErr != nil {
-			return branchPushPlan{}, fmt.Errorf("não foi possível verificar se %s já existe no remoto %s: %w", currentBranch, targetRemote, existsErr)
+			return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesCheckRemote), currentBranch, targetRemote, existsErr)
 		}
 		return branchPushPlan{
 			ShouldBranch:           false,
@@ -1209,10 +1154,10 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 
 	workingTree, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot})
 	if err != nil {
-		return branchPushPlan{}, fmt.Errorf("falha ao inspecionar a árvore de trabalho: %w", err)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesInspectTree), err)
 	}
 	if !workingTree.Clean {
-		return branchPushPlan{}, fmt.Errorf("há mudanças sem commit; faça commit ou stash antes de publicar a partir da branch padrão")
+		return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesUncommittedChanges))
 	}
 
 	trackingRemote := remote
@@ -1232,7 +1177,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 	pushRemote := envstr.FirstNonEmpty(requestedRemote, remote)
 	if deps.isUnbornRemote != nil {
 		if unbornDest, unbornDestErr := deps.isUnbornRemote(ctx, workspaceRoot, pushRemote); unbornDestErr == nil && unbornDest {
-			return branchPushPlan{}, fmt.Errorf("o remoto %s ainda não tem branches; publique a branch padrão inicial primeiro com --yes (`qg changes push --yes`) e use auto-branch nos próximos", pushRemote)
+			return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesRemoteNoBranches, pushRemote))
 		}
 	}
 
@@ -1244,23 +1189,23 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 			unbornRemote, unbornErr = deps.isUnbornRemote(ctx, workspaceRoot, trackingRemote)
 		}
 		if unbornErr == nil && unbornRemote {
-			return branchPushPlan{}, fmt.Errorf("o remoto %s ainda não tem branches; publique a branch padrão inicial primeiro com --yes (`qg changes push --yes`) e use auto-branch nos próximos", trackingRemote)
+			return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesRemoteNoBranches, trackingRemote))
 		}
 		cause := aheadErr
 		if cause == nil {
 			cause = fetchErr
 		}
-		return branchPushPlan{}, fmt.Errorf("não deu para saber se HEAD está à frente de %s/%s: %w; atualize a branch de rastreamento do remoto primeiro", trackingRemote, trackingBranch, cause)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesAheadUnknown), trackingRemote, trackingBranch, cause)
 	}
 	if ahead == 0 {
-		return branchPushPlan{}, fmt.Errorf("nada para publicar: HEAD não está à frente de %s/%s; faça commit do seu trabalho antes de publicar", trackingRemote, trackingBranch)
+		return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesNothingToPublish, trackingRemote, trackingBranch))
 	}
 
 	restoreTip := ""
 	if deps.resolveRemoteBranchTip != nil {
 		tip, tipErr := deps.resolveRemoteBranchTip(ctx, workspaceRoot, trackingRemote, trackingBranch)
 		if tipErr != nil {
-			return branchPushPlan{}, fmt.Errorf("não foi possível resolver a referência de restauração para %s/%s: %w", trackingRemote, trackingBranch, tipErr)
+			return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreRef), trackingRemote, trackingBranch, tipErr)
 		}
 		restoreTip = tip
 	}
@@ -1271,7 +1216,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 	baseRef := restoreTip
 	summary, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot, BaseRef: baseRef, MaxDiffBytes: opts.MaxDiffBytes})
 	if err != nil {
-		return branchPushPlan{}, fmt.Errorf("falha ao inspecionar mudanças: %w", err)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesInspectFails), err)
 	}
 
 	slug := fallbackBranchSlug(summary)
@@ -1285,7 +1230,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		if resolved, cfgErr := deps.resolveConfig(workspaceRoot, config.Overrides{}); cfgErr == nil && config.HasProviderProfile(resolved.Provider) {
 			if provider, provErr := deps.newProvider(resolved.Provider); provErr == nil {
 				if !opts.JSONMode {
-					fmt.Fprintln(stdout, "Gerando nome de branch...")
+					fmt.Fprintln(stdout, helpText(i18n.CLIOutputWorkflowsGeneratingBranch))
 				}
 				genCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 				generated, genErr := generateAutoBranchSlug(genCtx, provider, resolved.Provider.Model, redactChangeSummary(summary))
@@ -1298,7 +1243,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		if llmSlug != "" {
 			slug = llmSlug
 		} else if !opts.JSONMode {
-			fmt.Fprintln(stdout, "Nome automático indisponível; usando nome padrão.")
+			fmt.Fprintln(stdout, helpText(i18n.CLIErrorChangesAutoNameFallback))
 		}
 	}
 
@@ -1333,25 +1278,25 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 	name := qggit.BuildBranchName(deps.currentGitUser(ctx, workspaceRoot), plan.Slug)
 	result, err := deps.createBranch(ctx, qggit.BranchOptions{Cwd: workspaceRoot, Name: name, Remote: plan.PushRemote})
 	if err != nil {
-		return "", "", false, fmt.Errorf("falha ao criar a branch: %w", err)
+		return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesCreateBranch), err)
 	}
 	if deps.resetBranchRef != nil {
 		if err := deps.resetBranchRef(ctx, workspaceRoot, plan.CurrentBranch, plan.RestoreTip, expectedRestoreTip); err != nil {
 			if errors.Is(err, qggit.ErrCompareAndSwapConflict) {
-				return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w; a branch gerada %s foi preservada porque a branch padrão mudou ao mesmo tempo", plan.CurrentBranch, plan.RestoreTip, err, result.Branch)
+				return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreKept), plan.CurrentBranch, plan.RestoreTip, err, result.Branch)
 			}
 			var rollbackErr error
 			if deps.deleteBranch != nil {
 				rollbackErr = deps.deleteBranch(ctx, workspaceRoot, plan.CurrentBranch, result.Branch)
 			}
 			if rollbackErr != nil {
-				return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w; o rollback de %s também falhou: %v", plan.CurrentBranch, plan.RestoreTip, err, result.Branch, rollbackErr)
+				return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreRollback), plan.CurrentBranch, plan.RestoreTip, err, result.Branch, rollbackErr)
 			}
-			return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w", plan.CurrentBranch, plan.RestoreTip, err)
+			return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreBranch), plan.CurrentBranch, plan.RestoreTip, err)
 		}
 	}
 	if !opts.JSONMode {
-		fmt.Fprintf(stdout, "Branch %s criada (estava em %s)\n", result.Branch, plan.CurrentBranch)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputWorkflowsBranchCreated, result.Branch, plan.CurrentBranch))
 	}
 	return result.Branch, plan.PushRemote, true, nil
 }

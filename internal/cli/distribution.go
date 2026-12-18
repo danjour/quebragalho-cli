@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/skills"
@@ -33,10 +34,10 @@ func parseDistributionAddArgs(args []string, label string) (string, distribution
 			options.json = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", options, false, execUsageError{fmt.Sprintf("flag %s add desconhecida %q", label, arg)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorDistributionAddFlag, label, arg)}
 			}
 			if source != "" {
-				return "", options, false, execUsageError{fmt.Sprintf("%s add aceita uma única origem (URL git ou caminho)", label)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorDistributionAddSource, label)}
 			}
 			source = arg
 		}
@@ -59,7 +60,7 @@ func runSkillAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) 
 		return writeExecUsageError(stderr, "usage: qg skill add <git-url|path> [--force] [--json]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de skills", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorSkillsDirNotFound), exitCrash)
 	}
 
 	result, err := skills.Install(context.Background(), skills.InstallOptions{
@@ -81,14 +82,14 @@ func runSkillAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) 
 	}
 	lines := []string{}
 	if result.Updated {
-		lines = append(lines, fmt.Sprintf("Skill %q atualizada.", result.Name))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionSkillUpdated, result.Name))
 		lines = append(lines, fmt.Sprintf("  hash: %s -> %s", shortHash(result.PreviousHash), shortHash(result.Hash)))
 	} else {
-		lines = append(lines, fmt.Sprintf("Skill %q instalada.", result.Name))
-		lines = append(lines, "  hash: "+result.Hash)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionSkillInstalled, result.Name))
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, result.Hash))
 	}
-	lines = append(lines, "  origem: "+result.Source)
-	lines = append(lines, "  caminho: "+result.Path)
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, result.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, result.Path))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -111,7 +112,7 @@ func runSkillInfo(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	}
 	info, ok := skills.InfoFromRoots(dir, skills.GlobalRoots(dir), name)
 	if !ok {
-		return writeAppError(stderr, fmt.Sprintf("skill %q não encontrada", name), exitUsage)
+		return writeAppError(stderr, helpText(i18n.CLIErrorSkillNotFound, name), exitUsage)
 	}
 	if asJSON {
 		if err := writePrettyJSON(stdout, redaction.RedactValue(info, redaction.Options{})); err != nil {
@@ -124,17 +125,17 @@ func runSkillInfo(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		lines = append(lines, "  "+info.Skill.Description)
 	}
 	if info.Source != "" {
-		lines = append(lines, "  origem: "+info.Source)
+		lines = append(lines, helpText(i18n.CLIOutputLineSource, info.Source))
 	}
 	if info.Hash != "" {
-		lines = append(lines, "  hash: "+info.Hash)
-		drift := "não"
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, info.Hash))
 		if info.HashDrift {
-			drift = "sim"
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftYes))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftNo))
 		}
-		lines = append(lines, "  hash divergente: "+drift)
 	}
-	lines = append(lines, "  caminho: "+info.Skill.Path)
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, info.Skill.Path))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -153,7 +154,7 @@ func runSkillRemove(args []string, dir string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if asJSON {
-		return writeExecUsageError(stderr, "skill remove não aceita --json")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillRemoveJSON))
 	}
 	if name == "" {
 		return writeExecUsageError(stderr, "usage: qg skill remove <name>")
@@ -161,7 +162,7 @@ func runSkillRemove(args []string, dir string, stdout io.Writer, stderr io.Write
 	if err := skills.Remove(dir, name); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitUsage)
 	}
-	if _, err := fmt.Fprintf(stdout, "Skill %q removida.\n", name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputDistributionSkillRemoved, name)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -182,7 +183,7 @@ func runPluginAdd(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return writeExecUsageError(stderr, "usage: qg plugin add <git-url|path> [--force] [--json]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de plugins", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorPluginsDirNotFound), exitCrash)
 	}
 
 	result, err := plugins.Install(context.Background(), plugins.InstallOptions{
@@ -204,15 +205,15 @@ func runPluginAdd(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	}
 	lines := []string{}
 	if result.Updated {
-		lines = append(lines, fmt.Sprintf("Plugin %s@%s atualizado.", result.ID, result.Version))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionPluginUpdated, result.ID, result.Version))
 		lines = append(lines, fmt.Sprintf("  hash: %s -> %s", shortHash(result.PreviousHash), shortHash(result.Hash)))
 	} else {
-		lines = append(lines, fmt.Sprintf("Plugin %s@%s instalado.", result.ID, result.Version))
-		lines = append(lines, "  hash: "+result.Hash)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionPluginInstalled, result.ID, result.Version))
+		lines = append(lines, helpText(i18n.CLIOutputLineHash, result.Hash))
 	}
-	lines = append(lines, "  origem: "+result.Source)
-	lines = append(lines, "  caminho: "+result.ManifestPath)
-	lines = append(lines, "A ativação passa pelo fluxo normal de permissão; nenhum script de instalação foi executado.")
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, result.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLinePath, result.ManifestPath))
+	lines = append(lines, helpText(i18n.CLIOutputDistributionPluginActivation))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -231,7 +232,7 @@ func runPluginRemove(args []string, dir string, stdout io.Writer, stderr io.Writ
 		return exitSuccess
 	}
 	if asJSON {
-		return writeExecUsageError(stderr, "plugin remove não aceita --json")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginRemoveJSON))
 	}
 	if id == "" {
 		return writeExecUsageError(stderr, "usage: qg plugin remove <id>")
@@ -239,7 +240,7 @@ func runPluginRemove(args []string, dir string, stdout io.Writer, stderr io.Writ
 	if err := plugins.Remove(dir, id); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitUsage)
 	}
-	if _, err := fmt.Fprintf(stdout, "Plugin %q removido.\n", id); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputDistributionPluginRemoved, id)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -262,7 +263,7 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	info, err := plugins.Info(plugins.InfoOptions{
 		LoadOptions: pluginLoadOptions(deps, cwd, options.user),
@@ -283,14 +284,14 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 
 	plugin := info.Plugin
 	lines := []string{fmt.Sprintf("%s (%s) %s", plugin.ID, plugin.Name, plugin.Version)}
-	state := "ativado"
-	if !plugin.Enabled {
-		state = "desativado"
+	if plugin.Enabled {
+		lines = append(lines, helpText(i18n.CLIOutputDistributionStateEnabled))
+	} else {
+		lines = append(lines, helpText(i18n.CLIOutputDistributionStateDisabled))
 	}
-	lines = append(lines, "  estado: "+state)
-	lines = append(lines, "  origem: "+string(plugin.Source))
+	lines = append(lines, helpText(i18n.CLIOutputLineSource, string(plugin.Source)))
 	if len(plugin.Tools) > 0 {
-		lines = append(lines, fmt.Sprintf("  ferramentas: %d", len(plugin.Tools)))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineTools, len(plugin.Tools)))
 	}
 	if len(plugin.Hooks) > 0 {
 		lines = append(lines, fmt.Sprintf("  hooks: %d", len(plugin.Hooks)))
@@ -302,17 +303,17 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		lines = append(lines, fmt.Sprintf("  prompts: %d", len(plugin.Prompts)))
 	}
 	if info.LockSource != "" {
-		lines = append(lines, "  origem do lock: "+info.LockSource)
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineLockSource, info.LockSource))
 	}
 	if info.LockHash != "" {
-		lines = append(lines, "  hash do lock: "+info.LockHash)
-		drift := "não"
+		lines = append(lines, helpText(i18n.CLIOutputDistributionLineLockHash, info.LockHash))
 		if info.HashDrift {
-			drift = "sim"
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftYes))
+		} else {
+			lines = append(lines, helpText(i18n.CLIOutputHashDriftNo))
 		}
-		lines = append(lines, "  hash divergente: "+drift)
 	}
-	lines = append(lines, "  manifesto: "+plugin.ManifestPath)
+	lines = append(lines, helpText(i18n.CLIOutputLineManifest, plugin.ManifestPath))
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
 	}
@@ -337,10 +338,10 @@ func parsePluginInfoArgs(args []string) (string, pluginInfoOptions, bool, error)
 			options.user = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", options, false, execUsageError{fmt.Sprintf("flag plugins info desconhecida %q", arg)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorPluginsInfoFlag, arg)}
 			}
 			if id != "" {
-				return "", options, false, execUsageError{"plugins info aceita um único id"}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorPluginsInfoOneID)}
 			}
 			id = arg
 		}
@@ -360,7 +361,7 @@ func pluginLoadOptions(deps appDeps, cwd string, userOnly bool) plugins.LoadOpti
 
 func runTools(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando tools obrigatório. Use `qg tools make <name>` ou `qg tools list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -373,7 +374,7 @@ func runTools(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	case "list", "ls":
 		return runToolsList(args[1:], deps.toolsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando tools desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsUnknown, args[0]))
 	}
 }
 
@@ -413,10 +414,10 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		case strings.HasPrefix(arg, "--description="):
 			options.description = strings.TrimSpace(strings.TrimPrefix(arg, "--description="))
 		case strings.HasPrefix(arg, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag tools make desconhecida %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsMakeFlag, arg))
 		default:
 			if name != "" {
-				return writeExecUsageError(stderr, "tools make aceita um único nome de ferramenta")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsMakeOneName))
 			}
 			name = arg
 		}
@@ -425,7 +426,7 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return writeExecUsageError(stderr, "usage: qg tools make <name> [--runtime shell|node|python] [--description text]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de ferramentas", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorToolsDirNotFound), exitCrash)
 	}
 
 	result, err := tools.Scaffold(tools.ScaffoldOptions{
@@ -444,14 +445,14 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return exitSuccess
 	}
 	lines := []string{
-		fmt.Sprintf("Ferramenta %q criada em %s.", result.Name, result.PluginDir),
-		"  manifesto: " + result.ManifestPath,
-		"  entrada:   " + result.EntryPath,
+		helpText(i18n.CLIOutputDistributionToolCreated, result.Name, result.PluginDir),
+		helpText(i18n.CLIOutputLineManifest, result.ManifestPath),
+		helpText(i18n.CLIOutputDistributionLineEntry, result.EntryPath),
 		"",
-		"Próximos passos:",
-		"  1. Implemente o TODO no script de entrada.",
-		"  2. Rode `qg tools list` para confirmar o carregamento.",
-		"  3. A ferramenta é ativada pelo fluxo normal de permissão.",
+		helpText(i18n.CLIOutputDistributionNextStepsTitle),
+		helpText(i18n.CLIOutputDistributionNextStep1),
+		helpText(i18n.CLIOutputDistributionNextStep2),
+		helpText(i18n.CLIOutputDistributionNextStep3),
 	}
 	if _, err := fmt.Fprintln(stdout, redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})); err != nil {
 		return exitCrash
@@ -471,11 +472,11 @@ func runToolsList(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		case "--json":
 			asJSON = true
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag tools list desconhecida %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsListFlag, arg))
 		}
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de ferramentas", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorToolsDirNotFound), exitCrash)
 	}
 
 	result, err := plugins.Load(plugins.LoadOptions{Roots: []plugins.Root{{Source: plugins.SourceUser, Path: dir}}})
@@ -536,9 +537,9 @@ func toolboxItems(loaded []plugins.LoadedPlugin) []toolboxItem {
 func formatToolboxList(items []toolboxItem, diagnostics []plugins.Diagnostic, dir string) string {
 	lines := []string{}
 	if len(items) == 0 {
-		lines = append(lines, fmt.Sprintf("Nenhuma ferramenta de plugin QG encontrada em %s.", dir))
+		lines = append(lines, helpText(i18n.CLIOutputDistributionToolboxNone, dir))
 	} else {
-		lines = append(lines, "Ferramentas QG:")
+		lines = append(lines, helpText(i18n.CLIOutputDistributionToolboxTitle))
 		for _, item := range items {
 			line := "  " + item.Name + " (" + item.Plugin + ")"
 			if item.Description != "" {
@@ -556,7 +557,7 @@ func formatToolboxDiagnostics(diagnostics []plugins.Diagnostic) []string {
 	if len(diagnostics) == 0 {
 		return nil
 	}
-	lines := []string{"Diagnóstico de ferramentas:"}
+	lines := []string{helpText(i18n.CLIOutputDistributionToolboxDiag)}
 	for _, diagnostic := range diagnostics {
 		line := fmt.Sprintf("  [%s] %s", diagnostic.Kind, diagnostic.Message)
 		lines = append(lines, line)
@@ -575,10 +576,10 @@ func parseNameCommandArgs(args []string, label string) (string, bool, bool, erro
 			asJSON = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", false, false, execUsageError{fmt.Sprintf("flag %s desconhecida %q", label, arg)}
+				return "", false, false, execUsageError{helpText(i18n.CLIErrorDistributionUnknownFlag, label, arg)}
 			}
 			if name != "" {
-				return "", false, false, execUsageError{fmt.Sprintf("%s aceita um único nome", label)}
+				return "", false, false, execUsageError{helpText(i18n.CLIErrorDistributionOneName, label)}
 			}
 			name = arg
 		}
@@ -604,111 +605,46 @@ func shortHash(hash string) string {
 }
 
 func writeSkillAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill add <git-url|path> [flags]
-
-Instala uma skill de uma URL git ou caminho local na pasta de skills e
-registra um hash do conteúdo em skills.lock. O conteúdo baixado nunca é
-executado.
-
-Opções:
-  -f, --force    Sobrescreve uma skill instalada de outra origem
-      --json     Imprime o resultado da instalação em JSON
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillAdd))
 	return err
 }
 
 func writeSkillInfoHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill info <name> [--json]
-
-Mostra o frontmatter da skill mais a origem registrada e o hash fixado.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillInfo))
 	return err
 }
 
 func writeSkillRemoveHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg skill remove <name>
-
-Remove a pasta de uma skill instalada e sua entrada em skills.lock.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSkillRemove))
 	return err
 }
 
 func writePluginAddHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugin add <git-url|path> [flags]
-
-Instala um plugin de uma URL git ou caminho local. O manifesto é validado e um
-hash do conteúdo é registrado em plugins.lock. Nenhum script de
-instalação é executado; o plugin continua ativando pelo fluxo normal de
-permissão.
-
-Opções:
-  -f, --force    Sobrescreve um plugin instalado de outra origem
-      --json     Imprime o resultado da instalação em JSON
-  -h, --help     Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginAdd))
 	return err
 }
 
 func writePluginRemoveHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugin remove <id>
-
-Remove a pasta de um plugin instalado e sua entrada em plugins.lock.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginRemove))
 	return err
 }
 
 func writePluginInfoHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg plugins info <id> [flags]
-
-Opções:
-      --user    Só plugins do usuário (ignora ./.qg/plugins)
-      --json    Imprime os dados do plugin em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpPluginInfo))
 	return err
 }
 
 func writeToolsHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools <command>
-
-Comandos:
-  make <name>    Gera a estrutura inicial de plugin-tool na pasta toolbox
-  list           Lista plugin-tools na pasta toolbox
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpTools))
 	return err
 }
 
 func writeToolsMakeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools make <name> [flags]
-
-Gera a estrutura inicial de plugin-tool (manifesto e stub de entrada) na
-pasta toolbox. Após ativar o plugin, a ferramenta fica carregável.
-
-Opções:
-      --runtime <shell|node|python>   Linguagem do stub (padrão shell)
-      --description <text>            Descrição da ferramenta
-      --json                          Imprime o resultado da criação em JSON
-  -h, --help                          Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpToolsMake))
 	return err
 }
 
 func writeToolsListHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg tools list [flags]
-
-Opções:
-      --json    Imprime plugin-tools em JSON
-  -h, --help    Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpToolsList))
 	return err
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qggit"
@@ -84,7 +85,7 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		if subcommand == "report" {
 			return runUsageReport(args[1:], stdout, stderr, deps)
 		}
-		return writeExecUsageError(stderr, fmt.Sprintf("comando usage desconhecido %q (o relatório local fica em qg usage report)", subcommand))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorUsageUnknown, subcommand))
 	}
 	return runUsageRemote(args, stdout, stderr, deps)
 }
@@ -101,7 +102,7 @@ func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return exitSuccess
 	}
 	if options.scope != "" && options.scope != "user" && options.scope != "key" {
-		return writeExecUsageError(stderr, fmt.Sprintf("valor inválido para --scope: %q. Use user ou key.", options.scope))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorUsageScope, options.scope))
 	}
 	from, err := parseRemoteUsageTime("--from", options.from)
 	if err != nil {
@@ -136,13 +137,13 @@ func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		}
 		return exitSuccess
 	}
-	_, err = fmt.Fprintf(stdout, "Uso de tokens (gateway)\nJanela:  %s → %s\nEscopo:  %s\nPedidos: %s\nEntrada: %s (inclui cache: %s)\nSaída:   %s\nTotal:   %s\n",
+	_, err = fmt.Fprint(stdout, helpText(i18n.CLIOutputUsageGateway,
 		report.From, report.To, report.Scope,
 		formatCount(report.Requests),
 		formatCount(report.InputTokens), formatCount(report.CachedInputTokens),
 		formatCount(report.OutputTokens),
 		formatCount(report.Total()),
-	)
+	))
 	if err != nil {
 		return exitCrash
 	}
@@ -196,9 +197,9 @@ func parseRemoteUsageArgs(args []string) (remoteUsageOptions, bool, error) {
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return options, false, execUsageError{fmt.Sprintf("flag usage desconhecida %q (as flags do relatório local ficam em qg usage report)", arg)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageUnknownFlag, arg)}
 			}
-			return options, false, execUsageError{fmt.Sprintf("argumento usage inesperado %q (o relatório local fica em qg usage report)", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUsageUnexpectedArg, arg)}
 		}
 	}
 	return options, false, nil
@@ -215,7 +216,7 @@ func parseRemoteUsageTime(flag, value string) (time.Time, error) {
 	if parsed, err := time.Parse("2006-01-02", value); err == nil {
 		return parsed.UTC(), nil
 	}
-	return time.Time{}, execUsageError{fmt.Sprintf("valor inválido para %s: %q. Use YYYY-MM-DD ou RFC3339.", flag, value)}
+	return time.Time{}, execUsageError{helpText(i18n.CLIErrorUsageInvalidDate, flag, value)}
 }
 
 func runUsageReport(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -308,14 +309,14 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 				return options, false, err
 			}
 			if _, parseErr := time.Parse("2006-01-02", value); parseErr != nil {
-				return options, false, execUsageError{fmt.Sprintf("valor inválido para --since: %q. Use YYYY-MM-DD.", value)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageSinceInvalid, value)}
 			}
 			options.since = value
 			index = next
 		case strings.HasPrefix(arg, "--since="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--since="))
 			if _, parseErr := time.Parse("2006-01-02", value); parseErr != nil {
-				return options, false, execUsageError{fmt.Sprintf("valor inválido para --since: %q. Use YYYY-MM-DD.", value)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageSinceInvalid, value)}
 			}
 			options.since = value
 		case arg == "--session" || arg == "--session-id":
@@ -324,24 +325,24 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 				return options, false, err
 			}
 			if strings.TrimSpace(value) == "" {
-				return options, false, execUsageError{fmt.Sprintf("%s precisa de um valor", arg)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, arg)}
 			}
 			options.sessionID = strings.TrimSpace(value)
 			index = next
 		case strings.HasPrefix(arg, "--session="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--session="))
 			if value == "" {
-				return options, false, execUsageError{"--session precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--session")}
 			}
 			options.sessionID = value
 		case strings.HasPrefix(arg, "--session-id="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--session-id="))
 			if value == "" {
-				return options, false, execUsageError{"--session-id precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--session-id")}
 			}
 			options.sessionID = value
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag usage desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "usage", arg)}
 		}
 	}
 	return options, false, nil
@@ -349,8 +350,8 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 
 func FormatReport(report usage.Report, insertions int, deletions int) string {
 	var builder strings.Builder
-	builder.WriteString("Relatório de uso (custo é uma estimativa reconstruída)\n\n")
-	fmt.Fprintf(&builder, "%-12s %11s %14s %14s\n", "data", "requisições", "tokens", "custo est.")
+	builder.WriteString(helpText(i18n.CLIOutputUsageReportTitle))
+	fmt.Fprintf(&builder, "%-12s %11s %14s %14s\n", helpText(i18n.CLIOutputUsageHeaderDate), helpText(i18n.CLIOutputUsageHeaderRequests), helpText(i18n.CLIOutputUsageHeaderTokens), helpText(i18n.CLIOutputUsageHeaderCost))
 	for _, bucket := range report.Buckets {
 		fmt.Fprintf(&builder, "%-12s %11d %14s %14s\n",
 			bucket.Date, bucket.Requests, formatCount(int64(bucket.TotalTokens)), formatUSD(bucket.TotalCost))
@@ -358,14 +359,13 @@ func FormatReport(report usage.Report, insertions int, deletions int) string {
 	fmt.Fprintf(&builder, "\n%-12s %11d %14s %14s\n",
 		"total", report.Total.Requests, formatCount(int64(report.Total.TotalTokens)), formatUSD(report.Total.TotalCost))
 
-	fmt.Fprintf(&builder, "\nLOC líquidas (estimativa): +%d / -%d = %d\n",
-		insertions, deletions, report.NetLOC)
+	fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageNetLOC, insertions, deletions, report.NetLOC))
 	if report.NetLOCPositive {
-		fmt.Fprintf(&builder, "tokens por LOC líquidas: %.1f\n", report.TokensPerNetLOC)
-		fmt.Fprintf(&builder, "custo est. por LOC líquidas: %s\n", formatUSD(report.CostPerNetLOC))
+		fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageTokensPerNetLOC, report.TokensPerNetLOC))
+		fmt.Fprint(&builder, helpText(i18n.CLIOutputUsageCostPerNetLOC, formatUSD(report.CostPerNetLOC)))
 	} else {
-		builder.WriteString("tokens por LOC líquidas: n/d (LOC líquidas <= 0)\n")
-		builder.WriteString("custo est. por LOC líquidas: n/d (LOC líquidas <= 0)\n")
+		builder.WriteString(helpText(i18n.CLIOutputUsageTokensPerNetLOCNA))
+		builder.WriteString(helpText(i18n.CLIOutputUsageCostPerNetLOCNA))
 	}
 	return strings.TrimRight(builder.String(), "\n")
 }
@@ -379,33 +379,6 @@ func formatUSD(value float64) string {
 }
 
 func writeUsageHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg usage [--from <when> --to <when> --scope user|key] [--json]
-  qg usage report [flags]
-
-`+"`qg usage`"+` puro consulta o gateway (GET /v1/usage) das últimas 24 horas.
-input_tokens já inclui tokens de cache; total = input + output.
-
-Opções remotas:
-      --from <YYYY-MM-DD|RFC3339>  Início da janela (padrão: 24h do gateway)
-      --to <YYYY-MM-DD|RFC3339>    Fim da janela (intervalo máximo: 31 dias)
-      --scope <user|key>           Conta o uso da conta toda ou desta chave
-      --json                       Relatório legível por máquina
-  -h, --help                       Mostra esta ajuda
-
-`+"`qg usage report`"+` resume o uso de tokens e o custo reconstruído (estimado)
-a partir de eventos de uso de sessões locais persistidas do QG, mais uma
-estimativa de eficiência de LOC líquido da worktree.
-
-Opções do relatório:
-      --json                 Imprime o relatório em JSON
-      --days <number>        Inclui só os N dias mais recentes
-      --since <YYYY-MM-DD>    Inclui só eventos nesta data ou depois
-      --session <id>         Limita o relatório a uma sessão
-  -h, --help                 Mostra esta ajuda
-
-O custo é reconstruído dos metadados de modelo da sessão e é uma estimativa;
-o LOC líquido é um proxy de diff da worktree e vem marcado como estimativa.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpUsage))
 	return err
 }

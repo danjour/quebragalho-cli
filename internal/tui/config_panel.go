@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -24,6 +26,7 @@ const (
 	configRowVoice             = "voz"
 	configRowSTT               = "ditado"
 	configRowTheme             = "tema"
+	configRowLanguage          = "idioma"
 	configRowStatusline        = "statusline"
 	configRowStyle             = "estilo"
 	configRowRecaps            = "recaps"
@@ -54,6 +57,7 @@ func (m model) newConfigPicker() *commandPicker {
 		{Group: "VOZ", Label: "Modo de voz", Value: configRowVoice, Meta: ligadoDesligado(m.dictation.voiceModeEnabled)},
 		{Group: "VOZ", Label: "Modelo de ditado", Value: configRowSTT, Meta: m.dictation.currentModelLabel()},
 		{Group: "APARÊNCIA", Label: "Tema", Value: configRowTheme, Meta: m.themeDisplayLabel()},
+		{Group: "APARÊNCIA", Label: "Idioma", Value: configRowLanguage, Meta: m.configLanguageValue()},
 		{Group: "APARÊNCIA", Label: "Barra de status", Value: configRowStatusline, Meta: m.configStatuslineValue()},
 		{Group: "APARÊNCIA", Label: "Estilo de resposta", Value: configRowStyle, Meta: responseStyleLabel(displayValue(m.responseStyle, defaultResponseStyle))},
 		{Group: "APARÊNCIA", Label: "Resumo ao voltar", Value: configRowRecaps, Meta: ligadoDesligado(m.recapsEnabled)},
@@ -135,6 +139,15 @@ func (m model) refreshConfigPicker() model {
 
 func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 	switch strings.TrimSpace(item.Value) {
+	case configRowLanguage:
+		m.language = nextLanguageSetting(m.language)
+		if err := m.persistLanguageSetting(); err != nil {
+			m = m.appendSystemNotice("Idioma: falha ao salvar: " + err.Error())
+		} else {
+			i18n.SetLanguage(i18n.Resolve(m.language, os.Getenv))
+			m = m.showTransientNoticeInline("Idioma: "+m.configLanguageValue()+".", transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
 	case configRowRecaps:
 		m.recapsEnabled = !m.recapsEnabled
 		if !m.recapsEnabled {
@@ -279,6 +292,54 @@ func (m model) syncBrowserControlTools() {
 		ArtifactsDir: localcontrol.ArtifactsDirFromConfig(m.cwd, m.localControl),
 	})...)
 	m.registry.RegisterBatch(batch)
+}
+
+func normalizeLanguageSetting(value string) string {
+	switch {
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "pt"):
+		return "pt"
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), "en"):
+		return "en"
+	default:
+		return "auto"
+	}
+}
+
+func nextLanguageSetting(current string) string {
+	switch normalizeLanguageSetting(current) {
+	case "auto":
+		return "pt"
+	case "pt":
+		return "en"
+	default:
+		return "auto"
+	}
+}
+
+func languageDisplayName(lang i18n.Lang) string {
+	if lang == i18n.EN {
+		return "English"
+	}
+	return "Português"
+}
+
+func (m model) configLanguageValue() string {
+	switch normalizeLanguageSetting(m.language) {
+	case "pt":
+		return "Português"
+	case "en":
+		return "English"
+	default:
+		return "Automático (" + languageDisplayName(m.detectedLanguage) + ")"
+	}
+}
+
+func (m model) persistLanguageSetting() error {
+	if strings.TrimSpace(m.userConfigPath) == "" {
+		return nil
+	}
+	_, err := config.SetLanguage(m.userConfigPath, m.language)
+	return err
 }
 
 func (m model) persistPermissionJudgeModel() error {

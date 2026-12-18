@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"strings"
 
@@ -243,6 +244,6 @@ func (recorder *execSessionRecorder) warnIfRecordingFailed(stderr io.Writer, for
 			fmt.Fprintf(stderr, "[qg] WARNING: session not fully recorded: %v\n", recorder.err)
 			return
 		}
-		fmt.Fprintf(stderr, "[qg] Aviso: a sessão não foi gravada por completo: %v\n", recorder.err)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorExecSessionRecording, recorder.err))
 	}
 }

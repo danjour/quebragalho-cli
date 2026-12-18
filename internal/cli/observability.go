@@ -10,6 +10,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerhealth"
 	zsearch "github.com/quebragalho-dev/quebragalho-cli/internal/search"
@@ -128,7 +129,7 @@ func runSearch(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return exitSuccess
 	}
 	if strings.TrimSpace(options.query) == "" {
-		return writeExecUsageError(stderr, "exige o termo de busca. Use `qg search <termo>`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSearchNeedsTerm))
 	}
 
 	result, err := zsearch.Sessions(options.query, zsearch.Options{
@@ -245,7 +246,7 @@ func parseSearchArgs(args []string) (searchOptions, bool, error) {
 		case strings.HasPrefix(arg, "--type="):
 			options.eventType = sessions.EventType(strings.TrimSpace(strings.TrimPrefix(arg, "--type=")))
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag de busca desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorObservabilitySearchFlag, arg)}
 		default:
 			queryParts = append(queryParts, arg)
 		}
@@ -261,7 +262,7 @@ func parsePositiveOrZeroInt(value string, label string) (int, error) {
 	}
 	parsed, err := strconv.Atoi(trimmed)
 	if err != nil || parsed < 0 {
-		return 0, execUsageError{fmt.Sprintf("%s inválido %q. Esperado um inteiro não negativo.", label, value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorObservabilityInvalidInt, label, value)}
 	}
 	return parsed, nil
 }
@@ -278,34 +279,11 @@ func writePrettyJSON(w io.Writer, value any) error {
 }
 
 func writeDoctorHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg doctor [flags]
-
-Executa verificações de saúde do backend Go de configuração e provedor.
-
-Opções:
-      --json            Imprime o relatório em JSON
-      --connectivity    Sonda a conectividade do endpoint
-                        do provedor, se disponível
-  -h, --help            Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpDoctor))
 	return err
 }
 
 func writeSearchHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg search [flags] <query>
-
-Pesquisa eventos de sessão locais persistidos do QG.
-
-Opções:
-      --json                 Imprime os resultados em JSON
-      --limit <number>       Máximo de resultados a retornar
-      --context-chars <n>    Caracteres de contexto ao redor de cada ocorrência
-      --session-id <id>      Pesquisa uma sessão
-      --type <event-type>    Filtra por tipo de evento de sessão
-      --reindex              Reconstrói os índices de pesquisa em cache
-  -h, --help                 Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpSearch))
 	return err
 }

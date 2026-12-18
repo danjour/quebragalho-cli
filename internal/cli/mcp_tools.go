@@ -10,6 +10,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -126,9 +127,9 @@ func mcpToolList(registry *tools.Registry) []mcpToolListItem {
 
 func formatMCPToolList(items []mcpToolListItem) string {
 	if len(items) == 0 {
-		return "Nenhuma ferramenta MCP configurada."
+		return helpText(i18n.CLIOutputMCPToolsNone)
 	}
-	lines := []string{"Ferramentas MCP:"}
+	lines := []string{helpText(i18n.CLIOutputMCPToolsTitle)}
 	for _, item := range items {
 		lines = append(lines, fmt.Sprintf("  %s [%s/%s] - %s", item.Name, item.SideEffect, item.Permission, item.Description))
 	}
@@ -137,19 +138,19 @@ func formatMCPToolList(items []mcpToolListItem) string {
 
 func formatMCPServerList(servers map[string]config.MCPServerConfig, probe map[string]mcp.ProbeResult, missing map[string][]string, pending map[string]bool, trusted bool) string {
 	if len(servers) == 0 {
-		return "Nenhum servidor MCP configurado."
+		return helpText(i18n.CLIOutputMCPServersNone)
 	}
 	names := make([]string, 0, len(servers))
 	for name := range servers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	lines := []string{"Servidores MCP:"}
+	lines := []string{helpText(i18n.CLIOutputMCPServersTitle)}
 	for _, name := range names {
 		server := servers[name]
-		state := "ativado"
+		state := helpText(i18n.CLIOutputStateEnabled)
 		if server.Disabled {
-			state = "desativado"
+			state = helpText(i18n.CLIOutputStateDisabled)
 		}
 		identity := strings.TrimSpace(server.Command)
 		if identity == "" {
@@ -158,9 +159,9 @@ func formatMCPServerList(servers map[string]config.MCPServerConfig, probe map[st
 		suffix := ""
 		if !server.Disabled {
 			if !trusted && server.ProjectConfigured {
-				suffix = " · ? não verificado (projeto não confiável)"
+				suffix = helpText(i18n.CLIOutputMCPServersUnverified)
 			} else if pending[name] {
-				suffix = " · ? aguarda aprovação (qg mcp approve " + name + ")"
+				suffix = helpText(i18n.CLIOutputMCPServersPending, name)
 			} else if names, ok := missing[name]; ok {
 				suffix = " · ✘ " + mcp.MissingEnvError(name, names)
 			} else if result, ok := probe[name]; ok {

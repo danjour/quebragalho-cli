@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
@@ -93,9 +94,9 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	} else {
 		key = strings.TrimSpace(parsed.apiKey)
 	}
-	keyPrompt := "Chave de API do Quebra Galho: "
+	keyPrompt := helpText(i18n.CLIOutputLoginKeyPromptQG)
 	if parsed.baseURL != "" {
-		keyPrompt = "Chave de API de " + parsed.name + ": "
+		keyPrompt = helpText(i18n.CLIOutputLoginKeyPromptFor, parsed.name)
 	}
 	if key == "" {
 		key, err = readLoginKeyPrompt(stdout, deps.stdin, keyPrompt)
@@ -104,7 +105,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 	if key == "" {
-		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAPIKeyRequired))
 	}
 	validate := deps.validateLoginKey
 	if parsed.baseURL != "" {
@@ -121,7 +122,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	defer stop()
 	if validateErr := validate(ctx, key); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: providercatalog.QGID,
@@ -137,7 +138,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if result.KeyStoreFallback {
 		warnKeyStoreFallback(stderr, result.ConfigPath)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e salva.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginAPIKeySaved, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -156,13 +157,13 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 	token, err := manager.Login(ctx, parsed.oauth, oauthLinkOpener(ctx, stdout, stderr, deps, parsed.noBrowser))
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{})
-		return writeAppError(stderr, "Não foi possível concluir o login OAuth. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginOAuth, msg), exitProvider)
 	}
 	token.Binding.BaseURL = parsed.baseURL
 	secrets := redaction.Options{ExtraSecretValues: []string{token.AccessToken, token.RefreshToken}}
 	if validateErr := deps.validateEndpointKey(ctx, parsed.baseURL, token.AccessToken); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), secrets)
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	if err := manager.Save(parsed.oauth, token); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
@@ -179,7 +180,7 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 	if err := dropProfileKey(result.ConfigPath, result.Provider.Name); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
 	}
-	if _, err := fmt.Fprintf(stdout, "Login OAuth concluído e token validado.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginOAuthDone, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -224,33 +225,33 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	auth, err := client.RequestDeviceCode(ctx)
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{})
-		return writeAppError(stderr, "Não foi possível concluir o login via dispositivo. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginDevice, msg), exitProvider)
 	}
 	uri := auth.VerificationURIComplete
 	if uri == "" {
 		uri = auth.VerificationURI
 	}
-	if _, err := fmt.Fprintf(stdout, "Aprove o acesso em:\n  %s\nCódigo: %s\n\nAguardando aprovação…\n", uri, auth.UserCode); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorLoginDeviceApprove, uri, auth.UserCode)); err != nil {
 		return exitCrash
 	}
 	if !noBrowser && deps.openBrowser != nil {
 		openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := deps.openBrowser(openCtx, uri); err != nil {
-			_, _ = fmt.Fprintf(stderr, "não foi possível abrir o navegador (%v); abra o link acima manualmente\n", err)
+			_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorBrowserOpen, err))
 		}
 		cancel()
 	}
 	key, err := client.PollDeviceToken(ctx, auth, qgaccount.DevicePollOptions{})
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login via dispositivo. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginDevice, msg), exitProvider)
 	}
 	if deps.validateLoginKey == nil {
 		return writeAppError(stderr, "login validator unavailable", exitCrash)
 	}
 	if validateErr := deps.validateLoginKey(ctx, key); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: providercatalog.QGID,
@@ -263,7 +264,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	if result.KeyStoreFallback {
 		warnKeyStoreFallback(stderr, result.ConfigPath)
 	}
-	if _, err := fmt.Fprintf(stdout, "Chave de API validada e salva.\nProvedor %s agora ativo (config: %s).\n", result.Provider.Name, result.ConfigPath); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputLoginAPIKeySaved, result.Provider.Name, result.ConfigPath)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -445,52 +446,6 @@ func readLoginKeyPrompt(stdout io.Writer, stdin io.Reader, prompt string) (strin
 }
 
 func writeLoginHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg login [--api-key-stdin]
-  qg login --device [--no-browser]
-  qg login --base-url <url> --name <perfil> [--model <modelo>] [--api-key-stdin]
-  qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]
-
-Valida uma chave de API do Quebra Galho em GET /v1/models e a salva no
-cofre de credenciais (provedor qg, ativado). Quando nenhuma chave é passada,
-ela é pedida no terminal, oculta em um TTY. --api-key-stdin lê a primeira
-linha da entrada padrão sem eco, útil quando ela vem de um cofre ou gerente
-de senhas.
-Se o cofre de credenciais estiver indisponível, a chave é gravada em
-config.json em texto puro e um aviso é mostrado.
-
-Não passe o valor da chave em --api-key: a flag continua aceita por
-compatibilidade, mas deixa a chave no histórico do shell e na lista de
-processos. Para execuções avulsas, prefira QG_API_KEY (ou
-QUEBRAGALHO_API_KEY) no ambiente; para login e setup, prefira a entrada
-padrão com --api-key-stdin.
-
---device inicia o fluxo device no navegador: aprove o código mostrado no
-link impresso e a chave de API da conta é buscada e salva automaticamente.
-O link abre no seu navegador; --no-browser só o imprime (SSH, headless).
-
---base-url usa outro endpoint compatível com OpenAI (gateway, proxy,
-OpenRouter, LiteLLM, Ollama…): a chave é validada em GET <url>/models e
-salva no cofre como o perfil --name, que passa a ficar ativo; o perfil qg
-não é alterado. A URL precisa ser https (http só para localhost e redes
-privadas) e não pode conter usuário:senha. --model define o modelo padrão
-do perfil, já que o modelo padrão do catálogo qg não existe em outro
-endpoint. Endpoints locais sem autenticação aceitam qualquer chave.
-
---oauth faz login OAuth (PKCE, callback em 127.0.0.1) em vez de colar uma
-chave: o provedor OAuth <perfil> vem das variáveis QG_OAUTH_<PERFIL>_CLIENT_ID,
-_AUTHORIZE_URL e _TOKEN_URL (ou _ISSUER_URL), e opcionalmente _CLIENT_SECRET
-e _SCOPES; "-" e "." no nome viram "_". O token é validado em GET
-<url>/models, guardado criptografado junto com o client_id e a URL do token, e
-renovado quando vence, a cada pedido, sem precisar das variáveis QG_OAUTH_*. O
-token só é usado na URL passada em --base-url (mude a URL e faça login de novo);
-`+"`qg auth logout <perfil>`"+` remove o login. Só o fluxo loopback é suportado;
---no-browser só imprime o link de autorização. Para conectar outros provedores
-com chave de API, use `+"`qg providers connect`"+` (veja `+"`qg providers --help`"+`).
-
-Precedência da chave em runtime: uma chave inline no perfil (ou uma chave
-passada só ao qg exec com --api-key-stdin) vale mais que QG_API_KEY (ou
-QUEBRAGALHO_API_KEY) do ambiente. A chave salva vem por último.
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpLogin))
 	return err
 }

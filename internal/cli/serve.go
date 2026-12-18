@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specialist"
@@ -303,26 +304,6 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 }
 
 func writeServeHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg serve --mcp [flags]
-
-Inicia o QG como servidor MCP stdio.
-
-Opções:
-      --mcp                   Executa o servidor MCP stdio
-  -C, --cwd <path>            Define a pasta de trabalho
-                               (recursos + ferramentas)
-      --add-dir <path>        Raiz extra de recursos/ferramentas (repetível)
-      --allow-unsafe-tools    Expõe ferramentas de escrita e shell ao host MCP
-      --subagents             Expõe só as ferramentas subagent e
-                               subagent_wait (subagente em outro
-                               provedor/modelo configurado)
-      --permission-mode <m>   Modo de permissão do subagente (com --subagents):
-                               plan/spec-draft/auto/member-auto/ask/unsafe
-      --depth <n>             Profundidade atual (com --subagents)
-      --calling-session-id <id>
-                              Sessão do qg que chamou (com --subagents)
-  -h, --help                  Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpServe))
 	return err
 }

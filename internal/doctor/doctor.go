@@ -15,6 +15,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/oauth"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
@@ -105,8 +106,8 @@ func (report Report) Check(id string) *Check {
 
 func Format(report Report) string {
 	lines := []string{
-		fmt.Sprintf("Relatório do qg doctor (%s)", redaction.RedactString(report.GeneratedAt, redaction.Options{})),
-		fmt.Sprintf("Resultado: %s", passFail(report.OK)),
+		i18n.T(i18n.CLIOutputDoctorTitle, redaction.RedactString(report.GeneratedAt, redaction.Options{})),
+		i18n.T(i18n.CLIOutputDoctorResult, passFail(report.OK)),
 	}
 	for _, check := range report.Checks {
 		lines = append(lines, fmt.Sprintf("[%s] %s - %s", check.Status, redaction.RedactString(check.ID, redaction.Options{}), redaction.RedactString(check.Message, redaction.Options{})))
@@ -533,9 +534,9 @@ func jsonParsePosition(data []byte) (int, int, bool) {
 
 func passFail(ok bool) string {
 	if ok {
-		return "ok"
+		return i18n.T(i18n.CLIOutputDoctorPass)
 	}
-	return "com falhas"
+	return i18n.T(i18n.CLIOutputDoctorFail)
 }
 
 func offsetToLineCol(data []byte, offset int64) (int, int) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/provideronboarding"
 )
 
@@ -73,7 +74,7 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 	if name == "" {
 		name = "provider"
 	}
-	if _, err := fmt.Fprintf(stdout, "Modelos do provedor (%s)\n", name); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderModelsTitle, name)); err != nil {
 		return exitCrash
 	}
 	for _, model := range models {
@@ -85,12 +86,12 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 			return exitCrash
 		}
 	}
-	if _, err := fmt.Fprintf(stdout, "Modelos encontrados: %d\n", len(models)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderModelsFound, len(models))); err != nil {
 		return exitCrash
 	}
 	if len(models) > 0 {
 		if model := provideronboarding.QuoteCommandArg(strings.TrimSpace(models[0].ID)); model != "" {
-			if _, err := fmt.Fprintf(stdout, "próximo: qg exec %q --model %s\n", "hello", model); err != nil {
+			if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderNextExec, "hello", model)); err != nil {
 				return exitCrash
 			}
 		}

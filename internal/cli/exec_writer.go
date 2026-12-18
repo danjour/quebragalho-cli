@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
@@ -67,28 +68,32 @@ func (writer *execEventWriter) warning(message string) {
 		writer.writeStreamJSON(streamjson.Event{Type: streamjson.EventWarning, RunID: writer.runID, Message: message})
 		return
 	}
-	writer.writeStderr("[qg] Aviso: " + humanExecMessage(message) + "\n")
+	writer.writeStderr(helpText(i18n.CLIExecWarningPrefix, humanExecMessage(message)))
 }
 
 func humanExecMessage(message string) string {
-	if translated, ok := humanExecMessageTable[message]; ok {
-		return translated
+	switch message {
+	case "Unsafe permissions are active for this run because --dangerously-skip-permissions was passed.":
+		return helpText(i18n.CLIExecUnsafeSkip)
+	case "Unsafe permissions are active for this run because --auto high was passed.":
+		return helpText(i18n.CLIExecUnsafeAutoHigh)
+	case "Unsafe permissions are active for this run because --permission-mode unsafe was passed.":
+		return helpText(i18n.CLIExecUnsafePermissionMode)
+	case "run cancelled by signal":
+		return helpText(i18n.CLIExecRunCancelledSignal)
+	case "run stopped with work unfinished":
+		return helpText(i18n.CLIExecRunStoppedUnfinished)
+	case "Response was cut off at the output token limit and may be incomplete. Raise the model's max output tokens or ask qg to continue.":
+		return helpText(i18n.CLIExecResponseCutOff)
+	case "Response was withheld or cut by the provider's content filter and may be incomplete.":
+		return helpText(i18n.CLIExecResponseWithheld)
+	case "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.":
+		return helpText(i18n.CLIExecNoProvider, helpText(i18n.CLIExecKeyEnvHint))
 	}
 	if translated, ok := humanExecScratchWarning(message); ok {
 		return translated
 	}
 	return message
-}
-
-var humanExecMessageTable = map[string]string{
-	"Unsafe permissions are active for this run because --dangerously-skip-permissions was passed.": "Permissões sem confirmação ativas nesta execução (--dangerously-skip-permissions): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"Unsafe permissions are active for this run because --auto high was passed.":                    "Permissões sem confirmação ativas nesta execução (--auto high): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"Unsafe permissions are active for this run because --permission-mode unsafe was passed.":       "Permissões sem confirmação ativas nesta execução (--permission-mode unsafe): os comandos rodam sem isolamento e com acesso total ao computador.",
-	"run cancelled by signal":          "execução cancelada por sinal",
-	"run stopped with work unfinished": "execução parada com trabalho inacabado",
-	"Response was cut off at the output token limit and may be incomplete. Raise the model's max output tokens or ask qg to continue.":                                              "A resposta foi cortada no limite de tokens de saída e pode estar incompleta. Aumente o máximo de tokens de saída do modelo ou peça ao qg para continuar.",
-	"Response was withheld or cut by the provider's content filter and may be incomplete.":                                                                                          "A resposta foi retida ou cortada pelo filtro de conteúdo do provedor e pode estar incompleta.",
-	"No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), or add .qg/config.json.": "Nenhum provedor configurado. Defina " + strings.Replace(providercatalog.KeyEnvHint, "(or ", "(ou ", 1) + " no ambiente ou rode `qg login`, depois rode `qg setup qg` (veja `qg setup --help`), ou adicione .qg/config.json.",
 }
 
 func humanExecScratchWarning(message string) (string, bool) {
@@ -111,11 +116,10 @@ func humanExecScratchWarning(message string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	noun := "arquivos temporários"
 	if rest[:countEnd] == "1" {
-		noun = "arquivo temporário"
+		return helpText(i18n.CLIExecScratchOne, rest[:countEnd], files), true
 	}
-	return "Esta execução deixou " + rest[:countEnd] + " " + noun + " sem rastrear no git: " + files + ". Revise antes de fazer commit.", true
+	return helpText(i18n.CLIExecScratchOther, rest[:countEnd], files), true
 }
 
 func (writer *execEventWriter) text(delta string) {
@@ -325,7 +329,7 @@ func humanPermissionJudgeApproval(event agent.PermissionEvent) string {
 	if reason := strings.TrimSpace(event.DecisionReason); reason != "" {
 		return reason
 	}
-	return "liberado pelo juiz (" + event.JudgeModel + ")"
+	return helpText(i18n.CLIExecJudgeAllowed, event.JudgeModel)
 }
 
 func permissionJudgeProbabilityPointer(model string, probability float64) *float64 {
@@ -338,13 +342,13 @@ func permissionJudgeProbabilityPointer(model string, probability float64) *float
 func humanPermissionAction(action agent.PermissionAction) string {
 	switch action {
 	case agent.PermissionActionPrompt:
-		return "requer aprovação"
+		return helpText(i18n.CLIExecPermissionPrompt)
 	case agent.PermissionActionAllow:
-		return "permitida"
+		return helpText(i18n.CLIExecPermissionAllowed)
 	case agent.PermissionActionDeny:
-		return "negada"
+		return helpText(i18n.CLIExecPermissionDenied)
 	case agent.PermissionActionCancel:
-		return "cancelada"
+		return helpText(i18n.CLIExecPermissionCancelled)
 	default:
 		return string(action)
 	}

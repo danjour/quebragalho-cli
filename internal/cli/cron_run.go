@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func cronRun(store *cron.Store, now func() time.Time, args []string, stdout io.W
 		case a == "--catch-up":
 			catchUp = true
 		case strings.HasPrefix(a, "-"):
-			fmt.Fprintf(stderr, "Flag desconhecida em cron run: %s\n", a)
+			fmt.Fprint(stderr, helpText(i18n.CLIErrorCronRunFlag, a))
 			return exitUsage
 		default:
 			ids = append(ids, a)
@@ -71,7 +72,7 @@ func cronRun(store *cron.Store, now func() time.Time, args []string, stdout io.W
 	for {
 		select {
 		case <-ctx.Done():
-			fmt.Fprintln(stdout, "Agendador de cron parado.")
+			fmt.Fprintln(stdout, helpText(i18n.CLIOutputCronStopped))
 			return exitSuccess
 		case <-ticker.C:
 			fireDue()
@@ -108,7 +109,7 @@ func reconcileOverdue(store *cron.Store, now func() time.Time, ids []string, std
 			if nxt := sched.Next(now()); !nxt.IsZero() {
 				j.NextRunAt = nxt
 				if err := store.Update(j); err != nil {
-					fmt.Fprintf(stderr, "aviso: não foi possível reagendar %s: %v\n", j.ID, err)
+					fmt.Fprint(stderr, helpText(i18n.CLIErrorCronReschedule, j.ID, err))
 				}
 			}
 		}
@@ -122,7 +123,7 @@ func fireJob(store *cron.Store, now func() time.Time, job cron.Job, stdout io.Wr
 		if errors.Is(claimErr, cron.ErrJobNotFound) {
 			return
 		}
-		fmt.Fprintf(stderr, "aviso: não foi possível reservar a tarefa %s: %v\n", job.ID, claimErr)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorCronClaim, job.ID, claimErr))
 		return
 	}
 	if !claimed {
@@ -166,7 +167,7 @@ func fireJob(store *cron.Store, now func() time.Time, job cron.Job, stdout io.Wr
 	}
 	persisted, err := store.Mutate(job.ID, func(current cron.Job, readErr error) (cron.Job, error) {
 		if readErr != nil {
-			fmt.Fprintf(stderr, "aviso: não foi possível reler a tarefa %s antes de salvar: %v\n", job.ID, readErr)
+			fmt.Fprint(stderr, helpText(i18n.CLIErrorCronReread, job.ID, readErr))
 			return job, nil
 		}
 		current.FireCount = job.FireCount
@@ -177,17 +178,17 @@ func fireJob(store *cron.Store, now func() time.Time, job cron.Job, stdout io.Wr
 		return current, nil
 	})
 	if errors.Is(err, cron.ErrJobNotFound) {
-		fmt.Fprintf(stdout, "executou %s -> saída %d (tarefa removida durante a execução)\n", job.ID, code)
+		fmt.Fprint(stdout, helpText(i18n.CLIOutputCronRanRemoved, job.ID, code))
 		return
 	}
 	if aerr := store.AppendRun(job.ID, rec); aerr != nil {
-		fmt.Fprintf(stderr, "aviso: falha ao registrar a execução de %s: %v\n", job.ID, aerr)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorCronRecordRun, job.ID, aerr))
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "aviso: falha ao salvar o estado da tarefa %s: %v\n", job.ID, err)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorCronSaveState, job.ID, err))
 		persisted = job
 	}
-	fmt.Fprintf(stdout, "executou %s -> saída %d (próxima: %s)\n", job.ID, code, formatCronTime(persisted.NextRunAt))
+	fmt.Fprint(stdout, helpText(i18n.CLIOutputCronRanNext, job.ID, code, formatCronTime(persisted.NextRunAt)))
 }
 
 func claimFire(store *cron.Store, fired time.Time, id string) (bool, error) {

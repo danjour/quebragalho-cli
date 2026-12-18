@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type roleSummary struct {
@@ -123,7 +124,7 @@ func runRolesSet(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		}
 		return exitSuccess
 	}
-	_, _ = fmt.Fprintf(stdout, "Role %q configurada para usar o modelo %q.\n", roleName, modelName)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputRolesSetDone, roleName, modelName))
 	return exitSuccess
 }
 
@@ -172,7 +173,7 @@ func runRolesUnset(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		}
 		return exitSuccess
 	}
-	_, _ = fmt.Fprintf(stdout, "Role %q removida (voltará a usar o modelo ativo da sessão).\n", roleName)
+	_, _ = fmt.Fprint(stdout, helpText(i18n.CLIOutputRolesUnsetDone, roleName))
 	return exitSuccess
 }
 
@@ -197,30 +198,20 @@ func formatRoleSummaries(items []roleSummary) string {
 	var b strings.Builder
 	b.WriteString("Model roles:\n")
 	for _, item := range items {
-		status := "(padrão da sessão)"
+		status := helpText(i18n.CLIOutputRolesDefaultStatus)
 		if item.Active {
 			status = item.Model
 		}
-		fmt.Fprintf(&b, "  %-10s %s — %s\n", item.Name, status, item.Description)
+		description := item.Description
+		if item.Name == config.RoleTask {
+			description = helpText(i18n.CLIOutputRolesTaskDescription)
+		}
+		fmt.Fprintf(&b, "  %-10s %s — %s\n", item.Name, status, description)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
 func writeRolesHelp(w io.Writer) error {
-	_, err := fmt.Fprintln(w, strings.TrimSpace(`
-Usage:
-  qg roles [list] [--json]
-  qg roles set <role> <model|provider/model> [--json]
-  qg roles unset <role> [--json]
-
-Roles disponíveis:
-  task   Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
-
-Exemplos:
-  qg roles
-  qg roles set task gpt-4o-mini
-  qg roles set task openrouter/openai/gpt-5.6-sol
-  qg roles unset task
-`))
+	_, err := fmt.Fprintln(w, helpText(i18n.CLIHelpRoles))
 	return err
 }

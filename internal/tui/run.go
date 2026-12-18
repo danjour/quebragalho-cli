@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -62,6 +63,7 @@ func Run(ctx context.Context, options Options) int {
 	if noColorRequested(os.Getenv) {
 		programOpts = append(programOpts, tea.WithColorProfile(colorprofile.Ascii))
 	}
+	i18n.SetLanguage(i18n.Resolve(options.Language, os.Getenv))
 	initialModel := newModel(ctx, options)
 	if options.ResumeSessionLock != nil && options.ResumeSessionLock.SessionID() != "" {
 		initialModel.sessionLock = options.ResumeSessionLock

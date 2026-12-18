@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/contextreport"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 )
 
@@ -70,23 +71,15 @@ func parseContextArgs(args []string) (contextOptions, bool, error) {
 		case arg == "--json":
 			options.json = true
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag context desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorContextFlag, arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento context inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorContextUnexpectedArg, arg)}
 		}
 	}
 	return options, false, nil
 }
 
 func writeContextHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Uso:
-  qg context [flags]
-
-Relata o orçamento de contexto da pasta de trabalho atual.
-
-Opções:
-      --json      Imprime o relatório em JSON
-  -h, --help      Mostra esta ajuda
-`)
+	_, err := fmt.Fprint(w, helpText(i18n.CLIHelpContext))
 	return err
 }

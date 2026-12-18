@@ -16,6 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/hooks"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
@@ -131,14 +132,14 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 			selected = b.modelFlag
 		}
 		if entry, _, ok := modelRegistry.ResolveWithFallback(selected); ok && !entry.ConversationUsable() {
-			return errors.New(entry.ID + " não é um modelo de conversa (tipo " + entry.Type.DisplayName() + "); escolha um modelo da lista do /model")
+			return errors.New(helpText(i18n.CLIErrorModelNotConversation, entry.ID, entry.Type.DisplayName()))
 		}
 	}
 	if notice != "" {
 		_, _ = fmt.Fprintln(b.stderr, notice)
 	}
 	if b.modelFlag != "" && (errors.Is(err, config.ErrNoActiveProvider) || (err == nil && !config.HasProviderProfile(resolved.Provider))) {
-		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m")
+		_, _ = fmt.Fprintln(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredNoProvider))
 		b.modelFlag = ""
 	}
 	if err != nil {
@@ -147,6 +148,7 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 		}
 	}
 	b.resolved = resolved
+	i18n.SetLanguage(i18n.Resolve(resolved.Preferences.Language, b.deps.getenv))
 	return nil
 }
 
@@ -200,10 +202,10 @@ func (b *tuiRuntimeBundle) resolveSetup() {
 	switch {
 	case b.modelFlag == "":
 	case b.onboarding:
-		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: o qg abre a configuração inicial primeiro. Conclua e rode de novo com -m")
+		_, _ = fmt.Fprintln(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredSetup))
 		b.modelFlag = ""
 	case b.resolved.Provider.Name != flagProvider:
-		_, _ = fmt.Fprintf(b.stderr, "[qg] --model ignorado: o provedor %s está sem credencial e o qg abriu em %s\n", flagProvider, b.resolved.Provider.Name)
+		_, _ = fmt.Fprint(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredNoCredential, flagProvider, b.resolved.Provider.Name))
 		b.modelFlag = ""
 	}
 }
@@ -413,6 +415,7 @@ func (b *tuiRuntimeBundle) run() int {
 		Version:               version,
 		Theme:                 b.theme,
 		SavedTheme:            b.resolved.Preferences.Theme,
+		Language:              b.resolved.Preferences.Language,
 		SavedResponseStyle:    b.resolved.Preferences.ResponseStyle,
 		UpdateNotice:          updateNotice,
 		UpdateNoticeStateFile: updateNoticeState,
@@ -437,10 +440,10 @@ func (b *tuiRuntimeBundle) run() int {
 		StatusLineWarning: func() string {
 			var notes []string
 			if b.resolved.ProjectStatusLineCommandIgnored {
-				notes = append(notes, "Statusline: o comando de statusline do projeto (.qg/config.json) foi ignorado — comandos externos só valem na config do usuário.")
+				notes = append(notes, helpText(i18n.CLIErrorStatuslineProjectIgnored))
 			}
 			if len(b.resolved.IgnoredProjectProviders) > 0 {
-				notes = append(notes, "Provedores: os provedores do projeto (.qg/config.json) que definem baseURL próprio foram ignorados ("+formatProjectProviderNames(b.resolved.IgnoredProjectProviders)+") — rode `qg trust` para liberar.")
+				notes = append(notes, helpText(i18n.CLIErrorProvidersProjectIgnored, formatProjectProviderNames(b.resolved.IgnoredProjectProviders)))
 			}
 			notes = append(notes, b.resolved.StatusLineWarnings...)
 			return strings.Join(notes, "\n")
