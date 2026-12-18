@@ -523,7 +523,7 @@ func (m model) startGitHubAction(action string) (tea.Model, tea.Cmd) {
 
 func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, tea.Cmd) {
 	if m.githubOriginMismatch(msg.sessionID) {
-		if m.btw.active && m.btw.parent != nil && msg.sessionID == m.btw.parent.activeSession.SessionID {
+		if m.btw.active && m.btw.parent != nil && msg.sessionID == m.btw.parent.activeSession.SessionID && (msg.seq == 0 || msg.seq == m.btw.parent.githubCheckSeq) {
 			parent := *m.btw.parent
 			parent = parent.appendSystemNotice(renderGitHubReport(msg.report))
 			m.btw.parent = &parent
