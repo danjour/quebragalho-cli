@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
@@ -473,6 +474,44 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	if err != nil {
 		return "", RPCError(codeInternalError, "provider: "+err.Error())
 	}
+	autoThreshold := resolved.Preferences.AccountAutoSwitchThreshold()
+	autoCatalogID := strings.TrimSpace(resolved.Provider.CatalogID)
+	var autoProbe accountswitch.Probe
+	autoTried := map[string]bool{}
+	var autoNotices []string
+	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) {
+		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
+		if hit, reached := acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe); reached {
+			chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
+			if !found {
+				reset := hit.ResetsAt
+				if !earliest.IsZero() && (reset.IsZero() || earliest.Before(reset)) {
+					reset = earliest
+				}
+				text := acpAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset)
+				(&notifier{conn: a.conn, sessionID: sess.id}).text("\n\n[qg warning] " + text + "\n")
+				return "", RPCError(codeInternalError, text)
+			}
+			oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+			chosenName := strings.TrimSpace(chosen.Name)
+			if chosenName == "" {
+				chosenName = chosen.ID
+			}
+			if agentaccounts.IsSistema(chosen.ID) {
+				resolved.Provider.Account = ""
+			} else {
+				resolved.Provider.Account = chosen.ID
+			}
+			sess.setAccount(acpAutoAccountValue(chosen.ID), autoCatalogID)
+			nextProvider, err := a.providerForTurn(sess, resolved.Provider)
+			if err != nil {
+				return "", RPCError(codeInternalError, "provider: "+err.Error())
+			}
+			provider = nextProvider
+			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+			autoNotices = append(autoNotices, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
+		}
+	}
 	mode := sess.currentMode()
 	workspace, isNewWorkspace, err := a.workspaceForTurn(ctx, sess, resolved, mode)
 	if err != nil {
@@ -484,9 +523,9 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	registry := workspace.Registry
 	sandboxEngine := workspace.Sandbox
 	note := &notifier{conn: a.conn, sessionID: sess.id}
-	notices := []string{}
+	notices := append([]string{}, autoNotices...)
 	if isNewWorkspace {
-		notices = workspace.Notices
+		notices = append(notices, workspace.Notices...)
 	}
 	if sess.claimEffortNotice(effortNotice) {
 		notices = append(notices, effortNotice)
@@ -518,6 +557,8 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		return modelregistry.AgentContextWindow(0)
 	}
 	gate := resolved.Preferences.ACPCompletionGate
+	var autoAttemptText strings.Builder
+	autoAttemptTools := 0
 	opts := agent.Options{
 		RequireCompletionSignal: gate == nil || *gate,
 		ContextWindow:           windowFor(resolved.Provider.Model),
@@ -541,9 +582,13 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		MediaModels:     workspace.MediaCatalog.Models(),
 		MaxTurns:        resolved.MaxTurns,
 		Images:          images,
-		OnText:          note.text,
-		OnReasoning:     note.thought,
+		OnText: func(text string) {
+			autoAttemptText.WriteString(text)
+			note.text(text)
+		},
+		OnReasoning: note.thought,
 		OnToolCall: func(call agent.ToolCall) {
+			autoAttemptTools++
 			queue(toolCallEvent(call))
 			note.toolCall(call)
 		},
@@ -560,7 +605,70 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	}
 
 	agentPrompt, baseSeq, snapshotAtEnd := a.prepareContinuation(sess, userText, &opts)
-	result, runErr := a.deps.RunAgent(ctx, agentPrompt, provider, opts)
+	var result agent.Result
+	var runErr error
+	autoMergedPartial := ""
+	attemptPrompt := agentPrompt
+	attemptOpts := opts
+	for {
+		autoAttemptText.Reset()
+		autoAttemptTools = 0
+		result, runErr = a.deps.RunAgent(ctx, attemptPrompt, provider, attemptOpts)
+		if runErr == nil {
+			if autoMergedPartial != "" {
+				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
+			}
+			break
+		}
+		if autoThreshold == 0 || autoProbe == nil || ctx.Err() != nil || !acpagent.IsUsageLimitText(runErr.Error()) {
+			break
+		}
+		partial := strings.TrimRight(autoAttemptText.String(), "\n")
+		attemptTools := autoAttemptTools
+		chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
+		if !found {
+			reset := earliest
+			if hit, reached := acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe); reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
+				reset = hit.ResetsAt
+			}
+			note.text("\n\n[qg warning] " + acpAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset) + "\n")
+			break
+		}
+		oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+		chosenName := strings.TrimSpace(chosen.Name)
+		if chosenName == "" {
+			chosenName = chosen.ID
+		}
+		if agentaccounts.IsSistema(chosen.ID) {
+			resolved.Provider.Account = ""
+		} else {
+			resolved.Provider.Account = chosen.ID
+		}
+		sess.setAccount(acpAutoAccountValue(chosen.ID), autoCatalogID)
+		nextProvider, switchErr := a.providerForTurn(sess, resolved.Provider)
+		if switchErr != nil {
+			break
+		}
+		provider = nextProvider
+		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+		note.text("\n\n[qg warning] " + fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName) + "\n")
+		if partial != "" {
+			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partial)
+		}
+		if (partial == "" && attemptTools == 0) || len(result.Messages) == 0 {
+			attemptPrompt = agentPrompt
+			attemptOpts = opts
+			continue
+		}
+		continuation := append([]qgruntime.Message(nil), result.Messages...)
+		if partial != "" {
+			continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+		}
+		attemptOpts = opts
+		attemptOpts.Continuation = continuation
+		attemptOpts.LoadedDeferredTools = result.LoadedDeferredTools
+		attemptPrompt = accountswitch.ContinueInstruction
+	}
 	if result.FinalAnswer != "" {
 		queue(messageEvent("assistant", result.FinalAnswer))
 	}
@@ -584,6 +692,30 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		true,
 	)
 	return reason, nil
+}
+
+func acpCurrentHit(ctx context.Context, provider qgruntime.Provider, profile config.ProviderProfile, catalogID string, threshold int, probe accountswitch.Probe) (accountswitch.Hit, bool) {
+	if p, ok := provider.(*acpagent.Provider); ok {
+		if snapshot, has := p.LatestQuota(ctx); has {
+			return accountswitch.Reached(snapshot, threshold)
+		}
+	}
+	return accountswitch.CurrentReached(ctx, catalogID, profile.Account, threshold, probe)
+}
+
+func acpAutoAccountValue(id string) string {
+	if agentaccounts.IsSistema(id) {
+		return "sistema"
+	}
+	return id
+}
+
+func acpAutoNoAccountText(name string, reset time.Time) string {
+	text := fmt.Sprintf("sem outra conta disponível: %s atingiu o limite.", name)
+	if !reset.IsZero() {
+		text += " Volta " + acpagent.FormatLimitResetPT(reset) + "."
+	}
+	return text
 }
 
 func stopReasonFor(result agent.Result, err error) (string, error) {

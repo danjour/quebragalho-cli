@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
@@ -318,6 +320,46 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	provider := bundle.provider
 
+	autoThreshold := resolved.Preferences.AccountAutoSwitchThreshold()
+	autoCatalogID := strings.TrimSpace(resolved.Provider.CatalogID)
+	var autoProbe accountswitch.Probe
+	autoTried := map[string]bool{}
+	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) && deps.newProvider != nil {
+		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
+		if hit, reached := accountswitch.CurrentReached(context.Background(), autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe); reached {
+			chosen, found, earliest := accountswitch.NextExcluding(context.Background(), autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
+			if !found {
+				reset := hit.ResetsAt
+				if !earliest.IsZero() && (reset.IsZero() || earliest.Before(reset)) {
+					reset = earliest
+				}
+				return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", execAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset))
+			}
+			switched := resolved.Provider
+			if agentaccounts.IsSistema(chosen.ID) {
+				switched.Account = ""
+			} else {
+				switched.Account = chosen.ID
+			}
+			if nextProvider, switchErr := deps.newProvider(switched); switchErr == nil && nextProvider != nil {
+				oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+				chosenName := strings.TrimSpace(chosen.Name)
+				if chosenName == "" {
+					chosenName = chosen.ID
+				}
+				if closer, ok := provider.(interface{ Close() error }); ok && provider != nil {
+					_ = closer.Close()
+				}
+				if _, err := fmt.Fprintf(stderr, "conta trocada: %s → %s (limite atingido)\n", oldName, chosenName); err != nil {
+					return exitCrash
+				}
+				resolved.Provider = switched
+				provider = nextProvider
+				autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+			}
+		}
+	}
+
 	currentModel := resolved.Provider.Model
 	turnSessions, _ := providers.OptimizedTurnSessions(resolved.Provider, provider, providers.Options{})
 	var modelSwitcher func(context.Context, string) (agent.Provider, error)
@@ -492,6 +534,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	hookDispatcher, hookSkip := newHookDispatcherWithExtra(workspaceRoot, pluginActivation.hooks, trustRoot, executionRunner)
 	emitTrustNotice(stderr, hookSkip, pluginActivation.trustSkip, mcpSkip)
+	var autoAttemptText strings.Builder
+	autoAttemptTools := 0
 	agentOptions := agent.Options{
 		MaxTurns:             resolved.MaxTurns,
 		BetweenTurns:         mcpBetweenTurns(mcpRuntime),
@@ -532,9 +576,13 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		Hooks:                   hookDispatcher,
 		EnabledTools:            options.enabledTools,
 		DisabledTools:           options.disabledTools,
-		OnText:                  writer.text,
-		OnReasoning:             writer.reasoning,
+		OnText: func(delta string) {
+			autoAttemptText.WriteString(delta)
+			writer.text(delta)
+		},
+		OnReasoning: writer.reasoning,
 		OnToolCall: func(call agent.ToolCall) {
+			autoAttemptTools++
 			writer.toolCall(call, registry)
 			sessionRecorder.append(sessions.EventToolCall, sessions.ToolCallPayload(call.ID, call.Name, call.Arguments))
 			if checkpoint, ok := sessionRecorder.captureCheckpoint(workspaceRoot, call); ok {
@@ -606,7 +654,81 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			sessionRecorder.saveContinuation(currentModel, resolved.Provider.Name, forwardEffort, messages, loaded)
 		}
 	}
-	result, err := agent.Run(runCtx, agentPrompt, provider, agentOptions)
+	var result agent.Result
+	autoMergedPartial := ""
+	attemptPrompt := agentPrompt
+	attemptOptions := agentOptions
+	for {
+		autoAttemptText.Reset()
+		autoAttemptTools = 0
+		result, err = agent.Run(runCtx, attemptPrompt, provider, attemptOptions)
+		if err == nil {
+			if autoMergedPartial != "" {
+				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
+			}
+			break
+		}
+		if autoThreshold == 0 || autoProbe == nil || runCtx.Err() != nil || !acpagent.IsUsageLimitText(err.Error()) {
+			break
+		}
+		partial := strings.TrimRight(autoAttemptText.String(), "\n")
+		attemptTools := autoAttemptTools
+		chosen, found, earliest := accountswitch.NextExcluding(runCtx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
+		if !found {
+			reset := earliest
+			if hit, reached := accountswitch.CurrentReached(runCtx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe); reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
+				reset = hit.ResetsAt
+			}
+			writer.warning(execAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset))
+			break
+		}
+		switched := resolved.Provider
+		if agentaccounts.IsSistema(chosen.ID) {
+			switched.Account = ""
+		} else {
+			switched.Account = chosen.ID
+		}
+		nextProvider, switchErr := deps.newProvider(switched)
+		if switchErr != nil || nextProvider == nil {
+			break
+		}
+		oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+		chosenName := strings.TrimSpace(chosen.Name)
+		if chosenName == "" {
+			chosenName = chosen.ID
+		}
+		if closer, ok := provider.(interface{ Close() error }); ok && provider != nil {
+			_ = closer.Close()
+		}
+		resolved.Provider = switched
+		provider = nextProvider
+		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+		if options.allowEscalation {
+			modelSwitcher, modelSessionSwitcher = providers.EscalationSwitchers(resolved.Provider, provider, deps.newProvider, func(modelID string) { currentModel = modelID })
+			agentOptions.ModelSwitcher = modelSwitcher
+			agentOptions.ModelSessionSwitcher = modelSessionSwitcher
+		}
+		writer.warning(fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
+		if writer.err != nil {
+			break
+		}
+		if partial != "" {
+			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partial)
+		}
+		if (partial == "" && attemptTools == 0) || len(result.Messages) == 0 {
+			attemptPrompt = agentPrompt
+			attemptOptions = agentOptions
+			continue
+		}
+		continuation := append([]qgruntime.Message(nil), result.Messages...)
+		if partial != "" {
+			continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+		}
+		attemptOptions = agentOptions
+		attemptOptions.Continuation = continuation
+		attemptOptions.LoadedDeferredTools = result.LoadedDeferredTools
+		attemptPrompt = accountswitch.ContinueInstruction
+	}
 	finalizeContinuation := func() {
 		if persistContinuation {
 			sessionRecorder.saveContinuationFinal(currentModel, resolved.Provider.Name, forwardEffort, result.Messages, result.LoadedDeferredTools)
@@ -1129,6 +1251,14 @@ func resolveExecReasoningEffort(ctx context.Context, registry modelregistry.Regi
 	default:
 		return string(effective), fmt.Sprintf("reasoning effort %q is not supported by %s; using %s instead", requested, model.ID, effective)
 	}
+}
+
+func execAutoNoAccountText(name string, reset time.Time) string {
+	text := fmt.Sprintf("sem outra conta disponível: %s atingiu o limite.", name)
+	if !reset.IsZero() {
+		text += " Volta " + acpagent.FormatLimitResetPT(reset) + "."
+	}
+	return text
 }
 
 func resolveExecRunMetadata(profile config.ProviderProfile) (execRunMetadata, error) {
