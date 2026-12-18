@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type (
@@ -129,17 +129,17 @@ func (d dictationController) currentModelLabel() string {
 	switch cfg.STTProvider() {
 	case config.STTProviderLocal:
 		if strings.TrimSpace(cfg.LocalModelPath) == "" {
-			return "Local (sem modelo)"
+			return i18n.T(i18n.TUIDictationLocalNoModel)
 		}
 		// "Local" prefix mirrors the "Groq …"/"OpenAI …" cloud labels so the status
 		// line always names the backend, not just the model.
 		// Prefer a curated variant's friendly name when the path matches one.
 		for _, v := range dictation.ModelVariants() {
 			if v.DirName != "" && strings.Contains(cfg.LocalModelPath, v.DirName) {
-				return "Local · " + v.Label
+				return i18n.T(i18n.TUIDictationLocalLabel, v.Label)
 			}
 		}
-		return "Local · " + strings.TrimPrefix(filepath.Base(cfg.LocalModelPath), "sherpa-onnx-")
+		return i18n.T(i18n.TUIDictationLocalLabel, strings.TrimPrefix(filepath.Base(cfg.LocalModelPath), "sherpa-onnx-"))
 	case config.STTProviderGroq:
 		return "Groq " + firstNonEmptyStr(cfg.Model, "whisper-large-v3-turbo")
 	case config.STTProviderOpenAI:
@@ -159,10 +159,10 @@ func (d dictationController) active() bool { return d.phase != dictIdle }
 
 func (m model) toggleDictation() (model, tea.Cmd) {
 	if !m.dictation.available() {
-		return m.appendSystemNotice("Ditado não configurado. Rode /stt-model para escolher um motor local ou um provedor de nuvem."), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationNotConfigured)), nil
 	}
 	if m.dictation.downloading {
-		return m.appendDictationNotice("downloading", "Ainda configurando o motor de ditado — um momento."), nil
+		return m.appendDictationNotice("downloading", i18n.T(i18n.TUIDictationDownloadingNotice)), nil
 	}
 	switch m.dictation.phase {
 	case dictIdle:
@@ -176,7 +176,7 @@ func (m model) toggleDictation() (model, tea.Cmd) {
 
 func (m model) toggleVoiceMode() (model, tea.Cmd) {
 	if !m.dictation.available() {
-		return m.appendSystemNotice("Ditado não configurado. Rode /stt-model para escolher um motor local ou um provedor de nuvem."), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationNotConfigured)), nil
 	}
 	if !m.dictation.voiceModeEnabled {
 		return m.enableVoiceSetup()
@@ -184,21 +184,21 @@ func (m model) toggleVoiceMode() (model, tea.Cmd) {
 	m.dictation.voiceModeEnabled = false
 	saveErrText := m.persistVoiceMode()
 	if saveErrText != "" {
-		return m.appendSystemNotice("Modo de voz desligado." + saveErrText), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationVoiceDisabledSave, saveErrText)), nil
 	}
-	return m.showTransientNoticeInline("Modo de voz desligado.", transientNoticeInfo), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationVoiceDisabled), transientNoticeInfo), nil
 }
 
 func (m model) enableVoiceSetup() (model, tea.Cmd) {
 	if m.dictation.downloading {
 		m.dictation.voiceAfterSetup = true
-		return m.showTransientNoticeInline("O reconhecimento de fala ainda está baixando. O modo de voz liga sozinho quando terminar.", transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationVoiceDownloading), transientNoticeInfo), nil
 	}
 	if m.dictation.lookPath != nil {
 		if err := dictation.CheckCaptureTool(m.dictation.platform, m.dictation.lookPath); err != nil {
 			var setupErr *dictation.SetupError
 			if errors.As(err, &setupErr) {
-				return m.appendSystemNotice("Para usar o modo de voz, " + setupErr.Hint + ". Depois rode /voice de novo."), nil
+				return m.appendSystemNotice(i18n.T(i18n.TUIDictationVoiceSetupHint, setupErr.Hint)), nil
 			}
 			return m.appendDictationNotice("setup:"+err.Error(), dictationErrorText(err)), nil
 		}
@@ -215,7 +215,7 @@ func (m model) enableVoiceSetup() (model, tea.Cmd) {
 func (m model) enableVoiceMode(prefix string) (model, tea.Cmd) {
 	m.dictation.voiceModeEnabled = true
 	saveErrText := m.persistVoiceMode()
-	text := prefix + "Modo de voz ligado — " + voiceCaptureUsage + ". " + m.dictation.voiceSummary() + " Rode /voice de novo para desligar." + saveErrText + m.dictation.voiceMismatchWarning()
+	text := i18n.T(i18n.TUIDictationVoiceEnabled, prefix, voiceCaptureUsage, m.dictation.voiceSummary(), saveErrText, m.dictation.voiceMismatchWarning())
 	m = m.appendSystemNotice(text)
 	if m.dictation.micCheck == nil || m.dictation.active() {
 		return m, nil
@@ -231,9 +231,9 @@ func (m model) enableVoiceMode(prefix string) (model, tea.Cmd) {
 
 func (d dictationController) voiceSummary() string {
 	if d.lang == "" {
-		return "Modelo: " + d.currentModelLabel() + "."
+		return i18n.T(i18n.TUIDictationSummaryModel, d.currentModelLabel())
 	}
-	return "Idioma: " + voiceLanguageName(d.lang) + " · Modelo: " + d.currentModelLabel() + "."
+	return i18n.T(i18n.TUIDictationSummaryLangModel, voiceLanguageName(d.lang), d.currentModelLabel())
 }
 
 func (d dictationController) voiceMismatchWarning() string {
@@ -247,7 +247,7 @@ func (d dictationController) voiceMismatchWarning() string {
 	for _, v := range dictation.ModelVariants() {
 		if v.DirName != "" && v.DirName == base {
 			if dictation.LanguageRank(v, d.lang) == 2 {
-				return " Este modelo não entende " + voiceLanguageName(d.lang) + "; para trocar, rode /stt-model."
+				return i18n.T(i18n.TUIDictationModelMismatch, voiceLanguageName(d.lang))
 			}
 			return ""
 		}
@@ -258,25 +258,25 @@ func (d dictationController) voiceMismatchWarning() string {
 func voiceLanguageName(lang string) string {
 	switch lang {
 	case "pt":
-		return "português"
+		return i18n.T(i18n.TUIDictationLangPT)
 	case "en":
-		return "inglês"
+		return i18n.T(i18n.TUIDictationLangEN)
 	case "es":
-		return "espanhol"
+		return i18n.T(i18n.TUIDictationLangES)
 	case "fr":
-		return "francês"
+		return i18n.T(i18n.TUIDictationLangFR)
 	case "de":
-		return "alemão"
+		return i18n.T(i18n.TUIDictationLangDE)
 	case "it":
-		return "italiano"
+		return i18n.T(i18n.TUIDictationLangIT)
 	case "ja":
-		return "japonês"
+		return i18n.T(i18n.TUIDictationLangJA)
 	case "zh":
-		return "chinês"
+		return i18n.T(i18n.TUIDictationLangZH)
 	case "ko":
-		return "coreano"
+		return i18n.T(i18n.TUIDictationLangKO)
 	case "ru":
-		return "russo"
+		return i18n.T(i18n.TUIDictationLangRU)
 	default:
 		return lang
 	}
@@ -288,7 +288,7 @@ func (m model) persistVoiceMode() string {
 		return ""
 	}
 	if _, err := config.SetSTTVoiceMode(path, m.dictation.voiceModeEnabled); err != nil {
-		return " Não foi possível salvar na configuração: " + err.Error()
+		return i18n.T(i18n.TUIDictationSaveConfigError, err)
 	}
 	return ""
 }
@@ -304,7 +304,7 @@ func (m model) startDictationWithVoice(spaceHeld, voiceStop bool) (model, tea.Cm
 	if err != nil {
 		if m.dictation.canOfferDownload(err) {
 			return m.appendDictationNotice("download-offer",
-				"Ainda sem modelo de ditado local. Rode /stt-model para escolher e baixar um — ou configure stt.localModelPath você mesmo, ou escolha um provedor de nuvem."), nil
+				i18n.T(i18n.TUIDictationDownloadOffer)), nil
 		}
 		return m.appendDictationNotice("setup:"+err.Error(), dictationErrorText(err)), nil
 	}
@@ -434,7 +434,7 @@ func (m model) cancelDictation() (model, tea.Cmd) {
 		m.dictation.hold.lastAt = m.currentTime()
 		m.dictation.hold.spent = true
 	}
-	return m.showTransientNoticeInline("Ditado cancelado.", transientNoticeInfo), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationCanceled), transientNoticeInfo), nil
 }
 
 func (d dictationController) wantStreaming() bool {
@@ -536,7 +536,7 @@ func (m model) handleDictationTranscribed(msg dictationTranscribedMsg) (tea.Mode
 		}
 		if strings.TrimSpace(msg.text) != "" && !streaming {
 			m = m.insertDictatedText(msg.text)
-			return m.appendSystemNotice("Ditado interrompido; a transcrição parcial foi mantida. " + dictationErrorText(msg.err)), nil
+			return m.appendSystemNotice(i18n.T(i18n.TUIDictationPartialKept, dictationErrorText(msg.err))), nil
 		}
 		text := dictationErrorText(msg.err)
 		return m.appendDictationNotice("dicterr:"+text, text), nil
@@ -545,7 +545,7 @@ func (m model) handleDictationTranscribed(msg dictationTranscribedMsg) (tea.Mode
 		if streaming {
 			return m, nil // streaming already rendered live; nothing to add
 		}
-		return m.showTransientNoticeInline("Nenhuma fala detectada.", transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationNoSpeech), transientNoticeInfo), nil
 	}
 	if !streaming {
 		m = m.insertDictatedText(msg.text)
@@ -582,9 +582,9 @@ func (m model) dictationStatusChip() string {
 	switch m.dictation.phase {
 	case dictStarting, dictRecording:
 		wave := qgTheme.amber.Render("● " + renderWaveBars(m.dictation.waveBars) + " REC")
-		return wave + qgTheme.muted.Render(" · "+m.voiceCaptureStatus()+", Esc para cancelar")
+		return wave + qgTheme.muted.Render(i18n.T(i18n.TUIDictationStatusCancelHint, m.voiceCaptureStatus()))
 	case dictTranscribing:
-		return qgTheme.accent.Render("●") + " " + qgTheme.muted.Render("transcrevendo…")
+		return qgTheme.accent.Render("●") + " " + qgTheme.muted.Render(i18n.T(i18n.TUIDictationTranscribing))
 	}
 	return ""
 }
@@ -682,13 +682,13 @@ func (m model) voiceModeIndicator() string {
 	if !m.dictation.voiceModeEnabled {
 		return ""
 	}
-	return qgTheme.accent.Render("🎙 voz") + qgTheme.muted.Render(" · "+m.voiceCaptureStatus()+" · "+m.dictation.currentModelLabel())
+	return qgTheme.accent.Render(i18n.T(i18n.TUIDictationVoiceIndicator)) + qgTheme.muted.Render(" · "+m.voiceCaptureStatus()+" · "+m.dictation.currentModelLabel())
 }
 
 func dictationErrorText(err error) string {
 	var setupErr *dictation.SetupError
 	if errors.As(err, &setupErr) {
-		return "Ditado indisponível: " + setupErr.Error()
+		return i18n.T(i18n.TUIDictationErrorUnavailable, setupErr.Error())
 	}
-	return fmt.Sprintf("Falha no ditado: %v", err)
+	return i18n.T(i18n.TUIDictationErrorFailed, err)
 }

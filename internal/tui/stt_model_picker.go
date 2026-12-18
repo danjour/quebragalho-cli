@@ -13,6 +13,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
 )
@@ -28,9 +29,9 @@ func (m model) newSTTModelPicker() *commandPicker {
 	current := m.dictation.cfg
 	var items []pickerItem
 
-	localMeta := "motor offline sherpa-onnx"
+	localMeta := i18n.T(i18n.TUISTTLocalEngineMeta)
 	if current.STTProvider() == config.STTProviderLocal {
-		localMeta = "atual · " + localMeta
+		localMeta = i18n.T(i18n.TUISTTLocalEngineMetaCurrent)
 	}
 	items = append(items, pickerItem{
 		Group: "Local",
@@ -44,7 +45,7 @@ func (m model) newSTTModelPicker() *commandPicker {
 		for _, id := range sttModelsForProvider(prov) {
 			meta := ""
 			if current.STTProvider() == config.STTProviderKind(prov) && current.Model == id {
-				meta = "atual"
+				meta = i18n.T(i18n.TUIMediaCurrent)
 			}
 			items = append(items, pickerItem{
 				Group: group,
@@ -59,7 +60,7 @@ func (m model) newSTTModelPicker() *commandPicker {
 	}
 	return &commandPicker{
 		kind:     pickerSTTModel,
-		title:    "Escolher modelo de ditado (fala para texto)",
+		title:    i18n.T(i18n.TUISTTChooseModelTitle),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 	}
@@ -118,7 +119,7 @@ func (m model) maybeOpenSTTDownloadPicker(value string) (model, tea.Cmd, bool) {
 func newSTTDownloadLoadingPicker() *commandPicker {
 	return &commandPicker{
 		kind:    pickerSTTDownload,
-		title:   "Baixar um modelo de ditado local — carregando…",
+		title:   i18n.T(i18n.TUISTTDownloadLoadingTitle),
 		loading: true,
 	}
 }
@@ -169,24 +170,21 @@ func (m model) handleSTTModelSelection(value string) (model, string) {
 	if kind == config.STTProviderLocal {
 		m.dictation.cfg.Provider = kind
 		if _, err := config.SetSTTProvider(m.userConfigPath, kind); err != nil {
-			return m, "Não foi possível salvar o provedor de ditado: " + err.Error()
+			return m, i18n.T(i18n.TUISTTProviderSaveFailed, err)
 		}
-		hint := "Ditado configurado para o motor local sherpa-onnx."
 		if strings.TrimSpace(m.dictation.cfg.LocalModelPath) == "" {
-			hint += " Configure stt.localModelPath para uma pasta de modelo ou escolha um provedor de nuvem em /stt-model."
-		} else {
-			hint += " Rode /voice; " + voiceCaptureUsage + "."
+			return m, i18n.T(i18n.TUISTTLocalConfiguredNoModel)
 		}
-		return m, hint
+		return m, i18n.T(i18n.TUISTTLocalConfiguredWithModel, voiceCaptureUsage)
 	}
 
 	if m.dictation.saveKey == nil {
 		m.dictation.cfg.Provider = kind
 		m.dictation.cfg.Model = modelID
 		if _, err := config.SetSTTModel(m.userConfigPath, kind, modelID); err != nil {
-			return m, "Não foi possível salvar o modelo de ditado: " + err.Error()
+			return m, i18n.T(i18n.TUISTTModelSaveFailed, err)
 		}
-		return m, "Modelo de ditado configurado para " + titleCase(provider) + " " + modelID + "."
+		return m, i18n.T(i18n.TUISTTModelConfiguredFor, titleCase(provider), modelID)
 	}
 	hasKey := m.dictation.keyAvailable != nil && m.dictation.keyAvailable(provider)
 	return m.openSTTKeyPrompt(provider, value, hasKey), ""
@@ -204,22 +202,24 @@ const (
 	voiceFirstUseLater  = "voice:not-now"
 )
 
-const voiceFirstUseHeader = "Para ditar, o QG baixa uma vez o reconhecimento de fala. Ele roda no seu\ncomputador: sua voz não é enviada a lugar nenhum."
+func voiceFirstUseHeader() string {
+	return i18n.T(i18n.TUISTTVoiceHeader)
+}
 
 func newVoiceFirstUsePicker(v dictation.ModelVariant, downloadRoot string, engineHave bool) *commandPicker {
-	row1Label := fmt.Sprintf("Baixar agora — %s (%d MB)", v.Label, v.Bytes>>20+engineHaveBytes(engineHave))
+	row1Label := i18n.T(i18n.TUISTTDownloadNow, v.Label, v.Bytes>>20+engineHaveBytes(engineHave))
 	if dictation.ModelDownloaded(downloadRoot, v.DirName) && engineHave {
-		row1Label = fmt.Sprintf("Usar %s (já baixado)", v.Label)
+		row1Label = i18n.T(i18n.TUISTTUseDownloaded, v.Label)
 	}
 	items := []pickerItem{
 		{Label: row1Label, Value: v.ID, Meta: v.Description},
-		{Label: "Escolher outro modelo…", Value: voiceFirstUseChoose},
-		{Label: "Agora não", Value: voiceFirstUseLater},
+		{Label: i18n.T(i18n.TUISTTChooseAnother), Value: voiceFirstUseChoose},
+		{Label: i18n.T(i18n.TUISTTNotNow), Value: voiceFirstUseLater},
 	}
 	return &commandPicker{
 		kind:          pickerSTTDownload,
-		title:         "Ditado por voz",
-		header:        voiceFirstUseHeader,
+		title:         i18n.T(i18n.TUISTTVoiceTitle),
+		header:        voiceFirstUseHeader(),
 		voiceFirstUse: true,
 		items:         items,
 		allItems:      append([]pickerItem{}, items...),
@@ -245,9 +245,9 @@ func (m model) openVoiceFirstUsePanel() (model, tea.Cmd) {
 	m.dictation.voiceAfterSetup = true
 	next, cmd, opened := m.maybeOpenSTTDownloadPicker(string(config.STTProviderLocal) + sttValueSep)
 	if !opened {
-		return m.appendSystemNotice("Não foi possível abrir a lista de modelos de ditado."), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUISTTOpenListFailed)), nil
 	}
-	next = next.showTransientNoticeInline("Escolha um modelo de ditado. O modo de voz liga sozinho quando ele estiver pronto.", transientNoticeInfo)
+	next = next.showTransientNoticeInline(i18n.T(i18n.TUISTTChooseModelNotice), transientNoticeInfo)
 	return next, cmd
 }
 
@@ -286,9 +286,9 @@ func newSTTDownloadPickerFrom(variants []dictation.ModelVariant, loading bool, d
 		if !engineHave {
 			totalMB += engineDownloadBytes >> 20
 		}
-		tag := "Em lote"
+		tag := i18n.T(i18n.TUISTTTagBatch)
 		if v.Streaming {
-			tag = "Ao vivo"
+			tag = i18n.T(i18n.TUISTTTagLive)
 		}
 		parts := []string{tag}
 		if v.Description != "" {
@@ -297,9 +297,9 @@ func newSTTDownloadPickerFrom(variants []dictation.ModelVariant, loading bool, d
 		parts = append(parts, fmt.Sprintf("%d MB", totalMB))
 		switch {
 		case isCurrent(v):
-			parts = append(parts, "● atual")
+			parts = append(parts, i18n.T(i18n.TUISTTCurrentTag))
 		case installed(v):
-			parts = append(parts, "✓ baixado")
+			parts = append(parts, i18n.T(i18n.TUISTTDownloadedTag))
 		}
 		items = append(items, pickerItem{
 			Label: label,
@@ -307,9 +307,9 @@ func newSTTDownloadPickerFrom(variants []dictation.ModelVariant, loading bool, d
 			Meta:  strings.Join(parts, " · "),
 		})
 	}
-	title := "Baixar um modelo de ditado local"
+	title := i18n.T(i18n.TUISTTDownloadTitle)
 	if loading {
-		title = "Baixar um modelo de ditado local — carregando a lista completa…"
+		title = i18n.T(i18n.TUISTTDownloadLoadingFullTitle)
 	}
 	return &commandPicker{
 		kind:     pickerSTTDownload,
@@ -330,7 +330,7 @@ func (m model) handleSTTDownloadSelection(value string) (model, tea.Cmd) {
 		if next, cmd, opened := m.maybeOpenSTTDownloadPicker(string(config.STTProviderLocal) + sttValueSep); opened {
 			return next, cmd
 		}
-		return m.appendSystemNotice("Não foi possível abrir a lista de modelos de ditado."), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUISTTOpenListFailed)), nil
 	}
 	if v, ok := sttVariantByID(m.sttDownloadVariants(), value); ok {
 		return m.applyVoiceVariant(v)
@@ -371,13 +371,13 @@ func (m model) applyInstalledModel(v dictation.ModelVariant) (model, tea.Cmd) {
 	}
 	m, aerr := m.applyEngineComponents(comp)
 	if aerr != nil {
-		return m.appendSystemNotice("Não foi possível salvar a configuração: " + aerr.Error()), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationSaveConfigFailed, aerr)), nil
 	}
 	if m.dictation.voiceAfterSetup {
 		m.dictation.voiceAfterSetup = false
-		return m.enableVoiceMode(v.Label + " pronto. ")
+		return m.enableVoiceMode(i18n.T(i18n.TUIDictationReadyPrefix, v.Label))
 	}
-	return m.showTransientNoticeInline(v.Label+" está pronto. Rode /voice para começar a ditar.", transientNoticeSuccess), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationModelReady, v.Label), transientNoticeSuccess), nil
 }
 
 func (m model) sttDownloadVariants() []dictation.ModelVariant {

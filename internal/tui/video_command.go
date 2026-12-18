@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mediajobs"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 )
@@ -19,7 +20,7 @@ func (m model) handleVideoCommand(arg string) (model, tea.Cmd) {
 	if m.pending || m.compactInFlight {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Uma resposta está em andamento. Cancele com Esc e tente o /video de novo.",
+			text: i18n.T(i18n.TUIMediaBusy, "/video"),
 		})
 		return m, nil
 	}
@@ -31,7 +32,7 @@ func (m model) handleVideoCommand(arg string) (model, tea.Cmd) {
 	if len(models) == 0 {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Geração de vídeo indisponível no momento: sem conta do QG com acesso aos modelos de vídeo, ou o catálogo ainda está carregando. Confira o login (`qg login`) e tente /video de novo em instantes.",
+			text: i18n.T(i18n.TUIVideoUnavailable),
 		})
 		return m, nil
 	}
@@ -46,21 +47,21 @@ func (m model) handleVideoCommand(arg string) (model, tea.Cmd) {
 	if !ok {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Modelo de vídeo desconhecido: " + strconv.Quote(trimmedSplitFirst(trimmed)) + ". " + videoModelOptions(models),
+			text: i18n.T(i18n.TUIVideoUnknownModel, strconv.Quote(trimmedSplitFirst(trimmed)), videoModelOptions(models)),
 		})
 		return m, nil
 	}
 	if strings.TrimSpace(description) == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Descreva o vídeo depois do modelo. Exemplo: /video " + imagemModelRef(entry) + " ondas quebrando ao entardecer.",
+			text: i18n.T(i18n.TUIVideoDescribeExample, imagemModelRef(entry)),
 		})
 		return m, nil
 	}
 	if strings.TrimSpace(entry.PricePerSecondBRL) == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "O modelo " + imagemModelLabel(entry) + " não tem preço por segundo publicado; sem preço, o qg não gera. " + videoModelOptions(models),
+			text: i18n.T(i18n.TUIVideoNoPrice, imagemModelLabel(entry), videoModelOptions(models)),
 		})
 		return m, nil
 	}
@@ -93,7 +94,7 @@ func (m model) handleVideoCancel(arg string) (model, tea.Cmd) {
 	if len(active) == 0 {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Nenhum vídeo em andamento.",
+			text: i18n.T(i18n.TUIVideoNoneInProgress),
 		})
 		return m, nil
 	}
@@ -104,14 +105,14 @@ func (m model) handleVideoCancel(arg string) (model, tea.Cmd) {
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("Job %q desconhecido. Em andamento: %s. Use /video cancelar ou /video cancelar tudo.", trimmed, videoJobIDs(active)),
+			text: i18n.T(i18n.TUIVideoUnknownJob, trimmed, videoJobIDs(active)),
 		})
 		return m, nil
 	}
 	if len(active) > 1 && !strings.EqualFold(trimmed, "tudo") {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("Há %d vídeos em andamento. Para cancelar todos, rode /video cancelar tudo.", len(active)),
+			text: i18n.T(i18n.TUIVideoManyInProgress, len(active)),
 		})
 		return m, nil
 	}
@@ -129,9 +130,9 @@ func (m model) cancelOneVideo(id string) (model, tea.Cmd) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := m.videoJobs.Cancel(ctx, id); err != nil {
-		text := fmt.Sprintf("Não foi possível cancelar o vídeo (job %s): %v.", id, err)
+		text := i18n.T(i18n.TUIVideoCancelError, id, err)
 		if errors.Is(err, mediajobs.ErrJobAlreadyReady) {
-			text = fmt.Sprintf("O vídeo (job %s) já está pronto e está sendo baixado; aguarde concluir.", id)
+			text = i18n.T(i18n.TUIVideoAlreadyReady, id)
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
@@ -141,7 +142,7 @@ func (m model) cancelOneVideo(id string) (model, tea.Cmd) {
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendSystem,
-		text: fmt.Sprintf("Vídeo cancelado (job %s); a reserva foi devolvida.", id),
+		text: i18n.T(i18n.TUIVideoCanceled, id),
 	})
 	return m, nil
 }
@@ -169,24 +170,24 @@ func videoTurnText(entry agent.MediaModel, description string) string {
 
 func videoModelList(models []agent.MediaModel, active []mediajobs.Snapshot) string {
 	var list strings.Builder
-	list.WriteString("Modelos de vídeo (preço por segundo):")
+	list.WriteString(i18n.T(i18n.TUIVideoListHeader))
 	for _, entry := range models {
 		list.WriteString("\n• ")
 		list.WriteString(imagemModelLabel(entry))
 		list.WriteString(" — ")
 		if strings.TrimSpace(entry.PricePerSecondBRL) == "" {
-			list.WriteString("preço não publicado")
+			list.WriteString(i18n.T(i18n.TUIMediaPriceNotPublished))
 			continue
 		}
 		price, err := qgaccount.FormatBRL(entry.PricePerSecondBRL)
 		if err != nil {
-			list.WriteString("preço não publicado")
+			list.WriteString(i18n.T(i18n.TUIMediaPriceNotPublished))
 			continue
 		}
-		list.WriteString(price + " por segundo")
+		list.WriteString(i18n.T(i18n.TUIVideoPricePerSecond, price))
 	}
 	if len(active) > 0 {
-		list.WriteString("\nEm andamento:")
+		list.WriteString(i18n.T(i18n.TUIVideoInProgressList))
 		for _, job := range active {
 			name := strings.TrimSpace(job.Display)
 			if name == "" {
@@ -195,7 +196,7 @@ func videoModelList(models []agent.MediaModel, active []mediajobs.Snapshot) stri
 			fmt.Fprintf(&list, "\n• %s (job %s) — %d%%", name, job.JobID, job.Progress)
 		}
 	}
-	list.WriteString("\nPara gerar, nomeie o modelo: /video <modelo> <descrição>. Cada geração pede sua aprovação com o preço e o saldo antes de gastar. /video cancelar interrompe os ativos.")
+	list.WriteString(i18n.T(i18n.TUIVideoListFooter))
 	return list.String()
 }
 
@@ -206,9 +207,9 @@ func videoModelOptions(models []agent.MediaModel) string {
 			options = append(options, label)
 		}
 	}
-	text := "Opções: " + strings.Join(options, "; ") + "."
+	text := i18n.T(i18n.TUIMediaOptions, strings.Join(options, "; "))
 	if len(models) > 0 {
-		text += " Exemplo: /video " + imagemModelRef(models[0]) + " ondas quebrando ao entardecer."
+		text += i18n.T(i18n.TUIVideoOptionsExample, imagemModelRef(models[0]))
 	}
 	return text
 }

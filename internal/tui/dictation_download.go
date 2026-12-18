@@ -11,6 +11,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/dictation"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type sttDownloadProgressMsg struct{ status string }
@@ -37,7 +38,7 @@ func (d dictationController) canOfferDownload(err error) bool {
 
 func (m model) startVariantDownload(v dictation.ModelVariant) (model, tea.Cmd) {
 	if m.dictation.downloading {
-		return m.showTransientNoticeInline("A configuração do ditado já está em andamento.", transientNoticeWarning), nil
+		return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationDownloadSetupActive), transientNoticeWarning), nil
 	}
 	m.dictation.downloading = true
 	sink := m.runtimeMessageSink
@@ -47,8 +48,8 @@ func (m model) startVariantDownload(v dictation.ModelVariant) (model, tea.Cmd) {
 	if base == nil {
 		base = context.Background()
 	}
-	m.dictation.downloadStatus = "Iniciando download…"
-	m = m.showTransientNoticeInline(fmt.Sprintf("Configurando ditado local (%s) — o progresso está na linha de status.", v.Label), transientNoticeInfo)
+	m.dictation.downloadStatus = i18n.T(i18n.TUIDictationDownloadStarting)
+	m = m.showTransientNoticeInline(i18n.T(i18n.TUIDictationDownloadConfiguring, v.Label), transientNoticeInfo)
 	return m, func() tea.Msg {
 		comp, err := dictation.EnsureLocalEngine(base, dictation.DownloadOptions{
 			DestRoot:          root,
@@ -86,7 +87,7 @@ func (m model) handleDictationDownloadProgressBytes(msg sttDownloadProgressBytes
 	if m.dictation.downloading {
 		label := msg.label
 		if label == "Engine" {
-			label = "Motor"
+			label = i18n.T(i18n.TUIDictationDownloadEngineLabel)
 		}
 		m.dictation.downloadLabel = label
 		m.dictation.downloadDone = msg.done
@@ -145,22 +146,22 @@ func (m model) handleDictationDownloaded(msg dictationDownloadedMsg) (model, tea
 	m.dictation.downloadLabel = ""
 	if msg.err != nil {
 		m.dictation.voiceAfterSetup = false
-		return m.appendSystemNotice("Falha na configuração do ditado: " + dictationErrorText(msg.err)), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationDownloadSetupFailed, dictationErrorText(msg.err))), nil
 	}
 	m, err := m.applyEngineComponents(msg.components)
 	if err != nil {
 		m.dictation.voiceAfterSetup = false
-		return m.appendSystemNotice("Motor baixado, mas não foi possível salvar a configuração: " + err.Error()), nil
+		return m.appendSystemNotice(i18n.T(i18n.TUIDictationDownloadSavedFailed, err)), nil
 	}
 	if m.dictation.voiceAfterSetup {
 		m.dictation.voiceAfterSetup = false
 		label := strings.TrimSpace(msg.label)
 		if label == "" {
-			label = "Reconhecimento de fala"
+			label = i18n.T(i18n.TUIDictationSpeechRecognition)
 		}
-		return m.enableVoiceMode(label + " pronto. ")
+		return m.enableVoiceMode(i18n.T(i18n.TUIDictationReadyPrefix, label))
 	}
-	return m.showTransientNoticeInline("Ditado local pronto. Rode /voice para começar a ditar.", transientNoticeSuccess), nil
+	return m.showTransientNoticeInline(i18n.T(i18n.TUIDictationLocalReady), transientNoticeSuccess), nil
 }
 
 func (m model) applyEngineComponents(comp dictation.EngineComponents) (model, error) {
