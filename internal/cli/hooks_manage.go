@@ -184,7 +184,7 @@ func parseHooksTargetArgs(args []string, command string) (hookTargetOptions, []s
 			options.user = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return options, positional, false, execUsageError{fmt.Sprintf("flag desconhecida em hooks %s: %q", command, arg)}
+				return options, positional, false, execUsageError{helpText(i18n.CLIErrorHooksFlagIn, command, arg)}
 			}
 			positional = append(positional, arg)
 		}
@@ -277,7 +277,7 @@ func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 			}
 			options.def.Args = append(options.def.Args, value)
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag desconhecida em hooks add: %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorHooksFlagIn, "add", arg)}
 		case options.def.ID == "":
 			options.def.ID = arg
 		default:
@@ -290,13 +290,13 @@ func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 		return options, false, execUsageError{"usage: qg hooks add <id> --event <event> --command <cmd> [flags]"}
 	}
 	if strings.TrimSpace(string(options.def.Event)) == "" {
-		return options, false, execUsageError{"qg hooks add exige --event"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorHooksAddRequires, "--event")}
 	}
 	if !hooks.IsValidEvent(options.def.Event) {
 		return options, false, execUsageError{helpText(i18n.CLIErrorHooksEventInvalid, options.def.Event)}
 	}
 	if strings.TrimSpace(options.def.Command) == "" {
-		return options, false, execUsageError{"qg hooks add exige --command"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorHooksAddRequires, "--command")}
 	}
 	if options.def.Args == nil {
 		options.def.Args = []string{}

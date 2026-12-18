@@ -64,7 +64,7 @@ func runSkillsList(dir string, options skillListOptions, stdout io.Writer, stder
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 	for _, dup := range dups {
-		fmt.Fprintf(stderr, "aviso: skill duplicada %q: usando %s, ignorando %s\n",
+		fmt.Fprintf(stderr, helpText(i18n.CLIErrorSkillDuplicateWarning),
 			redaction.RedactString(dup.Name, redaction.Options{}),
 			redaction.RedactString(dup.Winner, redaction.Options{}),
 			redaction.RedactString(dup.Loser, redaction.Options{}))
@@ -110,7 +110,7 @@ func parseSkillListArgs(args []string) (skillListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag skills list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "skills list", arg)}
 		}
 	}
 	return options, false, nil

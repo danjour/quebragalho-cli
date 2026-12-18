@@ -76,7 +76,7 @@ func parseRepoInfoArgs(args []string) (repoInfoOptions, bool, error) {
 		case strings.HasPrefix(arg, "--cwd="):
 			options.cwd = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
 		default:
-			return options, false, execUsageError{fmt.Sprintf("Flag repo-info desconhecida: %s", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorRepoInfoFlag, arg)}
 		}
 	}
 	return options, false, nil

@@ -246,7 +246,7 @@ func parseSearchArgs(args []string) (searchOptions, bool, error) {
 		case strings.HasPrefix(arg, "--type="):
 			options.eventType = sessions.EventType(strings.TrimSpace(strings.TrimPrefix(arg, "--type=")))
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag de busca desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorObservabilitySearchFlag, arg)}
 		default:
 			queryParts = append(queryParts, arg)
 		}

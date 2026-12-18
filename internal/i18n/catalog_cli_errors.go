@@ -265,6 +265,51 @@ const (
 	CLIErrorChangesRestoreKept            Key = "cli.error.workflows.restoreKept"
 	CLIErrorChangesRestoreRollback        Key = "cli.error.workflows.restoreRollback"
 	CLIErrorChangesRestoreBranch          Key = "cli.error.workflows.restoreBranch"
+	CLIErrorUnknownAreaFlag               Key = "cli.error.flag.unknownInArea"
+	CLIErrorFlagNeedsValue                Key = "cli.error.flag.needsValue"
+	CLIErrorHooksFlagIn                   Key = "cli.error.hooks.unknownFlagIn"
+	CLIErrorObservabilitySearchFlag       Key = "cli.error.observability.searchFlag"
+	CLIErrorRepoInfoFlag                  Key = "cli.error.repoInfo.unknownFlag"
+	CLIErrorUnexpectedAreaArg             Key = "cli.error.arg.unexpectedInArea"
+	CLIErrorSpecialistNeedsName           Key = "cli.error.specialist.needsName"
+	CLIErrorSpecialistLocation            Key = "cli.error.specialist.location"
+	CLIErrorSpecialistEditorEnv           Key = "cli.error.specialist.editorEnv"
+	CLIErrorSkillDuplicateWarning         Key = "cli.error.skills.duplicateWarning"
+	CLIErrorHooksAddRequires              Key = "cli.error.hooks.addRequires"
+	CLIErrorWorktreeNameTwice             Key = "cli.error.worktrees.nameTwice"
+	CLIErrorAppContinueEmptyID            Key = "cli.error.app.continueEmptyID"
+	CLIErrorAppResumeEmptyID              Key = "cli.error.app.resumeEmptyID"
+	CLIErrorAppModelNeedsID               Key = "cli.error.app.modelNeedsID"
+	CLIErrorAppThemeNeedsValue            Key = "cli.error.app.themeNeedsValue"
+	CLIErrorProviderCheckNoActive         Key = "cli.error.provider.checkNoActive"
+	CLIErrorProviderAPINeedsKey           Key = "cli.error.provider.apiNeedsKey"
+	CLIErrorProviderAPINeedsKeySet        Key = "cli.error.provider.apiNeedsKeySet"
+	CLIErrorProviderCheckNext             Key = "cli.error.provider.checkNext"
+	CLIErrorProviderCheckMissingKeyNext   Key = "cli.error.provider.checkMissingKeyNext"
+	CLIErrorAccountNoQGProvider           Key = "cli.error.account.noQGProvider"
+	CLIErrorDaemonReleaseProcess          Key = "cli.error.daemon.releaseProcess"
+	CLIErrorDaemonReleaseProcessCleanup   Key = "cli.error.daemon.releaseProcessCleanup"
+	CLIErrorDaemonRemoteUnreachable       Key = "cli.error.daemon.remoteUnreachable"
+	CLIErrorDaemonNotRunningStart         Key = "cli.error.daemon.notRunningStart"
+	CLIErrorChangesCreateBranch           Key = "cli.error.workflows.createBranch"
+	CLIErrorChangesAutoNameFallback       Key = "cli.error.workflows.autoNameFallback"
+	CLIErrorLoginCommandNotFound          Key = "cli.error.providerAccounts.loginCommandNotFound"
+	CLIErrorAccountLoginNotDone           Key = "cli.error.providerAccounts.loginNotDone"
+	CLIErrorAccountLoginNotDoneMsg        Key = "cli.error.providerAccounts.loginNotDoneMsg"
+	CLIErrorAccountLoginCancelled         Key = "cli.error.providerAccounts.loginCancelled"
+	CLIErrorMCPNotReachable               Key = "cli.error.mcp.notReachable"
+	CLIErrorTUIModelIgnoredNoProvider     Key = "cli.error.tuiRuntime.modelIgnoredNoProvider"
+	CLIErrorTUIModelIgnoredSetup          Key = "cli.error.tuiRuntime.modelIgnoredSetup"
+	CLIErrorTUIModelIgnoredNoCredential   Key = "cli.error.tuiRuntime.modelIgnoredNoCredential"
+	CLIErrorCronPlaintextWarning          Key = "cli.error.cron.plaintextWarning"
+	CLIErrorAccountKeychainNote           Key = "cli.error.providerAccounts.keychainNote"
+	CLIErrorLogoutDisconnectedNone        Key = "cli.error.logout.disconnectedNone"
+	CLIErrorLogoutDisconnected            Key = "cli.error.logout.disconnected"
+	CLIErrorLogoutEnvStillActive          Key = "cli.error.logout.envStillActive"
+	CLIErrorMCPOAuthOpenURL               Key = "cli.error.mcp.oauthOpenURL"
+	CLIErrorLoginDeviceApprove            Key = "cli.error.login.deviceApprove"
+	CLIErrorProviderOAuthOpenURL          Key = "cli.error.provider.oauthOpenURL"
+	CLIErrorProviderRemoveNoneLeft        Key = "cli.error.provider.removeNoneLeft"
 )
 
 func init() {
@@ -533,6 +578,51 @@ func init() {
 		CLIErrorChangesRestoreKept:            "falha ao restaurar a branch padrão %s para %s após auto-branch: %w; a branch gerada %s foi preservada porque a branch padrão mudou ao mesmo tempo",
 		CLIErrorChangesRestoreRollback:        "falha ao restaurar a branch padrão %s para %s após auto-branch: %w; o rollback de %s também falhou: %v",
 		CLIErrorChangesRestoreBranch:          "falha ao restaurar a branch padrão %s para %s após auto-branch: %w",
+		CLIErrorUnknownAreaFlag:               "flag %s desconhecida %q",
+		CLIErrorFlagNeedsValue:                "%s precisa de um valor",
+		CLIErrorHooksFlagIn:                   "flag desconhecida em hooks %s: %q",
+		CLIErrorObservabilitySearchFlag:       "flag de busca desconhecida %q",
+		CLIErrorRepoInfoFlag:                  "Flag repo-info desconhecida: %s",
+		CLIErrorUnexpectedAreaArg:             "argumento %s inesperado %q",
+		CLIErrorSpecialistNeedsName:           "%s precisa do nome do especialista",
+		CLIErrorSpecialistLocation:            "--location precisa ser user ou project",
+		CLIErrorSpecialistEditorEnv:           "VISUAL ou EDITOR precisa estar definido para editar especialistas",
+		CLIErrorSkillDuplicateWarning:         "aviso: skill duplicada %q: usando %s, ignorando %s\n",
+		CLIErrorHooksAddRequires:              "qg hooks add exige %s",
+		CLIErrorWorktreeNameTwice:             "nome da worktree informado mais de uma vez",
+		CLIErrorAppContinueEmptyID:            "--continue com = exige um id (sem = usa a mais recente)",
+		CLIErrorAppResumeEmptyID:              "--resume com = exige um id (sem = abre a lista)",
+		CLIErrorAppModelNeedsID:               "--model exige o id de um modelo (veja qg models)",
+		CLIErrorAppThemeNeedsValue:            "--theme exige um valor (auto ou um nome de tema; tente --theme auto)",
+		CLIErrorProviderCheckNoActive:         "nenhum provedor ativo configurado",
+		CLIErrorProviderAPINeedsKey:           "o provedor %s precisa de chave de API",
+		CLIErrorProviderAPINeedsKeySet:        "o provedor %s precisa de chave de API; defina %s",
+		CLIErrorProviderCheckNext:             "%s\npróximo: %s",
+		CLIErrorProviderCheckMissingKeyNext:   "defina %s e rode de novo %s",
+		CLIErrorAccountNoQGProvider:           "nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)",
+		CLIErrorDaemonReleaseProcess:          "liberar o processo do daemon: %w",
+		CLIErrorDaemonReleaseProcessCleanup:   "liberar o processo do daemon: %w (falha na limpeza: %v)",
+		CLIErrorDaemonRemoteUnreachable:       "falha ao alcançar o daemon remoto em %s: %s",
+		CLIErrorDaemonNotRunningStart:         "o qg daemon não está em execução (inicie com `qg daemon start`)",
+		CLIErrorChangesCreateBranch:           "falha ao criar a branch: %w",
+		CLIErrorChangesAutoNameFallback:       "Nome automático indisponível; usando nome padrão.",
+		CLIErrorLoginCommandNotFound:          "comando %s não encontrado no PATH",
+		CLIErrorAccountLoginNotDone:           "login de %s não concluído: %v",
+		CLIErrorAccountLoginNotDoneMsg:        "login de %s não concluído: %s",
+		CLIErrorAccountLoginCancelled:         "login cancelado",
+		CLIErrorMCPNotReachable:               "Servidor MCP %s não está acessível",
+		CLIErrorTUIModelIgnoredNoProvider:     "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m",
+		CLIErrorTUIModelIgnoredSetup:          "[qg] --model ignorado: o qg abre a configuração inicial primeiro. Conclua e rode de novo com -m",
+		CLIErrorTUIModelIgnoredNoCredential:   "[qg] --model ignorado: o provedor %s está sem credencial e o qg abriu em %s\n",
+		CLIErrorCronPlaintextWarning:          "Atenção: a mensagem fica salva em texto puro no disco; não coloque segredos.",
+		CLIErrorAccountKeychainNote:           "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida.",
+		CLIErrorLogoutDisconnectedNone:        "Já desconectado: nenhuma credencial Quebra Galho guardada.",
+		CLIErrorLogoutDisconnected:            "Desconectado do Quebra Galho.",
+		CLIErrorLogoutEnvStillActive:          "Atenção: %s continua definido no seu ambiente e segue ativo; remova-o para desconectar de vez.",
+		CLIErrorMCPOAuthOpenURL:               "Abra esta URL no navegador para autorizar %s:\n\n  %s\n\nAguardando a confirmação da autorização...\n",
+		CLIErrorLoginDeviceApprove:            "Aprove o acesso em:\n  %s\nCódigo: %s\n\nAguardando aprovação…\n",
+		CLIErrorProviderOAuthOpenURL:          "Autorize o acesso em:\n  %s\n\nAguardando aprovação…\n",
+		CLIErrorProviderRemoveNoneLeft:        "Não resta nenhum provedor — rode qg setup para adicionar um.",
 	} {
 		catalogs[PTBR][key] = text
 	}
@@ -801,6 +891,51 @@ func init() {
 		CLIErrorChangesRestoreKept:            "failed to restore default branch %s to %s after auto-branch: %w; the generated branch %s was kept because the default branch changed at the same time",
 		CLIErrorChangesRestoreRollback:        "failed to restore default branch %s to %s after auto-branch: %w; rolling back %s also failed: %v",
 		CLIErrorChangesRestoreBranch:          "failed to restore default branch %s to %s after auto-branch: %w",
+		CLIErrorUnknownAreaFlag:               "unknown %s flag %q",
+		CLIErrorFlagNeedsValue:                "%s needs a value",
+		CLIErrorHooksFlagIn:                   "unknown flag in hooks %s: %q",
+		CLIErrorObservabilitySearchFlag:       "unknown search flag %q",
+		CLIErrorRepoInfoFlag:                  "unknown repo-info flag: %s",
+		CLIErrorUnexpectedAreaArg:             "unexpected %s argument %q",
+		CLIErrorSpecialistNeedsName:           "%s needs the specialist name",
+		CLIErrorSpecialistLocation:            "--location must be user or project",
+		CLIErrorSpecialistEditorEnv:           "VISUAL or EDITOR must be set to edit specialists",
+		CLIErrorSkillDuplicateWarning:         "warning: duplicate skill %q: using %s, ignoring %s\n",
+		CLIErrorHooksAddRequires:              "qg hooks add requires %s",
+		CLIErrorWorktreeNameTwice:             "worktree name given more than once",
+		CLIErrorAppContinueEmptyID:            "--continue= needs an id (without =, it uses the most recent session)",
+		CLIErrorAppResumeEmptyID:              "--resume= needs an id (without =, it opens the session picker)",
+		CLIErrorAppModelNeedsID:               "--model needs a model id (see qg models)",
+		CLIErrorAppThemeNeedsValue:            "--theme needs a value (auto or a theme name; try --theme auto)",
+		CLIErrorProviderCheckNoActive:         "no active provider configured",
+		CLIErrorProviderAPINeedsKey:           "provider %s needs an API key",
+		CLIErrorProviderAPINeedsKeySet:        "provider %s needs an API key; set %s",
+		CLIErrorProviderCheckNext:             "%s\nnext: %s",
+		CLIErrorProviderCheckMissingKeyNext:   "set %s and rerun %s",
+		CLIErrorAccountNoQGProvider:           "no Quebra Galho provider configured: run qg login (or qg login --device)",
+		CLIErrorDaemonReleaseProcess:          "release the daemon process: %w",
+		CLIErrorDaemonReleaseProcessCleanup:   "release the daemon process: %w (cleanup failed: %v)",
+		CLIErrorDaemonRemoteUnreachable:       "couldn't reach the remote daemon at %s: %s",
+		CLIErrorDaemonNotRunningStart:         "the qg daemon isn't running (start it with `qg daemon start`)",
+		CLIErrorChangesCreateBranch:           "failed to create the branch: %w",
+		CLIErrorChangesAutoNameFallback:       "Automatic name unavailable; using the default name.",
+		CLIErrorLoginCommandNotFound:          "command %s not found in PATH",
+		CLIErrorAccountLoginNotDone:           "login for %s didn't complete: %v",
+		CLIErrorAccountLoginNotDoneMsg:        "login for %s didn't complete: %s",
+		CLIErrorAccountLoginCancelled:         "login cancelled",
+		CLIErrorMCPNotReachable:               "MCP server %s is not reachable",
+		CLIErrorTUIModelIgnoredNoProvider:     "[qg] --model ignored: no active provider yet. Finish the initial setup and rerun with -m",
+		CLIErrorTUIModelIgnoredSetup:          "[qg] --model ignored: qg opens the initial setup first. Finish it and rerun with -m",
+		CLIErrorTUIModelIgnoredNoCredential:   "[qg] --model ignored: provider %s has no credential and qg opened with %s\n",
+		CLIErrorCronPlaintextWarning:          "Warning: the message is stored in plain text on disk; don't put secrets in it.",
+		CLIErrorAccountKeychainNote:           "Note: on macOS, Claude's login also left an entry in the Keychain, which isn't removed.",
+		CLIErrorLogoutDisconnectedNone:        "Already logged out: no Quebra Galho credentials stored.",
+		CLIErrorLogoutDisconnected:            "Logged out of Quebra Galho.",
+		CLIErrorLogoutEnvStillActive:          "Warning: %s is still set in your environment and remains active; remove it to fully disconnect.",
+		CLIErrorMCPOAuthOpenURL:               "Open this URL in your browser to authorize %s:\n\n  %s\n\nWaiting for authorization...\n",
+		CLIErrorLoginDeviceApprove:            "Approve access at:\n  %s\nCode: %s\n\nWaiting for approval…\n",
+		CLIErrorProviderOAuthOpenURL:          "Authorize access at:\n  %s\n\nWaiting for approval…\n",
+		CLIErrorProviderRemoveNoneLeft:        "No providers left — run qg setup to add one.",
 	} {
 		catalogs[EN][key] = text
 	}

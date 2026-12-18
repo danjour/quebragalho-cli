@@ -179,7 +179,7 @@ func providerHealthStatusLabel(status providerhealth.Status) string {
 func providerCheckErrorMessage(err error, profile config.ProviderProfile) string {
 	message := err.Error()
 	if nextAction := providerCheckMissingKeyNextAction(profile); nextAction != "" {
-		message += "\npróximo: " + nextAction
+		message = helpText(i18n.CLIErrorProviderCheckNext, message, nextAction)
 	}
 	return message
 }
@@ -248,7 +248,7 @@ func providerCheckMissingKeyNextAction(profile config.ProviderProfile) string {
 	if apiKeyEnv == "" {
 		return ""
 	}
-	return fmt.Sprintf("defina %s e rode de novo %s", providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckCommandOrActive(providerCheckName(profile), false))
+	return helpText(i18n.CLIErrorProviderCheckMissingKeyNext, providercatalog.DisplayKeyEnv(apiKeyEnv), providerCheckCommandOrActive(providerCheckName(profile), false))
 }
 
 func providerCheckCommandOrActive(name string, connectivity bool) string {
@@ -416,7 +416,7 @@ func selectProviderForCheck(resolved config.ResolvedConfig, name string) (config
 		if config.HasProviderProfile(resolved.Provider) {
 			return resolved.Provider, nil
 		}
-		return config.ProviderProfile{}, fmt.Errorf("nenhum provedor ativo configurado")
+		return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorProviderCheckNoActive))
 	}
 	for _, profile := range resolved.Providers {
 		if profile.Name == name {
@@ -444,9 +444,9 @@ func validateProviderRuntimeReady(profile config.ProviderProfile) error {
 	}
 	if envVar, missing := profile.MissingCredentialEnv(); missing {
 		if envVar != "" {
-			return fmt.Errorf("o provedor %s precisa de chave de API; defina %s", profile.Name, providercatalog.DisplayKeyEnv(envVar))
+			return errors.New(helpText(i18n.CLIErrorProviderAPINeedsKeySet, profile.Name, providercatalog.DisplayKeyEnv(envVar)))
 		}
-		return fmt.Errorf("o provedor %s precisa de chave de API", profile.Name)
+		return errors.New(helpText(i18n.CLIErrorProviderAPINeedsKey, profile.Name))
 	}
 	return nil
 }

@@ -367,7 +367,7 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 			return exitCrash
 		}
 	} else {
-		if _, err := fmt.Fprintln(stdout, "Não resta nenhum provedor — rode qg setup para adicionar um."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIErrorProviderRemoveNoneLeft)); err != nil {
 			return exitCrash
 		}
 	}

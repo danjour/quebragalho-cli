@@ -139,7 +139,7 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 		_, _ = fmt.Fprintln(b.stderr, notice)
 	}
 	if b.modelFlag != "" && (errors.Is(err, config.ErrNoActiveProvider) || (err == nil && !config.HasProviderProfile(resolved.Provider))) {
-		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: nenhum provedor ativo ainda. Conclua a configuração inicial e rode de novo com -m")
+		_, _ = fmt.Fprintln(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredNoProvider))
 		b.modelFlag = ""
 	}
 	if err != nil {
@@ -202,10 +202,10 @@ func (b *tuiRuntimeBundle) resolveSetup() {
 	switch {
 	case b.modelFlag == "":
 	case b.onboarding:
-		_, _ = fmt.Fprintln(b.stderr, "[qg] --model ignorado: o qg abre a configuração inicial primeiro. Conclua e rode de novo com -m")
+		_, _ = fmt.Fprintln(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredSetup))
 		b.modelFlag = ""
 	case b.resolved.Provider.Name != flagProvider:
-		_, _ = fmt.Fprintf(b.stderr, "[qg] --model ignorado: o provedor %s está sem credencial e o qg abriu em %s\n", flagProvider, b.resolved.Provider.Name)
+		_, _ = fmt.Fprint(b.stderr, helpText(i18n.CLIErrorTUIModelIgnoredNoCredential, flagProvider, b.resolved.Provider.Name))
 		b.modelFlag = ""
 	}
 }

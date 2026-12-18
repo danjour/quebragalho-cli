@@ -388,7 +388,7 @@ func parseWorktreeCommandArgs(args []string) (worktreeCommandOptions, bool, erro
 		case strings.HasPrefix(arg, "--cwd="):
 			options.cwd = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag worktrees desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "worktrees", arg)}
 		default:
 			if err := setWorktreeName(&options, arg); err != nil {
 				return options, false, err
@@ -404,7 +404,7 @@ func setWorktreeName(options *worktreeCommandOptions, value string) error {
 		return nil
 	}
 	if options.name != "" {
-		return execUsageError{"nome da worktree informado mais de uma vez"}
+		return execUsageError{helpText(i18n.CLIErrorWorktreeNameTwice)}
 	}
 	options.name = name
 	return nil
@@ -472,9 +472,9 @@ func parseVerifyCommandArgs(args []string) (verifyCommandOptions, bool, error) {
 			}
 			options.attempts = attempts
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag verify desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "verify", arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento verify inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnexpectedAreaArg, "verify", arg)}
 		}
 	}
 	return options, false, nil
@@ -510,7 +510,7 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 		case strings.HasPrefix(arg, "--base="):
 			v := strings.TrimSpace(strings.TrimPrefix(arg, "--base="))
 			if v == "" || flagValueLooksLikeOption(v) {
-				return options, false, execUsageError{"--base precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--base")}
 			}
 			options.baseRef = v
 		case arg == "-m" || arg == "--message":
@@ -579,9 +579,9 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 		case arg == "-a" || arg == "--auto":
 			options.auto = true
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag changes desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "changes", arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento changes inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnexpectedAreaArg, "changes", arg)}
 		}
 	}
 	if command != "commit" && options.hasMessage {
@@ -614,7 +614,7 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 func parsePositiveIntFlag(flag string, value string) (int, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return 0, execUsageError{flag + " precisa de um valor"}
+		return 0, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, flag)}
 	}
 	number, err := strconv.Atoi(trimmed)
 	if err != nil || number <= 0 {
@@ -1238,7 +1238,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		if llmSlug != "" {
 			slug = llmSlug
 		} else if !opts.JSONMode {
-			fmt.Fprintln(stdout, "Nome automático indisponível; usando nome padrão.")
+			fmt.Fprintln(stdout, helpText(i18n.CLIErrorChangesAutoNameFallback))
 		}
 	}
 
@@ -1273,7 +1273,7 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 	name := qggit.BuildBranchName(deps.currentGitUser(ctx, workspaceRoot), plan.Slug)
 	result, err := deps.createBranch(ctx, qggit.BranchOptions{Cwd: workspaceRoot, Name: name, Remote: plan.PushRemote})
 	if err != nil {
-		return "", "", false, fmt.Errorf("falha ao criar a branch: %w", err)
+		return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesCreateBranch), err)
 	}
 	if deps.resetBranchRef != nil {
 		if err := deps.resetBranchRef(ctx, workspaceRoot, plan.CurrentBranch, plan.RestoreTip, expectedRestoreTip); err != nil {

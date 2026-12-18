@@ -548,7 +548,7 @@ func parsePluginListArgs(args []string) (pluginListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag plugins list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "plugins list", arg)}
 		}
 	}
 	return options, false, nil
@@ -563,7 +563,7 @@ func parseHookListArgs(args []string) (hookListOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag hooks list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "hooks list", arg)}
 		}
 	}
 	return options, false, nil
@@ -580,7 +580,7 @@ func parseMCPCommandOptions(args []string) (mcpCommandOptions, bool, error) {
 		case "--confirm":
 			options.confirm = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag mcp desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp", arg)}
 		}
 	}
 	return options, false, nil
@@ -597,7 +597,7 @@ func parseMCPLegacyListArgs(args []string) (mcpLegacyListOptions, bool, error) {
 		case "--tools":
 			options.tools = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag mcp list desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp list", arg)}
 		}
 	}
 	return options, false, nil
@@ -616,7 +616,7 @@ func parseMCPPositionalCommand(args []string) (mcpCommandOptions, []string, bool
 			options.confirm = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return options, positional, false, execUsageError{fmt.Sprintf("flag mcp permissions desconhecida %q", arg)}
+				return options, positional, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "mcp permissions", arg)}
 			}
 			positional = append(positional, arg)
 		}

@@ -66,7 +66,7 @@ func runMCPOAuthLogin(args []string, stdout io.Writer, stderr io.Writer, deps ap
 	}
 
 	opener := func(authURL string) error {
-		_, err := fmt.Fprintf(stdout, "Abra esta URL no navegador para autorizar %s:\n\n  %s\n\nAguardando a confirmação da autorização...\n", serverName, authURL)
+		_, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorMCPOAuthOpenURL, serverName, authURL))
 		return err
 	}
 

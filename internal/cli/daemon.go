@@ -143,9 +143,9 @@ func startAndAwaitDaemonProcess(cmd *exec.Cmd, reachable func() bool, timeout ti
 		if err := cmd.Process.Release(); err != nil {
 			cleanupErr := terminateAndReapDaemonProcess(cmd)
 			if cleanupErr != nil {
-				return fmt.Errorf("liberar o processo do daemon: %w (falha na limpeza: %v)", err, cleanupErr)
+				return fmt.Errorf(helpText(i18n.CLIErrorDaemonReleaseProcessCleanup), err, cleanupErr)
 			}
-			return fmt.Errorf("liberar o processo do daemon: %w", err)
+			return fmt.Errorf(helpText(i18n.CLIErrorDaemonReleaseProcess), err)
 		}
 		return nil
 	}
@@ -393,9 +393,9 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 
 func daemonDialError(flags remoteDialFlags, err error) string {
 	if strings.TrimSpace(flags.Addr) != "" {
-		return "falha ao alcançar o daemon remoto em " + flags.Addr + ": " + err.Error()
+		return helpText(i18n.CLIErrorDaemonRemoteUnreachable, flags.Addr, err.Error())
 	}
-	return "o qg daemon não está em execução (inicie com `qg daemon start`)"
+	return helpText(i18n.CLIErrorDaemonNotRunningStart)
 }
 
 func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int {

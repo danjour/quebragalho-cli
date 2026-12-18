@@ -190,7 +190,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return command, remaining, options, false, execUsageError{fmt.Sprintf("flag sessions desconhecida %q", arg)}
+				return command, remaining, options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "sessions", arg)}
 			}
 			if !commandExplicit && len(remaining) == 0 && isSessionsCommand(arg) {
 				command = arg
@@ -209,7 +209,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 func parseNonEmptySessionsFlag(flag string, value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", execUsageError{flag + " precisa de um valor"}
+		return "", execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, flag)}
 	}
 	return trimmed, nil
 }

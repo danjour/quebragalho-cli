@@ -325,24 +325,24 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 				return options, false, err
 			}
 			if strings.TrimSpace(value) == "" {
-				return options, false, execUsageError{fmt.Sprintf("%s precisa de um valor", arg)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, arg)}
 			}
 			options.sessionID = strings.TrimSpace(value)
 			index = next
 		case strings.HasPrefix(arg, "--session="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--session="))
 			if value == "" {
-				return options, false, execUsageError{"--session precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--session")}
 			}
 			options.sessionID = value
 		case strings.HasPrefix(arg, "--session-id="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--session-id="))
 			if value == "" {
-				return options, false, execUsageError{"--session-id precisa de um valor"}
+				return options, false, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--session-id")}
 			}
 			options.sessionID = value
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag usage desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "usage", arg)}
 		}
 	}
 	return options, false, nil

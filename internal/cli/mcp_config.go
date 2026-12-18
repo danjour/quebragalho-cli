@@ -386,7 +386,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 			}
 			return exitCrash
 		}
-		message := fmt.Sprintf("Servidor MCP %s não está acessível", serverName)
+		message := helpText(i18n.CLIErrorMCPNotReachable, serverName)
 		if skipped.Err != nil {
 			message = fmt.Sprintf("%s: %s", message, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
 		}

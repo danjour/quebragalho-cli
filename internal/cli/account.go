@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -62,7 +63,7 @@ func findQGProfile(resolved config.ResolvedConfig) (config.ProviderProfile, erro
 	if resolved.Provider.IsQGProfile() {
 		return resolved.Provider, nil
 	}
-	return config.ProviderProfile{}, fmt.Errorf("nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)")
+	return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorAccountNoQGProvider))
 }
 
 func runBalance(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {

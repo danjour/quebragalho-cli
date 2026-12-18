@@ -170,7 +170,7 @@ func parseUpdateArgs(args []string) (updateOptions, bool, error) {
 			}
 			options.target = target
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag update desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUnknownAreaFlag, "update", arg)}
 		}
 	}
 	return options, false, nil

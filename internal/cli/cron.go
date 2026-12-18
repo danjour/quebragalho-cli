@@ -157,7 +157,7 @@ func cronAdd(store *cron.Store, now func() time.Time, args []string, stdout io.W
 		return exitCrash
 	}
 	fmt.Fprintf(stdout, "Tarefa de cron %s (%s) criada; próxima execução %s.\n", job.ID, expr, formatCronTime(job.NextRunAt))
-	fmt.Fprintln(stdout, "Atenção: a mensagem fica salva em texto puro no disco; não coloque segredos.")
+	fmt.Fprintln(stdout, helpText(i18n.CLIErrorCronPlaintextWarning))
 	return exitSuccess
 }
 

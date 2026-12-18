@@ -231,7 +231,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	if uri == "" {
 		uri = auth.VerificationURI
 	}
-	if _, err := fmt.Fprintf(stdout, "Aprove o acesso em:\n  %s\nCódigo: %s\n\nAguardando aprovação…\n", uri, auth.UserCode); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorLoginDeviceApprove, uri, auth.UserCode)); err != nil {
 		return exitCrash
 	}
 	if !noBrowser && deps.openBrowser != nil {

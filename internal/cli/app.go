@@ -1094,9 +1094,9 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 		if hasInline {
 			if inlineID == "" {
 				if wantContinue {
-					return rootFlags{}, nil, errors.New("--continue com = exige um id (sem = usa a mais recente)")
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppContinueEmptyID))
 				}
-				return rootFlags{}, nil, errors.New("--resume com = exige um id (sem = abre a lista)")
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppResumeEmptyID))
 			}
 			if !sessions.ValidSessionID(inlineID) {
 				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppInvalidSessionID, inlineID))
@@ -1194,7 +1194,7 @@ func splitLeadingModelFlag(args []string) (string, []string, error) {
 		switch {
 		case args[0] == "-m" || args[0] == "--model":
 			if len(args) < 2 {
-				return "", nil, errors.New("--model exige o id de um modelo (veja qg models)")
+				return "", nil, errors.New(helpText(i18n.CLIErrorAppModelNeedsID))
 			}
 			value = args[1]
 			args = args[2:]
@@ -1206,7 +1206,7 @@ func splitLeadingModelFlag(args []string) (string, []string, error) {
 		}
 		model = strings.TrimSpace(value)
 		if model == "" || flagValueLooksLikeOption(model) {
-			return "", nil, errors.New("--model exige o id de um modelo (veja qg models)")
+			return "", nil, errors.New(helpText(i18n.CLIErrorAppModelNeedsID))
 		}
 	}
 	return model, args, nil
@@ -1244,7 +1244,7 @@ func splitLeadingThemeFlag(args []string) (string, []string, error) {
 		switch {
 		case args[0] == "--theme":
 			if len(args) < 2 {
-				return "", nil, errors.New("--theme exige um valor (auto ou um nome de tema; tente --theme auto)")
+				return "", nil, errors.New(helpText(i18n.CLIErrorAppThemeNeedsValue))
 			}
 			value = strings.TrimSpace(args[1])
 			args = args[2:]

@@ -117,12 +117,12 @@ func writeLogoutHelp(w io.Writer) error {
 }
 
 func logoutMessage(result LogoutResult) string {
-	msg := "Já desconectado: nenhuma credencial Quebra Galho guardada."
+	msg := helpText(i18n.CLIErrorLogoutDisconnectedNone)
 	if result.Removed {
-		msg = "Desconectado do Quebra Galho."
+		msg = helpText(i18n.CLIErrorLogoutDisconnected)
 	}
 	if result.EnvStillActive != "" {
-		msg += fmt.Sprintf("\nAtenção: %s continua definido no seu ambiente e segue ativo; remova-o para desconectar de vez.", result.EnvStillActive)
+		msg += "\n" + helpText(i18n.CLIErrorLogoutEnvStillActive, result.EnvStillActive)
 	}
 	return msg
 }

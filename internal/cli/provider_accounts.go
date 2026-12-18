@@ -344,7 +344,7 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 			if descriptor.Agent.LoginHint != "" {
 				return fail(descriptor.Agent.LoginHint)
 			}
-			return fail("comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH")
+			return fail(helpText(i18n.CLIErrorLoginCommandNotFound, descriptor.Agent.LoginCommand))
 		}
 		cmd := exec.Command(loginPath, descriptor.Agent.LoginArgs...)
 		cmd.Env = env
@@ -355,7 +355,7 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 		if err := cmd.Run(); err != nil {
-			return fail(fmt.Sprintf("login de %s não concluído: %v", account.Name, err))
+			return fail(helpText(i18n.CLIErrorAccountLoginNotDone, account.Name, err))
 		}
 	} else {
 		ctx, stop := signalContext()
@@ -374,9 +374,9 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		}
 		if _, err := probe(ctx, acpagent.Options{Spec: spec, LookPath: lookPath, Account: account.ID, Env: env}, spec.AuthMethod); err != nil {
 			if ctx.Err() != nil {
-				return fail("login cancelado")
+				return fail(helpText(i18n.CLIErrorAccountLoginCancelled))
 			}
-			return fail(fmt.Sprintf("login de %s não concluído: %s", account.Name, redaction.ErrorMessage(err, redaction.Options{})))
+			return fail(helpText(i18n.CLIErrorAccountLoginNotDoneMsg, account.Name, redaction.ErrorMessage(err, redaction.Options{})))
 		}
 	}
 	signedIn, email := agentaccounts.State(descriptor.ID, account)
@@ -557,7 +557,7 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 			_, _ = fmt.Fprintf(stdout, "Os perfis %s voltariam para a conta sistema.\n", strings.Join(profileNames(using), ", "))
 		}
 		if descriptor.ID == "claude-agent" {
-			_, _ = fmt.Fprintln(stdout, "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida.")
+			_, _ = fmt.Fprintln(stdout, helpText(i18n.CLIErrorAccountKeychainNote))
 		}
 		_, _ = fmt.Fprintf(stdout, "Para remover de verdade, rode: `qg providers accounts remove %s %s --yes`\n", descriptor.ID, account.ID)
 		return exitUsage
@@ -581,7 +581,7 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 		}
 	}
 	if descriptor.ID == "claude-agent" {
-		if _, err := fmt.Fprintln(stdout, "Observação: no macOS o login do Claude também deixou uma entrada no Keychain, que não é removida."); err != nil {
+		if _, err := fmt.Fprintln(stdout, helpText(i18n.CLIErrorAccountKeychainNote)); err != nil {
 			return exitCrash
 		}
 	}

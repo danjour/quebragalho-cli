@@ -151,7 +151,7 @@ func parseSpecialistArgs(args []string) (string, []string, specialistOptions, bo
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return command, remaining, options, false, fmt.Errorf("flag specialist desconhecida %q", arg)
+				return command, remaining, options, false, errors.New(helpText(i18n.CLIErrorUnknownAreaFlag, "specialist", arg))
 			}
 			if !commandExplicit {
 				command = arg
@@ -174,7 +174,7 @@ func applySpecialistOption(options *specialistOptions, flag string, value string
 		case "project":
 			options.location = specialist.LocationProject
 		default:
-			return fmt.Errorf("--location precisa ser user ou project")
+			return errors.New(helpText(i18n.CLIErrorSpecialistLocation))
 		}
 	case "--description":
 		options.description = value
@@ -189,7 +189,7 @@ func applySpecialistOption(options *specialistOptions, flag string, value string
 	case "--reasoning-effort":
 		options.reasoningEffort = value
 	default:
-		return fmt.Errorf("flag specialist desconhecida %q", flag)
+		return errors.New(helpText(i18n.CLIErrorUnknownAreaFlag, "specialist", flag))
 	}
 	return nil
 }
@@ -202,26 +202,26 @@ func validateSpecialistCommand(command string, remaining []string) error {
 		}
 	case "show":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist show precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist show"))
 		}
 	case "create":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist create precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist create"))
 		}
 	case "delete", "rm":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist delete precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist delete"))
 		}
 	case "edit":
 		if len(remaining) != 1 {
-			return fmt.Errorf("specialist edit precisa do nome do especialista")
+			return errors.New(helpText(i18n.CLIErrorSpecialistNeedsName, "specialist edit"))
 		}
 	case "path":
 		if len(remaining) != 0 {
 			return errors.New(helpText(i18n.CLIErrorSpecialistPathArgs))
 		}
 	default:
-		return fmt.Errorf("comando specialist desconhecido %q", command)
+		return errors.New(helpText(i18n.CLIErrorSpecialistUnknown, command))
 	}
 	return nil
 }
@@ -305,7 +305,7 @@ func writeSpecialistCreateResult(manifest specialist.Manifest, jsonOutput bool, 
 		return exitCrash
 	}
 	for _, warning := range manifest.Warnings {
-		if _, err := fmt.Fprintf(stderr, "aviso: %s\n", warning); err != nil {
+		if _, err := fmt.Fprintln(stderr, helpText(i18n.CLIErrorWarningPrefix), warning); err != nil {
 			return exitCrash
 		}
 	}
@@ -388,11 +388,11 @@ func openEditor(path string) error {
 		editor = strings.TrimSpace(os.Getenv("EDITOR"))
 	}
 	if editor == "" {
-		return fmt.Errorf("VISUAL ou EDITOR precisa estar definido para editar especialistas")
+		return errors.New(helpText(i18n.CLIErrorSpecialistEditorEnv))
 	}
 	parts := strings.Fields(editor)
 	if len(parts) == 0 {
-		return fmt.Errorf("VISUAL ou EDITOR precisa estar definido para editar especialistas")
+		return errors.New(helpText(i18n.CLIErrorSpecialistEditorEnv))
 	}
 	command := osexec.Command(parts[0], append(parts[1:], path)...)
 	command.Stdin = os.Stdin

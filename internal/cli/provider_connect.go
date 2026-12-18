@@ -234,7 +234,7 @@ func (a *providersConnectArgs) setValue(flag string, value string) {
 
 func oauthLinkOpener(ctx context.Context, stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser bool) func(string) error {
 	return func(authURL string) error {
-		if _, err := fmt.Fprintf(stdout, "Autorize o acesso em:\n  %s\n\nAguardando aprovação…\n", authURL); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIErrorProviderOAuthOpenURL, authURL)); err != nil {
 			return err
 		}
 		if noBrowser || deps.openBrowser == nil {
