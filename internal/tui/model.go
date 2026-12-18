@@ -2906,11 +2906,6 @@ func (m model) chatScrollMetrics() (int, int) {
 	return viewport.totalLines, viewport.maxOffset()
 }
 
-func (m model) chatTranscriptViewport() (transcriptViewport, bool) {
-	viewport, _, ok := m.chatViewportWithIndex()
-	return viewport, ok
-}
-
 func (m model) chatViewportWithIndex() (transcriptViewport, *transcriptLayoutIndex, bool) {
 	if !m.altScreen || m.height <= 0 {
 		return transcriptViewport{}, nil, false
