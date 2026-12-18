@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type Problem string
@@ -23,15 +25,15 @@ type Error struct {
 func (e *Error) Error() string {
 	switch e.Problem {
 	case Credentials:
-		return "a URL base não pode ter usuário e senha (usuário:senha@)"
+		return i18n.T(i18n.FinalProviderURLUserinfo)
 	case NoHost:
-		return "a URL base precisa de um host, por exemplo https://gateway.example.com/v1"
+		return i18n.T(i18n.FinalProviderURLNoHost)
 	case Query:
-		return "a URL base não pode ter query string nem fragmento"
+		return i18n.T(i18n.FinalProviderURLQuery)
 	case Insecure:
-		return "a URL base precisa usar https (http só vale para localhost e redes privadas)"
+		return i18n.T(i18n.FinalProviderURLScheme)
 	default:
-		return "URL base inválida (exemplo: https://gateway.example.com/v1)"
+		return i18n.T(i18n.FinalProviderURLInvalid)
 	}
 }
 

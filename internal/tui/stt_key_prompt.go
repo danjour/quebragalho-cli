@@ -165,7 +165,7 @@ func (m model) finalizeSTTModelFromKey(p *sttKeyPromptState, prefix string) (tea
 	if modelID != "" {
 		label += " " + modelID
 	}
-	return m.showTransientNoticeInline(prefix+i18n.T(i18n.TUISTTModelSet, label, voiceCaptureUsage), transientNoticeSuccess), nil
+	return m.showTransientNoticeInline(prefix+i18n.T(i18n.TUISTTModelSet, label, voiceCaptureUsageText()), transientNoticeSuccess), nil
 }
 
 func (m model) sttKeyPromptOverlay(width int) string {

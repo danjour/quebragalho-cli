@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
@@ -27,7 +28,7 @@ type ClipboardTimeoutError struct {
 }
 
 func (e *ClipboardTimeoutError) Error() string {
-	return "A área de transferência não respondeu (" + e.Tool + "); tente de novo."
+	return i18n.T(i18n.FinalClipboardTimeout, e.Tool)
 }
 
 func IsClipboardTimeout(err error) bool {

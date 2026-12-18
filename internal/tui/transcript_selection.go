@@ -13,6 +13,7 @@ import (
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -527,7 +528,7 @@ func (m model) renderExploreResultGroup(rows []transcriptRow, width int, rc rowC
 		key := rcKey(row.runID, row.id)
 		body = append(body, exploreCardLine(toolRowName(row), rc.hints[key], rc.args[key], row.detail, width, opts, marker))
 	}
-	head := qgTheme.green.Bold(true).Render("Explorado")
+	head := qgTheme.green.Bold(true).Render(i18n.T("tui.final.explore.head"))
 	return toolCard(head, qgTheme.green.Render("•"), body, "", qgTheme.line, width)
 }
 

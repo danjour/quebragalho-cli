@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/acpagent"
@@ -43,7 +44,7 @@ func ProbeFor(catalogID string, authMethod string, modelID string) Probe {
 	return func(ctx context.Context, account agentaccounts.Account) (providerquota.Snapshot, error) {
 		descriptor, ok := providercatalog.Get(catalogID)
 		if !ok {
-			return providerquota.Snapshot{}, fmt.Errorf("provedor desconhecido: %s", catalogID)
+			return providerquota.Snapshot{}, fmt.Errorf("%s", i18n.T(i18n.FinalAccountSwitchUnknownProvider, catalogID))
 		}
 		spec, err := acpagent.SpecFor(descriptor, authMethod)
 		if err != nil {
@@ -74,7 +75,7 @@ func CurrentReached(ctx context.Context, catalogID string, currentID string, thr
 	}
 	entries, err := Entries(catalogID)
 	if err != nil {
-		return Hit{}, false, fmt.Errorf("consultar contas: %w", err)
+		return Hit{}, false, fmt.Errorf("%s: %w", i18n.T(i18n.FinalAccountListAccounts), err)
 	}
 	account := agentaccounts.Account{ID: strings.TrimSpace(currentID)}
 	if agentaccounts.IsSistema(currentID) {
@@ -90,7 +91,7 @@ func CurrentReached(ctx context.Context, catalogID string, currentID string, thr
 	snapshot, probeErr := probe(probeCtx, account)
 	cancel()
 	if probeErr != nil {
-		return Hit{}, false, fmt.Errorf("verificar limite da conta atual: %w", probeErr)
+		return Hit{}, false, fmt.Errorf("%s: %w", i18n.T(i18n.FinalAccountCheckLimit), probeErr)
 	}
 	hit, reached := Reached(snapshot, threshold)
 	return hit, reached, nil

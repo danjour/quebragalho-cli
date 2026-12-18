@@ -560,8 +560,25 @@ func commandHelpLinesForGroup(group commandGroup) []string {
 	return lines
 }
 
+func commandUsageLabel(usage string) string {
+	switch usage {
+	case "/imagem [modelo] <descrição>":
+		return i18n.T("tui.final.cmdusage.image")
+	case "/video [modelo] <descrição>":
+		return i18n.T("tui.final.cmdusage.video")
+	case "/agora [texto]":
+		return i18n.T("tui.final.cmdusage.agora")
+	case "/conta [nome]":
+		return i18n.T("tui.final.cmdusage.conta")
+	case "/statusline [texto|reset]":
+		return i18n.T("tui.final.cmdusage.statusline")
+	default:
+		return usage
+	}
+}
+
 func formatCommandHelpLine(command commandDefinition) string {
-	label := command.usage
+	label := commandUsageLabel(command.usage)
 	if len(command.aliases) > 0 {
 		label += " (" + strings.Join(command.aliases, ", ") + ")"
 	}
@@ -570,7 +587,7 @@ func formatCommandHelpLine(command commandDefinition) string {
 
 func (command commandDefinition) descriptionText() string {
 	if command.kind == commandVoice {
-		return i18n.T(command.descriptionKey, voiceCaptureUsage)
+		return i18n.T(command.descriptionKey, voiceCaptureUsageText())
 	}
 	return i18n.T(command.descriptionKey)
 }
@@ -588,6 +605,14 @@ func commandRequiredInputHint(name string) string {
 	placeholder := commandUsageRequiredPlaceholder(command.usage)
 	if placeholder == "" {
 		return ""
+	}
+	switch placeholder {
+	case "descrição":
+		placeholder = i18n.T("tui.final.cmdusage.placeholder.description")
+	case "texto":
+		placeholder = i18n.T("tui.final.cmdusage.placeholder.text")
+	case "nome":
+		placeholder = i18n.T("tui.final.cmdusage.placeholder.name")
 	}
 	return "[" + placeholder + "]"
 }

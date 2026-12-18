@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/streamjson"
 )
 
@@ -330,11 +331,11 @@ func toolCallSummary(event streamjson.Event) string {
 		chars, _ := args["chars"].(string)
 		switch chars {
 		case "":
-			return fmt.Sprintf("consultar sessão %d", sessionID)
+			return i18n.T("tui.final.specialist.checkSession", sessionID)
 		case "\x03":
-			return fmt.Sprintf("interromper sessão %d", sessionID)
+			return i18n.T("tui.final.specialist.interruptSession", sessionID)
 		default:
-			return fmt.Sprintf("enviar entrada para a sessão %d", sessionID)
+			return i18n.T("tui.final.specialist.sendSession", sessionID)
 		}
 	case "update_plan":
 		return "plan"

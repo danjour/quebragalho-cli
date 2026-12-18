@@ -17,6 +17,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
@@ -849,7 +850,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 					return exitCrash
 				}
 			default:
-				fmt.Fprintln(stderr, "Interrompido.")
+				fmt.Fprintln(stderr, helpText(i18n.FinalExecInterrupted))
 			}
 			return exitInterrupted
 		}
@@ -1126,7 +1127,7 @@ func resolveExecImages(paths []string, workspaceRoot string) ([]qgruntime.ImageB
 }
 
 func writeExecUsageError(stderr io.Writer, message string) int {
-	if _, err := fmt.Fprintf(stderr, "[qg] %s\n", message); err != nil {
+	if _, err := fmt.Fprintf(stderr, "[qg] %s\n", humanExecMessage(message)); err != nil {
 		return exitCrash
 	}
 	return exitUsage

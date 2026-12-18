@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -18,20 +19,20 @@ func (m model) handlePlanCommand(args string) (model, string) {
 		return m, m.planText()
 	case "", "on":
 		if m.pending {
-			return m, "Não é possível trocar o modo de planejamento com um turno em andamento."
+			return m, i18n.T("tui.final.plan.busy")
 		}
 		if m.permissionMode == agent.PermissionModePlan {
-			return m, "Modo de planejamento\nJá ativo. Ferramentas de escrita e shell ficam ocultas até /plan off."
+			return m, i18n.T("tui.final.plan.already")
 		}
 		m.permissionModeBeforePlan = m.permissionMode
 		m.permissionMode = agent.PermissionModePlan
-		return m, "Modo de planejamento\nAtivo: planejamento só de leitura. Ferramentas de escrita e shell ficam ocultas até /plan off."
+		return m, i18n.T("tui.final.plan.active")
 	case "off":
 		if m.pending {
-			return m, "Não é possível trocar o modo de planejamento com um turno em andamento."
+			return m, i18n.T("tui.final.plan.busy")
 		}
 		if m.permissionMode != agent.PermissionModePlan {
-			return m, "Modo de planejamento\nNão está ativo no momento."
+			return m, i18n.T("tui.final.plan.inactive")
 		}
 		restored := m.permissionModeBeforePlan
 		if restored == "" {
@@ -39,9 +40,9 @@ func (m model) handlePlanCommand(args string) (model, string) {
 		}
 		m.permissionMode = restored
 		m.permissionModeBeforePlan = ""
-		return m, "Modo de planejamento\nEncerrado. Modo de permissão restaurado para " + string(restored) + "."
+		return m, i18n.T("tui.final.plan.off", string(restored))
 	default:
-		return m, "Modo de planejamento\nUso: /plan [status|on|off]"
+		return m, i18n.T("tui.final.plan.usage")
 	}
 }
 
@@ -63,25 +64,25 @@ func planModeCommandUnavailable(command parsedCommand) bool {
 func (m model) planText() string {
 	tool, ok := m.registry.Get("update_plan")
 	if !ok {
-		return "Nenhum plano ativo."
+		return i18n.T("tui.final.plan.none")
 	}
 
 	reader, ok := tool.(currentPlanReader)
 	if !ok {
-		return "Nenhum plano ativo."
+		return i18n.T("tui.final.plan.none")
 	}
 
 	plan := reader.CurrentPlan()
 	if len(plan) == 0 {
-		return "Nenhum plano ativo."
+		return i18n.T("tui.final.plan.none")
 	}
 
 	lines := make([]string, 0, len(plan)+1)
-	lines = append(lines, "Plano atual")
+	lines = append(lines, i18n.T("tui.final.plan.current"))
 	for index, item := range plan {
 		line := fmt.Sprintf("%d. [%s] %s", index+1, item.Status, item.Content)
 		if item.Notes != "" {
-			line += "\n   Notas: " + item.Notes
+			line += i18n.T("tui.final.plan.notes", item.Notes)
 		}
 		lines = append(lines, line)
 	}

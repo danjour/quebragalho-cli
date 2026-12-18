@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
@@ -63,23 +65,23 @@ func (m model) usageWindowMatchesActive() bool {
 func effortDisplayLabel(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "auto":
-		return "automático"
+		return i18n.T("tui.final.effort.auto")
 	case "none":
-		return "nenhum"
+		return i18n.T("tui.final.effort.none")
 	case "minimal":
-		return "mínimo"
+		return i18n.T("tui.final.effort.minimal")
 	case "low":
-		return "baixo"
+		return i18n.T("tui.final.effort.low")
 	case "medium":
-		return "médio"
+		return i18n.T("tui.final.effort.medium")
 	case "high":
-		return "alto"
+		return i18n.T("tui.final.effort.high")
 	case "xhigh":
-		return "muito alto"
+		return i18n.T("tui.final.effort.xhigh")
 	case "max":
-		return "máximo"
+		return i18n.T("tui.final.effort.max")
 	case "persistent":
-		return "persistente"
+		return i18n.T("tui.final.effort.persistent")
 	default:
 		return value
 	}
@@ -160,12 +162,12 @@ func (m model) liveQGModelPicker() *commandPicker {
 		if info.DisplayName != nil && strings.TrimSpace(*info.DisplayName) != "" {
 			label = *info.DisplayName
 		}
-		bonus := "não"
+		bonus := i18n.T("tui.final.panel.bonusNo")
 		if info.AcceptsBonus {
-			bonus = "sim"
+			bonus = i18n.T("tui.final.panel.bonusYes")
 		}
 		caps := fmt.Sprintf("tools %t · vision %t · reasoning %t", info.Capabilities.Tools, info.Capabilities.Vision, info.SupportsReasoning())
-		price := "BRL não informado"
+		price := i18n.T("tui.final.panel.priceNone")
 		if info.PricingBRL.Currency == "BRL" {
 			money := func(value string) string {
 				if strings.TrimSpace(value) == "" {
@@ -173,9 +175,9 @@ func (m model) liveQGModelPicker() *commandPicker {
 				}
 				return "R$ " + strings.ReplaceAll(value, ".", ",")
 			}
-			price = "BRL/1M entrada " + money(info.PricingBRL.Input) + " · saída " + money(info.PricingBRL.Output) + " · cache " + money(info.PricingBRL.CachedInput)
+			price = i18n.T("tui.final.panel.price", money(info.PricingBRL.Input), money(info.PricingBRL.Output), money(info.PricingBRL.CachedInput))
 		}
-		items = append(items, pickerItem{Label: label, Value: info.ID, OwnerProvider: m.providerName, Meta: price, Detail: "bônus " + bonus + " · " + caps,
+		items = append(items, pickerItem{Label: label, Value: info.ID, OwnerProvider: m.providerName, Meta: price, Detail: i18n.T("tui.final.panel.bonusDetail", bonus, caps),
 			Window:       apiModelContextWindow(info),
 			PriceIn:      formatPalettePriceBRL(info.PricingBRL.Input),
 			PriceOut:     formatPalettePriceBRL(info.PricingBRL.Output),
@@ -205,7 +207,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 	items, selected = orderLivePaletteItems(m, items)
 	items = append(items, m.secondaryModelPickerItems()...)
 	items, selected = m.promoteFavoriteItems(items, selected)
-	return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: true}
+	return &commandPicker{kind: pickerModel, title: i18n.T("tui.final.panel.chooseModel"), items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: true}
 }
 
 func orderLivePaletteItems(m model, items []pickerItem) ([]pickerItem, int) {
@@ -435,7 +437,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		preview := m.ownerPreview(owner)
 		preview.modelName = item.Value
 		if p.effort != "" && p.effort != "auto" && !reasoningEffortAllowed(preview.panelReasoningEfforts(), modelregistry.ReasoningEffort(p.effort)) {
-			return m.showTransientNoticeInline("Nível indisponível para o modelo selecionado", transientNoticeWarning), nil
+			return m.showTransientNoticeInline(i18n.T("tui.final.panel.levelUnavailable"), transientNoticeWarning), nil
 		}
 		var switched bool
 		m, detail, switched, err = m.switchPickerModel(owner, item.Value, persist)
@@ -471,7 +473,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		if checkErr != nil {
 			err = checkErr
 		} else if !saved {
-			err = fmt.Errorf("provedor não cadastrado; modelo não salvo como padrão")
+			err = errors.New(i18n.T("tui.final.panel.providerNotRegistered"))
 		}
 	}
 	if persist && m.userConfigPath != "" && err == nil {
@@ -484,16 +486,16 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 	m = m.persistSessionModelSelection()
 	m.picker = nil
 	m.clearModelPickerLoadState()
-	notice := "Aplicado só nesta sessão"
+	notice := i18n.T("tui.final.panel.appliedSessionOnly")
 	tone := transientNoticeSuccess
 	if persist {
-		notice = "Padrão salvo"
+		notice = i18n.T("tui.final.panel.defaultSaved")
 		if m.userConfigPath == "" {
-			notice = "Aplicado à sessão; configuração indisponível"
+			notice = i18n.T("tui.final.panel.appliedConfigUnavailable")
 		}
 	}
 	if err != nil {
-		notice = "Aplicado à sessão; falha ao salvar padrão: " + err.Error()
+		notice = i18n.T("tui.final.panel.appliedSaveFail", err.Error())
 		tone = transientNoticeWarning
 	}
 	return m.showTransientNoticeInline(notice, tone), cmd
@@ -532,7 +534,7 @@ func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool
 		if checkErr != nil {
 			err = checkErr
 		} else if !saved {
-			err = fmt.Errorf("provedor não cadastrado; modelo não salvo como padrão")
+			err = errors.New(i18n.T("tui.final.panel.providerNotRegistered"))
 		}
 	}
 	return m, detail, true, err
@@ -542,7 +544,7 @@ func (m model) fetchPanelAccount() tea.Cmd {
 	p := m.picker
 	if m.providerProfile.CatalogID != "qg" {
 		return func() tea.Msg {
-			return usageAccountResult{picker: p, err: fmt.Errorf("conta disponível apenas no provedor QG")}
+			return usageAccountResult{picker: p, err: errors.New(i18n.T("tui.final.panel.accountQGOnly"))}
 		}
 	}
 	profile := m.profileWithCredential(m.providerProfile)
@@ -561,12 +563,12 @@ func (m model) fetchPanelAccount() tea.Cmd {
 }
 
 func (m model) usagePanelOverlay(width int) string {
-	tabs := "[Sessão]   Conta   Provedores"
+	tabs := i18n.T("tui.final.usage.tabsSession")
 	switch m.picker.usageTab {
 	case 1:
-		tabs = "Sessão   [Conta]   Provedores"
+		tabs = i18n.T("tui.final.usage.tabsAccount")
 	case 2:
-		tabs = "Sessão   Conta   [Provedores]"
+		tabs = i18n.T("tui.final.usage.tabsProviders")
 	}
 	lines := []string{tabs, ""}
 	switch m.picker.usageTab {
@@ -575,55 +577,59 @@ func (m model) usagePanelOverlay(width int) string {
 			lines = append(lines, cache...)
 			lines = append(lines, "")
 		}
-		lines = append(lines, "Última chamada")
+		lines = append(lines, i18n.T("tui.final.usage.lastCall"))
 		if m.lastUsageSeen {
 			u := m.lastUsage
-			lines = append(lines, "Modelo: "+displayValue(m.displayModelID(m.lastUsageReceipt.meta["model"]), "não informado"),
+			lines = append(lines, "Modelo: "+displayValue(m.displayModelID(m.lastUsageReceipt.meta["model"]), i18n.T("tui.final.usage.notReported")),
 				formatCacheLastCall(u, m.lastUsageReceipt.meta["amount"], m.lastUsageReceipt.meta["currency"]),
-				"Total: "+formatUsageTokens(u.TotalTokens))
+				i18n.T("tui.final.usage.total", formatUsageTokens(u.TotalTokens)))
 		} else {
-			lines = append(lines, "Uso não informado")
+			lines = append(lines, i18n.T("tui.final.usage.none"))
 		}
-		lines = append(lines, "", "Modelo ativo: "+m.displayModelID(m.modelName))
+		lines = append(lines, "", i18n.T("tui.final.usage.activeModel", m.displayModelID(m.modelName)))
 		if window, _ := m.contextWindowDisplay(); window > 0 {
-			lines = append(lines, "Janela: "+formatUsageTokens(window)+" tokens")
+			lines = append(lines, i18n.T("tui.final.usage.window", formatUsageTokens(window)))
 			if m.lastUsageSeen && m.usageWindowMatchesActive() && m.contextUsageTokens() > 0 {
 				used := m.contextUsageTokens()
 				percent := float64(used) / float64(window) * 100
 				value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", percent), "0"), ".")
-				lines = append(lines, "Uso da janela: "+strings.ReplaceAll(value, ".", ",")+"% ("+formatUsageTokens(used)+" / "+formatUsageTokens(window)+")")
+				pctText := value
+				if i18n.Language() != i18n.EN {
+					pctText = strings.ReplaceAll(value, ".", ",")
+				}
+				lines = append(lines, i18n.T("tui.final.usage.windowUse", pctText, formatUsageTokens(used), formatUsageTokens(window)))
 			}
 		} else {
-			lines = append(lines, "Janela: não informado pela API")
+			lines = append(lines, i18n.T("tui.final.usage.windowNone"))
 		}
 	case 1:
 		if result := m.picker.account; result == nil {
-			lines = append(lines, "Consultando conta…")
+			lines = append(lines, i18n.T("tui.final.usage.checkingAccount"))
 		} else {
 			if result.err != nil {
-				lines = append(lines, "Uso indisponível: "+result.err.Error())
+				lines = append(lines, i18n.T("tui.final.usage.unavailable", result.err.Error()))
 			} else {
 				u := result.usage
 				count := func(n int64) string { return qgaccount.GroupThousands(strconv.FormatInt(n, 10)) }
-				lines = append(lines, "Período: "+u.From+" a "+u.To, "Escopo: "+u.Scope, "")
-				for _, row := range [][2]string{{"Chamadas:", count(u.Requests)}, {"Entrada:", count(u.InputTokens)}, {"Saída:", count(u.OutputTokens)}, {"Cache lido (incluído):", count(u.CachedInputTokens)}, {"Total:", count(u.Total())}} {
+				lines = append(lines, i18n.T("tui.final.usage.period", u.From, u.To), i18n.T("tui.final.usage.scope", u.Scope), "")
+				for _, row := range [][2]string{{i18n.T("tui.final.usage.rowCalls"), count(u.Requests)}, {i18n.T("tui.final.usage.rowInput"), count(u.InputTokens)}, {i18n.T("tui.final.usage.rowOutput"), count(u.OutputTokens)}, {i18n.T("tui.final.usage.rowCache"), count(u.CachedInputTokens)}, {i18n.T("tui.final.usage.rowTotal"), count(u.Total())}} {
 					lines = append(lines, fmt.Sprintf("%-24s%s", row[0], row[1]))
 				}
-				lines = append(lines, "", "Custo no período: indisponível", "A API não detalha custo nem uso por modelo.")
+				lines = append(lines, "", i18n.T("tui.final.usage.costUnavailable"), i18n.T("tui.final.usage.costDetail"))
 			}
 			if result.balanceErr != nil {
-				lines = append(lines, "Saldo indisponível")
+				lines = append(lines, i18n.T("tui.final.usage.balanceUnavailable"))
 			} else if result.balance.Currency == "BRL" {
 				if balance, err := qgaccount.FormatBRL(result.balance.Available); err == nil {
-					lines = append(lines, fmt.Sprintf("%-24s%s", "Saldo disponível:", balance))
+					lines = append(lines, fmt.Sprintf("%-24s%s", i18n.T("tui.final.usage.balanceAvailable"), balance))
 				}
 			}
 		}
 	default:
 		lines = append(lines, m.providerQuotasLines()...)
 	}
-	lines = append(lines, "", "←/→ ou Tab alternar · Esc fechar")
-	return m.panelBlock(width, "Uso", lines)
+	lines = append(lines, "", i18n.T("tui.final.usage.footer"))
+	return m.panelBlock(width, i18n.T("tui.final.usage.title"), lines)
 }
 
 func panelListStart(total, count, selected int) int {

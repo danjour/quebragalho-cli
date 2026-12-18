@@ -918,7 +918,7 @@ func (m model) newSessionPicker() *commandPicker {
 		if !m.sessionHasResumableContent(meta.SessionID) {
 			continue
 		}
-		label := displayValue(sanitizeCardField(meta.Title), "sem título")
+		label := displayValue(sanitizeCardField(meta.Title), i18n.T("tui.final.sessionPicker.untitled"))
 		if when := relativeAge(meta.UpdatedAt, now); when != "" {
 			label = sessionPickerLabel(when, label)
 		}
@@ -933,7 +933,7 @@ func (m model) newSessionPicker() *commandPicker {
 	}
 	return &commandPicker{
 		kind:     pickerSession,
-		title:    "Retomar uma sessão",
+		title:    i18n.T("tui.final.sessionPicker.title"),
 		items:    items,
 		allItems: append([]pickerItem{}, items...),
 		selected: 0,

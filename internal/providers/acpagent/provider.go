@@ -24,6 +24,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
@@ -94,11 +95,10 @@ type Options struct {
 type NotInstalledError struct{ Spec Spec }
 
 func (e *NotInstalledError) Error() string {
-	message := fmt.Sprintf("%s não está instalado: o comando %q não foi encontrado no PATH", e.Spec.Name, e.Spec.Command)
 	if e.Spec.InstallHint != "" {
-		message += ". Para instalar: " + e.Spec.InstallHint
+		return i18n.T(i18n.FinalACPNotInstalledHint, e.Spec.Name, e.Spec.Command, e.Spec.InstallHint)
 	}
-	return message
+	return i18n.T(i18n.FinalACPNotInstalled, e.Spec.Name, e.Spec.Command)
 }
 
 // LoginRequiredError means the client is installed but not signed in, or
@@ -109,18 +109,20 @@ type LoginRequiredError struct {
 }
 
 func (e *LoginRequiredError) Error() string {
-	message := e.Spec.Name + " pede login"
-	if e.Spec.LoginHint != "" {
-		message += ": " + e.Spec.LoginHint
-	}
 	if len(e.Methods) > 1 {
 		ids := make([]string, 0, len(e.Methods))
 		for _, method := range e.Methods {
 			ids = append(ids, method.ID)
 		}
-		message += " (ou escolha um método com --auth-method: " + strings.Join(ids, ", ") + ")"
+		if e.Spec.LoginHint != "" {
+			return i18n.T(i18n.FinalACPLoginHintMethods, e.Spec.Name, e.Spec.LoginHint, strings.Join(ids, ", "))
+		}
+		return i18n.T(i18n.FinalACPLoginMethods, e.Spec.Name, strings.Join(ids, ", "))
 	}
-	return message
+	if e.Spec.LoginHint != "" {
+		return i18n.T(i18n.FinalACPLoginHint, e.Spec.Name, e.Spec.LoginHint)
+	}
+	return i18n.T(i18n.FinalACPLoginRequired, e.Spec.Name)
 }
 
 type Provider struct {
@@ -269,7 +271,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			if clientName == "" {
 				clientName = strings.TrimSpace(p.options.ProviderID)
 			}
-			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: fmt.Sprintf("O %s parou porque a permissão para \"%s\" foi negada.", clientName, deniedTool)})
+			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: i18n.T(i18n.FinalACPDeniedPermission, clientName, deniedTool)})
 		}
 		p.commandQuotaMu.Lock()
 		p.commandQuota = providerquota.Snapshot{}
@@ -1139,9 +1141,9 @@ func clientToolStatusLabel(status string) string {
 	case "":
 		return ""
 	case "completed", "complete", "succeeded", "success", "ok":
-		return "concluída"
+		return i18n.T(i18n.FinalACPToolStatusCompleted)
 	case "failed", "error":
-		return "falhou"
+		return i18n.T(i18n.FinalACPToolStatusFailed)
 	case "pending", "in_progress", "running":
 		return ""
 	default:

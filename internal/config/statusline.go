@@ -1,11 +1,12 @@
 package config
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -105,22 +106,22 @@ func (c StatusLineConfig) Adjusted() (StatusLineConfig, []string) {
 	out := c.normalize()
 	var warnings []string
 	if out.TimeoutMs < 0 {
-		warnings = append(warnings, fmt.Sprintf("statusline: timeoutMs %d inválido, usando o padrão %d", c.TimeoutMs, DefaultStatusLineTimeoutMs))
+		warnings = append(warnings, i18n.T(i18n.FinalStatuslineTimeoutInvalid, c.TimeoutMs, DefaultStatusLineTimeoutMs))
 		out.TimeoutMs = 0
 	}
 	if out.RefreshMs < 0 {
-		warnings = append(warnings, fmt.Sprintf("statusline: refreshMs %d inválido, usando o padrão %d", c.RefreshMs, DefaultStatusLineRefreshMs))
+		warnings = append(warnings, i18n.T(i18n.FinalStatuslineRefreshInvalid, c.RefreshMs, DefaultStatusLineRefreshMs))
 		out.RefreshMs = 0
 	} else if out.RefreshMs > 0 && out.RefreshMs < MinStatusLineRefreshMs {
-		warnings = append(warnings, fmt.Sprintf("statusline: refreshMs %d ajustado para o mínimo %d", c.RefreshMs, MinStatusLineRefreshMs))
+		warnings = append(warnings, i18n.T(i18n.FinalStatuslineRefreshMin, c.RefreshMs, MinStatusLineRefreshMs))
 		out.RefreshMs = MinStatusLineRefreshMs
 	}
 	if len(out.Lines) > MaxStatusLineLines {
-		warnings = append(warnings, fmt.Sprintf("statusline: %d linhas, usando as %d primeiras", len(out.Lines), MaxStatusLineLines))
+		warnings = append(warnings, i18n.T(i18n.FinalStatuslineTooManyLines, len(out.Lines), MaxStatusLineLines))
 		out.Lines = out.Lines[:MaxStatusLineLines]
 	}
 	if clean, changed := sanitizeStatuslineSeparator(out.Separator); changed {
-		warnings = append(warnings, fmt.Sprintf("statusline: separador inválido ajustado para %q", clean))
+		warnings = append(warnings, i18n.T(i18n.FinalStatuslineSeparator, clean))
 		out.Separator = clean
 	}
 	return out, warnings

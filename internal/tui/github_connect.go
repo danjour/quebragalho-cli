@@ -3,7 +3,6 @@ package tui
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -13,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -385,11 +385,11 @@ func githubRepoRemote(ctx context.Context, cwd string, gitPath string, removed m
 func githubInstallHint() string {
 	switch runtime.GOOS {
 	case "darwin":
-		return "instale com `brew install gh` (ou baixe em https://cli.github.com)"
+		return i18n.T("tui.final.github.install.darwin")
 	case "windows":
-		return "instale com `winget install --id GitHub.cli` (ou baixe em https://cli.github.com)"
+		return i18n.T("tui.final.github.install.windows")
 	default:
-		return "instale com `sudo apt install gh`, `sudo dnf install gh` ou baixe em https://cli.github.com"
+		return i18n.T("tui.final.github.install.default")
 	}
 }
 
@@ -397,7 +397,7 @@ func githubCheckLine(ok bool) string {
 	if ok {
 		return "✓ ok — "
 	}
-	return "✗ falta — "
+	return i18n.T("tui.final.github.checkMissing")
 }
 
 func renderGitHubReport(report githubReport) string {
@@ -407,64 +407,64 @@ func renderGitHubReport(report githubReport) string {
 		if version != "" {
 			version = " " + version
 		}
-		lines = append(lines, githubCheckLine(true)+"git instalado"+version)
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.gitInstalled", version))
 	} else {
-		lines = append(lines, githubCheckLine(false)+"git não encontrado — instale o Git e abra o qg de novo")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.gitMissing"))
 	}
 	if !report.gitOK {
-		lines = append(lines, githubCheckLine(false)+"repositório e remoto — não deu para conferir sem git")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.repoNoGit"))
 	} else if !report.isRepo {
-		lines = append(lines, githubCheckLine(false)+"esta pasta não é um repositório git — abra o qg dentro do projeto")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.notRepo"))
 	} else if report.ownerRepo == "" {
-		lines = append(lines, githubCheckLine(false)+"nenhum remoto do GitHub nesta pasta — conecte um repositório do GitHub")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.noRemote"))
 	} else {
-		lines = append(lines, githubCheckLine(true)+"repositório "+report.ownerRepo+" ("+report.remoteKind+")")
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.repo", report.ownerRepo, report.remoteKind))
 	}
 	if report.ghOK {
 		version := report.ghVersion
 		if version != "" {
 			version = " " + version
 		}
-		lines = append(lines, githubCheckLine(true)+"gh instalado"+version)
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.ghInstalled", version))
 	} else {
-		lines = append(lines, githubCheckLine(false)+"gh não encontrado — "+githubInstallHint())
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.ghMissing", githubInstallHint()))
 	}
 	if !report.ghOK {
-		lines = append(lines, githubCheckLine(false)+"login no gh — não deu para conferir sem o gh")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.loginNoGH"))
 	} else if report.ghLoggedIn {
-		lines = append(lines, githubCheckLine(true)+"gh logado em github.com como "+report.ghLogin)
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.loggedIn", report.ghLogin))
 	} else {
-		lines = append(lines, githubCheckLine(false)+"gh sem login em github.com — rode /github login para entrar pelo gh")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.notLoggedIn"))
 	}
 	if report.remoteKind == "https" {
 		if report.setupGit {
-			lines = append(lines, githubCheckLine(true)+"o git usa o gh como credencial (setup-git feito)")
+			lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.setupDone"))
 		} else if report.ghOK && report.ghLoggedIn {
-			lines = append(lines, githubCheckLine(false)+"o git ainda não usa o gh como credencial — rode /github setup-git")
+			lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.setupNeeded"))
 		} else {
-			lines = append(lines, githubCheckLine(false)+"o git ainda não usa o gh como credencial — depois do login, rode /github setup-git")
+			lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.setupNeededAfterLogin"))
 		}
 	} else if report.remoteKind == "ssh" {
-		lines = append(lines, githubCheckLine(true)+"remoto ssh usa sua chave — para testar, rode `ssh -T git@github.com` no terminal")
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.sshKey"))
 	} else if !report.gitOK || !report.isRepo || report.ownerRepo == "" {
-		lines = append(lines, githubCheckLine(false)+"credencial do git — depende do remoto do item acima")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.credDepends"))
 	}
 	if report.push != nil && *report.push {
-		lines = append(lines, githubCheckLine(true)+"sua conta pode escrever neste repositório")
+		lines = append(lines, githubCheckLine(true)+i18n.T("tui.final.github.canWrite"))
 	} else if report.push != nil {
-		lines = append(lines, githubCheckLine(false)+"sua conta só lê neste repositório — peça acesso de escrita ou troque de conta")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.readOnly"))
 	} else if report.pushChecked {
-		lines = append(lines, githubCheckLine(false)+"não consegui conferir a permissão de escrita — confira sua conexão e rode /github de novo")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.writeUnchecked"))
 	} else {
-		lines = append(lines, githubCheckLine(false)+"permissão de escrita — depende do login e do remoto acima")
+		lines = append(lines, githubCheckLine(false)+i18n.T("tui.final.github.writeDepends"))
 	}
 	if report.ghOK && !report.ghLoggedIn {
-		lines = append(lines, "Para conectar: /github login (o login é feito pelo gh; o qg não guarda token)")
+		lines = append(lines, i18n.T("tui.final.github.connectLogin"))
 	}
 	if report.ghOK && report.ghLoggedIn && report.remoteKind == "https" && !report.setupGit {
-		lines = append(lines, "Para conectar: /github setup-git")
+		lines = append(lines, i18n.T("tui.final.github.connectSetup"))
 	}
-	lines = append(lines, "O qg nunca lê nem guarda token do GitHub; quem guarda sua sessão é o gh.")
+	lines = append(lines, i18n.T("tui.final.github.noToken"))
 	return redaction.RedactString(strings.Join(lines, "\n"), redaction.Options{})
 }
 
@@ -502,13 +502,13 @@ func (m model) dispatchGitHubCommand(command parsedCommand) (tea.Model, tea.Cmd)
 	case "setup-git", "setupgit", "credencial":
 		return m.startGitHubAction("setup-git")
 	default:
-		return m.appendSystemNotice("GitHub\nUso: /github | /github login | /github setup-git"), nil
+		return m.appendSystemNotice(i18n.T("tui.final.github.usage")), nil
 	}
 }
 
 func (m model) startGitHubAction(action string) (tea.Model, tea.Cmd) {
 	if m.pending {
-		return m.appendSystemNotice("GitHub\nEspere a resposta atual terminar para rodar esta ação."), nil
+		return m.appendSystemNotice(i18n.T("tui.final.github.waitTurn")), nil
 	}
 	m.githubCheckSeq++
 	seq := m.githubCheckSeq
@@ -544,7 +544,7 @@ func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, t
 		return m.appendSystemNotice(renderGitHubReport(report)), nil
 	}
 	if m.permissionMode == agent.PermissionModePlan {
-		return m.appendSystemNotice("GitHub\nModo de planejamento ativo: ação não executada. Desative com /plan off e tente de novo."), nil
+		return m.appendSystemNotice(i18n.T("tui.final.github.planBlocked")), nil
 	}
 	action := msg.action
 	ghPath, err := exec.LookPath("gh")
@@ -606,7 +606,7 @@ func (m model) applyGitHubActionDone(msg githubActionDoneMsg) (tea.Model, tea.Cm
 		if msg.action == "setup-git" {
 			label = "gh auth setup-git"
 		}
-		m = m.appendSystemNotice(fmt.Sprintf("GitHub\n%s não concluído: %s", label, redaction.RedactString(msg.err.Error(), redaction.Options{})))
+		m = m.appendSystemNotice(i18n.T("tui.final.github.actionFailed", label, redaction.RedactString(msg.err.Error(), redaction.Options{})))
 	}
 	next, cmd := m.githubCheckCmd()
 	return next, cmd

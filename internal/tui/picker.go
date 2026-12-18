@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -263,7 +264,7 @@ func (m model) newModelPicker() *commandPicker {
 		return nil
 	}
 	items = m.normalizeDevinPickerLabels(items)
-	return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: items, allItems: append([]pickerItem{}, items...), selected: m.currentModelPickerIndex(items)}
+	return &commandPicker{kind: pickerModel, title: i18n.T("tui.final.picker.chooseModel"), items: items, allItems: append([]pickerItem{}, items...), selected: m.currentModelPickerIndex(items)}
 }
 
 func (m model) newSkillPicker() *commandPicker {
@@ -462,6 +463,33 @@ func modelPickerProviderGroup(profile config.ProviderProfile, descriptor provide
 	return "Provedor"
 }
 
+func pickerGroupLabel(group string) string {
+	switch group {
+	case "Catálogo":
+		return i18n.T("tui.final.picker.group.catalog")
+	case "Provedor":
+		return i18n.T("tui.final.picker.group.provider")
+	case "Favoritos":
+		return i18n.T("tui.final.picker.group.favorites")
+	case "MODELOS":
+		return i18n.T("tui.final.picker.group.models")
+	case "PAPÉIS DE MODELO":
+		return i18n.T("tui.final.picker.group.roles")
+	case "PADRÃO":
+		return i18n.T("tui.final.picker.group.default")
+	case "ATIVO NA ROLE":
+		return i18n.T("tui.final.picker.group.activeRole")
+	case "SESSÃO":
+		return i18n.T("tui.final.picker.group.session")
+	case "FAVORITOS":
+		return i18n.T("tui.final.picker.group.favoritesUpper")
+	case "RECENTES":
+		return i18n.T("tui.final.picker.group.recent")
+	default:
+		return group
+	}
+}
+
 func (m model) openModelPicker() (model, tea.Cmd) {
 	picker := m.currentModelPicker()
 	if picker == nil {
@@ -484,7 +512,7 @@ func (m model) currentModelPicker() *commandPicker {
 	if m.providerProfile.CatalogID == "qg" && !m.activeProviderDisconnected && len(m.discoveredModelsForActiveProvider()) == 0 {
 		others := m.secondaryModelPickerItems()
 		others, selected := m.promoteFavoriteItems(others, m.currentModelPickerIndex(others))
-		return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: others, allItems: append([]pickerItem{}, others...), selected: selected, panel: true}
+		return &commandPicker{kind: pickerModel, title: i18n.T("tui.final.picker.chooseModel"), items: others, allItems: append([]pickerItem{}, others...), selected: selected, panel: true}
 	}
 	return picker
 }
@@ -1631,7 +1659,7 @@ func (m model) newEffortPicker() *commandPicker {
 			selected = len(items) - 1
 		}
 	}
-	return &commandPicker{kind: pickerEffort, title: "selecionar nível de raciocínio", items: items, selected: selected}
+	return &commandPicker{kind: pickerEffort, title: i18n.T("tui.final.picker.effortTitle"), items: items, selected: selected}
 }
 
 func (m model) newEffortPickerFor(modelID string, preselect string, resume *commandPicker) *commandPicker {
@@ -1649,7 +1677,7 @@ func (m model) newEffortPickerFor(modelID string, preselect string, resume *comm
 			selected = index
 		}
 	}
-	return &commandPicker{kind: pickerEffort, title: "Nível", items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
+	return &commandPicker{kind: pickerEffort, title: i18n.T("tui.final.picker.levelTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected, resume: resume, effortModel: modelID}
 }
 
 func (m model) effortDescriptionsFor(modelID string) map[string]string {
@@ -1689,10 +1717,10 @@ func (m model) effortDescriptionsFor(modelID string) map[string]string {
 
 func (m model) newStylePicker() *commandPicker {
 	items := []pickerItem{
-		{Label: "Equilibrado", Value: "balanced", Detail: "respostas diretas com o contexto essencial"},
-		{Label: "Conciso", Value: "concise", Detail: "vai direto ao resultado, sem rodeios"},
-		{Label: "Explicativo", Value: "explanatory", Detail: "explica o raciocínio, as trocas e o contexto"},
-		{Label: "Revisão", Value: "review", Detail: "olhar crítico: riscos, premissas e evidências"},
+		{Label: i18n.T("tui.final.style.label.balanced"), Value: "balanced", Detail: i18n.T("tui.final.style.detail.balanced")},
+		{Label: i18n.T("tui.final.style.label.concise"), Value: "concise", Detail: i18n.T("tui.final.style.detail.concise")},
+		{Label: i18n.T("tui.final.style.label.explanatory"), Value: "explanatory", Detail: i18n.T("tui.final.style.detail.explanatory")},
+		{Label: i18n.T("tui.final.style.label.review"), Value: "review", Detail: i18n.T("tui.final.style.detail.review")},
 	}
 	selected := 0
 	for index, item := range items {
@@ -1701,7 +1729,7 @@ func (m model) newStylePicker() *commandPicker {
 			break
 		}
 	}
-	return &commandPicker{kind: pickerStyle, title: "Escolher estilo", items: items, allItems: append([]pickerItem{}, items...), selected: selected}
+	return &commandPicker{kind: pickerStyle, title: i18n.T("tui.final.picker.styleTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected}
 }
 
 func (m model) newThemePicker() *commandPicker {
@@ -1710,7 +1738,7 @@ func (m model) newThemePicker() *commandPicker {
 	for _, name := range themeModes {
 		item := pickerItem{Label: name, Value: name}
 		if name == string(themeSystem) {
-			item.Label = "Sistema"
+			item.Label = i18n.T("tui.theme.system")
 		} else if entry, ok := lookupTheme(name); ok {
 			item.Label = entry.Label
 		}
@@ -1719,7 +1747,7 @@ func (m model) newThemePicker() *commandPicker {
 			selected = len(items) - 1
 		}
 	}
-	return &commandPicker{kind: pickerTheme, title: "Escolher tema", items: items, allItems: append([]pickerItem{}, items...), selected: selected}
+	return &commandPicker{kind: pickerTheme, title: i18n.T("tui.final.picker.themeTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: selected}
 }
 
 func (m model) pickerMoved(delta int) (model, tea.Cmd) {

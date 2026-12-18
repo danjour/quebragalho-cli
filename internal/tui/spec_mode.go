@@ -2,12 +2,12 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/specmode"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -28,7 +28,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.compactInFlight {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Spec\nCompactação em andamento. Tente de novo quando ela terminar."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.final.spec.compacting")})
 		return m, nil
 	}
 	if m.provider == nil {
@@ -48,7 +48,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 		"content": task,
 	})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "erro ao gravar a sessão: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.final.spec.sessionErr", err.Error())})
 	}
 
 	turnImages := m.pendingImages
@@ -59,7 +59,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("O modelo %s não suporta imagens; %d imagem(ns) ignorada(s).", name, len(turnImages)),
+			text: i18n.T("tui.final.spec.noVision", name, len(turnImages)),
 		})
 		turnImages = nil
 	}

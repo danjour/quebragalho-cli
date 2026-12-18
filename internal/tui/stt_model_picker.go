@@ -175,7 +175,7 @@ func (m model) handleSTTModelSelection(value string) (model, string) {
 		if strings.TrimSpace(m.dictation.cfg.LocalModelPath) == "" {
 			return m, i18n.T(i18n.TUISTTLocalConfiguredNoModel)
 		}
-		return m, i18n.T(i18n.TUISTTLocalConfiguredWithModel, voiceCaptureUsage)
+		return m, i18n.T(i18n.TUISTTLocalConfiguredWithModel, voiceCaptureUsageText())
 	}
 
 	if m.dictation.saveKey == nil {

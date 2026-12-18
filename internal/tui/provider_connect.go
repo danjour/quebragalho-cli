@@ -13,6 +13,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerurl"
@@ -170,7 +171,7 @@ func (m model) applyProviderSnapshot(snapshot providerSnapshot) model {
 
 func (state *providerPanelState) setRows(snapshot providerSnapshot) {
 	if snapshot.statusErr != nil {
-		state.status = "Não foi possível carregar os provedores: " + redaction.RedactString(snapshot.statusErr.Error(), redaction.Options{})
+		state.status = i18n.T("tui.final.provider.loadFail", redaction.RedactString(snapshot.statusErr.Error(), redaction.Options{}))
 		return
 	}
 	state.rows = snapshot.statuses
@@ -272,11 +273,11 @@ func orderedProviderOptions(options []providerconnect.Option) []providerconnect.
 func agentStateLabel(state providerconnect.State) string {
 	switch state {
 	case providerconnect.StateConnected:
-		return "conectado"
+		return i18n.T("tui.final.provider.agentConnected")
 	case providerconnect.StateInstalled:
-		return "instalado · Enter para entrar"
+		return i18n.T("tui.final.provider.agentInstalled")
 	default:
-		return "não instalado · Enter para instalar"
+		return i18n.T("tui.final.provider.agentNotInstalled")
 	}
 }
 
@@ -297,13 +298,13 @@ func descriptorAgentAuthMethod(catalogID string) string {
 func buildOfficialInstallCmd(catalogID string) (*exec.Cmd, string, error) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
-		return nil, "", errors.New("provedor desconhecido")
+		return nil, "", errors.New(i18n.T("tui.final.provider.unknown"))
 	}
 	display := descriptor.Agent.InstallDisplay()
 	if descriptor.Agent.InstallNPM != "" {
 		npmPath, err := exec.LookPath("npm")
 		if err != nil {
-			return nil, display, errors.New("npm não encontrado no PATH. Para instalar à mão, rode: " + display)
+			return nil, display, errors.New(i18n.T("tui.final.provider.npmMissing", display))
 		}
 		return exec.Command(npmPath, "install", "-g", descriptor.Agent.InstallNPM), display, nil
 	}
@@ -316,17 +317,17 @@ func buildOfficialInstallCmd(catalogID string) (*exec.Cmd, string, error) {
 func buildOfficialLoginCmdForAccount(catalogID string, account string) (*exec.Cmd, error) {
 	descriptor, ok := providercatalog.Get(catalogID)
 	if !ok || descriptor.Agent == nil {
-		return nil, errors.New("provedor desconhecido")
+		return nil, errors.New(i18n.T("tui.final.provider.unknown"))
 	}
 	if descriptor.Agent.LoginCommand == "" {
-		return nil, errors.New("login sem comando de terminal")
+		return nil, errors.New(i18n.T("tui.final.provider.loginNoCmd"))
 	}
 	loginPath, err := exec.LookPath(descriptor.Agent.LoginCommand)
 	if err != nil {
 		if descriptor.Agent.LoginHint != "" {
 			return nil, errors.New(descriptor.Agent.LoginHint)
 		}
-		return nil, errors.New("comando " + descriptor.Agent.LoginCommand + " não encontrado no PATH")
+		return nil, errors.New(i18n.T("tui.final.provider.cmdMissing", descriptor.Agent.LoginCommand))
 	}
 	cmd := exec.Command(loginPath, descriptor.Agent.LoginArgs...)
 	if strings.TrimSpace(account) != "" {
@@ -342,11 +343,11 @@ func buildOfficialLoginCmdForAccount(catalogID string, account string) (*exec.Cm
 func providerMethodLabel(method providerconnect.Method) string {
 	switch method {
 	case providerconnect.MethodOAuth:
-		return "conta (OAuth)"
+		return i18n.T("tui.final.provider.methodOAuth")
 	case providerconnect.MethodAgent:
-		return "conta"
+		return i18n.T("tui.final.provider.methodAccount")
 	case providerconnect.MethodAPIKey:
-		return "chave de API"
+		return i18n.T("tui.final.provider.methodAPIKey")
 	default:
 		return string(method)
 	}
@@ -355,15 +356,15 @@ func providerMethodLabel(method providerconnect.Method) string {
 func providerStateLabel(state providerconnect.State) string {
 	switch state {
 	case providerconnect.StateConnected:
-		return "conectado"
+		return i18n.T("tui.final.provider.stateConnected")
 	case providerconnect.StateInstalled:
-		return "instalado (sessão não verificada)"
+		return i18n.T("tui.final.provider.stateInstalled")
 	case providerconnect.StateExpired:
-		return "expirado"
+		return i18n.T("tui.final.provider.stateExpired")
 	case providerconnect.StateMissing:
-		return "desconectado"
+		return i18n.T("tui.final.provider.stateMissing")
 	case providerconnect.StateBindingError:
-		return "erro"
+		return i18n.T("tui.final.provider.stateError")
 	default:
 		return string(state)
 	}
@@ -379,9 +380,9 @@ func providerStatusLabel(status providerconnect.ProviderStatus) string {
 func providerConnectErrorText(err error, secrets ...string) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "O tempo para concluir a conexão acabou. Tente de novo."
+		return i18n.T("tui.final.provider.connectTimeout")
 	case errors.Is(err, context.Canceled):
-		return "Conexão cancelada."
+		return i18n.T("tui.final.provider.connectCanceled")
 	}
 	return redaction.RedactString(err.Error(), redaction.Options{ExtraSecretValues: secrets})
 }
@@ -426,12 +427,12 @@ func (m model) applyProviderSnapshotMsg(msg providerSnapshotMsg) (tea.Model, tea
 }
 
 func (m model) providerStatusText(snapshot providerSnapshot) string {
-	lines := []string{"Provedores"}
+	lines := []string{i18n.T("tui.final.provider.title")}
 	switch {
 	case snapshot.statusErr != nil:
-		lines = append(lines, "Não foi possível carregar os provedores: "+redaction.RedactString(snapshot.statusErr.Error(), redaction.Options{}))
+		lines = append(lines, i18n.T("tui.final.provider.loadFail", redaction.RedactString(snapshot.statusErr.Error(), redaction.Options{})))
 	case len(snapshot.statuses) == 0:
-		lines = append(lines, "Nenhum provedor conectado. Use /connect para conectar.")
+		lines = append(lines, i18n.T("tui.final.provider.noneConnected"))
 	default:
 		for _, status := range snapshot.statuses {
 			line := "• " + providerStatusLabel(status) + " — " + providerMethodLabel(status.Method) + " · " + providerStateLabel(status.State)
@@ -439,7 +440,7 @@ func (m model) providerStatusText(snapshot providerSnapshot) string {
 				line += " · " + m.displayModelForProfile(status.Name, model)
 			}
 			if m.isActiveProfileName(status.Name) && !m.activeProviderDisconnected {
-				line += " · ativo"
+				line += i18n.T("tui.final.provider.activeSuffix")
 			}
 			lines = append(lines, line)
 		}
@@ -543,7 +544,7 @@ func (m model) beginOfficialFlow() (model, tea.Cmd) {
 		descriptor, ok := providercatalog.Get(catalogID)
 		if !ok || descriptor.Agent == nil {
 			state.step = providerStepChoose
-			state.err = "provedor desconhecido"
+			state.err = i18n.T("tui.final.provider.unknown")
 			return m, nil
 		}
 		state.installOption = state.option
@@ -584,7 +585,7 @@ func (m model) submitProviderAPIKey() (model, tea.Cmd) {
 	key := strings.TrimSpace(state.key)
 	if state.option.APIKey && key == "" {
 		state.step = providerStepKey
-		state.err = "Cole a chave de API para continuar."
+		state.err = i18n.T("tui.final.provider.pasteKey")
 		return m, nil
 	}
 	m.providerPanelSeq++
@@ -696,7 +697,7 @@ func (m model) applyProviderInstallDone(msg providerInstallDoneMsg) (tea.Model, 
 	}
 	if msg.err != nil {
 		state.step = providerStepChoose
-		state.err = "falha na instalação (" + msg.err.Error() + "). Para instalar à mão, rode: " + state.installCommand
+		state.err = i18n.T("tui.final.provider.installFail", msg.err.Error(), state.installCommand)
 		m.refreshAgentStates(state)
 		return m, nil
 	}
@@ -704,7 +705,7 @@ func (m model) applyProviderInstallDone(msg providerInstallDoneMsg) (tea.Model, 
 	if st, ok := state.agentStates[state.installOption.CatalogID]; !ok || st == providerconnect.StateMissing {
 		if descriptor, ok := providercatalog.Get(state.installOption.CatalogID); ok && descriptor.Agent != nil {
 			state.step = providerStepChoose
-			state.err = "Instalado, mas o qg ainda não encontra `" + descriptor.Agent.Command + "` no PATH. Feche e abra o terminal (ou ajuste o PATH) e rode /connect de novo."
+			state.err = i18n.T("tui.final.provider.installedNotFound", descriptor.Agent.Command)
 			state.installOption = providerconnect.Option{}
 			state.installCommand = ""
 			return m, nil
@@ -724,7 +725,7 @@ func (m model) applyProviderLoginDone(msg providerLoginDoneMsg) (tea.Model, tea.
 	}
 	if msg.err != nil {
 		state.step = providerStepChoose
-		state.err = "login não concluído (" + msg.err.Error() + ")"
+		state.err = i18n.T("tui.final.provider.loginFail", msg.err.Error())
 		m.refreshAgentStates(state)
 		return m, nil
 	}
@@ -735,18 +736,18 @@ func (m model) activateConnectedProvider(result providerconnect.Result, label st
 	m.invalidateModelPickerDiscovery(result.Name)
 	m.invalidateDevinModelPrices()
 	label = firstNonEmptyString(label, result.Name)
-	connected := "Provedor conectado: " + label + " · " + providerMethodLabel(result.Method)
+	connected := i18n.T("tui.final.provider.connected", label, providerMethodLabel(result.Method))
 	if m.pending {
-		return m.appendSystemNotice(connected + ". Troque para ele em /model quando a execução terminar."), nil
+		return m.appendSystemNotice(i18n.T("tui.final.provider.connectedPending", connected)), nil
 	}
 	if m.activeProviderDisconnected && m.isActiveProfileName(result.Name) {
 		m.activeProviderDisconnected = false
 	}
 	next, text, switched, _ := m.switchSavedProviderScope(result.Name, result.Model, false)
 	if !switched {
-		return next.appendSystemNotice(connected + ", mas não foi possível ativá-lo: " + strings.TrimPrefix(text, "Modelo\n")), nil
+		return next.appendSystemNotice(i18n.T("tui.final.provider.connectedActivateFail", connected, strings.TrimPrefix(strings.TrimPrefix(text, "Modelo\n"), i18n.T("tui.final.modelPrefix")))), nil
 	}
-	next = next.appendSystemNotice(connected + " · modelo " + next.connectedModelDisplay(result) + ". Troque de modelo ou provedor quando quiser em /model.")
+	next = next.appendSystemNotice(i18n.T("tui.final.provider.connectedWithModel", connected, next.connectedModelDisplay(result)))
 	return next, next.activeProviderDiscoveryCmd()
 }
 
@@ -765,17 +766,17 @@ func (m model) useProviderRow() (model, tea.Cmd) {
 	}
 	label := providerStatusLabel(row)
 	if !row.State.Usable() {
-		state.status = label + " está " + providerStateLabel(row.State) + ". Pressione c para conectar de novo."
+		state.status = i18n.T("tui.final.provider.notUsable", label, providerStateLabel(row.State))
 		return m, nil
 	}
 	if m.isActiveProfileName(row.Name) && !m.activeProviderDisconnected {
 		m = m.closeProviderPanel()
-		return m.showTransientNoticeInline(label+" já é o provedor ativo.", transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T("tui.final.provider.alreadyActive", label), transientNoticeInfo), nil
 	}
 	previousProvider := m.providerName
 	next, text, switched, persistErr := m.switchSavedProviderScope(row.Name, row.Model, false)
 	if !switched {
-		state.status = strings.TrimPrefix(text, "Modelo\n")
+		state.status = strings.TrimPrefix(strings.TrimPrefix(text, "Modelo\n"), i18n.T("tui.final.modelPrefix"))
 		return next, nil
 	}
 	next = next.closeProviderPanel()
@@ -798,7 +799,7 @@ func (m model) startProviderDisconnect() (model, tea.Cmd) {
 	seq := m.providerPanelSeq
 	state.seq = seq
 	state.busy = true
-	state.status = "Desconectando " + providerStatusLabel(row) + "…"
+	state.status = i18n.T("tui.final.provider.disconnecting", providerStatusLabel(row))
 	connector := m.connector
 	return m, func() tea.Msg {
 		_, err := connector.Disconnect(row.Name)
@@ -815,7 +816,7 @@ func (m model) applyProviderDisconnectDone(msg providerDisconnectDoneMsg) (tea.M
 		m.savedProviders = removeSavedProvider(m.savedProviders, msg.status.Name)
 		if m.isActiveProfileName(msg.status.Name) {
 			m.activeProviderDisconnected = true
-			m = m.appendSystemNotice("Você desconectou " + label + ", o provedor ativo. Esta sessão continua com ele por enquanto; escolha outro modelo em /model para seguir com outro provedor.")
+			m = m.appendSystemNotice(i18n.T("tui.final.provider.disconnectedActive", label))
 		}
 	}
 	state := m.providerPanel
@@ -824,11 +825,11 @@ func (m model) applyProviderDisconnectDone(msg providerDisconnectDoneMsg) (tea.M
 	}
 	state.busy = false
 	if msg.err != nil {
-		state.status = "Não foi possível desconectar " + label + ": " + providerConnectErrorText(msg.err)
+		state.status = i18n.T("tui.final.provider.disconnectFail", label, providerConnectErrorText(msg.err))
 		return m, nil
 	}
 	state.setRows(msg.snapshot)
-	state.status = label + " desconectado."
+	state.status = i18n.T("tui.final.provider.disconnected", label)
 	return m, nil
 }
 
@@ -872,7 +873,7 @@ func (m model) handleProviderPanelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleProviderInputKey(msg)
 	case providerStepKeyWait:
 		if keyIs(msg, tea.KeyEsc) {
-			return m.cancelProviderConnect("Conexão cancelada."), nil
+			return m.cancelProviderConnect(i18n.T("tui.final.provider.connectCanceled")), nil
 		}
 	}
 	return m, nil
@@ -1014,7 +1015,7 @@ func (m model) submitProviderInput() (model, tea.Cmd) {
 	case providerStepBaseURL:
 		value := strings.TrimSpace(state.baseURL)
 		if value == "" {
-			state.err = "Informe a URL base da API do provedor."
+			state.err = i18n.T("tui.final.provider.baseURLRequired")
 			return m, nil
 		}
 		if err := providerurl.Validate(value); err != nil {
@@ -1028,7 +1029,7 @@ func (m model) submitProviderInput() (model, tea.Cmd) {
 		}
 	case providerStepModel:
 		if strings.TrimSpace(state.modelID) == "" {
-			state.err = "Informe o modelo que o provedor deve usar."
+			state.err = i18n.T("tui.final.provider.modelRequired")
 			return m, nil
 		}
 	}

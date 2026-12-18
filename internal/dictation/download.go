@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const DefaultSherpaVersion = "v1.13.3"
@@ -98,7 +100,7 @@ func ModelVariants() []ModelVariant {
 		// nvidia/parakeet-tdt-0.6b-v3, CC BY 4.0 (attribution: NVIDIA).
 		{
 			ID: "nemo-parakeet-tdt-0.6b-v3-int8", Label: "Parakeet v3",
-			Description: "português e mais 24 idiomas, com pontuação", Bytes: 487211443,
+			Description: i18n.T(i18n.FinalDictationDescParakeet), Bytes: 487211443,
 			AssetName:   "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
 			Digest:      "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
 			DirName:     "model-nemo-parakeet-tdt-0.6b-v3-int8",
@@ -125,7 +127,7 @@ func ModelVariants() []ModelVariant {
 		// FunAudioLLM/SenseVoice, FunASR Model License v1.1 (attribution: FunAudioLLM/SenseVoice).
 		{
 			ID: "sense-voice-zh-en-ja-ko-yue-int8-2025-09-09", Label: "SenseVoice",
-			Description: "multilíngue, FunAudioLLM/SenseVoice", Bytes: 158 << 20,
+			Description: i18n.T(i18n.FinalDictationDescSenseVoice), Bytes: 158 << 20,
 			AssetName:   "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
 			Digest:      "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
 			DirName:     "model-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",

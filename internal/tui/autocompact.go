@@ -81,10 +81,9 @@ const autoCompactStepMax = 2_000_000
 
 const autoCompactPromptMaxRunes = 12
 
-const (
-	autoCompactLowLimitLine1 = "Abaixo de 50k, o QG vai compactar quase todo"
-	autoCompactLowLimitLine2 = "turno e gastar mais chamadas."
-)
+func autoCompactLowLimitLine1Text() string { return i18n.T("tui.final.autocompact.low1") }
+
+func autoCompactLowLimitLine2Text() string { return i18n.T("tui.final.autocompact.low2") }
 
 type autoCompactPromptState struct {
 	input string
@@ -202,16 +201,16 @@ func (m model) autoCompactPromptOverlay(width int) string {
 	if p.input != "" {
 		value = qgTheme.ink.Render(p.input) + qgTheme.accent.Render("▌")
 	}
-	input := qgTheme.userPrompt.Render("limite > ") + value
+	input := qgTheme.userPrompt.Render(i18n.T("tui.final.autocompact.prompt")) + value
 	lines := []string{
-		qgTheme.ink.Render("Compacta a conversa sozinho ao chegar perto do"),
-		qgTheme.ink.Render("limite escolhido, mesmo que o modelo aceite mais."),
-		qgTheme.ink.Render("As mensagens antigas viram um resumo."),
-		qgTheme.ink.Render("Exemplo: /autocompact 400k"),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line1")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line2")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.line3")),
+		qgTheme.ink.Render(i18n.T("tui.final.autocompact.example")),
 		"",
 	}
 	current, note := m.autoCompactSummaryParts()
-	lines = append(lines, qgTheme.ink.Render("Atual: "+current))
+	lines = append(lines, qgTheme.ink.Render(i18n.T("tui.final.autocompact.current", current)))
 	if note != "" {
 		lines = append(lines, qgTheme.faint.Render("("+note+")"))
 	}
@@ -220,16 +219,16 @@ func (m model) autoCompactPromptOverlay(width int) string {
 		lines = append(lines, qgTheme.red.Render(p.err), "")
 	} else if limit := p.current(); limit >= config.MinAutoCompactLimit && limit < autoCompactStep {
 		lines = append(lines,
-			qgTheme.amber.Render(autoCompactLowLimitLine1),
-			qgTheme.amber.Render(autoCompactLowLimitLine2),
+			qgTheme.amber.Render(autoCompactLowLimitLine1Text()),
+			qgTheme.amber.Render(autoCompactLowLimitLine2Text()),
 			"",
 		)
 	} else {
 		lines = append(lines, "")
 	}
 	lines = append(lines,
-		qgTheme.faint.Render("↑/↓ 50k em 50k · número, off ou auto"),
-		qgTheme.faint.Render("Enter salva · Esc cancela"),
+		qgTheme.faint.Render(i18n.T("tui.final.autocompact.footerStep")),
+		qgTheme.faint.Render(i18n.T("tui.final.autocompact.footerSave")),
 	)
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, "Auto-compact", lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type ProviderKind string
@@ -63,13 +65,13 @@ func (model ModelEntry) ConversationUsable() bool {
 func (modelType ModelType) DisplayName() string {
 	switch modelType {
 	case "", ModelTypeChat:
-		return "conversa"
+		return i18n.T(i18n.FinalModelTypeChat)
 	case ModelTypeImage:
-		return "imagem"
+		return i18n.T(i18n.FinalModelTypeImage)
 	case ModelTypeVideo:
-		return "vídeo"
+		return i18n.T(i18n.FinalModelTypeVideo)
 	case ModelTypeDecision:
-		return "decisão"
+		return i18n.T(i18n.FinalModelTypeDecision)
 	default:
 		return string(modelType)
 	}

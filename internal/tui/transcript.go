@@ -8,6 +8,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/termimage"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -463,7 +464,7 @@ func permissionDetailText(event agent.PermissionEvent) string {
 		parts = append(parts, permissionDecisionDetail(event.DecisionAction))
 	}
 	if event.GrantMatched {
-		parts = append(parts, "aprovado por permissão salva")
+		parts = append(parts, i18n.T("tui.final.transcript.savedGrant"))
 	}
 	if event.Action == agent.PermissionActionPrompt {
 		if reason := permissionDisplayReason(event.Reason); reason != "" {
@@ -479,21 +480,21 @@ func permissionDetailText(event agent.PermissionEvent) string {
 func permissionDecisionDetail(decision agent.PermissionDecisionAction) string {
 	switch decision {
 	case agent.PermissionDecisionAllow:
-		return "aprovado uma vez"
+		return i18n.T("tui.final.transcript.decAllow")
 	case agent.PermissionDecisionAllowStrict:
-		return "aprovado com revisão"
+		return i18n.T("tui.final.transcript.decStrict")
 	case agent.PermissionDecisionAllowForSession:
-		return "aprovado para esta sessão"
+		return i18n.T("tui.final.transcript.decSession")
 	case agent.PermissionDecisionAllowPrefix:
-		return "prefixo de comando aprovado para esta sessão"
+		return i18n.T("tui.final.transcript.decPrefix")
 	case agent.PermissionDecisionAlwaysAllowPrefix:
-		return "prefixo de comando sempre aprovado"
+		return i18n.T("tui.final.transcript.decPrefixAlways")
 	case agent.PermissionDecisionAlwaysAllow:
-		return "sempre aprovado"
+		return i18n.T("tui.final.transcript.decAlways")
 	case agent.PermissionDecisionDeny:
-		return "negado por você"
+		return i18n.T("tui.final.transcript.decDeny")
 	case agent.PermissionDecisionCancel:
-		return "cancelado por você"
+		return i18n.T("tui.final.transcript.decCancel")
 	default:
 		return strings.ReplaceAll(string(decision), "_", " ")
 	}
@@ -503,9 +504,9 @@ func permissionBlockDetail(event agent.PermissionEvent) string {
 	if event.Block == nil {
 		return ""
 	}
-	parts := []string{"bloqueado: " + permissionBlockLabel(string(event.Block.Code))}
+	parts := []string{i18n.T("tui.final.transcript.blocked", permissionBlockLabel(string(event.Block.Code)))}
 	if path := strings.TrimSpace(event.Block.Path); path != "" {
-		parts = append(parts, "caminho: "+path)
+		parts = append(parts, i18n.T("tui.final.transcript.path", path))
 	}
 	reason := permissionDisplayReason(event.Block.Reason)
 	eventReason := permissionDisplayReason(event.Reason)
@@ -518,21 +519,21 @@ func permissionBlockDetail(event agent.PermissionEvent) string {
 func permissionBlockLabel(code string) string {
 	switch code {
 	case "outside_workspace":
-		return "fora da pasta de trabalho"
+		return i18n.T("tui.final.transcript.blockOutside")
 	case "symlink_traversal":
-		return "link simbólico para fora da pasta"
+		return i18n.T("tui.final.transcript.blockSymlink")
 	case "network":
-		return "acesso à rede"
+		return i18n.T("tui.final.transcript.blockNetwork")
 	case "destructive_command":
-		return "comando destrutivo"
+		return i18n.T("tui.final.transcript.blockDestructive")
 	case "persistent_deny":
-		return "negado por regra salva"
+		return i18n.T("tui.final.transcript.blockPersistentDeny")
 	case "denied_permission":
-		return "permissão negada"
+		return i18n.T("tui.final.transcript.blockDeniedPerm")
 	case "context_canceled":
-		return "pedido cancelado"
+		return i18n.T("tui.final.transcript.blockCanceled")
 	case "denied":
-		return "não permitido"
+		return i18n.T("tui.final.transcript.blockDenied")
 	default:
 		return strings.ReplaceAll(code, "_", " ")
 	}

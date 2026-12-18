@@ -15,6 +15,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/credstore"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/doctor"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -126,9 +127,9 @@ func doctorUsageText(status commandStatus, message string) string {
 
 func (m model) providerSetupGuidance() string {
 	if m.connector == nil {
-		return "Para usar o Quebra Galho, execute qg login no terminal ou configure QG_API_KEY ou QUEBRAGALHO_API_KEY."
+		return i18n.T("tui.final.center.qgLoginGuidance")
 	}
-	return "Conecte um provedor com /connect (conta ou chave de API) e gerencie os conectados em /providers. Para o Quebra Galho, você também pode executar qg login no terminal ou configurar QG_API_KEY ou QUEBRAGALHO_API_KEY."
+	return i18n.T("tui.final.center.providerGuidance")
 }
 
 func doctorFixPlanText(report doctor.Report) string {
@@ -163,7 +164,7 @@ func doctorFixLines(report doctor.Report) []string {
 		case "provider.connectivity":
 			lines = append(lines, "provider connectivity: run /doctor --connectivity")
 		case "config.files", "config.validation":
-			lines = append(lines, "config: execute qg login no terminal para configurar o Quebra Galho")
+			lines = append(lines, i18n.T("tui.final.center.configLoginLine"))
 		}
 	}
 	if len(lines) == 0 {
@@ -208,7 +209,7 @@ func (m model) setDoctorStatusRow(text string) model {
 func (m model) searchText(query string) string {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return "Busca\nuso: /search <termo>"
+		return i18n.T("tui.final.search.usage")
 	}
 	result, err := zsearch.Sessions(query, zsearch.Options{
 		Store:        m.sessionStore,
@@ -217,7 +218,7 @@ func (m model) searchText(query string) string {
 		Now:          m.now,
 	})
 	if err != nil {
-		return "Busca\nerro: " + err.Error()
+		return i18n.T("tui.final.search.error", err.Error())
 	}
 	return zsearch.FormatResult(zsearch.RedactResult(result))
 }
@@ -225,32 +226,32 @@ func (m model) searchText(query string) string {
 func (m model) resumeText() string {
 	if m.sessionStore == nil {
 		return renderCommandOutput(commandOutput{
-			Title:  "Sessões",
+			Title:  i18n.T("tui.final.resume.title"),
 			Status: commandStatusBlocked,
 			Sections: []commandSection{{
-				Title: "Armazenamento",
-				Lines: []string{"armazenamento de sessões indisponível"},
+				Title: i18n.T("tui.final.resume.storage"),
+				Lines: []string{i18n.T("tui.final.resume.storageUnavailable")},
 			}},
 		})
 	}
 	sessions, err := m.sessionStore.ListResumable()
 	if err != nil {
 		return renderCommandOutput(commandOutput{
-			Title:  "Sessões",
+			Title:  i18n.T("tui.final.resume.title"),
 			Status: commandStatusBlocked,
 			Sections: []commandSection{{
-				Title: "Armazenamento",
-				Lines: []string{"erro: " + err.Error()},
+				Title: i18n.T("tui.final.resume.storage"),
+				Lines: []string{i18n.T("tui.final.perm.errorPrefix", err.Error())},
 			}},
 		})
 	}
 	if len(sessions) == 0 {
 		return renderCommandOutput(commandOutput{
-			Title:  "Sessões",
+			Title:  i18n.T("tui.final.resume.title"),
 			Status: commandStatusInfo,
 			Sections: []commandSection{{
-				Title: "Recentes",
-				Lines: []string{"nenhuma"},
+				Title: i18n.T("tui.final.resume.recent"),
+				Lines: []string{i18n.T("tui.final.resume.none")},
 			}},
 		})
 	}
@@ -262,30 +263,30 @@ func (m model) resumeText() string {
 	for index := 0; index < limit; index++ {
 		session := sessions[index]
 		meta := strings.Join([]string{
-			sanitizeCardField(displayValue(session.ModelID, "sem modelo")),
-			sanitizeCardField(displayValue(session.Provider, "sem provedor")),
+			sanitizeCardField(displayValue(session.ModelID, i18n.T("tui.final.resume.noModel"))),
+			sanitizeCardField(displayValue(session.Provider, i18n.T("tui.final.resume.noProvider"))),
 			eventCountLabel(session.EventCount),
 		}, " · ")
 		records = append(records, strings.Join([]string{
 			sanitizeCardField(session.SessionID),
 			relativeAge(session.UpdatedAt, m.now()),
-			sanitizeCardField(displayValue(session.Title, "sem título")),
+			sanitizeCardField(displayValue(session.Title, i18n.T("tui.final.resume.untitled"))),
 			meta,
 		}, sessionsCardFieldSep))
 	}
 	if len(sessions) > limit {
-		records = append(records, fmt.Sprintf("… mais %d · /resume <id>", len(sessions)-limit))
+		records = append(records, i18n.T("tui.final.resume.more", len(sessions)-limit))
 	} else {
-		records = append(records, "use /resume latest ou /resume <id> para carregar uma sessão")
+		records = append(records, i18n.T("tui.final.resume.hint"))
 	}
 	return sessionsCardsPrefix + strings.Join(records, "\n")
 }
 
 func eventCountLabel(count int) string {
 	if count == 1 {
-		return "1 evento"
+		return i18n.T("tui.final.event.one")
 	}
-	return fmt.Sprintf("%d eventos", count)
+	return i18n.T("tui.final.event.many", count)
 }
 
 const (
@@ -350,10 +351,13 @@ func sanitizeCardField(value string) string {
 }
 
 func formatDayMonthPT(t time.Time) string {
-	months := []string{"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
+	months := []string{i18n.T("tui.final.month.jan"), i18n.T("tui.final.month.fev"), i18n.T("tui.final.month.mar"), i18n.T("tui.final.month.abr"), i18n.T("tui.final.month.mai"), i18n.T("tui.final.month.jun"), i18n.T("tui.final.month.jul"), i18n.T("tui.final.month.ago"), i18n.T("tui.final.month.set"), i18n.T("tui.final.month.out"), i18n.T("tui.final.month.nov"), i18n.T("tui.final.month.dez")}
 	m := int(t.Month())
 	if m < 1 || m > 12 {
 		return t.Format("2006-01-02")
+	}
+	if i18n.Language() == i18n.EN {
+		return fmt.Sprintf("%s %d", months[m-1], t.Day())
 	}
 	return fmt.Sprintf("%d %s", t.Day(), months[m-1])
 }
@@ -366,13 +370,13 @@ func relativeAge(timestamp string, now time.Time) string {
 	age := now.Sub(parsed)
 	switch {
 	case age < time.Minute:
-		return "agora"
+		return i18n.T("tui.final.age.now")
 	case age < time.Hour:
-		return fmt.Sprintf("há %d min", int(age.Minutes()))
+		return i18n.T("tui.final.age.min", int(age.Minutes()))
 	case age < 24*time.Hour:
-		return fmt.Sprintf("há %d h", int(age.Hours()))
+		return i18n.T("tui.final.age.hours", int(age.Hours()))
 	case age <= 30*24*time.Hour:
-		return fmt.Sprintf("há %d d", int(age.Hours()/24))
+		return i18n.T("tui.final.age.days", int(age.Hours()/24))
 	}
 	parsed, now = parsed.Local(), now.Local()
 	if parsed.Year() == now.Year() {
@@ -403,12 +407,12 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		return m, m.modelListText(), false, nil
 	}
 	if m.pending {
-		return m, "Modelo\nNão é possível trocar de modelo com uma execução em andamento.", false, nil
+		return m, i18n.T("tui.final.model.busyModel"), false, nil
 	}
 
 	registry, err := modelregistry.DefaultRegistry()
 	if err != nil {
-		return m, "Modelo\nFalha ao carregar o catálogo de modelos: " + err.Error(), false, nil
+		return m, i18n.T("tui.final.model.catalogFail", err.Error()), false, nil
 	}
 	resolve := m.resolveActiveModelSwitchTarget
 	if profilePrefix {
@@ -416,22 +420,22 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	}
 	target, ok := resolve(registry, args)
 	if !ok {
-		return m, "Modelo\nmodelo QG desconhecido " + strconv.Quote(args), false, nil
+		return m, i18n.T("tui.final.model.unknownQG", strconv.Quote(args)), false, nil
 	}
 	if target.unknown {
-		return m, "Modelo\nmodelo desconhecido para " + target.profile + ": " + strconv.Quote(target.modelID) + "; veja os modelos disponíveis em /model", false, nil
+		return m, i18n.T("tui.final.model.unknownFor", target.profile, strconv.Quote(target.modelID)), false, nil
 	}
 	if target.entry != nil && !target.entry.ConversationUsable() {
-		return m, "Modelo\n" + target.modelID + " não é um modelo de conversa (tipo " + target.entry.Type.DisplayName() + "); escolha um modelo da lista do /model", false, nil
+		return m, i18n.T("tui.final.model.notConversation", target.modelID, target.entry.Type.DisplayName()), false, nil
 	}
 	if target.profile != "" && !m.isActiveProfileName(target.profile) {
 		return m.switchSavedProviderScope(target.profile, target.modelID, persist)
 	}
 	if !config.HasProviderProfile(m.providerProfile) {
-		return m, "Modelo\nNenhum perfil de provedor disponível para trocar de modelo.", false, nil
+		return m, i18n.T("tui.final.model.noProfile"), false, nil
 	}
 	if m.newProvider == nil {
-		return m, "Modelo\nProvedor não pode ser reconstruído nesta sessão.", false, nil
+		return m, i18n.T("tui.final.model.noRebuild"), false, nil
 	}
 
 	previousProviderName := m.providerName
@@ -442,7 +446,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 	nextProfile = m.profileWithCredential(nextProfile)
 	metadata, err := providers.ResolveRuntimeMetadata(nextProfile, providers.Options{})
 	if err != nil {
-		return m, "Modelo\n" + err.Error(), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", err.Error()), false, nil
 	}
 
 	if guarded, text, requested := m.requestCompactionBeforeModelSwitch(modelSwitchCompactionRequest{
@@ -455,11 +459,11 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 
 	nextProvider, err := m.newProvider(nextProfile)
 	if err != nil {
-		return m, "Modelo\n" + err.Error(), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", err.Error()), false, nil
 	}
 	m, switchErr := m.applySwitchedProvider(nextProfile, metadata, nextProvider, target.modelID)
 	if switchErr != nil {
-		return m, "Modelo\n" + switchErr.Error(), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", switchErr.Error()), false, nil
 	}
 	var persisted bool
 	var persistErr error
@@ -484,23 +488,18 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	}
 	m = m.persistSessionModelSelection()
-	effortLine := "nível: " + effortDisplayLabel(m.effortDisplay())
-	if resetEffort {
-		effortLine += " (preferência sem suporte redefinida)"
-	}
 	summary := m.displayModelID(target.modelID) + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
-	effort := strings.TrimSpace(strings.TrimPrefix(effortLine, "nível: "))
 	if resetEffort {
-		summary += " · nível automático (redefinido)"
-	} else if effort != "" && effort != "automático" {
-		summary += " · nível " + effort
+		summary += i18n.T("tui.final.model.effortResetSuffix")
+	} else if canonical := m.effortDisplay(); canonical != "" && canonical != "auto" {
+		summary += i18n.T("tui.final.model.levelSuffix", effortDisplayLabel(canonical))
 	}
 	if persisted {
-		summary += " · salvo"
+		summary += i18n.T("tui.final.model.savedSuffix")
 	} else if persistErr != nil {
-		summary += " · não salvo (" + persistErr.Error() + ")"
+		summary += i18n.T("tui.final.model.notSavedSuffix", persistErr.Error())
 	}
-	lines := []string{"Modelo"}
+	lines := []string{i18n.T("tui.final.model.title")}
 	if target.notice != "" {
 		lines = append(lines, target.notice)
 	}
@@ -528,18 +527,18 @@ func (m model) switchableActiveProfile() config.ProviderProfile {
 func (m model) switchSavedProviderScope(name string, modelID string, persist bool) (model, string, bool, error) {
 	name = strings.TrimSpace(name)
 	if m.pending {
-		return m, "Modelo\nNão é possível trocar de provedor com uma execução em andamento.", false, nil
+		return m, i18n.T("tui.final.providerSwitch.busy"), false, nil
 	}
 	target, ok := m.savedProviderByName(name)
 	if !ok || (m.activeProviderDisconnected && m.isActiveProfileName(name)) {
-		return m, "Modelo\nO provedor " + strconv.Quote(name) + " não está conectado. Use /connect para conectá-lo.", false, nil
+		return m, i18n.T("tui.final.providerSwitch.notConnected", strconv.Quote(name)), false, nil
 	}
 	if m.newProvider == nil {
-		return m, "Modelo\nProvedor não pode ser reconstruído nesta sessão.", false, nil
+		return m, i18n.T("tui.final.model.noRebuild"), false, nil
 	}
 	modelID = firstNonEmptyString(modelID, target.Model)
 	if modelID == "" {
-		return m, "Modelo\nEscolha um modelo para " + target.Name + " com /model " + target.Name + "/<modelo>.", false, nil
+		return m, i18n.T("tui.final.providerSwitch.chooseModel", target.Name, target.Name), false, nil
 	}
 	previousProviderName := m.providerName
 	previousModel := m.modelName
@@ -548,7 +547,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	secrets := redaction.Options{ExtraSecretValues: []string{target.APIKey, target.AuthHeaderValue}}
 	metadata, err := providers.ResolveRuntimeMetadata(target, providers.Options{})
 	if err != nil {
-		return m, "Modelo\n" + redaction.RedactString(err.Error(), secrets), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", redaction.RedactString(err.Error(), secrets)), false, nil
 	}
 	window := discoveredContextWindow(m.liveModelsForProfile(target), modelID)
 	if window == 0 {
@@ -563,11 +562,11 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	}
 	nextProvider, err := m.newProvider(target)
 	if err != nil {
-		return m, "Modelo\n" + redaction.RedactString(err.Error(), secrets), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", redaction.RedactString(err.Error(), secrets)), false, nil
 	}
 	m, err = m.applySwitchedProvider(target, metadata, nextProvider, modelID)
 	if err != nil {
-		return m, "Modelo\n" + err.Error(), false, nil
+		return m, i18n.T("tui.final.model.errPrefix", err.Error()), false, nil
 	}
 	var persisted bool
 	var persistErr error
@@ -595,14 +594,14 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 	m = m.persistSessionModelSelection()
 	summary := m.displayModelID(modelID) + " · " + m.providerName
 	if resetEffort {
-		summary += " · nível automático (redefinido)"
+		summary += i18n.T("tui.final.model.effortResetSuffix")
 	}
 	if persisted {
-		summary += " · salvo"
+		summary += i18n.T("tui.final.model.savedSuffix")
 	} else if persistErr != nil {
-		summary += " · não salvo (" + persistErr.Error() + ")"
+		summary += i18n.T("tui.final.model.notSavedSuffix", persistErr.Error())
 	}
-	lines := []string{"Modelo", summary}
+	lines := []string{i18n.T("tui.final.model.title"), summary}
 	if warn := m.visionDropWarning(); warn != "" {
 		lines = append(lines, warn)
 	}
@@ -611,7 +610,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 
 func (m model) applySwitchedProvider(nextProfile config.ProviderProfile, metadata providers.RuntimeMetadata, nextProvider qgruntime.Provider, modelID string) (model, error) {
 	if nextProvider == nil {
-		return m, errors.New("provedor não pode ser reconstruído nesta sessão")
+		return m, errors.New(i18n.T("tui.final.model.noRebuildErr"))
 	}
 	// The replaced provider may own an agent process; end it instead of
 	// leaking one official client per switch.
@@ -845,7 +844,7 @@ func (m model) requestCompactionBeforeModelSwitch(request modelSwitchCompactionR
 
 func apiKeyState(set bool) string {
 	if set {
-		return "definida"
+		return i18n.T("tui.final.apiKey.set")
 	}
-	return "não definida"
+	return i18n.T("tui.final.apiKey.notSet")
 }

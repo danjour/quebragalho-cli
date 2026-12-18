@@ -20,6 +20,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 
@@ -484,7 +485,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
 		hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
 		if probeErr != nil {
-			autoNotices = append(autoNotices, fmt.Sprintf("pré-checagem de conta falhou: %v", probeErr))
+			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountPrecheckFailed, probeErr))
 		} else if reached {
 			chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
 			if !found {
@@ -508,7 +509,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			}
 			nextProvider, err := a.providerForTurn(sess, resolved.Provider)
 			if err != nil {
-				return "", RPCError(codeInternalError, "provider ao trocar para "+chosenName+": "+err.Error())
+				return "", RPCError(codeInternalError, i18n.T(i18n.FinalACPProviderSwitchFailed, chosenName, err.Error()))
 			}
 			provider = nextProvider
 			if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
@@ -518,7 +519,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				autoSelection = currentAccount
 			}
 			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
-			autoNotices = append(autoNotices, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
+			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountSwitched, oldName, chosenName))
 		}
 	}
 	mode := sess.currentMode()
@@ -672,7 +673,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			reset := earliest
 			hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
 			if probeErr != nil {
-				note.text("\n\n[qg warning] " + fmt.Sprintf("pré-checagem de conta falhou: %v", probeErr) + "\n")
+				note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountPrecheckFailed, probeErr) + "\n")
 			} else if reached && !hit.ResetsAt.IsZero() && (reset.IsZero() || hit.ResetsAt.Before(reset)) {
 				reset = hit.ResetsAt
 			}
@@ -703,7 +704,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		}
 		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
-		note.text("\n\n[qg warning] " + fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName) + "\n")
+		note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountSwitched, oldName, chosenName) + "\n")
 		if partialTotal != "" {
 			autoMergedPartial = accountswitch.ConcatVisible(autoMergedPartial, partialTotal)
 		}
@@ -796,11 +797,10 @@ func acpAutoAccountValue(id string) string {
 }
 
 func acpAutoNoAccountText(name string, reset time.Time) string {
-	text := fmt.Sprintf("sem outra conta disponível: %s atingiu o limite.", name)
 	if !reset.IsZero() {
-		text += " Volta " + acpagent.FormatLimitResetPT(reset) + "."
+		return i18n.T(i18n.FinalAccountNoneAvailableReset, name, acpagent.FormatLimitReset(reset))
 	}
-	return text
+	return i18n.T(i18n.FinalAccountNoneAvailable, name)
 }
 
 func stopReasonFor(result agent.Result, err error) (string, error) {
@@ -969,7 +969,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 		}
 	}
 	if !agentaccounts.Supported(catalogID) {
-		return RPCError(codeInvalidParams, "conta não suportada para este cliente: "+value)
+		return RPCError(codeInvalidParams, i18n.T(i18n.FinalACPAccountUnsupported, value))
 	}
 	canonical := ""
 	for _, option := range accountOptionValues(catalogID) {
@@ -979,7 +979,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 		}
 	}
 	if canonical == "" {
-		return RPCError(codeInvalidParams, "conta desconhecida: "+value)
+		return RPCError(codeInvalidParams, i18n.T(i18n.FinalACPAccountUnknown, value))
 	}
 	sess.setAccount(canonical, catalogID)
 	profile := fallback
@@ -1004,7 +1004,7 @@ func (a *Agent) updateAccount(ctx context.Context, sess *acpSession, value strin
 }
 
 func accountOptionValues(catalogID string) []SessionConfigOptionValue {
-	values := []SessionConfigOptionValue{{Value: "sistema", Name: "Sistema (login padrão)"}}
+	values := []SessionConfigOptionValue{{Value: "sistema", Name: i18n.T(i18n.FinalACPAccountSystemName)}}
 	accounts, err := agentaccounts.List(catalogID)
 	if err != nil {
 		return values
@@ -1145,8 +1145,8 @@ func (a *Agent) configOptions(s *acpSession) []SessionConfigOption {
 		}
 		options = append(options, SessionConfigOption{
 			ID:           configIDAccount,
-			Name:         "Conta",
-			Description:  "Conta usada nesta sessão.",
+			Name:         i18n.T(i18n.FinalACPAccountOptionName),
+			Description:  i18n.T(i18n.FinalACPAccountOptionDesc),
 			Category:     configCategoryAccount,
 			Type:         configOptionTypeSelect,
 			CurrentValue: currentAccount,

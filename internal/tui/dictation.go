@@ -215,7 +215,7 @@ func (m model) enableVoiceSetup() (model, tea.Cmd) {
 func (m model) enableVoiceMode(prefix string) (model, tea.Cmd) {
 	m.dictation.voiceModeEnabled = true
 	saveErrText := m.persistVoiceMode()
-	text := i18n.T(i18n.TUIDictationVoiceEnabled, prefix, voiceCaptureUsage, m.dictation.voiceSummary(), saveErrText, m.dictation.voiceMismatchWarning())
+	text := i18n.T(i18n.TUIDictationVoiceEnabled, prefix, voiceCaptureUsageText(), m.dictation.voiceSummary(), saveErrText, m.dictation.voiceMismatchWarning())
 	m = m.appendSystemNotice(text)
 	if m.dictation.micCheck == nil || m.dictation.active() {
 		return m, nil

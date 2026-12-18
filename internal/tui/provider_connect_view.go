@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
 )
 
@@ -28,12 +29,12 @@ func (m model) providerPanelOverlay(width int) string {
 		overlayWidth = width
 	}
 	inner := maxInt(1, overlayWidth-4)
-	title := "Conectar provedor"
+	title := i18n.T("tui.final.providerView.connectTitle")
 	var lines []string
 	var footer string
 	switch state.step {
 	case providerStepManage:
-		title = "Provedores"
+		title = i18n.T("tui.final.provider.title")
 		lines, footer = m.providerManageLines(inner)
 	case providerStepChoose:
 		lines, footer = state.chooseLines(inner)
@@ -42,15 +43,15 @@ func (m model) providerPanelOverlay(width int) string {
 	case providerStepBaseURL, providerStepKey, providerStepModel:
 		lines, footer = state.inputLines(inner)
 	case providerStepKeyWait:
-		detail := "Validando a credencial com o provedor."
+		detail := i18n.T("tui.final.providerView.validating")
 		if state.option.Agent {
-			detail = "Conferindo se o cliente oficial está instalado e com sessão aberta."
+			detail = i18n.T("tui.final.providerView.checkingClient")
 		}
 		lines = []string{
-			qgTheme.ink.Bold(true).Render("Conectando " + state.option.Name + "…"),
+			qgTheme.ink.Bold(true).Render(i18n.T("tui.final.providerView.connecting", state.option.Name)),
 			qgTheme.faint.Render(detail),
 		}
-		footer = "Esc cancelar"
+		footer = i18n.T("tui.final.providerView.cancel")
 	}
 	if state.err != "" {
 		lines = append(lines, "")
@@ -95,13 +96,13 @@ func renderProviderPanelRow(width int, selected bool, label string, badge string
 func providerOptionMethods(option providerconnect.Option) string {
 	parts := []string{}
 	if option.APIKey {
-		parts = append(parts, "chave de API")
+		parts = append(parts, i18n.T("tui.final.provider.methodAPIKey"))
 	}
 	if option.Agent {
-		parts = append(parts, "conta")
+		parts = append(parts, i18n.T("tui.final.provider.methodAccount"))
 	}
 	if option.CustomBaseURL {
-		parts = append(parts, "URL própria")
+		parts = append(parts, i18n.T("tui.final.providerView.ownURL"))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -111,9 +112,9 @@ func providerOptionDetail(option providerconnect.Option) (string, lipgloss.Style
 }
 
 func renderProviderSearchLine(query string, width int) string {
-	prompt := qgTheme.userPrompt.Render("buscar > ")
+	prompt := qgTheme.userPrompt.Render(i18n.T("tui.final.providerView.searchPrompt"))
 	if strings.TrimSpace(query) == "" {
-		return fitStyledLine(prompt+qgTheme.faint.Render("nome do provedor"), width)
+		return fitStyledLine(prompt+qgTheme.faint.Render(i18n.T("tui.final.providerView.searchPlaceholder")), width)
 	}
 	return fitStyledLine(prompt+qgTheme.ink.Render(query), width)
 }
@@ -121,11 +122,11 @@ func renderProviderSearchLine(query string, width int) string {
 func (state *providerPanelState) chooseLines(inner int) ([]string, string) {
 	options := state.filteredOptions()
 	lines := []string{
-		qgTheme.ink.Bold(true).Render("Escolha o provedor"),
+		qgTheme.ink.Bold(true).Render(i18n.T("tui.final.providerView.choose")),
 		renderProviderSearchLine(state.query, inner),
 	}
 	if len(options) == 0 {
-		lines = append(lines, qgTheme.faint.Render("  Nenhum provedor encontrado."))
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.providerView.noneFound")))
 	} else {
 		state.choice = clampInt(state.choice, 0, len(options)-1)
 		visible := minInt(providerPanelMaxVisible, len(options))
@@ -134,7 +135,7 @@ func (state *providerPanelState) chooseLines(inner int) ([]string, string) {
 			option := options[index]
 			badge := ""
 			if option.Recommended {
-				badge = "recomendado"
+				badge = i18n.T("tui.final.providerView.recommended")
 			}
 			right := providerOptionMethods(option)
 			if option.Agent {
@@ -149,29 +150,29 @@ func (state *providerPanelState) chooseLines(inner int) ([]string, string) {
 			lines = append(lines, renderProviderPanelRow(inner, index == state.choice, option.Name, badge, right))
 		}
 		if more := len(options) - (start + visible); more > 0 {
-			lines = append(lines, qgTheme.faint.Render("  ↓ mais "+strconv.Itoa(more)))
+			lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.providerView.more", strconv.Itoa(more))))
 		}
 		if detail, style := providerOptionDetail(options[state.choice]); detail != "" {
 			lines = append(lines, "")
 			lines = append(lines, providerWrappedLines(detail, inner, style)...)
 		}
 	}
-	footer := "↑/↓ mover · Enter escolher · digite para buscar · Esc fechar"
+	footer := i18n.T("tui.final.providerView.footerChoose")
 	if state.fromManage {
-		footer = "↑/↓ mover · Enter escolher · digite para buscar · Esc voltar"
+		footer = i18n.T("tui.final.providerView.footerBack")
 	}
 	return lines, footer
 }
 
 func (state *providerPanelState) installConfirmLines(inner int) ([]string, string) {
 	lines := []string{
-		qgTheme.ink.Bold(true).Render("Instalar " + state.installOption.Name + "?"),
+		qgTheme.ink.Bold(true).Render(i18n.T("tui.final.providerView.installQuestion", state.installOption.Name)),
 	}
-	lines = append(lines, providerWrappedLines("Vai rodar no terminal:", inner, qgTheme.faint)...)
+	lines = append(lines, providerWrappedLines(i18n.T("tui.final.providerView.willRun"), inner, qgTheme.faint)...)
 	lines = append(lines, providerWrappedLines(state.installCommand, inner, qgTheme.ink)...)
 	lines = append(lines, "")
-	lines = append(lines, providerWrappedLines("A saída aparece no terminal. Sem sudo.", inner, qgTheme.faint)...)
-	return lines, "Enter instalar · Esc voltar"
+	lines = append(lines, providerWrappedLines(i18n.T("tui.final.providerView.outputTerminal"), inner, qgTheme.faint)...)
+	return lines, i18n.T("tui.final.providerView.footerInstall")
 }
 
 func providerInputTail(value string, width int) string {
@@ -194,21 +195,21 @@ func (state *providerPanelState) inputLines(inner int) ([]string, string) {
 	var intro, prompt, value, placeholder, note string
 	switch state.step {
 	case providerStepBaseURL:
-		intro = state.option.Name + ": informe a URL base da API."
-		prompt = "URL base > "
+		intro = i18n.T("tui.final.providerView.baseURLIntro", state.option.Name)
+		prompt = i18n.T("tui.final.providerView.baseURLPrompt")
 		value = state.baseURL
-		placeholder = firstNonEmptyString(state.option.DefaultBaseURL, "https://api.exemplo.com/v1")
+		placeholder = firstNonEmptyString(state.option.DefaultBaseURL, i18n.T("tui.final.providerView.exampleURL"))
 	case providerStepModel:
-		intro = "Informe o modelo que " + state.option.Name + " deve usar:"
-		prompt = "modelo > "
+		intro = i18n.T("tui.final.providerView.modelIntro", state.option.Name)
+		prompt = i18n.T("tui.final.providerView.modelPrompt")
 		value = state.modelID
-		placeholder = "id do modelo"
+		placeholder = i18n.T("tui.final.providerView.modelPlaceholder")
 	default:
-		intro = "Cole ou digite sua chave de API de " + state.option.Name + ":"
-		prompt = "chave de API > "
+		intro = i18n.T("tui.final.providerView.keyIntro", state.option.Name)
+		prompt = i18n.T("tui.final.providerView.keyPrompt")
 		value = maskedProviderWizardKey(state.key)
-		placeholder = "cole a chave aqui"
-		note = "A chave fica no cofre seguro de credenciais e nunca aparece na tela."
+		placeholder = i18n.T("tui.final.providerView.keyPlaceholder")
+		note = i18n.T("tui.final.providerView.keyNote")
 	}
 	lines = append(lines, providerWrappedLines(intro, inner, qgTheme.ink)...)
 	promptText := qgTheme.userPrompt.Render(prompt)
@@ -222,9 +223,9 @@ func (state *providerPanelState) inputLines(inner int) ([]string, string) {
 		lines = append(lines, "")
 		lines = append(lines, providerWrappedLines(note, inner, qgTheme.faint)...)
 	}
-	footer := "Enter conectar · Ctrl+U limpar · Esc voltar"
+	footer := i18n.T("tui.final.providerView.footerConnect")
 	if state.step == providerStepBaseURL && state.option.APIKey {
-		footer = "Enter continuar · Ctrl+U limpar · Esc voltar"
+		footer = i18n.T("tui.final.providerView.footerContinue")
 	}
 	return lines, footer
 }
@@ -254,14 +255,14 @@ func providerStateStyle(state providerconnect.State) lipgloss.Style {
 func (m model) providerManageLines(inner int) ([]string, string) {
 	state := m.providerPanel
 	lines := []string{}
-	footer := "↑/↓ mover · Enter usar · c conectar · d desconectar · Esc fechar"
+	footer := i18n.T("tui.final.providerView.footerManage")
 	switch {
 	case state.loading:
-		lines = append(lines, qgTheme.faint.Render("Carregando provedores…"))
-		footer = "c conectar · Esc fechar"
+		lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.providerView.loading")))
+		footer = i18n.T("tui.final.providerView.footerConnectClose")
 	case len(state.rows) == 0:
-		lines = append(lines, providerWrappedLines("Nenhum provedor conectado. Pressione c para conectar um.", inner, qgTheme.faint)...)
-		footer = "c conectar · Esc fechar"
+		lines = append(lines, providerWrappedLines(i18n.T("tui.final.providerView.noneConnected"), inner, qgTheme.faint)...)
+		footer = i18n.T("tui.final.providerView.footerConnectClose")
 	default:
 		state.rowIndex = clampInt(state.rowIndex, 0, len(state.rows)-1)
 		nameWidth := 0
@@ -275,7 +276,7 @@ func (m model) providerManageLines(inner int) ([]string, string) {
 			lines = append(lines, m.renderProviderStatusRow(inner, index == state.rowIndex, state.rows[index], nameWidth))
 		}
 		if more := len(state.rows) - (start + visible); more > 0 {
-			lines = append(lines, qgTheme.faint.Render("  ↓ mais "+strconv.Itoa(more)))
+			lines = append(lines, qgTheme.faint.Render(i18n.T("tui.final.providerView.more", strconv.Itoa(more))))
 		}
 		if row, ok := state.currentRow(); ok && strings.TrimSpace(row.Detail) != "" {
 			lines = append(lines, "")
@@ -285,9 +286,9 @@ func (m model) providerManageLines(inner int) ([]string, string) {
 	if state.confirming {
 		if row, ok := state.currentRow(); ok {
 			lines = append(lines, "")
-			lines = append(lines, providerWrappedLines("Desconectar "+providerStatusLabel(row)+"? A credencial salva será apagada.", inner, qgTheme.red)...)
+			lines = append(lines, providerWrappedLines(i18n.T("tui.final.providerView.disconnectQuestion", providerStatusLabel(row)), inner, qgTheme.red)...)
 		}
-		footer = "Enter/s desconectar · Esc/n cancelar"
+		footer = i18n.T("tui.final.providerView.footerDisconnect")
 	}
 	if state.status != "" {
 		lines = append(lines, "")
@@ -313,7 +314,7 @@ func (m model) renderProviderStatusRow(width int, selected bool, row providercon
 	}
 	line := marker + surface(qgTheme.ink).Render(padProviderCell(providerStatusLabel(row), nameWidth)) + surface(qgTheme.ink).Render("  ") + strings.Join(segments, separator)
 	if m.isActiveProfileName(row.Name) && !m.activeProviderDisconnected {
-		line += surface(qgTheme.accent).Render("  ● ativo")
+		line += surface(qgTheme.accent).Render(i18n.T("tui.final.providerView.active"))
 	}
 	return fillPaletteLine(line, width, surface)
 }

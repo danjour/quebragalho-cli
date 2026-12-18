@@ -10,6 +10,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -33,6 +34,23 @@ type cacheStatusData struct {
 	hit      float64
 	showDrop bool
 	reason   string
+}
+
+func cacheDropReasonLabel(reason string) string {
+	switch strings.TrimSpace(reason) {
+	case "troca de modelo":
+		return i18n.T("tui.final.cache.reason.model")
+	case "conversa compactada":
+		return i18n.T("tui.final.cache.reason.compacted")
+	case "ferramentas mudaram":
+		return i18n.T("tui.final.cache.reason.tools")
+	case "pausa longa":
+		return i18n.T("tui.final.cache.reason.gap")
+	case "prefixo mudou":
+		return i18n.T("tui.final.cache.reason.prefix")
+	default:
+		return reason
+	}
 }
 
 func cacheHitPercent(hit float64) int {
@@ -86,7 +104,7 @@ func cacheStatusSegment(data cacheStatusData) (string, int) {
 		seg = cacheOrange.Render(pct)
 	}
 	if data.showDrop && strings.TrimSpace(data.reason) != "" {
-		seg += cacheOrange.Render(" · " + strings.TrimSpace(data.reason))
+		seg += cacheOrange.Render(" · " + cacheDropReasonLabel(data.reason))
 	}
 	return seg, lipgloss.Width(seg)
 }
@@ -302,22 +320,22 @@ func (m model) cacheSessionLines() []string {
 		filled = 0
 	}
 	lines := []string{
-		"Cache desta sessão",
+		i18n.T("tui.final.cache.sessionTitle"),
 		band.Render(strings.Repeat("█", filled)+strings.Repeat("░", 20-filled)) +
 			" " + band.Render(fmt.Sprintf("%d%%", shown)) +
-			" " + qgTheme.faint.Render("· meta 95%"),
-		formatCacheCount(cached) + " de " + formatCacheCount(input) + " tokens de entrada vieram do cache",
+			" " + qgTheme.faint.Render(i18n.T("tui.final.cache.target")),
+		i18n.T("tui.final.cache.fromCache", formatCacheCount(cached), formatCacheCount(input)),
 	}
 	if economy, ok := m.cacheEconomy(); ok {
 		lines = append(lines, economy)
 	}
 	if len(m.cacheDrops) > 0 {
-		lines = append(lines, "Quedas nesta sessão")
+		lines = append(lines, i18n.T("tui.final.cache.dropsTitle"))
 		for i := len(m.cacheDrops) - 1; i >= 0; i-- {
 			drop := m.cacheDrops[i]
 			line := drop.at.Local().Format("15:04") + " · " + fmt.Sprintf("%d%%", cacheHitPercent(drop.hit))
 			if strings.TrimSpace(drop.reason) != "" {
-				line += " · " + strings.TrimSpace(drop.reason)
+				line += " · " + cacheDropReasonLabel(drop.reason)
 			}
 			lines = append(lines, line)
 		}
@@ -354,7 +372,7 @@ func (m model) cacheEconomy() (string, bool) {
 		without.Add(without, full)
 	}
 	saved := new(big.Rat).Sub(without, actual)
-	return "Economia estimada: ~" + formatCacheBRL(saved) + " (sem cache seria ~" + formatCacheBRL(without) + ")", true
+	return i18n.T("tui.final.cache.economy", formatCacheBRL(saved), formatCacheBRL(without)), true
 }
 
 func (m model) brlPricingForModel(modelID string) (qgaccount.ModelPricing, bool) {
@@ -371,19 +389,18 @@ func (m model) brlPricingForModel(modelID string) (qgaccount.ModelPricing, bool)
 }
 
 func formatCacheLastCall(u usage.Normalized, amount, currency string) string {
-	line := "Entrada: " + formatCacheCount(u.InputTokens) +
-		" · cache lido: " + formatCacheCount(u.CachedInputTokens)
+	pct := ""
 	if u.InputTokens > 0 {
-		line += fmt.Sprintf(" (%d%%)", cacheHitPercent(float64(u.CachedInputTokens)/float64(u.InputTokens)))
+		pct = fmt.Sprintf(" (%d%%)", cacheHitPercent(float64(u.CachedInputTokens)/float64(u.InputTokens)))
 	}
-	line += " · saída: " + formatCacheCount(u.OutputTokens)
+	line := i18n.T("tui.final.cache.lastCall", formatCacheCount(u.InputTokens), formatCacheCount(u.CachedInputTokens), pct, formatCacheCount(u.OutputTokens))
 	if u.IsAgent {
 		return line
 	}
 	if cost := cacheLastCallCost(amount, currency); cost != "" {
 		line += " · " + cost
 	} else {
-		line += " · custo não informado"
+		line += i18n.T("tui.final.cache.costNotReported")
 	}
 	return line
 }
@@ -392,7 +409,7 @@ func cacheLastCallCost(amount, currency string) string {
 	if rat, ok := new(big.Rat).SetString(strings.TrimSpace(amount)); ok && rat.Sign() >= 0 && strings.EqualFold(strings.TrimSpace(currency), "BRL") {
 		return formatCacheBRL(rat)
 	}
-	if cost := callCostText(transcriptRow{meta: map[string]string{"amount": amount, "currency": currency}}); cost != "custo não informado" {
+	if cost := callCostText(transcriptRow{meta: map[string]string{"amount": amount, "currency": currency}}); cost != i18n.T(i18n.KeyTUIUsageCostNotReported) {
 		return cost
 	}
 	return ""
@@ -406,9 +423,16 @@ func formatCacheCount(n int) string {
 		return strconv.Itoa(n)
 	}
 	if n < 1_000_000 {
-		return strings.ReplaceAll(trimZeroTenths(float64(n)/1000), ".", ",") + "k"
+		return strings.ReplaceAll(trimZeroTenths(float64(n)/1000), ".", cacheDecimalSep()) + "k"
 	}
-	return strings.ReplaceAll(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".", ",") + "M"
+	return strings.ReplaceAll(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".", cacheDecimalSep()) + "M"
+}
+
+func cacheDecimalSep() string {
+	if i18n.Language() == i18n.EN {
+		return "."
+	}
+	return ","
 }
 
 func trimZeroTenths(value float64) string {

@@ -3,18 +3,22 @@ package acpagent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/acpclient"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerquota"
 )
 
 func FormatLimitResetPT(t time.Time) string {
 	return formatLimitResetPT(t)
+}
+
+func FormatLimitReset(t time.Time) string {
+	return formatLimitReset(t)
 }
 
 func IsUsageLimitText(text string) bool {
@@ -36,23 +40,36 @@ func (p *Provider) limitText(message string) (string, bool) {
 	fragment, window := limitWindowFromMessage(lower)
 	quando := limitFallbackQuando(message)
 	if reset, meterWindow := p.quotaResetForLimit(window); !reset.IsZero() {
-		quando = formatLimitResetPT(reset)
+		quando = formatLimitReset(reset)
 		if fragment == "" {
 			fragment = limitWindowFragment(meterWindow)
 		}
-	}
-	if fragment == "" {
-		fragment = "de uso"
 	}
 	provider := strings.TrimSpace(p.options.Name)
 	if provider == "" {
 		provider = strings.TrimSpace(p.options.ProviderID)
 	}
-	text := fmt.Sprintf("Limite %s desta conta do %s atingido.", fragment, provider)
-	if quando != "" {
-		text += " Volta " + quando + "."
+	var text string
+	switch fragment {
+	case "semanal":
+		if quando != "" {
+			text = i18n.T(i18n.FinalLimitWeeklyReset, provider, quando)
+		} else {
+			text = i18n.T(i18n.FinalLimitWeekly, provider)
+		}
+	case "de 5 horas":
+		if quando != "" {
+			text = i18n.T(i18n.FinalLimitFiveHourReset, provider, quando)
+		} else {
+			text = i18n.T(i18n.FinalLimitFiveHour, provider)
+		}
+	default:
+		if quando != "" {
+			text = i18n.T(i18n.FinalLimitDefaultReset, provider, quando)
+		} else {
+			text = i18n.T(i18n.FinalLimitDefault, provider)
+		}
 	}
-	text += " Use /conta para trocar de conta."
 	return text, true
 }
 
@@ -119,7 +136,7 @@ func limitFallbackQuando(message string) string {
 	if rest == "" {
 		return ""
 	}
-	return "às " + rest
+	return i18n.T(i18n.FinalLimitFallbackAt, rest)
 }
 
 func formatLimitResetPT(t time.Time) string {
@@ -135,6 +152,40 @@ func formatLimitResetPT(t time.Time) string {
 		return "amanhã às " + hm
 	}
 	return limitWeekdayPT(local.Weekday()) + ", " + local.Format("02/01") + " às " + hm
+}
+
+func formatLimitReset(t time.Time) string {
+	local := t.Local()
+	now := time.Now()
+	hm := local.Format("15:04")
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	resetDay := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
+	switch diff := int(resetDay.Sub(today).Hours() / 24); diff {
+	case 0:
+		return i18n.T(i18n.FinalLimitResetToday, hm)
+	case 1:
+		return i18n.T(i18n.FinalLimitResetTomorrow, hm)
+	}
+	return i18n.T(i18n.FinalLimitResetWeekday, limitWeekdayName(local.Weekday()), local.Format("02/01"), hm)
+}
+
+func limitWeekdayName(day time.Weekday) string {
+	switch day {
+	case time.Monday:
+		return i18n.T(i18n.FinalWeekdayMonday)
+	case time.Tuesday:
+		return i18n.T(i18n.FinalWeekdayTuesday)
+	case time.Wednesday:
+		return i18n.T(i18n.FinalWeekdayWednesday)
+	case time.Thursday:
+		return i18n.T(i18n.FinalWeekdayThursday)
+	case time.Friday:
+		return i18n.T(i18n.FinalWeekdayFriday)
+	case time.Saturday:
+		return i18n.T(i18n.FinalWeekdaySaturday)
+	default:
+		return i18n.T(i18n.FinalWeekdaySunday)
+	}
 }
 
 func limitWeekdayPT(day time.Weekday) string {

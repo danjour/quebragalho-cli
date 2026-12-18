@@ -60,7 +60,7 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	switch strings.TrimSpace(options.permissionMode) {
 	case "", "plan", "spec-draft", "auto", "member-auto", "ask", "unsafe":
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("--permission-mode inválido %q. Use plan, spec-draft, auto, member-auto, ask ou unsafe.", options.permissionMode))
+		return writeExecUsageError(stderr, helpText(i18n.FinalServeInvalidPermMode, options.permissionMode))
 	}
 
 	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, deps)
@@ -113,11 +113,11 @@ func applySubagentEnv(raw string) error {
 		return nil
 	}
 	if len(raw) > 64*1024 {
-		return execUsageError{"QG_SUBAGENT_ENV excede o limite de 64 KiB"}
+		return execUsageError{helpText(i18n.FinalServeSubagentEnvTooLarge)}
 	}
 	var values map[string]*string
 	if err := json.Unmarshal([]byte(raw), &values); err != nil {
-		return execUsageError{fmt.Sprintf("QG_SUBAGENT_ENV inválido: %v", err)}
+		return execUsageError{helpText(i18n.FinalServeSubagentEnvInvalid, err)}
 	}
 	for key, value := range values {
 		switch key {
@@ -140,18 +140,18 @@ func newSubagentRegistry(workspaceRoot string, options serveOptions, baseContext
 	}
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolvePaths), err)
 	}
 	executor := specialist.Executor{Paths: paths}
 	resolveOptions, err := config.DefaultResolveOptions(workspaceRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("subagents: resolver opções de configuração: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolveOptions), err)
 	}
 	excludeProject, _ := resolveTrust(workspaceRoot)
 	resolveOptions.ProjectUntrusted = excludeProject
 	resolved, err := config.Resolve(resolveOptions)
 	if err != nil {
-		return nil, nil, fmt.Errorf("subagents: resolver provedores configurados: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", helpText(i18n.FinalServeResolveProviders), err)
 	}
 	providers := resolved.Providers
 	executor.ConfiguredProviders = func() ([]config.ProviderProfile, error) {
@@ -258,14 +258,14 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 			}
 			depth, err := strconv.Atoi(strings.TrimSpace(args[index]))
 			if err != nil || depth < 0 {
-				return options, false, execUsageError{fmt.Sprintf("--depth inválido %q: use um inteiro >= 0", args[index])}
+				return options, false, execUsageError{helpText(i18n.FinalServeInvalidDepth, args[index])}
 			}
 			options.depth = depth
 		case strings.HasPrefix(arg, "--depth="):
 			value := strings.TrimPrefix(arg, "--depth=")
 			depth, err := strconv.Atoi(strings.TrimSpace(value))
 			if err != nil || depth < 0 {
-				return options, false, execUsageError{fmt.Sprintf("--depth inválido %q: use um inteiro >= 0", value)}
+				return options, false, execUsageError{helpText(i18n.FinalServeInvalidDepth, value)}
 			}
 			options.depth = depth
 		case arg == "--calling-session-id":

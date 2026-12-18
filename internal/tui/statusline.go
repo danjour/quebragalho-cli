@@ -145,7 +145,7 @@ func (m model) customConfirmHintLine(width int) (string, bool) {
 	}
 	switch {
 	case m.exitConfirmActive:
-		text := ctrlCExitConfirmText
+		text := ctrlCExitConfirmLabel()
 		if m.videoJobs != nil {
 			if m.videoJobs.Downloading() {
 				text = i18n.T(i18n.KeyTUIStatuslineVideoDownload)
@@ -155,9 +155,9 @@ func (m model) customConfirmHintLine(width int) (string, bool) {
 		}
 		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(text), width), true
 	case m.cancelConfirmActive:
-		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmText), width), true
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escCancelConfirmLabel()), width), true
 	case m.clearConfirmActive:
-		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmText), width), true
+		return fitStyledLine(prefix+btwChip+qgTheme.amber.Render("●")+" "+qgTheme.amber.Render(escClearConfirmLabel()), width), true
 	default:
 		return "", false
 	}

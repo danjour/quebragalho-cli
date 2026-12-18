@@ -11,6 +11,10 @@ import (
 
 const queuedEditHint = "Pressione ↑ para editar a última da fila"
 
+func queuedEditHintText() string {
+	return i18n.T("tui.final.queue.editHint")
+}
+
 type sendNowSignal interface {
 	Request() bool
 }
