@@ -345,6 +345,9 @@ func (m model) modelPaletteOverlay(width int) string {
 		levelLabel = effortDisplayLabel(draft)
 	}
 	headerLeft := qgTheme.accent.Bold(true).Render("modelo")
+	if p.fusionStep > 0 && strings.TrimSpace(p.title) != "" {
+		headerLeft = qgTheme.accent.Bold(true).Render(strings.TrimSpace(p.title))
+	}
 	headerRight := qgTheme.faint.Render("nível "+levelLabel+" · ") + qgTheme.ink.Render("Tab")
 	headerGap := inner - lipgloss.Width(headerLeft) - lipgloss.Width(headerRight)
 	header := headerLeft

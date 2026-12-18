@@ -114,22 +114,32 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 		appendCandidate("ATIVO NA ROLE", current, "ativo")
 	}
 	if basePicker := m.newModelPicker(); basePicker != nil {
-		for _, item := range basePicker.allItems {
-			modelID := strings.TrimSpace(item.Value)
+		appendItem := func(item, candidate pickerItem) {
+			modelID := strings.TrimSpace(candidate.Value)
 			if modelID == "" {
-				continue
+				return
 			}
-			owner := m.configuredProviderName(item.OwnerProvider)
+			ownerName := candidate.OwnerProvider
+			if strings.TrimSpace(ownerName) == "" {
+				ownerName = item.OwnerProvider
+			}
+			owner := m.configuredProviderName(ownerName)
 			modelRef := providermodelref.Format(owner, modelID)
 			if seen[modelRef] {
-				continue
+				return
 			}
 			seen[modelRef] = true
-			group := item.Group
+			group := candidate.Group
+			if candidate.Value == item.Value && item.Group != "" {
+				group = item.Group
+			}
+			if m.favoriteModels[modelID] || candidate.Favorite {
+				group = "Favoritos"
+			}
 			if group == "" {
 				group = "MODELOS"
 			}
-			label := displayValue(item.Label, modelID)
+			label := displayValue(candidate.Label, modelID)
 			if owner != "" && !strings.HasPrefix(strings.ToLower(label), strings.ToLower(owner)+"/") {
 				label = owner + "/" + label
 			}
@@ -137,9 +147,23 @@ func (m model) newRoleModelPicker(roleName string) *commandPicker {
 				Group:  group,
 				Label:  label,
 				Value:  modelRef,
-				Meta:   item.Meta,
-				Detail: item.Detail,
+				Meta:   candidate.Meta,
+				Detail: candidate.Detail,
 			})
+		}
+		for _, item := range basePicker.allItems {
+			if item.Group == "Favoritos" {
+				appendItem(item, item)
+			}
+		}
+		for _, item := range basePicker.allItems {
+			candidates := []pickerItem{item}
+			if len(item.fusionItems) > 0 {
+				candidates = item.fusionItems
+			}
+			for _, candidate := range candidates {
+				appendItem(item, candidate)
+			}
 		}
 	}
 	if m.modelName != "" {
