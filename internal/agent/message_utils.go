@@ -83,6 +83,9 @@ func copyMessages(messages []Message) []Message {
 		if message.ChangedFiles != nil {
 			copied[index].ChangedFiles = append([]string(nil), message.ChangedFiles...)
 		}
+		if message.ClientTools != nil {
+			copied[index].ClientTools = append([]qgruntime.ClientToolUse(nil), message.ClientTools...)
+		}
 		copied[index].Images = qgruntime.CloneImageBlocks(message.Images)
 	}
 	return copied

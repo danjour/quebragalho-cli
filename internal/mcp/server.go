@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -20,12 +21,15 @@ const (
 	jsonRPCInternalError  = -32603
 )
 
+var progressNotificationInterval = 15 * time.Second
+
 type ServeOptions struct {
 	Name              string
 	Version           string
 	PermissionGranted bool
 	WorkspaceRoot     string
 	Scope             tools.PathScope
+	OnLoopEnd         func()
 }
 
 func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *tools.Registry, options ServeOptions) error {
@@ -45,6 +49,15 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	defer loopCancel()
+	var loopEndOnce sync.Once
+	notifyLoopEnd := func() {
+		loopEndOnce.Do(func() {
+			if resolvedOptions.OnLoopEnd != nil {
+				resolvedOptions.OnLoopEnd()
+			}
+		})
+	}
+	defer notifyLoopEnd()
 
 	type readResult struct {
 		message rpcMessage
@@ -104,10 +117,13 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, registry *too
 			return ctx.Err()
 		case result, ok := <-reads:
 			if !ok {
+				notifyLoopEnd()
+				loopCancel()
 				return finishCalls(false)
 			}
 			if result.err != nil {
 				if errors.Is(result.err, io.EOF) {
+					notifyLoopEnd()
 					return finishCalls(false)
 				}
 				_ = finishCalls(true)
@@ -277,6 +293,9 @@ func (server toolServer) callTool(ctx context.Context, rawParams json.RawMessage
 	var params struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
+		Meta      struct {
+			ProgressToken json.RawMessage `json:"progressToken"`
+		} `json:"_meta"`
 	}
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {
@@ -290,6 +309,10 @@ func (server toolServer) callTool(ctx context.Context, rawParams json.RawMessage
 	if params.Arguments == nil {
 		params.Arguments = map[string]any{}
 	}
+	if len(params.Meta.ProgressToken) > 0 && string(params.Meta.ProgressToken) != "null" {
+		stopProgress := server.startProgressNotifications(ctx, params.Meta.ProgressToken)
+		defer stopProgress()
+	}
 
 	result := server.registry.RunWithOptions(ctx, params.Name, params.Arguments, tools.RunOptions{
 		PermissionGranted: server.options.PermissionGranted,
@@ -298,6 +321,44 @@ func (server toolServer) callTool(ctx context.Context, rawParams json.RawMessage
 		Content: []Content{{Type: "text", Text: result.Output}},
 		IsError: result.Status != tools.StatusOK,
 	}, nil
+}
+
+func (server toolServer) startProgressNotifications(ctx context.Context, token json.RawMessage) func() {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var progress int64
+		send := func() {
+			raw, err := json.Marshal(map[string]any{"progressToken": token, "progress": progress})
+			if err != nil {
+				return
+			}
+			_ = server.writer.write(rpcMessage{Method: "notifications/progress", Params: raw})
+		}
+		send()
+		interval := progressNotificationInterval
+		if interval <= 0 {
+			interval = 15 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				progress++
+				send()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
 }
 
 func (server toolServer) writeResult(id any, value any) error {

@@ -367,7 +367,7 @@ func CompactionMessages(events []Event) []qgruntime.Message {
 			case "user":
 				messages = append(messages, qgruntime.Message{Role: qgruntime.MessageRoleUser, Content: content})
 			case "assistant":
-				messages = append(messages, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: content})
+				messages = append(messages, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: content, ClientTools: clientToolsFromPayload(payload["clientTools"])})
 			case "ask_user_answers":
 				if answers, ok := payload["answers"]; ok {
 					encoded, _ := json.Marshal(answers)
@@ -402,6 +402,24 @@ func CompactionMessages(events []Event) []qgruntime.Message {
 		}
 	}
 	return messages
+}
+
+func clientToolsFromPayload(value any) []qgruntime.ClientToolUse {
+	raw, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	tools := make([]qgruntime.ClientToolUse, 0, len(raw))
+	for _, item := range raw {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		title, _ := entry["title"].(string)
+		status, _ := entry["status"].(string)
+		tools = append(tools, qgruntime.ClientToolUse{Title: title, Status: status})
+	}
+	return qgruntime.NormalizeClientToolUses(tools)
 }
 
 func firstSessionString(values ...string) string {

@@ -766,12 +766,16 @@ func (c *runController) finishRun() tea.Msg {
 	if notice := result.TruncationNotice(); notice != "" {
 		c.rows = append(c.rows, transcriptRow{kind: rowSystem, text: notice})
 	}
+	assistantPayload := map[string]any{
+		"role":    "assistant",
+		"content": result.FinalAnswer,
+	}
+	if tools := qgruntime.ClientToolsFromMessages(result.Messages); len(tools) > 0 {
+		assistantPayload["clientTools"] = tools
+	}
 	c.queueLiveEvents([]pendingSessionEvent{{
-		Type: sessions.EventMessage,
-		Payload: map[string]any{
-			"role":    "assistant",
-			"content": result.FinalAnswer,
-		},
+		Type:    sessions.EventMessage,
+		Payload: assistantPayload,
 	}})
 	var continuation *turnContinuation
 	if c.continuationEligible && c.runSessionID != "" && len(result.Messages) > 0 {

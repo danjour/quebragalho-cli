@@ -175,6 +175,10 @@ type Update struct {
 	Text string
 	// Title carries the title of a tool_call.
 	Title string
+	// ToolCallID carries the id of a tool_call or tool_call_update.
+	ToolCallID string
+	// Status carries the status of a tool_call_update.
+	Status string
 }
 
 type SessionContextInfo struct {
@@ -496,6 +500,8 @@ type updateParams struct {
 	Update    struct {
 		Kind        string `json:"sessionUpdate"`
 		Title       string `json:"title"`
+		ToolCallID  string `json:"toolCallId"`
+		Status      string `json:"status"`
 		Severity    string `json:"severity"`
 		Description string `json:"description"`
 		Content     struct {
@@ -612,7 +618,7 @@ func (c *Client) handleUpdate(params json.RawMessage) {
 	if handler == nil {
 		return
 	}
-	update := Update{Kind: parsed.Update.Kind, Title: parsed.Update.Title}
+	update := Update{Kind: parsed.Update.Kind, Title: parsed.Update.Title, ToolCallID: parsed.Update.ToolCallID, Status: parsed.Update.Status}
 	if parsed.Update.Content.Type == "text" {
 		update.Text = parsed.Update.Content.Text
 	}

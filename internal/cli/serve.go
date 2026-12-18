@@ -69,9 +69,13 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
+	serveCtx, stopSignals := signalContext()
+	defer stopSignals()
+	lifetimeCtx, cancelLifetime := context.WithCancel(serveCtx)
+	defer cancelLifetime()
 	registry := newServeRegistry(workspaceRoot, scope, options.allowUnsafeTools)
 	if options.subagents {
-		registry, err = newSubagentRegistry(workspaceRoot, options)
+		registry, err = newSubagentRegistry(workspaceRoot, options, lifetimeCtx)
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -82,12 +86,13 @@ func runServe(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 
-	err = mcp.Serve(context.Background(), deps.stdin, stdout, registry, mcp.ServeOptions{
+	err = mcp.Serve(serveCtx, deps.stdin, stdout, registry, mcp.ServeOptions{
 		Name:              "qg",
 		Version:           version,
 		PermissionGranted: options.allowUnsafeTools || options.subagents,
 		WorkspaceRoot:     workspaceRoot,
 		Scope:             scope,
+		OnLoopEnd:         cancelLifetime,
 	})
 	if err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
@@ -122,7 +127,10 @@ func applySubagentEnv(raw string) error {
 	return nil
 }
 
-func newSubagentRegistry(workspaceRoot string, options serveOptions) (*tools.Registry, error) {
+func newSubagentRegistry(workspaceRoot string, options serveOptions, baseContext context.Context) (*tools.Registry, error) {
+	if baseContext == nil {
+		baseContext = context.Background()
+	}
 	paths, err := specialist.DefaultPaths(workspaceRoot)
 	if err != nil {
 		return nil, fmt.Errorf("subagents: resolver caminhos de especialistas: %w", err)
@@ -143,13 +151,16 @@ func newSubagentRegistry(workspaceRoot string, options serveOptions) (*tools.Reg
 		return providers, nil
 	}
 	registry := tools.NewRegistry()
-	registry.Register(specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
+	subagentTool := specialist.NewSubagentTool(executor, specialist.SubagentToolOptions{
 		Cwd:              workspaceRoot,
 		PermissionMode:   options.permissionMode,
 		Depth:            options.depth,
 		CallingSessionID: options.callingSessionID,
 		TaskRoleModel:    resolved.Preferences.RoleModel(config.RoleTask),
-	}))
+		BaseContext:      baseContext,
+	})
+	registry.Register(subagentTool)
+	registry.Register(specialist.NewSubagentWaitTool(subagentTool))
 	return registry, nil
 }
 
@@ -297,8 +308,9 @@ Opções:
                                (recursos + ferramentas)
       --add-dir <path>        Raiz extra de recursos/ferramentas (repetível)
       --allow-unsafe-tools    Expõe ferramentas de escrita e shell ao host MCP
-      --subagents             Expõe só a ferramenta subagent (subagente em
-                               outro provedor/modelo configurado)
+      --subagents             Expõe só as ferramentas subagent e
+                               subagent_wait (subagente em outro
+                               provedor/modelo configurado)
       --permission-mode <m>   Modo de permissão do subagente (com --subagents):
                                plan/spec-draft/auto/member-auto/ask/unsafe
       --depth <n>             Profundidade atual (com --subagents)

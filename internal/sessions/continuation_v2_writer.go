@@ -278,6 +278,10 @@ func copyContinuationV2Messages(messages []qgruntime.Message) []qgruntime.Messag
 			out[index].ChangedFiles = make([]string, len(message.ChangedFiles))
 			copy(out[index].ChangedFiles, message.ChangedFiles)
 		}
+		if message.ClientTools != nil {
+			out[index].ClientTools = make([]qgruntime.ClientToolUse, len(message.ClientTools))
+			copy(out[index].ClientTools, message.ClientTools)
+		}
 		if message.Images != nil {
 			out[index].Images = make([]qgruntime.ImageBlock, len(message.Images))
 			for imageIndex, image := range message.Images {
@@ -313,6 +317,14 @@ func continuationV2MessageEqual(left, right qgruntime.Message) bool {
 	}
 	if !continuationV2StringSlicesEqual(left.ChangedFiles, right.ChangedFiles) {
 		return false
+	}
+	if (left.ClientTools == nil) != (right.ClientTools == nil) || len(left.ClientTools) != len(right.ClientTools) {
+		return false
+	}
+	for index := range left.ClientTools {
+		if left.ClientTools[index] != right.ClientTools[index] {
+			return false
+		}
 	}
 	if !continuationV2ImagesEqual(left.Images, right.Images) {
 		return false

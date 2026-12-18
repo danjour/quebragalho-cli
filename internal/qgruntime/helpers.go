@@ -17,6 +17,51 @@ type CollectedStream struct {
 	FinishReason     string
 	ReasoningBlocks  []ReasoningBlock
 	HasReasoning     bool
+	ClientTools      []ClientToolUse
+}
+
+const (
+	MaxClientToolsPerMessage = 40
+	MaxClientToolTitleChars  = 200
+	maxClientToolStatusChars = 32
+)
+
+func NormalizeClientToolUses(in []ClientToolUse) []ClientToolUse {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ClientToolUse, 0, len(in))
+	for _, tool := range in {
+		title := strings.Join(strings.Fields(tool.Title), " ")
+		if title == "" {
+			continue
+		}
+		if runes := []rune(title); len(runes) > MaxClientToolTitleChars {
+			title = string(runes[:MaxClientToolTitleChars])
+		}
+		status := strings.TrimSpace(tool.Status)
+		if runes := []rune(status); len(runes) > maxClientToolStatusChars {
+			status = string(runes[:maxClientToolStatusChars])
+		}
+		out = append(out, ClientToolUse{Title: title, Status: status})
+		if len(out) >= MaxClientToolsPerMessage {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func ClientToolsFromMessages(messages []Message) []ClientToolUse {
+	var out []ClientToolUse
+	for _, message := range messages {
+		if message.Role == MessageRoleAssistant {
+			out = append(out, message.ClientTools...)
+		}
+	}
+	return NormalizeClientToolUses(out)
 }
 
 type CollectOptions struct {
@@ -94,6 +139,9 @@ func CollectStreamWithOptions(ctx context.Context, events <-chan StreamEvent, op
 			}
 			if len(event.ReasoningBlocks) > 0 {
 				collected.ReasoningBlocks = append(collected.ReasoningBlocks, event.ReasoningBlocks...)
+			}
+			if len(event.ClientTools) > 0 {
+				collected.ClientTools = NormalizeClientToolUses(event.ClientTools)
 			}
 
 			if firstOutput.IsZero() && ((event.Type == StreamEventText || event.Type == StreamEventReasoning) && event.Content != "" || event.Type == StreamEventToolCallDelta && event.ArgumentsFragment != "") {

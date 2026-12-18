@@ -217,10 +217,11 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		result.FinishReason = collected.FinishReason
 
 		runTurn.messages = append(runTurn.messages, qgruntime.Message{
-			Role:      qgruntime.MessageRoleAssistant,
-			Content:   collected.Text,
-			ToolCalls: historySafeToolCalls(collected.ToolCalls),
-			Reasoning: collected.ReasoningBlocks,
+			Role:        qgruntime.MessageRoleAssistant,
+			Content:     collected.Text,
+			ToolCalls:   historySafeToolCalls(collected.ToolCalls),
+			ClientTools: collected.ClientTools,
+			Reasoning:   collected.ReasoningBlocks,
 		})
 		runTurn.suffixFused = false
 		runTurn.emitStep(options)
@@ -382,8 +383,9 @@ func finalAnswerAfterMaxTurns(ctx context.Context, provider Provider, planner *c
 		return "", messages, ""
 	}
 	finalMessages = append(finalMessages, qgruntime.Message{
-		Role:    qgruntime.MessageRoleAssistant,
-		Content: collected.Text,
+		Role:        qgruntime.MessageRoleAssistant,
+		Content:     collected.Text,
+		ClientTools: collected.ClientTools,
 	})
 	return collected.Text, finalMessages, collected.FinishReason
 }
