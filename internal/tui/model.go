@@ -159,6 +159,7 @@ type model struct {
 	accountSwitchRetryRunID         int
 	accountSwitchContinuePartial    string
 	accountSwitchContinueStartSeq   int
+	accountAutoProbation            *accountAutoProbation
 	usageTracker                    *usage.Tracker
 	cacheDrops                      []cacheDrop
 	cacheCalls                      []cacheCall
@@ -4815,6 +4816,11 @@ func (m model) beginRun(cancel context.CancelFunc) model {
 	}
 	m.runID++
 	m.activeRunID = m.runID
+	if m.accountAutoProbation != nil && m.accountAutoProbation.runID == 0 && normalizeAutoAccountID(m.currentAccountID()) == normalizeAutoAccountID(m.accountAutoProbation.candidateID) {
+		probation := *m.accountAutoProbation
+		probation.runID = m.activeRunID
+		m.accountAutoProbation = &probation
+	}
 	m.terminalAutoAttach = nil
 	m.runCancel = cancel
 	m.pending = true

@@ -579,6 +579,7 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 	if !quiet {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	}
+	m.accountAutoProbation = nil
 	return m, m.activeProviderDiscoveryCmd()
 }
 
