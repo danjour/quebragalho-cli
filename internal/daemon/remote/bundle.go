@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const gitTimeout = 2 * time.Minute
@@ -178,10 +179,10 @@ func UploadRepoBundle(cfg RemoteConfig, repoDir, linkID string) (*SessionLink, e
 	}
 	repoDir = strings.TrimSpace(repoDir)
 	if repoDir == "" {
-		return nil, errors.New("remote: o diretório do repo é obrigatório")
+		return nil, errors.New(i18n.T(i18n.RemoteBundleRepoDirRequired))
 	}
 	if !isGitWorktree(repoDir) {
-		return nil, fmt.Errorf("remote: %s não é um repositório git", repoDir)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.RemoteBundleNotGitRepo, repoDir))
 	}
 
 	tmp, err := os.CreateTemp("", "qg-bundle-*.bundle")
@@ -220,7 +221,7 @@ func UploadRepoBundle(cfg RemoteConfig, repoDir, linkID string) (*SessionLink, e
 		return nil, fmt.Errorf("remote: resultado do bundle: %w", err)
 	}
 	if !res.OK {
-		return nil, fmt.Errorf("remote: bundle rejeitado: %s", res.Message)
+		return nil, fmt.Errorf("%s", i18n.T(i18n.RemoteBundleRejected, res.Message))
 	}
 
 	return &SessionLink{
@@ -293,13 +294,13 @@ func runGit(ctx context.Context, dir string, args ...string) error {
 func sanitizeLinkID(id string) (string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return "", errors.New("remote: o id do link é obrigatório")
+		return "", errors.New(i18n.T(i18n.RemoteLinkIDRequired))
 	}
 	if len(id) > 128 {
-		return "", errors.New("remote: id do link longo demais (máx. 128)")
+		return "", errors.New(i18n.T(i18n.RemoteLinkIDTooLong))
 	}
 	if id == "." || id == ".." {
-		return "", errors.New("remote: id do link inválido")
+		return "", errors.New(i18n.T(i18n.RemoteLinkIDInvalid))
 	}
 	for _, r := range id {
 		switch {

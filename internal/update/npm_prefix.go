@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func npmInstallPrefix(executablePath string) (string, bool) {
@@ -132,7 +134,7 @@ func readNpmPackageVersion(packageRoot string) (string, error) {
 	}
 	version := strings.TrimSpace(pkg.Version)
 	if version == "" {
-		return "", fmt.Errorf("package.json em %s não tem versão", packageRoot)
+		return "", fmt.Errorf("%s", i18n.T(i18n.UpdateNpmPackageNoVersion, packageRoot))
 	}
 	return version, nil
 }

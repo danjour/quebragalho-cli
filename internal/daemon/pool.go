@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -76,7 +78,7 @@ type workerStat struct {
 
 func NewPool(opts PoolOptions) (*Pool, error) {
 	if opts.Launcher == nil {
-		return nil, errors.New("daemon: o pool exige um Launcher")
+		return nil, errors.New(i18n.T(i18n.DaemonPoolRequiresLauncher))
 	}
 	if opts.Size <= 0 {
 		opts.Size = defaultPoolSize

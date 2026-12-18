@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type SessionState string
@@ -210,7 +212,7 @@ type SessionManagerOptions struct {
 
 func NewSessionManager(opts SessionManagerOptions) (*SessionManager, error) {
 	if opts.Pool == nil {
-		return nil, errors.New("daemon: o gerenciador de sessões exige um Pool")
+		return nil, errors.New(i18n.T(i18n.DaemonSessionManagerRequiresPool))
 	}
 	maxSessions := opts.MaxSessions
 	if maxSessions <= 0 {

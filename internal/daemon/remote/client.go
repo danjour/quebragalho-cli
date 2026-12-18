@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/daemon"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const defaultDialTimeout = 15 * time.Second
@@ -40,11 +41,11 @@ func DialRemote(cfg RemoteConfig) (*daemon.Client, error) {
 func dialAuthenticated(cfg RemoteConfig, mode string) (net.Conn, error) {
 	address := strings.TrimSpace(cfg.Address)
 	if address == "" {
-		return nil, errors.New("remote: o endereço é obrigatório")
+		return nil, errors.New(i18n.T(i18n.RemoteAddressRequired))
 	}
 	token := strings.TrimSpace(cfg.Token)
 	if token == "" {
-		return nil, errors.New("remote: é necessário um token não vazio")
+		return nil, errors.New(i18n.T(i18n.RemoteTokenRequired))
 	}
 	tlsConfig, err := clientTLSConfig(cfg)
 	if err != nil {
@@ -95,7 +96,7 @@ func clientTLSConfig(cfg RemoteConfig) (*tls.Config, error) {
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("remote: o arquivo de cert da CA não continha certificados")
+			return nil, errors.New(i18n.T(i18n.RemoteCACertEmpty))
 		}
 		tc.RootCAs = pool
 	}

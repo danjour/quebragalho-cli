@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"golang.org/x/image/draw"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const maxGIFBytes = 64 << 20
@@ -41,7 +43,7 @@ func IsAnimatedGIFFile(path, workspaceRoot string) bool {
 
 func ExtractGIFFrames(data []byte, maxFrames, maxSide int) ([]Frame, float64, error) {
 	if len(data) > maxGIFBytes {
-		return nil, 0, fmt.Errorf("GIF grande demais (%s, limite %s) para extrair quadros", formatBytes(int64(len(data))), formatBytes(maxGIFBytes))
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaGIFTooLarge, formatBytes(int64(len(data))), formatBytes(maxGIFBytes)))
 	}
 	if maxFrames <= 0 {
 		maxFrames = DefaultMaxFrames
@@ -55,7 +57,7 @@ func ExtractGIFFrames(data []byte, maxFrames, maxSide int) ([]Frame, float64, er
 	}
 	total := len(decoded.Image)
 	if total == 0 {
-		return nil, 0, fmt.Errorf("GIF sem quadros")
+		return nil, 0, fmt.Errorf("%s", i18n.T(i18n.MediaGIFNoFrames))
 	}
 	duration := gifDurationSec(decoded)
 	pick := spacedIndexes(total, maxFrames)

@@ -3,6 +3,7 @@ package errhint
 import (
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 )
 
@@ -58,36 +59,39 @@ func Classify(err error) Category {
 func TUIHint(err error) string {
 	switch Classify(err) {
 	case Auth:
-		return "Chave de API rejeitada — rode /provider para conferir as credenciais"
+		return i18n.T(i18n.ErrhintTUIAuth)
 	case RateLimit:
-		return "Limite de taxa atingido — aguarde um momento ou troque de modelo com /model"
+		return i18n.T(i18n.ErrhintTUIRateLimit)
 	case Connectivity:
-		return "Não foi possível alcançar o provedor — rode /doctor --connectivity"
+		return i18n.T(i18n.ErrhintTUIConnectivity)
 	case ModelNotFound:
-		return "Modelo indisponível — escolha outro com /model"
+		return i18n.T(i18n.ErrhintTUIModelNotFound)
 	case ContextOverflow:
-		return "Limite de contexto cheio — rode /compact para liberar espaço"
+		return i18n.T(i18n.ErrhintTUIContextOverflow)
 	default:
 		return ""
 	}
 }
 
 func keyEnvHintHuman() string {
+	if i18n.Language() == i18n.EN {
+		return providercatalog.KeyEnvHint
+	}
 	return strings.Replace(providercatalog.KeyEnvHint, "(or ", "(ou ", 1)
 }
 
 func CLIHint(err error) string {
 	switch Classify(err) {
 	case Auth:
-		return "Chave de API rejeitada — configure " + keyEnvHintHuman() + " no ambiente ou rode `qg login`, depois rode `qg setup qg`"
+		return i18n.T(i18n.ErrhintCLIAuth, keyEnvHintHuman())
 	case RateLimit:
-		return "Limite de taxa atingido — aguarde um momento ou troque de modelo com --model"
+		return i18n.T(i18n.ErrhintCLIRateLimit)
 	case Connectivity:
-		return "Não foi possível alcançar o provedor — rode `qg doctor`"
+		return i18n.T(i18n.ErrhintCLIConnectivity)
 	case ModelNotFound:
-		return "Modelo indisponível — rode `qg doctor` ou escolha outro com --model"
+		return i18n.T(i18n.ErrhintCLIModelNotFound)
 	case ContextOverflow:
-		return "Limite de contexto cheio — encurte a mensagem ou comece uma nova sessão"
+		return i18n.T(i18n.ErrhintCLIContextOverflow)
 	default:
 		return ""
 	}
