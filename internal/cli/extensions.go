@@ -36,7 +36,7 @@ type mcpLegacyListOptions struct {
 
 func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando plugins obrigatório. Use `qg plugins list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginsRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -57,7 +57,7 @@ func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		result, err := deps.loadPlugins(plugins.LoadOptions{Cwd: cwd})
 		if err != nil {
@@ -85,13 +85,13 @@ func runPlugins(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	case "remove", "rm":
 		return runPluginRemove(args[1:], deps.pluginsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando plugins desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginsUnknown, args[0]))
 	}
 }
 
 func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando hooks obrigatório. Use `qg hooks list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHooksRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -112,7 +112,7 @@ func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		result, err := deps.loadHooks(hooks.LoadOptions{Cwd: cwd})
 		if err != nil {
@@ -142,7 +142,7 @@ func runHooks(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	case "disable":
 		return runHooksToggle(args[1:], stdout, stderr, deps, true)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando hooks desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHooksUnknown, args[0]))
 	}
 }
 
@@ -155,7 +155,7 @@ func runMCPWithContext(ctx context.Context, args []string, stdout io.Writer, std
 		ctx = context.Background()
 	}
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp obrigatório. Use `qg mcp permissions list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -184,7 +184,7 @@ func runMCPWithContext(ctx context.Context, args []string, stdout io.Writer, std
 	case "list":
 		return runMCPLegacyList(args[1:], stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPUnknown, args[0]))
 	}
 }
 
@@ -209,7 +209,7 @@ func runMCPLegacyList(args []string, stdout io.Writer, stderr io.Writer, deps ap
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
@@ -339,7 +339,7 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		ctx = context.Background()
 	}
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp tools obrigatório. Use `qg mcp tools list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPToolsRequired))
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		if err := writeMCPToolsHelp(stdout); err != nil {
@@ -362,7 +362,7 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		}
 		cwd, err := deps.getwd()
 		if err != nil {
-			return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 		}
 		registry := tools.NewRegistry()
 		mcpRuntime, mcpSkip, err := registerMCPToolsForWorkspace(ctx, cwd, registry, deps, mcp.AutonomyLow, cwd)
@@ -387,13 +387,13 @@ func runMCPTools(ctx context.Context, args []string, stdout io.Writer, stderr io
 		}
 		return exitSuccess
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp tools desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPToolsUnknown, args[0]))
 	}
 }
 
 func runMCPPermissions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando mcp permissions obrigatório. Use `qg mcp permissions list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPPermissionsRequired))
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		if err := writeMCPPermissionsHelp(stdout); err != nil {
@@ -440,7 +440,7 @@ func runMCPPermissions(args []string, stdout io.Writer, stderr io.Writer, deps a
 	case "clear":
 		return runMCPPermissionsClear(args[1:], stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando mcp permissions desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPPermissionsUnknown, args[0]))
 	}
 }
 
@@ -516,7 +516,7 @@ func runMCPPermissionsClear(args []string, stdout io.Writer, stderr io.Writer, d
 		return exitSuccess
 	}
 	if !options.confirm {
-		return writeExecUsageError(stderr, "Passe --confirm para apagar todas as permissões MCP persistentes.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPConfirmClear))
 	}
 	store, err := deps.newMCPStore()
 	if err != nil {

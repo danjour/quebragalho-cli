@@ -105,7 +105,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 	}
 	if key == "" {
-		return writeExecUsageError(stderr, "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAPIKeyRequired))
 	}
 	validate := deps.validateLoginKey
 	if parsed.baseURL != "" {
@@ -122,7 +122,7 @@ func runLogin(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	defer stop()
 	if validateErr := validate(ctx, key); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: providercatalog.QGID,
@@ -157,13 +157,13 @@ func runLoginOAuth(parsed loginArgs, stdout io.Writer, stderr io.Writer, deps ap
 	token, err := manager.Login(ctx, parsed.oauth, oauthLinkOpener(ctx, stdout, stderr, deps, parsed.noBrowser))
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{})
-		return writeAppError(stderr, "Não foi possível concluir o login OAuth. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginOAuth, msg), exitProvider)
 	}
 	token.Binding.BaseURL = parsed.baseURL
 	secrets := redaction.Options{ExtraSecretValues: []string{token.AccessToken, token.RefreshToken}}
 	if validateErr := deps.validateEndpointKey(ctx, parsed.baseURL, token.AccessToken); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), secrets)
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	if err := manager.Save(parsed.oauth, token); err != nil {
 		return writeAppError(stderr, redaction.ErrorMessage(err, secrets), exitCrash)
@@ -225,7 +225,7 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	auth, err := client.RequestDeviceCode(ctx)
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{})
-		return writeAppError(stderr, "Não foi possível concluir o login via dispositivo. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginDevice, msg), exitProvider)
 	}
 	uri := auth.VerificationURIComplete
 	if uri == "" {
@@ -237,21 +237,21 @@ func runLoginDevice(stdout io.Writer, stderr io.Writer, deps appDeps, noBrowser 
 	if !noBrowser && deps.openBrowser != nil {
 		openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := deps.openBrowser(openCtx, uri); err != nil {
-			_, _ = fmt.Fprintf(stderr, "não foi possível abrir o navegador (%v); abra o link acima manualmente\n", err)
+			_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorBrowserOpen, err))
 		}
 		cancel()
 	}
 	key, err := client.PollDeviceToken(ctx, auth, qgaccount.DevicePollOptions{})
 	if err != nil {
 		msg := redaction.ErrorMessage(err, redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login via dispositivo. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLoginDevice, msg), exitProvider)
 	}
 	if deps.validateLoginKey == nil {
 		return writeAppError(stderr, "login validator unavailable", exitCrash)
 	}
 	if validateErr := deps.validateLoginKey(ctx, key); validateErr != nil {
 		msg := redaction.RedactString(validateErr.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-		return writeAppError(stderr, "Não foi possível concluir o login. Detalhe: "+msg, exitProvider)
+		return writeAppError(stderr, helpText(i18n.CLIErrorLogin, msg), exitProvider)
 	}
 	result, saveErr := saveSetupProvider(deps, tui.SetupSelection{
 		CatalogID: providercatalog.QGID,

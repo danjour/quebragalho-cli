@@ -140,7 +140,7 @@ func runProviders(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 	}
 	if command != "current" {
 		for _, warning := range resolved.ProviderWarnings {
-			fmt.Fprintln(stderr, "aviso:", warning)
+			fmt.Fprintln(stderr, helpText(i18n.CLIErrorWarningPrefix), warning)
 		}
 	}
 	summary := summarizeConfig(resolved, deps.getenv)

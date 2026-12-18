@@ -129,7 +129,7 @@ func runSearch(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 		return exitSuccess
 	}
 	if strings.TrimSpace(options.query) == "" {
-		return writeExecUsageError(stderr, "exige o termo de busca. Use `qg search <termo>`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSearchNeedsTerm))
 	}
 
 	result, err := zsearch.Sessions(options.query, zsearch.Options{
@@ -262,7 +262,7 @@ func parsePositiveOrZeroInt(value string, label string) (int, error) {
 	}
 	parsed, err := strconv.Atoi(trimmed)
 	if err != nil || parsed < 0 {
-		return 0, execUsageError{fmt.Sprintf("%s inválido %q. Esperado um inteiro não negativo.", label, value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorObservabilityInvalidInt, label, value)}
 	}
 	return parsed, nil
 }

@@ -85,7 +85,7 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		if subcommand == "report" {
 			return runUsageReport(args[1:], stdout, stderr, deps)
 		}
-		return writeExecUsageError(stderr, fmt.Sprintf("comando usage desconhecido %q (o relatório local fica em qg usage report)", subcommand))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorUsageUnknown, subcommand))
 	}
 	return runUsageRemote(args, stdout, stderr, deps)
 }
@@ -102,7 +102,7 @@ func runUsageRemote(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return exitSuccess
 	}
 	if options.scope != "" && options.scope != "user" && options.scope != "key" {
-		return writeExecUsageError(stderr, fmt.Sprintf("valor inválido para --scope: %q. Use user ou key.", options.scope))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorUsageScope, options.scope))
 	}
 	from, err := parseRemoteUsageTime("--from", options.from)
 	if err != nil {
@@ -197,9 +197,9 @@ func parseRemoteUsageArgs(args []string) (remoteUsageOptions, bool, error) {
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return options, false, execUsageError{fmt.Sprintf("flag usage desconhecida %q (as flags do relatório local ficam em qg usage report)", arg)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageUnknownFlag, arg)}
 			}
-			return options, false, execUsageError{fmt.Sprintf("argumento usage inesperado %q (o relatório local fica em qg usage report)", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorUsageUnexpectedArg, arg)}
 		}
 	}
 	return options, false, nil
@@ -216,7 +216,7 @@ func parseRemoteUsageTime(flag, value string) (time.Time, error) {
 	if parsed, err := time.Parse("2006-01-02", value); err == nil {
 		return parsed.UTC(), nil
 	}
-	return time.Time{}, execUsageError{fmt.Sprintf("valor inválido para %s: %q. Use YYYY-MM-DD ou RFC3339.", flag, value)}
+	return time.Time{}, execUsageError{helpText(i18n.CLIErrorUsageInvalidDate, flag, value)}
 }
 
 func runUsageReport(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -309,14 +309,14 @@ func parseUsageArgs(args []string) (usageOptions, bool, error) {
 				return options, false, err
 			}
 			if _, parseErr := time.Parse("2006-01-02", value); parseErr != nil {
-				return options, false, execUsageError{fmt.Sprintf("valor inválido para --since: %q. Use YYYY-MM-DD.", value)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageSinceInvalid, value)}
 			}
 			options.since = value
 			index = next
 		case strings.HasPrefix(arg, "--since="):
 			value := strings.TrimSpace(strings.TrimPrefix(arg, "--since="))
 			if _, parseErr := time.Parse("2006-01-02", value); parseErr != nil {
-				return options, false, execUsageError{fmt.Sprintf("valor inválido para --since: %q. Use YYYY-MM-DD.", value)}
+				return options, false, execUsageError{helpText(i18n.CLIErrorUsageSinceInvalid, value)}
 			}
 			options.since = value
 		case arg == "--session" || arg == "--session-id":

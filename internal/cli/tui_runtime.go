@@ -132,7 +132,7 @@ func (b *tuiRuntimeBundle) loadConfig() error {
 			selected = b.modelFlag
 		}
 		if entry, _, ok := modelRegistry.ResolveWithFallback(selected); ok && !entry.ConversationUsable() {
-			return errors.New(entry.ID + " não é um modelo de conversa (tipo " + entry.Type.DisplayName() + "); escolha um modelo da lista do /model")
+			return errors.New(helpText(i18n.CLIErrorModelNotConversation, entry.ID, entry.Type.DisplayName()))
 		}
 	}
 	if notice != "" {
@@ -440,10 +440,10 @@ func (b *tuiRuntimeBundle) run() int {
 		StatusLineWarning: func() string {
 			var notes []string
 			if b.resolved.ProjectStatusLineCommandIgnored {
-				notes = append(notes, "Statusline: o comando de statusline do projeto (.qg/config.json) foi ignorado — comandos externos só valem na config do usuário.")
+				notes = append(notes, helpText(i18n.CLIErrorStatuslineProjectIgnored))
 			}
 			if len(b.resolved.IgnoredProjectProviders) > 0 {
-				notes = append(notes, "Provedores: os provedores do projeto (.qg/config.json) que definem baseURL próprio foram ignorados ("+formatProjectProviderNames(b.resolved.IgnoredProjectProviders)+") — rode `qg trust` para liberar.")
+				notes = append(notes, helpText(i18n.CLIErrorProvidersProjectIgnored, formatProjectProviderNames(b.resolved.IgnoredProjectProviders)))
 			}
 			notes = append(notes, b.resolved.StatusLineWarnings...)
 			return strings.Join(notes, "\n")

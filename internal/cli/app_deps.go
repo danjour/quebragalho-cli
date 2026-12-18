@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -489,12 +490,12 @@ func registerExecMCPServersWithView(ctx context.Context, registry *tools.Registr
 	}
 	names := sortedMCPServerNames(run)
 	if !execMCPToolsAdvertised(permissionMode) {
-		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): no modo %s as ferramentas MCP sem aprovação ficam ocultas; use --permission-mode unsafe ou --auto high para usá-las\n", strings.Join(names, ", "), permissionMode)
+		_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorExecMCPNotConnectedMode, strings.Join(names, ", "), permissionMode))
 		return noopMCPRuntime{}, run, nil
 	}
 	run, unused := splitExecMCPServersByEnabledTools(run, enabledTools)
 	if len(unused) > 0 {
-		_, _ = fmt.Fprintf(stderr, "[qg] servidores MCP desta execução não conectados (%s): --enabled-tools não inclui nenhuma ferramenta deles\n", strings.Join(sortedMCPServerNames(unused), ", "))
+		_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorExecMCPNotConnectedTools, strings.Join(sortedMCPServerNames(unused), ", ")))
 	}
 	if len(run) == 0 {
 		return noopMCPRuntime{}, unused, nil
@@ -516,7 +517,7 @@ func registerExecMCPServersWithView(ctx context.Context, registry *tools.Registr
 		if _, ok := run[skipped.Name]; !ok || skipped.Err == nil {
 			continue
 		}
-		_, _ = fmt.Fprintf(stderr, "[qg] aviso: o servidor MCP %q desta execução não conectou: %s; a execução segue sem as ferramentas dele\n", skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{}))
+		_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorExecMCPServerFailed, skipped.Name, redaction.ErrorMessage(skipped.Err, redaction.Options{})))
 	}
 	return runtime, unused, nil
 }

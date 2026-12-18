@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"net/http"
 	"strings"
@@ -421,7 +423,7 @@ func selectProviderForCheck(resolved config.ResolvedConfig, name string) (config
 			return profile, nil
 		}
 	}
-	return config.ProviderProfile{}, fmt.Errorf("provedor %q não encontrado", name)
+	return config.ProviderProfile{}, errors.New(helpText(i18n.CLIErrorProviderProfileNotFound, name))
 }
 
 func validateProviderRuntimeReady(profile config.ProviderProfile) error {

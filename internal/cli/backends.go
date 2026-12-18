@@ -99,7 +99,7 @@ func parseBackendsArgs(args []string) (backendStatusOptions, bool, error) {
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag backends desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorBackendsFlag, arg)}
 		}
 	}
 	return options, false, nil
@@ -114,7 +114,7 @@ func parseBackendsDoctorArgs(args []string) (backendDoctorOptions, bool, error) 
 		case "--json":
 			options.json = true
 		default:
-			return options, false, execUsageError{fmt.Sprintf("flag backends doctor desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorBackendsDoctorFlag, arg)}
 		}
 	}
 	return options, false, nil
@@ -123,7 +123,7 @@ func parseBackendsDoctorArgs(args []string) (backendDoctorOptions, bool, error) 
 func backendLifecycleSnapshot(deps appDeps) (qgcommands.BackendLifecycleSnapshot, error) {
 	cwd, err := deps.getwd()
 	if err != nil {
-		return qgcommands.BackendLifecycleSnapshot{}, fmt.Errorf("não foi possível resolver a pasta de trabalho: %w", err)
+		return qgcommands.BackendLifecycleSnapshot{}, fmt.Errorf(helpText(i18n.CLIErrorResolveWorkspaceErr), err)
 	}
 
 	cfg, err := deps.resolveMCPConfig(cwd, false)
@@ -150,7 +150,7 @@ func backendLifecycleSnapshot(deps appDeps) (qgcommands.BackendLifecycleSnapshot
 func backendDoctorReport(deps appDeps) (qgcommands.BackendDoctorReport, error) {
 	cwd, err := deps.getwd()
 	if err != nil {
-		return qgcommands.BackendDoctorReport{}, fmt.Errorf("não foi possível resolver a pasta de trabalho: %w", err)
+		return qgcommands.BackendDoctorReport{}, fmt.Errorf(helpText(i18n.CLIErrorResolveWorkspaceErr), err)
 	}
 
 	cfg, err := deps.resolveMCPConfig(cwd, false)

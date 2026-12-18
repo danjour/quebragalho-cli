@@ -40,7 +40,7 @@ func runDaemon(args []string, stdout io.Writer, stderr io.Writer, _ appDeps) int
 	case "-h", "--help", "help":
 		return writeDaemonUsage(stdout, exitSuccess)
 	default:
-		fmt.Fprintf(stderr, "subcomando desconhecido do daemon %q\n", sub)
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorDaemonUnknownSubcommand, sub))
 		return writeDaemonUsage(stderr, exitUsage)
 	}
 }
@@ -59,7 +59,7 @@ func runDaemonStart(args []string, stdout io.Writer, stderr io.Writer) int {
 		case "-h", "--help":
 			return writeDaemonUsage(stdout, exitSuccess)
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon start", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStartFlag, a))
 		}
 	}
 	paths, err := daemon.DefaultPaths()
@@ -179,7 +179,7 @@ func runDaemonStop(args []string, stdout io.Writer, stderr io.Writer) int {
 		return writeDaemonUsage(stdout, exitSuccess)
 	}
 	if len(args) > 0 {
-		return writeExecUsageError(stderr, "daemon stop não aceita argumentos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStopArgs))
 	}
 	paths, err := daemon.DefaultPaths()
 	if err != nil {
@@ -203,7 +203,7 @@ func runDaemonStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 		return writeDaemonUsage(stdout, exitSuccess)
 	}
 	if len(args) > 0 {
-		return writeExecUsageError(stderr, "daemon status não aceita argumentos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonStatusArgs))
 	}
 	paths, err := daemon.DefaultPaths()
 	if err != nil {
@@ -246,7 +246,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--remote":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--remote exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--remote"))
 			}
 			remoteFlags.Addr = v
 		case strings.HasPrefix(a, "--remote="):
@@ -254,7 +254,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--token":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--token exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--token"))
 			}
 			remoteFlags.Token = v
 		case strings.HasPrefix(a, "--token="):
@@ -262,7 +262,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--ca-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--ca-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--ca-cert"))
 			}
 			remoteFlags.CACert = v
 		case strings.HasPrefix(a, "--ca-cert="):
@@ -270,7 +270,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--server-name":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--server-name exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--server-name"))
 			}
 			remoteFlags.ServerName = v
 		case strings.HasPrefix(a, "--server-name="):
@@ -278,7 +278,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--session":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--session exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--session"))
 			}
 			session = v
 		case strings.HasPrefix(a, "--session="):
@@ -286,7 +286,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--cwd":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--cwd exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--cwd"))
 			}
 			cwd = v
 		case strings.HasPrefix(a, "--cwd="):
@@ -294,7 +294,7 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--prompt" || a == "-p":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--prompt exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--prompt"))
 			}
 			prompt = v
 		case strings.HasPrefix(a, "--prompt="):
@@ -304,10 +304,10 @@ func runDaemonRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 	if strings.TrimSpace(session) == "" {
-		return writeExecUsageError(stderr, "daemon run exige --session <id>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonRunNeedsSession))
 	}
 	if prompt == "" && len(forward) == 0 {
-		return writeExecUsageError(stderr, "daemon run exige --prompt <texto> ou argumentos do exec")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonRunNeedsPrompt))
 	}
 	client, err := dialForCLI(remoteFlags)
 	if err != nil {
@@ -339,7 +339,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--remote":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--remote exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--remote"))
 			}
 			remoteFlags.Addr = v
 		case strings.HasPrefix(a, "--remote="):
@@ -347,7 +347,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--token":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--token exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--token"))
 			}
 			remoteFlags.Token = v
 		case strings.HasPrefix(a, "--token="):
@@ -355,7 +355,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--ca-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--ca-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--ca-cert"))
 			}
 			remoteFlags.CACert = v
 		case strings.HasPrefix(a, "--ca-cert="):
@@ -363,7 +363,7 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		case a == "--server-name":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--server-name exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--server-name"))
 			}
 			remoteFlags.ServerName = v
 		case strings.HasPrefix(a, "--server-name="):
@@ -375,10 +375,10 @@ func runDaemonAttach(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 	if strings.TrimSpace(session) == "" {
-		return writeExecUsageError(stderr, "daemon attach exige um id <session>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonAttachNeedsID))
 	}
 	if extra > 0 {
-		return writeExecUsageError(stderr, "daemon attach aceita exatamente um id <session>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonAttachOneID))
 	}
 	client, err := dialForCLI(remoteFlags)
 	if err != nil {
@@ -416,7 +416,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--addr":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--addr exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--addr"))
 			}
 			addr = v
 		case strings.HasPrefix(a, "--addr="):
@@ -424,7 +424,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--tls-cert":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--tls-cert exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--tls-cert"))
 			}
 			certFile = v
 		case strings.HasPrefix(a, "--tls-cert="):
@@ -432,7 +432,7 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--tls-key":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--tls-key exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--tls-key"))
 			}
 			keyFile = v
 		case strings.HasPrefix(a, "--tls-key="):
@@ -440,29 +440,29 @@ func runDaemonServeRemote(args []string, stdout io.Writer, stderr io.Writer) int
 		case a == "--min-version":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--min-version exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--min-version"))
 			}
 			minVersion = atoiOrZero(v)
 		case a == "--max-conns":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--max-conns exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--max-conns"))
 			}
 			maxConns = atoiOrZero(v)
 		case a == "--bundle-dir":
 			v, ok := value()
 			if !ok {
-				return writeExecUsageError(stderr, "--bundle-dir exige um valor")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, "--bundle-dir"))
 			}
 			bundleDir = v
 		case strings.HasPrefix(a, "--bundle-dir="):
 			bundleDir = strings.TrimPrefix(a, "--bundle-dir=")
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon serve-remote", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonServeRemoteFlag, a))
 		}
 	}
 	if strings.TrimSpace(addr) == "" {
-		return writeExecUsageError(stderr, "daemon serve-remote exige --addr <host:port>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonServeRemoteNeedsAddr))
 	}
 	tlsConfig, err := remote.ServerTLSConfig(certFile, keyFile)
 	if err != nil {
@@ -546,14 +546,14 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		dst, ok := flags[name]
 		if !ok {
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida %q para daemon link", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonLinkFlag, a))
 		}
 		if hasInline {
 			*dst = inlineVal
 			continue
 		}
 		if i+1 >= len(args) {
-			return writeExecUsageError(stderr, fmt.Sprintf("%s exige um valor", name))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorFlagRequiresValue, name))
 		}
 		i++
 		*dst = args[i]
@@ -569,7 +569,7 @@ func runDaemonLink(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	if strings.TrimSpace(addr) == "" || strings.TrimSpace(repo) == "" || strings.TrimSpace(id) == "" {
-		return writeExecUsageError(stderr, "daemon link exige --remote, --repo e --id (ou --show <file>)")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorDaemonLinkNeeds))
 	}
 	if strings.TrimSpace(token) == "" {
 		token, _ = remote.TokenFromEnv()

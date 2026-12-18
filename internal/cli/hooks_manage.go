@@ -13,7 +13,7 @@ import (
 func hookConfigStore(deps appDeps, user bool) (*hooks.ConfigStore, string, error) {
 	cwd, err := deps.getwd()
 	if err != nil {
-		return nil, "", fmt.Errorf("não foi possível resolver a pasta de trabalho: %w", err)
+		return nil, "", fmt.Errorf(helpText(i18n.CLIErrorResolveWorkspaceErr), err)
 	}
 	paths, err := hooks.ResolvePaths(hooks.ResolvePathOptions{Cwd: cwd})
 	if err != nil {
@@ -148,7 +148,7 @@ func runHooksToggle(args []string, stdout io.Writer, stderr io.Writer, deps appD
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 	if !found {
-		return writeExecUsageError(stderr, fmt.Sprintf("nenhum hook chamado %s configurado em %s", hookID, path))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorHookNotConfigured, hookID, path))
 	}
 	state := "ativado"
 	if disabled {
@@ -293,7 +293,7 @@ func parseHooksAddArgs(args []string) (hookAddOptions, bool, error) {
 		return options, false, execUsageError{"qg hooks add exige --event"}
 	}
 	if !hooks.IsValidEvent(options.def.Event) {
-		return options, false, execUsageError{fmt.Sprintf("valor inválido para --event: %q; valores válidos: beforeTool, afterTool, sessionStart, sessionEnd, specialistStart, specialistStop, permissionRequest, askUser", options.def.Event)}
+		return options, false, execUsageError{helpText(i18n.CLIErrorHooksEventInvalid, options.def.Event)}
 	}
 	if strings.TrimSpace(options.def.Command) == "" {
 		return options, false, execUsageError{"qg hooks add exige --command"}

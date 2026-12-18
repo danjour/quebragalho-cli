@@ -64,7 +64,7 @@ func runMCPAdd(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 
 	configPath, err := deps.userConfigPath()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveUserConfig, err.Error()), exitCrash)
 	}
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
@@ -147,7 +147,7 @@ func runMCPRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 
 	configPath, err := deps.userConfigPath()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveUserConfig, err.Error()), exitCrash)
 	}
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
@@ -226,7 +226,7 @@ func runMCPToggle(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 
 	configPath, err := deps.userConfigPath()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a configuração do usuário. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveUserConfig, err.Error()), exitCrash)
 	}
 	unlock, err := lockMCPConfigFile(configPath)
 	if err != nil {
@@ -250,7 +250,7 @@ func runMCPToggle(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 	if !found {
-		return writeExecUsageError(stderr, fmt.Sprintf("Servidor MCP %s não está configurado na configuração do usuário", serverName))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorMCPServerNotInUserConfig, serverName))
 	}
 	if changed {
 		if err := writeMCPWritableConfig(configPath, cfg); err != nil {
@@ -313,7 +313,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	mcpExcludeProject, trustCheckErrored := resolveTrust(cwd)
 	cfg, err := deps.resolveMCPConfig(cwd, mcpExcludeProject)
@@ -326,10 +326,10 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 			excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(cwd),
 			trustCheckErrored:     trustCheckErrored,
 		})
-		return writeAppError(stderr, fmt.Sprintf("Servidor MCP %q não está configurado", serverName), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerNotConfigured, serverName), exitCrash)
 	}
 	if raw.Disabled {
-		return writeAppError(stderr, fmt.Sprintf("Servidor MCP %q está desativado", serverName), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerDisabled, serverName), exitCrash)
 	}
 	if _, missing, _ := mcp.ExpandServerEnv(raw); len(missing) > 0 {
 		message := fmt.Sprintf("Servidor MCP %s não está acessível: %s", serverName, mcp.MissingEnvError(serverName, missing))
@@ -442,7 +442,7 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	cfg, err := deps.resolveMCPConfig(cwd, false)
 	if err != nil {
@@ -450,10 +450,10 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 	}
 	raw, ok := cfg.Servers[serverName]
 	if !ok {
-		return writeAppError(stderr, fmt.Sprintf("Servidor MCP %q não está configurado", serverName), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerNotConfigured, serverName), exitCrash)
 	}
 	if raw.Disabled {
-		return writeAppError(stderr, fmt.Sprintf("Servidor MCP %q está desativado", serverName), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerDisabled, serverName), exitCrash)
 	}
 	if !raw.ProjectConfigured {
 		if _, err := fmt.Fprintf(stdout, "Servidor MCP %s não é de projeto: dispensa aprovação.\n", serverName); err != nil {
@@ -471,14 +471,14 @@ func runMCPApprove(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 		return writeAppError(stderr, redaction.ErrorMessage(err, redaction.Options{}), exitCrash)
 	}
 	if !confirmYes {
-		fmt.Fprintf(stderr, "Aprovar o servidor MCP %s do projeto %s?%s\n", serverName, cwd, mcpApprovePromptDetails(raw))
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorMCPApprovePrompt, serverName, cwd, mcpApprovePromptDetails(raw)))
 		if !stdinIsTTY(deps.stdin) {
-			return writeAppError(stderr, "sem terminal interativo: use --yes para aprovar", exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorMCPNoTerminal), exitCrash)
 		}
-		fmt.Fprintf(stderr, "Confirmar [s/N]: ")
+		fmt.Fprint(stderr, helpText(i18n.CLIErrorMCPApproveConfirm))
 		answer, err := readMCPApproveAnswer(deps.stdin)
 		if err != nil || !isMCPApproveYes(answer) {
-			return writeAppError(stderr, "aprovação cancelada", exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorMCPApprovalCancelled), exitCrash)
 		}
 	}
 	if err := approvals.Approve(mcp.ProjectApproval{ProjectRoot: cwd, ServerName: serverName, Identity: servers[0].Identity}); err != nil {

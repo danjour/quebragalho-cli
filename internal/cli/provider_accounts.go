@@ -99,13 +99,13 @@ func parseProvidersAccountsArgs(args []string) (providersAccountsArgs, error) {
 func accountsCatalogID(input string) (providercatalog.Descriptor, error) {
 	descriptor, ok := providercatalog.Get(strings.TrimSpace(input))
 	if !ok {
-		return providercatalog.Descriptor{}, fmt.Errorf("provedor %q não está no catálogo; veja `qg providers catalog`", input)
+		return providercatalog.Descriptor{}, errors.New(helpText(i18n.CLIErrorProviderNotInCatalog, input))
 	}
 	if !agentaccounts.Supported(descriptor.ID) {
 		if descriptor.ID == "devin-agent" {
-			return descriptor, errors.New("contas múltiplas ainda não são suportadas para o Devin")
+			return descriptor, errors.New(helpText(i18n.CLIErrorDevinMultiAccounts))
 		}
-		return descriptor, fmt.Errorf("contas múltiplas ainda não são suportadas para %s", descriptor.Name)
+		return descriptor, errors.New(helpText(i18n.CLIErrorMultiAccounts, descriptor.Name))
 	}
 	return descriptor, nil
 }
@@ -128,7 +128,7 @@ func readUserConfigProfiles(deps appDeps) ([]config.ProviderProfile, string, err
 	}
 	var cfg config.FileConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, path, fmt.Errorf("config inválida em %s: %w", path, err)
+		return nil, path, fmt.Errorf(helpText(i18n.CLIErrorProviderConfigInvalid), path, err)
 	}
 	return cfg.Providers, path, nil
 }
@@ -183,7 +183,7 @@ func runProvidersAccountsList(args []string, stdout io.Writer, stderr io.Writer,
 		return exitSuccess
 	}
 	if len(parsed.positional) > 1 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts list [<catalog-id>] [--json]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsListUsage))
 	}
 	catalogIDs := agentaccounts.SupportedIDs()
 	descriptors := map[string]providercatalog.Descriptor{}
@@ -274,7 +274,7 @@ func runProvidersAccountsAdd(args []string, stdout io.Writer, stderr io.Writer, 
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts add <catalog-id> <nome> [--no-login]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsAddUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
@@ -311,14 +311,14 @@ func runProvidersAccountsLogin(args []string, stdout io.Writer, stderr io.Writer
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts login <catalog-id> <conta>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsLoginUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema usa o login padrão do cliente; entre com o próprio cliente oficial")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemLogin))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {
@@ -330,7 +330,7 @@ func runProvidersAccountsLogin(args []string, stdout io.Writer, stderr io.Writer
 func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccounts.Account, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	retryHint := fmt.Sprintf("`qg providers accounts login %s %s`", descriptor.ID, account.ID)
 	fail := func(message string) int {
-		_, _ = fmt.Fprintf(stderr, "[qg] %s\n[qg] A pasta da conta foi mantida. Para tentar de novo: %s\n", message, retryHint)
+		_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorAccountDirKept, message, retryHint))
 		return exitCrash
 	}
 	env, err := agentaccounts.Env(descriptor.ID, account.ID, os.Environ())
@@ -406,7 +406,7 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts use <catalog-id> <conta|sistema>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsUseUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
@@ -428,7 +428,7 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 	}
 	matched := profilesForCatalog(profiles, descriptor.ID)
 	if len(matched) == 0 {
-		return writeExecUsageError(stderr, fmt.Sprintf("nenhum perfil de %s conectado; rode `qg providers connect %s` primeiro", descriptor.Name, descriptor.ID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderAccountsNoProfile, descriptor.Name, descriptor.ID))
 	}
 	for _, profile := range matched {
 		updated := profile
@@ -469,14 +469,14 @@ func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if len(parsed.positional) != 3 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts rename <catalog-id> <conta> <novo-nome>")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsRenameUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema não pode ser renomeada")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemRename))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {
@@ -510,14 +510,14 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if len(parsed.positional) != 2 {
-		return writeExecUsageError(stderr, "uso: qg providers accounts remove <catalog-id> <conta> [--yes]")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountsRemoveUsage))
 	}
 	descriptor, err := accountsCatalogID(parsed.positional[0])
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
 	}
 	if agentaccounts.IsSistema(parsed.positional[1]) && strings.TrimSpace(parsed.positional[1]) != "" {
-		return writeExecUsageError(stderr, "a conta sistema não pode ser removida")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountSystemRemove))
 	}
 	account, err := agentaccounts.Get(descriptor.ID, agentaccounts.Slug(parsed.positional[1]))
 	if err != nil {

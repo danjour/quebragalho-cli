@@ -41,7 +41,7 @@ func resolveQGAccountClient(stderr io.Writer, deps appDeps, quiet bool) (qgAccou
 	}
 	authed := discoveryCredentialProfile(profile)
 	if strings.TrimSpace(authed.APIKey) == "" {
-		return nil, codeForQuiet(quiet, exitProvider, writeExecUsageError(stderr, "nenhuma chave de API do Quebra Galho: rode qg login (ou qg login --device, ou exporte QG_API_KEY)"))
+		return nil, codeForQuiet(quiet, exitProvider, writeExecUsageError(stderr, helpText(i18n.CLIErrorAccountNoAPIKey)))
 	}
 	return qgaccount.NewClient(authed.APIKey), exitSuccess
 }

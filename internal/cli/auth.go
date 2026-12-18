@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +17,13 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
-var authLoginRemovedMessage = "`qg auth login` não existe: para conectar um provedor com chave de API, rode `qg providers connect <provedor>`; para o Quebra Galho, rode `qg login` para salvar uma chave de API (" + humanKeyEnvHint() + " também valem no ambiente), depois rode `qg setup qg` (veja `qg setup --help`)"
+func authLoginRemovedText() string {
+	hint := humanKeyEnvHint()
+	if i18n.Resolve(helpUserLanguage(), os.Getenv) == i18n.EN {
+		hint = providercatalog.KeyEnvHint
+	}
+	return helpText(i18n.CLIErrorAuthLoginRemoved, hint)
+}
 
 func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
@@ -38,7 +45,7 @@ func runAuth(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				return exitSuccess
 			}
 		}
-		return writeExecUsageError(stderr, authLoginRemovedMessage)
+		return writeExecUsageError(stderr, authLoginRemovedText())
 	case "logout":
 		return runAuthLogout(args[1:], stdout, stderr, deps)
 	case "status":
@@ -138,7 +145,7 @@ func oauthStorageSetting() (string, error) {
 	case "", "file", "encrypted-file", "keyring":
 		return storage, nil
 	default:
-		return "", fmt.Errorf("QG_OAUTH_STORAGE inválido: %q (valores aceitos: file, encrypted-file, keyring)", storage)
+		return "", errors.New(helpText(i18n.CLIErrorAuthStorageInvalid, storage))
 	}
 }
 
@@ -323,7 +330,7 @@ func runAuthReset(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return writeExecUsageError(stderr, fmt.Sprintf("qg auth reset takes no arguments (got %q)", parsed.positional[0]))
 	}
 	if !parsed.confirm {
-		return writeExecUsageError(stderr, "qg auth reset apaga todos os logins OAuth guardados e os tokens MCP compartilhados; rode de novo com --confirm para confirmar")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorAuthResetConfirm))
 	}
 	manager, err := newAuthManager(deps)
 	if err != nil {

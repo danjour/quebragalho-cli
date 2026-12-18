@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"path/filepath"
 	"strings"
@@ -90,7 +92,7 @@ func runProvidersUse(args []string, stdout io.Writer, stderr io.Writer, deps app
 		return exitCrash
 	}
 	if override != "" {
-		if _, err := fmt.Fprintf(stderr, "Atenção: %s=%s está definido e tem prioridade sobre o config.json, então %s continua sendo o provedor ativo até você remover %s.\n", config.ActiveProviderEnv, override, override, config.ActiveProviderEnv); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorProviderEnvOverride, config.ActiveProviderEnv, override, override, config.ActiveProviderEnv)); err != nil {
 			return exitCrash
 		}
 	}
@@ -343,7 +345,7 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return exitCrash
 	}
 	if keyErr != nil {
-		if _, err := fmt.Fprintf(stderr, "aviso: não foi possível apagar a chave de API guardada, que continua no cofre de credenciais. Detalhe: %v\n", keyErr); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorProviderKeyDelete, keyErr)); err != nil {
 			return exitCrash
 		}
 	} else if keyRemoved {
@@ -352,7 +354,7 @@ func runProvidersRemove(args []string, stdout io.Writer, stderr io.Writer, deps 
 		}
 	}
 	if oauthErr != nil {
-		if _, err := fmt.Fprintf(stderr, "aviso: não foi possível apagar o login OAuth, que continua guardado. Rode `qg auth logout %s`. Detalhe: %v\n", name, oauthErr); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorProviderOAuthDelete, name, oauthErr)); err != nil {
 			return exitCrash
 		}
 	} else if oauthRemoved {
@@ -409,7 +411,7 @@ func moveOAuthLogin(deps appDeps, from, to string) (bool, error) {
 		return false, err
 	}
 	if taken {
-		return false, fmt.Errorf("já existe um login OAuth chamado %s", to)
+		return false, errors.New(helpText(i18n.CLIErrorOAuthNameExists, to))
 	}
 	if err := store.Save(toKey, token); err != nil {
 		return false, err
@@ -469,7 +471,7 @@ func runProvidersRename(args []string, stdout io.Writer, stderr io.Writer, deps 
 		return exitCrash
 	}
 	if oauthErr != nil {
-		if _, err := fmt.Fprintf(stderr, "aviso: não foi possível mover o login OAuth para o novo nome, e o perfil %s fica sem login. Rode `qg login --oauth %s --base-url <url>` e `qg auth logout %s`. Detalhe: %v\n", options.names[1], options.names[1], options.names[0], oauthErr); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorProviderOAuthMove, options.names[1], options.names[1], options.names[0], oauthErr)); err != nil {
 			return exitCrash
 		}
 	} else if oauthMoved {

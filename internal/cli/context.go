@@ -71,9 +71,9 @@ func parseContextArgs(args []string) (contextOptions, bool, error) {
 		case arg == "--json":
 			options.json = true
 		case strings.HasPrefix(arg, "-"):
-			return options, false, execUsageError{fmt.Sprintf("flag context desconhecida %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorContextFlag, arg)}
 		default:
-			return options, false, execUsageError{fmt.Sprintf("argumento context inesperado %q", arg)}
+			return options, false, execUsageError{helpText(i18n.CLIErrorContextUnexpectedArg, arg)}
 		}
 	}
 	return options, false, nil

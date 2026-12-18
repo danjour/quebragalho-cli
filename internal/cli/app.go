@@ -350,16 +350,16 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return writeAppError(stderr, "--allow-escalation is only supported for the interactive TUI and exec", 1)
 	}
 	if root.noBrowser && !unsafeTUI {
-		return writeAppError(stderr, "--no-browser serve só para o TUI interativo (veja `qg login --help` para a flag de login)", 1)
+		return writeAppError(stderr, helpText(i18n.CLIErrorNoBrowserInteractiveOnly), 1)
 	}
 	if root.model != "" && !acceptsRootModelFlag(args[0]) {
-		return writeAppError(stderr, "--model na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -m <modelo>`", 1)
+		return writeAppError(stderr, helpText(i18n.CLIErrorModelRootInteractiveOnly), 1)
 	}
 	if root.reasoningEffort != "" && !acceptsRootModelFlag(args[0]) {
-		return writeAppError(stderr, "--reasoning-effort na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -r <nível>`", 1)
+		return writeAppError(stderr, helpText(i18n.CLIErrorReasoningRootInteractiveOnly), 1)
 	}
 	if (root.continueSet || root.resumeSet) && !unsafeTUI {
-		return writeAppError(stderr, "--continue e --resume servem só para o TUI interativo (sem subcomando); para execuções únicas use `qg exec --resume`", 1)
+		return writeAppError(stderr, helpText(i18n.CLIErrorContinueResumeInteractiveOnly), 1)
 	}
 
 	if unsafeTUI {
@@ -387,7 +387,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		mergedResume := root
 		if more.continueSet || more.resumeSet {
 			if (mergedResume.continueSet || mergedResume.resumeSet) && (more.continueSet || more.resumeSet) {
-				return writeAppError(stderr, "use --continue ou --resume, não ambos", 1)
+				return writeAppError(stderr, helpText(i18n.CLIErrorContinueResumeBoth), 1)
 			}
 			mergedResume.continueSet = mergedResume.continueSet || more.continueSet
 			if more.continueID != "" {
@@ -543,10 +543,10 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	case "acp":
 		return runACP(args[1:], stdout, stderr, deps)
 	default:
-		if _, err := fmt.Fprintf(stderr, "comando desconhecido %q\n", args[0]); err != nil {
+		if _, err := fmt.Fprint(stderr, helpText(i18n.CLIErrorAppUnknownCommand, args[0])); err != nil {
 			return 1
 		}
-		if _, err := fmt.Fprintln(stderr, "Rode qg --help para ver o uso."); err != nil {
+		if _, err := fmt.Fprintln(stderr, helpText(i18n.CLIErrorAppRunHelp)); err != nil {
 			return 1
 		}
 		return 2
@@ -588,7 +588,7 @@ func resolveRootResume(root rootFlags, deps appDeps) (string, bool, error) {
 		return "", false, err
 	}
 	if len(metas) == 0 {
-		return "", false, errors.New("nenhuma sessão do qg disponível para retomar")
+		return "", false, errors.New(helpText(i18n.CLIErrorAppNoSessionToResume))
 	}
 	return "", true, nil
 }
@@ -596,17 +596,17 @@ func resolveRootResume(root rootFlags, deps appDeps) (string, bool, error) {
 func validateResumableID(store *sessions.Store, id string) (string, bool, error) {
 	trimmed := strings.TrimSpace(id)
 	if !sessions.ValidSessionID(trimmed) {
-		return "", false, fmt.Errorf("sessão do qg inválida: %s", trimmed)
+		return "", false, errors.New(helpText(i18n.CLIErrorAppInvalidSession, trimmed))
 	}
 	meta, err := store.Get(trimmed)
 	if err != nil {
 		return "", false, err
 	}
 	if meta == nil {
-		return "", false, fmt.Errorf("sessão do qg não encontrada: %s", trimmed)
+		return "", false, errors.New(helpText(i18n.CLIErrorAppSessionNotFound, trimmed))
 	}
 	if !sessions.IsResumableKind(meta.SessionKind) {
-		return "", false, fmt.Errorf("sessão do qg não pode ser retomada: %s", trimmed)
+		return "", false, errors.New(helpText(i18n.CLIErrorAppSessionNotResumable, trimmed))
 	}
 	return trimmed, false, nil
 }
@@ -1007,24 +1007,24 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 		}
 		if resume.continueSet {
 			if flags.resumeSet {
-				return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 			}
 			flags.continueSet = true
 			if resume.continueID != "" {
 				if flags.continueID != "" {
-					return rootFlags{}, nil, errors.New("--continue aceita um único id de sessão")
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppContinueOneID))
 				}
 				flags.continueID = resume.continueID
 			}
 		}
 		if resume.resumeSet {
 			if flags.continueSet {
-				return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 			}
 			flags.resumeSet = true
 			if resume.resumeID != "" {
 				if flags.resumeID != "" {
-					return rootFlags{}, nil, errors.New("--resume aceita um único id de sessão")
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppResumeOneID))
 				}
 				flags.resumeID = resume.resumeID
 			}
@@ -1033,7 +1033,7 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 			if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") && !isRootSubcommand(rest[0]) {
 				id := strings.TrimSpace(rest[0])
 				if !sessions.ValidSessionID(id) {
-					return rootFlags{}, nil, fmt.Errorf("id de sessão inválido %q: use qg --continue <id> com o id mostrado em \"Para continuar\"", id)
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppInvalidSessionID, id))
 				}
 				if flags.continueSet {
 					flags.continueID = id
@@ -1062,7 +1062,7 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 		}
 		trimmed := strings.TrimSpace(args[0])
 		if !sessions.ValidSessionID(trimmed) {
-			return "", args, fmt.Errorf("id de sessão inválido %q: use qg --continue <id> com o id mostrado em \"Para continuar\"", trimmed)
+			return "", args, errors.New(helpText(i18n.CLIErrorAppInvalidSessionID, trimmed))
 		}
 		return trimmed, args[1:], nil
 	}
@@ -1099,17 +1099,17 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 				return rootFlags{}, nil, errors.New("--resume com = exige um id (sem = abre a lista)")
 			}
 			if !sessions.ValidSessionID(inlineID) {
-				return rootFlags{}, nil, fmt.Errorf("id de sessão inválido %q: use qg --continue <id> com o id mostrado em \"Para continuar\"", inlineID)
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppInvalidSessionID, inlineID))
 			}
 			if wantContinue {
 				if flags.resumeSet {
-					return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 				}
 				flags.continueSet = true
 				flags.continueID = inlineID
 			} else {
 				if flags.continueSet {
-					return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+					return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 				}
 				flags.resumeSet = true
 				flags.resumeID = inlineID
@@ -1122,7 +1122,7 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 		}
 		if wantContinue {
 			if flags.resumeSet {
-				return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 			}
 			flags.continueSet = true
 			if id != "" {
@@ -1131,7 +1131,7 @@ func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {
 			}
 		} else if isResume {
 			if flags.continueSet {
-				return rootFlags{}, nil, errors.New("use --continue ou --resume, não ambos")
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorContinueResumeBoth))
 			}
 			flags.resumeSet = true
 			if id != "" {
@@ -1219,7 +1219,7 @@ func splitLeadingReasoningEffortFlag(args []string) (string, []string, error) {
 		switch {
 		case args[0] == "--reasoning-effort":
 			if len(args) < 2 || flagValueLooksLikeOption(args[1]) {
-				return "", nil, errors.New("--reasoning-effort exige um nível (auto, low, medium, high, xhigh, max)")
+				return "", nil, errors.New(helpText(i18n.CLIErrorAppReasoningNeedsLevel))
 			}
 			value = args[1]
 			args = args[2:]

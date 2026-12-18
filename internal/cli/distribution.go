@@ -34,10 +34,10 @@ func parseDistributionAddArgs(args []string, label string) (string, distribution
 			options.json = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", options, false, execUsageError{fmt.Sprintf("flag %s add desconhecida %q", label, arg)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorDistributionAddFlag, label, arg)}
 			}
 			if source != "" {
-				return "", options, false, execUsageError{fmt.Sprintf("%s add aceita uma única origem (URL git ou caminho)", label)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorDistributionAddSource, label)}
 			}
 			source = arg
 		}
@@ -60,7 +60,7 @@ func runSkillAdd(args []string, dir string, stdout io.Writer, stderr io.Writer) 
 		return writeExecUsageError(stderr, "usage: qg skill add <git-url|path> [--force] [--json]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de skills", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorSkillsDirNotFound), exitCrash)
 	}
 
 	result, err := skills.Install(context.Background(), skills.InstallOptions{
@@ -112,7 +112,7 @@ func runSkillInfo(args []string, dir string, stdout io.Writer, stderr io.Writer)
 	}
 	info, ok := skills.InfoFromRoots(dir, skills.GlobalRoots(dir), name)
 	if !ok {
-		return writeAppError(stderr, fmt.Sprintf("skill %q não encontrada", name), exitUsage)
+		return writeAppError(stderr, helpText(i18n.CLIErrorSkillNotFound, name), exitUsage)
 	}
 	if asJSON {
 		if err := writePrettyJSON(stdout, redaction.RedactValue(info, redaction.Options{})); err != nil {
@@ -154,7 +154,7 @@ func runSkillRemove(args []string, dir string, stdout io.Writer, stderr io.Write
 		return exitSuccess
 	}
 	if asJSON {
-		return writeExecUsageError(stderr, "skill remove não aceita --json")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillRemoveJSON))
 	}
 	if name == "" {
 		return writeExecUsageError(stderr, "usage: qg skill remove <name>")
@@ -183,7 +183,7 @@ func runPluginAdd(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return writeExecUsageError(stderr, "usage: qg plugin add <git-url|path> [--force] [--json]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de plugins", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorPluginsDirNotFound), exitCrash)
 	}
 
 	result, err := plugins.Install(context.Background(), plugins.InstallOptions{
@@ -232,7 +232,7 @@ func runPluginRemove(args []string, dir string, stdout io.Writer, stderr io.Writ
 		return exitSuccess
 	}
 	if asJSON {
-		return writeExecUsageError(stderr, "plugin remove não aceita --json")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorPluginRemoveJSON))
 	}
 	if id == "" {
 		return writeExecUsageError(stderr, "usage: qg plugin remove <id>")
@@ -263,7 +263,7 @@ func runPluginInfo(args []string, stdout io.Writer, stderr io.Writer, deps appDe
 
 	cwd, err := deps.getwd()
 	if err != nil {
-		return writeAppError(stderr, "Não foi possível resolver a pasta de trabalho. Detalhe: "+err.Error(), exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorResolveWorkspace, err.Error()), exitCrash)
 	}
 	info, err := plugins.Info(plugins.InfoOptions{
 		LoadOptions: pluginLoadOptions(deps, cwd, options.user),
@@ -338,10 +338,10 @@ func parsePluginInfoArgs(args []string) (string, pluginInfoOptions, bool, error)
 			options.user = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", options, false, execUsageError{fmt.Sprintf("flag plugins info desconhecida %q", arg)}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorPluginsInfoFlag, arg)}
 			}
 			if id != "" {
-				return "", options, false, execUsageError{"plugins info aceita um único id"}
+				return "", options, false, execUsageError{helpText(i18n.CLIErrorPluginsInfoOneID)}
 			}
 			id = arg
 		}
@@ -361,7 +361,7 @@ func pluginLoadOptions(deps appDeps, cwd string, userOnly bool) plugins.LoadOpti
 
 func runTools(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
-		return writeExecUsageError(stderr, "subcomando tools obrigatório. Use `qg tools make <name>` ou `qg tools list`.")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsRequired))
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -374,7 +374,7 @@ func runTools(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	case "list", "ls":
 		return runToolsList(args[1:], deps.toolsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando tools desconhecido %q", args[0]))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsUnknown, args[0]))
 	}
 }
 
@@ -414,10 +414,10 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		case strings.HasPrefix(arg, "--description="):
 			options.description = strings.TrimSpace(strings.TrimPrefix(arg, "--description="))
 		case strings.HasPrefix(arg, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag tools make desconhecida %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsMakeFlag, arg))
 		default:
 			if name != "" {
-				return writeExecUsageError(stderr, "tools make aceita um único nome de ferramenta")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsMakeOneName))
 			}
 			name = arg
 		}
@@ -426,7 +426,7 @@ func runToolsMake(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		return writeExecUsageError(stderr, "usage: qg tools make <name> [--runtime shell|node|python] [--description text]")
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de ferramentas", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorToolsDirNotFound), exitCrash)
 	}
 
 	result, err := tools.Scaffold(tools.ScaffoldOptions{
@@ -472,11 +472,11 @@ func runToolsList(args []string, dir string, stdout io.Writer, stderr io.Writer)
 		case "--json":
 			asJSON = true
 		default:
-			return writeExecUsageError(stderr, fmt.Sprintf("flag tools list desconhecida %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorToolsListFlag, arg))
 		}
 	}
 	if dir == "" {
-		return writeAppError(stderr, "não foi possível localizar a pasta de ferramentas", exitCrash)
+		return writeAppError(stderr, helpText(i18n.CLIErrorToolsDirNotFound), exitCrash)
 	}
 
 	result, err := plugins.Load(plugins.LoadOptions{Roots: []plugins.Root{{Source: plugins.SourceUser, Path: dir}}})
@@ -576,10 +576,10 @@ func parseNameCommandArgs(args []string, label string) (string, bool, bool, erro
 			asJSON = true
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return "", false, false, execUsageError{fmt.Sprintf("flag %s desconhecida %q", label, arg)}
+				return "", false, false, execUsageError{helpText(i18n.CLIErrorDistributionUnknownFlag, label, arg)}
 			}
 			if name != "" {
-				return "", false, false, execUsageError{fmt.Sprintf("%s aceita um único nome", label)}
+				return "", false, false, execUsageError{helpText(i18n.CLIErrorDistributionOneName, label)}
 			}
 			name = arg
 		}

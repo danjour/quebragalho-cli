@@ -73,7 +73,7 @@ func runWorktrees(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return runWorktreesRelease(args, stdout, stderr, deps)
 	}
 	if command != "prepare" {
-		return writeExecUsageError(stderr, fmt.Sprintf("comando worktrees desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesUnknown, command))
 	}
 	options, help, err := parseWorktreeCommandArgs(args)
 	if err != nil {
@@ -132,17 +132,17 @@ func runWorktreesRelease(args []string, stdout io.Writer, stderr io.Writer, deps
 		case strings.HasPrefix(arg, "--cwd="):
 			cwdFlag = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
 		case strings.HasPrefix(arg, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em worktrees release: %q", arg))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesReleaseFlag, arg))
 		default:
 			if path != "" {
-				return writeExecUsageError(stderr, "caminho da worktree informado mais de uma vez")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreePathTwice))
 			}
 			path = arg
 		}
 	}
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return writeExecUsageError(stderr, "worktrees release precisa do caminho da worktree")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorWorktreesReleaseNeedsPath))
 	}
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -282,22 +282,22 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 				MaxDiffBytes: options.maxDiffBytes,
 			})
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível inspecionar as alterações. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesInspect, err))
 			}
 			if summary.Clean {
-				return writeExecUsageError(stderr, "nada para commitar")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNothingToCommit))
 			}
 
 			resolved, err := deps.resolveConfig(workspaceRoot, config.Overrides{})
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível carregar a configuração. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesLoadConfig, err))
 			}
 			if !config.HasProviderProfile(resolved.Provider) {
-				return writeExecUsageError(stderr, "nenhum provedor configurado para gerar a mensagem de commit")
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNoProvider))
 			}
 			provider, err := deps.newProvider(resolved.Provider)
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível criar o provedor. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesCreateProvider, err))
 			}
 
 			if !options.json {
@@ -311,7 +311,7 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 			defer cancel()
 			msg, err := generateAutoCommitMessage(genCtx, provider, resolved.Provider.Model, safeSummary)
 			if err != nil {
-				return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível gerar a mensagem de commit. Detalhe: %v", err))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesCommitMessage, err))
 			}
 			message = msg
 		} else {
@@ -343,7 +343,7 @@ func runChanges(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 	case "pr", "pull-request":
 		return runChangesPR(args, stdout, stderr, deps)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("comando changes desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesUnknown, command))
 	}
 }
 
@@ -585,28 +585,28 @@ func parseChangesArgs(args []string, command string) (changesCommandOptions, boo
 		}
 	}
 	if command != "commit" && options.hasMessage {
-		return options, false, execUsageError{"--message só vale para `qg changes commit`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesMessageCommitOnly)}
 	}
 	if command == "commit" && options.hasMessage && options.auto {
-		return options, false, execUsageError{"não dá para usar --message e --auto juntos"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesMessageAutoBoth)}
 	}
 	if command != "commit" && command != "push" && options.dryRun {
-		return options, false, execUsageError{"--dry-run só vale para commit ou push"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesDryRunOnly)}
 	}
 	if command != "commit" && command != "push" && command != "pr" && options.auto {
-		return options, false, execUsageError{"--auto só vale para commit, push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesAutoOnly)}
 	}
 	if command != "inspect" && options.baseRef != "" {
-		return options, false, execUsageError{"--base só vale para `qg changes inspect`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesBaseOnly)}
 	}
 	if command != "push" && command != "pr" && (options.remote != "" || options.force) {
-		return options, false, execUsageError{"--remote e --force só valem para push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesRemoteForceOnly)}
 	}
 	if command != "pr" && (options.title != "" || options.body != "" || options.fill || options.draft) {
-		return options, false, execUsageError{"--title, --body, --fill e --draft só valem para `qg changes pr`"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesTitleOnlyPR)}
 	}
 	if command != "push" && command != "pr" && options.yes {
-		return options, false, execUsageError{"--yes só vale para push ou pr"}
+		return options, false, execUsageError{helpText(i18n.CLIErrorChangesYesOnly)}
 	}
 	return options, false, nil
 }
@@ -618,7 +618,7 @@ func parsePositiveIntFlag(flag string, value string) (int, error) {
 	}
 	number, err := strconv.Atoi(trimmed)
 	if err != nil || number <= 0 {
-		return 0, execUsageError{fmt.Sprintf("%s %q inválido: use um inteiro positivo.", flag, value)}
+		return 0, execUsageError{helpText(i18n.CLIErrorWorkflowsPositiveInt, flag, value)}
 	}
 	return number, nil
 }
@@ -951,7 +951,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		return exitSuccess
 	}
 	if !options.fill && options.title == "" {
-		return writeExecUsageError(stderr, "informe --fill ou --title para rodar sem interação")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesNeedsTitle))
 	}
 	workspaceRoot, err := resolveWorkspaceRoot(options.cwd, deps)
 	if err != nil {
@@ -991,7 +991,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 
 	if deps.isUnbornRemote != nil {
 		if unborn, unbornErr := deps.isUnbornRemote(context.Background(), workspaceRoot, targetRemote); unbornErr == nil && unborn {
-			return writeExecUsageError(stderr, fmt.Sprintf("não é possível abrir pull request no remoto %s, que ainda está vazio; envie primeiro a branch padrão", targetRemote))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorPRRemoteEmpty, targetRemote))
 		}
 	}
 
@@ -1009,7 +1009,7 @@ func runChangesPR(args []string, stdout io.Writer, stderr io.Writer, deps appDep
 		AllowPushDefaultBranch: options.yes,
 	})
 	if err != nil {
-		return writeExecUsageError(stderr, fmt.Sprintf("Não foi possível enviar automaticamente. Detalhe: %v", err))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorChangesPush, err))
 	}
 	if !options.json {
 		if _, err := fmt.Fprintf(stdout, "Branch %s enviada para %s\n", pushResult.Branch, pushResult.Remote); err != nil {
@@ -1137,7 +1137,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 		targetRemote := envstr.FirstNonEmpty(requestedRemote, remote)
 		exists, existsErr := deps.remoteHasBranch(ctx, workspaceRoot, targetRemote, currentBranch)
 		if existsErr != nil {
-			return branchPushPlan{}, fmt.Errorf("não foi possível verificar se %s já existe no remoto %s: %w", currentBranch, targetRemote, existsErr)
+			return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesCheckRemote), currentBranch, targetRemote, existsErr)
 		}
 		return branchPushPlan{
 			ShouldBranch:           false,
@@ -1149,10 +1149,10 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 
 	workingTree, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot})
 	if err != nil {
-		return branchPushPlan{}, fmt.Errorf("falha ao inspecionar a árvore de trabalho: %w", err)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesInspectTree), err)
 	}
 	if !workingTree.Clean {
-		return branchPushPlan{}, fmt.Errorf("há mudanças sem commit; faça commit ou stash antes de publicar a partir da branch padrão")
+		return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesUncommittedChanges))
 	}
 
 	trackingRemote := remote
@@ -1172,7 +1172,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 	pushRemote := envstr.FirstNonEmpty(requestedRemote, remote)
 	if deps.isUnbornRemote != nil {
 		if unbornDest, unbornDestErr := deps.isUnbornRemote(ctx, workspaceRoot, pushRemote); unbornDestErr == nil && unbornDest {
-			return branchPushPlan{}, fmt.Errorf("o remoto %s ainda não tem branches; publique a branch padrão inicial primeiro com --yes (`qg changes push --yes`) e use auto-branch nos próximos", pushRemote)
+			return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesRemoteNoBranches, pushRemote))
 		}
 	}
 
@@ -1184,23 +1184,23 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 			unbornRemote, unbornErr = deps.isUnbornRemote(ctx, workspaceRoot, trackingRemote)
 		}
 		if unbornErr == nil && unbornRemote {
-			return branchPushPlan{}, fmt.Errorf("o remoto %s ainda não tem branches; publique a branch padrão inicial primeiro com --yes (`qg changes push --yes`) e use auto-branch nos próximos", trackingRemote)
+			return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesRemoteNoBranches, trackingRemote))
 		}
 		cause := aheadErr
 		if cause == nil {
 			cause = fetchErr
 		}
-		return branchPushPlan{}, fmt.Errorf("não deu para saber se HEAD está à frente de %s/%s: %w; atualize a branch de rastreamento do remoto primeiro", trackingRemote, trackingBranch, cause)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesAheadUnknown), trackingRemote, trackingBranch, cause)
 	}
 	if ahead == 0 {
-		return branchPushPlan{}, fmt.Errorf("nada para publicar: HEAD não está à frente de %s/%s; faça commit do seu trabalho antes de publicar", trackingRemote, trackingBranch)
+		return branchPushPlan{}, errors.New(helpText(i18n.CLIErrorChangesNothingToPublish, trackingRemote, trackingBranch))
 	}
 
 	restoreTip := ""
 	if deps.resolveRemoteBranchTip != nil {
 		tip, tipErr := deps.resolveRemoteBranchTip(ctx, workspaceRoot, trackingRemote, trackingBranch)
 		if tipErr != nil {
-			return branchPushPlan{}, fmt.Errorf("não foi possível resolver a referência de restauração para %s/%s: %w", trackingRemote, trackingBranch, tipErr)
+			return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreRef), trackingRemote, trackingBranch, tipErr)
 		}
 		restoreTip = tip
 	}
@@ -1211,7 +1211,7 @@ func resolveBranchPushPlan(ctx context.Context, stdout io.Writer, workspaceRoot 
 	baseRef := restoreTip
 	summary, err := deps.inspectChanges(ctx, qggit.InspectOptions{Cwd: workspaceRoot, BaseRef: baseRef, MaxDiffBytes: opts.MaxDiffBytes})
 	if err != nil {
-		return branchPushPlan{}, fmt.Errorf("falha ao inspecionar mudanças: %w", err)
+		return branchPushPlan{}, fmt.Errorf(helpText(i18n.CLIErrorChangesInspectFails), err)
 	}
 
 	slug := fallbackBranchSlug(summary)
@@ -1278,16 +1278,16 @@ func ensureFeatureBranch(ctx context.Context, stdout io.Writer, workspaceRoot st
 	if deps.resetBranchRef != nil {
 		if err := deps.resetBranchRef(ctx, workspaceRoot, plan.CurrentBranch, plan.RestoreTip, expectedRestoreTip); err != nil {
 			if errors.Is(err, qggit.ErrCompareAndSwapConflict) {
-				return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w; a branch gerada %s foi preservada porque a branch padrão mudou ao mesmo tempo", plan.CurrentBranch, plan.RestoreTip, err, result.Branch)
+				return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreKept), plan.CurrentBranch, plan.RestoreTip, err, result.Branch)
 			}
 			var rollbackErr error
 			if deps.deleteBranch != nil {
 				rollbackErr = deps.deleteBranch(ctx, workspaceRoot, plan.CurrentBranch, result.Branch)
 			}
 			if rollbackErr != nil {
-				return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w; o rollback de %s também falhou: %v", plan.CurrentBranch, plan.RestoreTip, err, result.Branch, rollbackErr)
+				return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreRollback), plan.CurrentBranch, plan.RestoreTip, err, result.Branch, rollbackErr)
 			}
-			return "", "", false, fmt.Errorf("falha ao restaurar a branch padrão %s para %s após auto-branch: %w", plan.CurrentBranch, plan.RestoreTip, err)
+			return "", "", false, fmt.Errorf(helpText(i18n.CLIErrorChangesRestoreBranch), plan.CurrentBranch, plan.RestoreTip, err)
 		}
 	}
 	if !opts.JSONMode {

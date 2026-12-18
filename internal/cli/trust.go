@@ -56,9 +56,9 @@ func trustList(args []string, stdout io.Writer, stderr io.Writer) int {
 			return exitSuccess
 		default:
 			if strings.HasPrefix(a, "-") {
-				return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em trust list: %q", a))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustListFlag, a))
 			}
-			return writeExecUsageError(stderr, fmt.Sprintf("argumento inesperado em trust list: %q", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustListUnexpectedArg, a))
 		}
 	}
 	roots, err := workspacetrust.List()
@@ -102,7 +102,7 @@ func trustRemove(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		case a == "--json":
 			asJSON = true
 		case strings.HasPrefix(a, "-"):
-			return writeExecUsageError(stderr, fmt.Sprintf("flag desconhecida em trust remove: %q", a))
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorTrustRemoveFlag, a))
 		default:
 			positional = append(positional, a)
 		}

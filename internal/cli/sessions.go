@@ -40,41 +40,41 @@ func runSessions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	switch command {
 	case "list":
 		if len(remaining) != 0 {
-			return writeExecUsageError(stderr, "sessions list não aceita argumentos posicionais")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsListArgs))
 		}
 		return runSessionsList(store, options, stdout, stderr)
 	case "children":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions children precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions children"))
 		}
 		return runSessionsChildren(store, remaining[0], options, stdout, stderr)
 	case "lineage":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions lineage precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions lineage"))
 		}
 		return runSessionsLineage(store, remaining[0], options, stdout, stderr)
 	case "tree":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions tree precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions tree"))
 		}
 		return runSessionsTree(store, remaining[0], options, stdout, stderr)
 	case "rewind-plan":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions rewind-plan precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions rewind-plan"))
 		}
 		return runSessionsRewindPlan(store, remaining[0], options, stdout, stderr)
 	case "rewind":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions rewind precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions rewind"))
 		}
 		return runSessionsRewind(store, remaining[0], options, stdout, stderr)
 	case "compact-plan":
 		if len(remaining) != 1 {
-			return writeExecUsageError(stderr, "sessions compact-plan precisa do id da sessão")
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions compact-plan"))
 		}
 		return runSessionsCompactPlan(store, remaining[0], options, stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("comando sessions desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsUnknown, command))
 	}
 }
 
@@ -198,7 +198,7 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 				continue
 			}
 			if !commandExplicit && len(remaining) == 0 {
-				return command, remaining, options, false, execUsageError{fmt.Sprintf("comando sessions desconhecido %q", arg)}
+				return command, remaining, options, false, execUsageError{helpText(i18n.CLIErrorSessionsUnknown, arg)}
 			}
 			remaining = append(remaining, arg)
 		}
@@ -220,7 +220,7 @@ func parseSessionKindFlag(value string) (sessions.SessionKind, error) {
 	case sessions.SessionKindFork, sessions.SessionKindChild, sessions.SessionKindSide, sessions.SessionKindSpecDraft, sessions.SessionKindSpecImpl:
 		return kind, nil
 	default:
-		return "", execUsageError{fmt.Sprintf("valor inválido para --kind: %q. Valores: fork, child, side, spec-draft ou spec-impl.", value)}
+		return "", execUsageError{helpText(i18n.CLIErrorSessionsKindInvalid, value)}
 	}
 }
 
@@ -235,15 +235,15 @@ func isSessionsCommand(command string) bool {
 
 func validateSessionCommandFlags(command string, options sessionCommandOptions) error {
 	if options.kind != "" && command != "list" {
-		return execUsageError{"--kind só vale para sessions list"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsKindOnlyList)}
 	}
 	hasRewindFlag := options.sequence > 0 || strings.TrimSpace(options.eventID) != "" || options.excludeTarget
 	if hasRewindFlag && command != "rewind-plan" && command != "rewind" {
-		return execUsageError{"--sequence, --event e --exclude-target só valem para sessions rewind-plan e rewind"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsRewindFlags)}
 	}
 	hasCompactionFlag := options.preserveLast > 0 || options.maxPromptChars > 0
 	if hasCompactionFlag && command != "compact-plan" {
-		return execUsageError{"--preserve-last e --max-prompt-chars só valem para sessions compact-plan"}
+		return execUsageError{helpText(i18n.CLIErrorSessionsCompactFlags)}
 	}
 	return nil
 }
@@ -369,11 +369,11 @@ func runSessionsRewind(store *sessions.Store, sessionID string, options sessionC
 		return writeSessionCommandError(stderr, err)
 	}
 	if session == nil {
-		return writeExecUsageError(stderr, "Sessão QG não encontrada: "+redact(sessionID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionNotFound, redact(sessionID)))
 	}
 	workspaceRoot := strings.TrimSpace(session.Cwd)
 	if workspaceRoot == "" {
-		return writeExecUsageError(stderr, "a sessão não tem pasta de trabalho registrada (cwd); não é possível restaurar os arquivos")
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionNoCwd))
 	}
 	keepThrough := plan.TargetSequence
 	if !plan.KeepTarget {
@@ -429,13 +429,13 @@ func writeSessionCommandError(stderr io.Writer, err error) int {
 
 func formatSessionCommandError(message string) string {
 	if rest, ok := strings.CutPrefix(message, "QG session not found: "); ok {
-		return "Sessão QG não encontrada: " + rest
+		return helpText(i18n.CLIErrorSessionNotFound, rest)
 	}
 	if rest, ok := strings.CutPrefix(message, "QG parent session not found: "); ok {
-		return "Sessão QG pai não encontrada: " + rest
+		return helpText(i18n.CLIErrorSessionParentNotFound, rest)
 	}
 	if rest, ok := strings.CutPrefix(message, "invalid qg session id "); ok {
-		return "id de sessão qg inválido " + rest
+		return helpText(i18n.CLIErrorSessionInvalidID, rest)
 	}
 	return message
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -73,5 +74,5 @@ func writePluginActivationWarning(stderr io.Writer, format execOutputFormat, mes
 		_, _ = fmt.Fprintf(stderr, "[qg] WARNING: plugin activation: %s\n", message)
 		return
 	}
-	_, _ = fmt.Fprintf(stderr, "[qg] Aviso: falha ao ativar plugin: %s\n", message)
+	_, _ = fmt.Fprint(stderr, helpText(i18n.CLIErrorPluginActivation, message))
 }

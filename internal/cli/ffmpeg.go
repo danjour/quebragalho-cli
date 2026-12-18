@@ -28,21 +28,21 @@ func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 			help = true
 		case "--root":
 			if i+1 >= len(rest) {
-				return writeUsageError(stderr, "--root precisa de um diretório")
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegRootNeedsDir))
 			}
 			root = rest[i+1]
 			i++
 		case "--base-url":
 			if i+1 >= len(rest) {
-				return writeUsageError(stderr, "--base-url precisa de uma URL")
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegBaseURLNeedsURL))
 			}
 			baseURL = rest[i+1]
 			i++
 		default:
 			if strings.HasPrefix(rest[i], "-") {
-				return writeUsageError(stderr, "opção desconhecida para qg ffmpeg: "+rest[i])
+				return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUnknownOption, rest[i]))
 			}
-			return writeUsageError(stderr, "uso: qg ffmpeg [status|baixar]")
+			return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUsage))
 		}
 	}
 	if help {
@@ -57,14 +57,14 @@ func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "baixar":
 		return runFFmpegDownload(root, baseURL, stdout, stderr)
 	default:
-		return writeUsageError(stderr, "uso: qg ffmpeg [status|baixar]")
+		return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUsage))
 	}
 }
 
 func runFFmpegStatus(stdout io.Writer, stderr io.Writer) int {
 	ffmpegPath, ffprobePath, ok := media.ResolveFFmpeg()
 	if !ok {
-		_, _ = fmt.Fprintln(stderr, "ffmpeg não encontrado. "+ffmpegMissingHint()+".")
+		_, _ = fmt.Fprintln(stderr, helpText(i18n.CLIErrorFFmpegNotFound, ffmpegMissingHint()))
 		return exitCrash
 	}
 	version := ffmpegVersionLine(ffmpegPath)

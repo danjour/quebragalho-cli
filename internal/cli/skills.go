@@ -28,7 +28,7 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 			command, rest = args[0], args[1:]
 		default:
 			if !strings.HasPrefix(args[0], "-") {
-				return writeExecUsageError(stderr, fmt.Sprintf("subcomando skills desconhecido %q", args[0]))
+				return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillsUnknown, args[0]))
 			}
 		}
 	}
@@ -53,7 +53,7 @@ func runSkills(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	case "remove", "rm":
 		return runSkillRemove(rest, deps.skillsDir(), stdout, stderr)
 	default:
-		return writeExecUsageError(stderr, fmt.Sprintf("subcomando skills desconhecido %q", command))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSkillsUnknown, command))
 	}
 }
 
