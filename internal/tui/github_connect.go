@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -30,7 +31,7 @@ type githubReport struct {
 	pushChecked bool
 }
 
-func githubCleanEnv() []string {
+func githubCleanEnv(removed map[string]bool) []string {
 	env := []string{}
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
@@ -38,6 +39,11 @@ func githubCleanEnv() []string {
 		switch upper {
 		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST", "GH_CONFIG_DIR":
 			env = append(env, kv)
+			continue
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM":
+			continue
+		}
+		if removed != nil && removed[upper] {
 			continue
 		}
 		if strings.HasPrefix(upper, "QG_") || strings.HasPrefix(upper, "QUEBRAGALHO_") {
@@ -51,12 +57,26 @@ func githubCleanEnv() []string {
 	return env
 }
 
-func runGitHubCmdBoth(ctx context.Context, cwd string, path string, args ...string) (string, string, error) {
+func (m model) githubCredentialEnvNames() map[string]bool {
+	removed := map[string]bool{}
+	add := func(name string) {
+		if value := strings.TrimSpace(name); value != "" {
+			removed[strings.ToUpper(value)] = true
+		}
+	}
+	add(m.providerProfile.APIKeyEnv)
+	for _, profile := range m.savedProviders {
+		add(profile.APIKeyEnv)
+	}
+	return removed
+}
+
+func runGitHubCmdBoth(ctx context.Context, cwd string, path string, removed map[string]bool, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	if strings.TrimSpace(cwd) != "" {
 		cmd.Dir = cwd
 	}
-	cmd.Env = githubCleanEnv()
+	cmd.Env = githubCleanEnv(removed)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -65,18 +85,18 @@ func runGitHubCmdBoth(ctx context.Context, cwd string, path string, args ...stri
 	return stdout.String(), stderr.String(), err
 }
 
-func runGitHubCmd(ctx context.Context, cwd string, path string, args ...string) (string, error) {
-	stdout, _, err := runGitHubCmdBoth(ctx, cwd, path, args...)
+func runGitHubCmd(ctx context.Context, cwd string, path string, removed map[string]bool, args ...string) (string, error) {
+	stdout, _, err := runGitHubCmdBoth(ctx, cwd, path, removed, args...)
 	if err != nil {
 		return "", err
 	}
 	return stdout, nil
 }
 
-func githubCmdOutput(ctx context.Context, cwd string, path string, timeout time.Duration, args ...string) (string, bool) {
+func githubCmdOutput(ctx context.Context, cwd string, path string, timeout time.Duration, removed map[string]bool, args ...string) (string, bool) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := runGitHubCmd(cctx, cwd, path, args...)
+	out, err := runGitHubCmd(cctx, cwd, path, removed, args...)
 	return out, err == nil
 }
 
@@ -156,21 +176,102 @@ func validGitHubSegment(value string) bool {
 }
 
 func parseGitHubLogin(status string) string {
+	fallback := ""
+	seenActive := false
+	pending := ""
+	pendingFailed := false
 	for _, line := range strings.Split(status, "\n") {
-		if !strings.Contains(line, "Logged in to github.com") {
-			continue
-		}
-		fields := strings.Fields(line)
-		for i, field := range fields {
-			if (field == "account" || field == "as") && i+1 < len(fields) {
-				login := strings.Trim(fields[i+1], "()")
-				if validGitHubLogin(login) {
-					return login
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.Contains(trimmed, "Logged in to github.com"), strings.Contains(trimmed, "Failed to log in to github.com"):
+			pendingFailed = strings.Contains(trimmed, "Failed to log in to github.com")
+			pending = githubLoginFromStatusLine(trimmed)
+			if !pendingFailed && pending != "" && fallback == "" {
+				fallback = pending
+			}
+		case strings.Contains(trimmed, "Active account:"):
+			seenActive = true
+			active := strings.TrimSpace(trimmed[strings.Index(trimmed, "Active account:")+len("Active account:"):])
+			if active == "true" && pending != "" {
+				if pendingFailed {
+					return ""
 				}
+				return pending
+			}
+			pending = ""
+			pendingFailed = false
+		case trimmed == "github.com":
+			pending = ""
+			pendingFailed = false
+		}
+	}
+	if seenActive {
+		return ""
+	}
+	return fallback
+}
+
+func githubLoginFromStatusLine(line string) string {
+	fields := strings.Fields(line)
+	for i, field := range fields {
+		if (field == "account" || field == "as") && i+1 < len(fields) {
+			login := strings.Trim(fields[i+1], "()")
+			if validGitHubLogin(login) {
+				return login
 			}
 		}
 	}
 	return ""
+}
+
+func isGitHubCredentialHelper(value string) bool {
+	cleaned := strings.TrimSpace(value)
+	cleaned = strings.TrimPrefix(cleaned, "!")
+	cleaned = strings.TrimSpace(cleaned)
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	cleaned = strings.ReplaceAll(cleaned, "'", "")
+	cleaned = strings.ReplaceAll(cleaned, "\"", "")
+	fields := strings.Fields(strings.ToLower(cleaned))
+	for i := 1; i+1 < len(fields); i++ {
+		if fields[i] != "auth" || fields[i+1] != "git-credential" {
+			continue
+		}
+		base := fields[i-1]
+		if idx := strings.LastIndex(base, "/"); idx >= 0 {
+			base = base[idx+1:]
+		}
+		if base == "gh" || base == "gh.exe" {
+			return true
+		}
+	}
+	return false
+}
+
+func githubHelpersAfterReset(out string) []string {
+	helpers := []string{}
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			helpers = nil
+			continue
+		}
+		helpers = append(helpers, line)
+	}
+	return helpers
+}
+
+func githubUsesGHHelper(ctx context.Context, cwd string, gitPath string, removed map[string]bool) bool {
+	for _, key := range []string{"credential.helper", "credential.https://github.com.helper"} {
+		out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, removed, "config", "--get-all", key)
+		if !ok {
+			continue
+		}
+		for _, helper := range githubHelpersAfterReset(out) {
+			if isGitHubCredentialHelper(helper) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func validGitHubLogin(value string) bool {
@@ -186,7 +287,7 @@ func validGitHubLogin(value string) bool {
 	return !strings.HasPrefix(value, "-") && !strings.HasSuffix(value, "-") && !strings.Contains(value, "--")
 }
 
-func checkGitHub(ctx context.Context, cwd string) githubReport {
+func checkGitHub(ctx context.Context, cwd string, removed map[string]bool) githubReport {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -198,7 +299,7 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 	report := githubReport{}
 	gitPath, gitErr := exec.LookPath("git")
 	if gitErr == nil {
-		if out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, "--version"); ok {
+		if out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, removed, "--version"); ok {
 			first := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
 			if strings.HasPrefix(first, "git version ") {
 				report.gitOK = true
@@ -207,14 +308,14 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 		}
 	}
 	if report.gitOK {
-		if _, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, "rev-parse", "--is-inside-work-tree"); ok {
+		if out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, removed, "rev-parse", "--is-inside-work-tree"); ok && strings.TrimSpace(out) == "true" {
 			report.isRepo = true
-			report.ownerRepo, report.remoteKind = githubRepoRemote(ctx, cwd, gitPath)
+			report.ownerRepo, report.remoteKind = githubRepoRemote(ctx, cwd, gitPath, removed)
 		}
 	}
 	ghPath, ghErr := exec.LookPath("gh")
 	if ghErr == nil {
-		if out, ok := githubCmdOutput(ctx, cwd, ghPath, 5*time.Second, "--version"); ok {
+		if out, ok := githubCmdOutput(ctx, cwd, ghPath, 5*time.Second, removed, "--version"); ok {
 			first := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
 			if strings.HasPrefix(first, "gh version ") {
 				report.ghOK = true
@@ -224,7 +325,7 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 	}
 	if report.ghOK {
 		actx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		stdout, stderr, _ := runGitHubCmdBoth(actx, cwd, ghPath, "auth", "status")
+		stdout, stderr, _ := runGitHubCmdBoth(actx, cwd, ghPath, removed, "auth", "status")
 		cancel()
 		if login := parseGitHubLogin(stdout + "\n" + stderr); validGitHubLogin(login) {
 			report.ghLoggedIn = true
@@ -232,15 +333,11 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 		}
 	}
 	if report.gitOK && report.isRepo && report.remoteKind == "https" {
-		for _, key := range []string{"credential.https://github.com.helper", "credential.helper"} {
-			if out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, "config", "--get-all", key); ok && strings.Contains(out, "gh auth git-credential") {
-				report.setupGit = true
-			}
-		}
+		report.setupGit = githubUsesGHHelper(ctx, cwd, gitPath, removed)
 	}
 	if report.ghOK && report.ghLoggedIn && report.ownerRepo != "" {
 		report.pushChecked = true
-		if out, ok := githubCmdOutput(ctx, cwd, ghPath, 15*time.Second, "api", "repos/"+report.ownerRepo, "--jq", ".permissions.push"); ok {
+		if out, ok := githubCmdOutput(ctx, cwd, ghPath, 15*time.Second, removed, "api", "repos/"+report.ownerRepo, "--hostname", "github.com", "--jq", ".permissions.push"); ok {
 			v := strings.TrimSpace(out)
 			switch v {
 			case "true":
@@ -255,8 +352,8 @@ func checkGitHub(ctx context.Context, cwd string) githubReport {
 	return report
 }
 
-func githubRepoRemote(ctx context.Context, cwd string, gitPath string) (string, string) {
-	out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, "remote")
+func githubRepoRemote(ctx context.Context, cwd string, gitPath string, removed map[string]bool) (string, string) {
+	out, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, removed, "remote")
 	if !ok {
 		return "", ""
 	}
@@ -274,7 +371,7 @@ func githubRepoRemote(ctx context.Context, cwd string, gitPath string) (string, 
 		}
 	}
 	for _, name := range ordered {
-		raw, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, "remote", "get-url", name)
+		raw, ok := githubCmdOutput(ctx, cwd, gitPath, 5*time.Second, removed, "remote", "get-url", "--push", name)
 		if !ok {
 			continue
 		}
@@ -378,13 +475,19 @@ func (m model) githubCtx() context.Context {
 	return context.Background()
 }
 
+func (m model) githubOriginMismatch(sessionID string) bool {
+	return sessionID != "" && sessionID != m.activeSession.SessionID
+}
+
 func (m model) githubCheckCmd() (model, tea.Cmd) {
 	m.githubCheckSeq++
 	seq := m.githubCheckSeq
 	ctx := m.githubCtx()
 	cwd := m.cwd
+	removed := m.githubCredentialEnvNames()
+	sessionID := m.activeSession.SessionID
 	return m, func() tea.Msg {
-		return githubCheckMsg{seq: seq, text: renderGitHubReport(checkGitHub(ctx, cwd))}
+		return githubCheckMsg{seq: seq, text: renderGitHubReport(checkGitHub(ctx, cwd, removed)), sessionID: sessionID}
 	}
 }
 
@@ -411,12 +514,22 @@ func (m model) startGitHubAction(action string) (tea.Model, tea.Cmd) {
 	seq := m.githubCheckSeq
 	ctx := m.githubCtx()
 	cwd := m.cwd
+	removed := m.githubCredentialEnvNames()
+	sessionID := m.activeSession.SessionID
 	return m, func() tea.Msg {
-		return githubActionCheckMsg{seq: seq, action: action, report: checkGitHub(ctx, cwd)}
+		return githubActionCheckMsg{seq: seq, action: action, report: checkGitHub(ctx, cwd, removed), sessionID: sessionID}
 	}
 }
 
 func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, tea.Cmd) {
+	if m.githubOriginMismatch(msg.sessionID) {
+		if m.btw.active && m.btw.parent != nil && msg.sessionID == m.btw.parent.activeSession.SessionID {
+			parent := *m.btw.parent
+			parent = parent.appendSystemNotice(renderGitHubReport(msg.report))
+			m.btw.parent = &parent
+		}
+		return m, nil
+	}
 	if msg.seq != 0 && msg.seq != m.githubCheckSeq {
 		return m, nil
 	}
@@ -430,6 +543,9 @@ func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, t
 	if msg.action == "setup-git" && (!report.ghLoggedIn || report.remoteKind != "https" || report.setupGit) {
 		return m.appendSystemNotice(renderGitHubReport(report)), nil
 	}
+	if m.permissionMode == agent.PermissionModePlan {
+		return m.appendSystemNotice("GitHub\nModo de planejamento ativo: ação não executada. Desative com /plan off e tente de novo."), nil
+	}
 	action := msg.action
 	ghPath, err := exec.LookPath("gh")
 	if err != nil {
@@ -437,21 +553,33 @@ func (m model) applyGitHubActionCheckMsg(msg githubActionCheckMsg) (tea.Model, t
 	}
 	args := []string{"auth", "login"}
 	if msg.action == "setup-git" {
-		args = []string{"auth", "setup-git"}
+		args = []string{"auth", "setup-git", "--hostname", "github.com"}
 	}
 	cmd := exec.Command(ghPath, args...)
-	cmd.Env = githubCleanEnv()
+	cmd.Env = githubCleanEnv(m.githubCredentialEnvNames())
 	if strings.TrimSpace(m.cwd) != "" {
 		cmd.Dir = m.cwd
 	}
 	m.githubCheckSeq++
 	seq := m.githubCheckSeq
+	sessionID := msg.sessionID
 	return m, tea.ExecProcess(cmd, func(execErr error) tea.Msg {
-		return githubActionDoneMsg{seq: seq, action: action, err: execErr}
+		return githubActionDoneMsg{seq: seq, action: action, err: execErr, sessionID: sessionID}
 	})
 }
 
 func (m model) applyGitHubCheckMsg(msg githubCheckMsg) (tea.Model, tea.Cmd) {
+	if m.githubOriginMismatch(msg.sessionID) {
+		if m.btw.active && m.btw.parent != nil && msg.sessionID == m.btw.parent.activeSession.SessionID {
+			parentNext, cmd := m.btw.parent.updateModel(msg)
+			if parent, ok := parentNext.(model); ok {
+				parent.btw = btwState{}
+				m.btw.parent = &parent
+			}
+			return m, cmd
+		}
+		return m, nil
+	}
 	if msg.seq != 0 && msg.seq != m.githubCheckSeq {
 		return m, nil
 	}
@@ -459,6 +587,17 @@ func (m model) applyGitHubCheckMsg(msg githubCheckMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) applyGitHubActionDone(msg githubActionDoneMsg) (tea.Model, tea.Cmd) {
+	if m.githubOriginMismatch(msg.sessionID) {
+		if m.btw.active && m.btw.parent != nil && msg.sessionID == m.btw.parent.activeSession.SessionID {
+			parentNext, cmd := m.btw.parent.updateModel(msg)
+			if parent, ok := parentNext.(model); ok {
+				parent.btw = btwState{}
+				m.btw.parent = &parent
+			}
+			return m, cmd
+		}
+		return m, nil
+	}
 	if msg.seq != 0 && msg.seq != m.githubCheckSeq {
 		return m, nil
 	}

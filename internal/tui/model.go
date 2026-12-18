@@ -713,20 +713,23 @@ type doctorCommandResultMsg struct {
 }
 
 type githubCheckMsg struct {
-	seq  int
-	text string
+	seq       int
+	text      string
+	sessionID string
 }
 
 type githubActionDoneMsg struct {
-	seq    int
-	action string
-	err    error
+	seq       int
+	action    string
+	err       error
+	sessionID string
 }
 
 type githubActionCheckMsg struct {
-	seq    int
-	action string
-	report githubReport
+	seq       int
+	action    string
+	report    githubReport
+	sessionID string
 }
 
 type sandboxSetupCommandResultMsg struct {
