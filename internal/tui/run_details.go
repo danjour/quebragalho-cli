@@ -1,6 +1,10 @@
 package tui
 
-import "charm.land/lipgloss/v2"
+import (
+	"charm.land/lipgloss/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+)
 
 const runDetailsMaxItems = 5
 const runDetailsMinWidth = 24
@@ -23,7 +27,7 @@ func (m model) runDetailsOverlay(width int) string {
 	overlayWidth = minInt(overlayWidth, width)
 	inner := maxInt(12, overlayWidth-4)
 	lines := m.runDetailsLines(inner)
-	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, "Detalhes da execução", lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
+	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, i18n.T("tui.runDetails.title"), lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)
 }
 
 func (m model) runDetailsLines(width int) []string {
@@ -37,7 +41,7 @@ func (m model) runDetailsLines(width int) []string {
 		}
 		lines = append(lines, header)
 		if len(rows) > runDetailsMaxItems {
-			rows = append(append([]string(nil), rows[:runDetailsMaxItems-1]...), "  "+qgTheme.faint.Render("… mais na transcrição"))
+			rows = append(append([]string(nil), rows[:runDetailsMaxItems-1]...), "  "+qgTheme.faint.Render(i18n.T("tui.runDetails.more")))
 		}
 		lines = append(lines, rows...)
 	}
@@ -54,8 +58,8 @@ func (m model) runDetailsLines(width int) []string {
 		lines = append(lines, qgTheme.faint.Render(tokens))
 	}
 	if len(lines) == 0 {
-		return []string{qgTheme.faint.Render("Sem detalhes de execução no momento.")}
+		return []string{qgTheme.faint.Render(i18n.T("tui.runDetails.empty"))}
 	}
-	lines = append(lines, "", qgTheme.faint.Render("Esc ou Ctrl+B fechar"))
+	lines = append(lines, "", qgTheme.faint.Render(i18n.T("tui.runDetails.footer")))
 	return lines
 }

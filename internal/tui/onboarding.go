@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
@@ -312,7 +313,7 @@ func (m model) advanceSetup() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if strings.TrimSpace(m.setup.apiKey.Value()) == "" {
-			m.setup.err = "Cole sua chave de API do Quebra Galho para continuar."
+			m.setup.err = i18n.T("tui.onboarding.err.apiKey")
 			return m, nil
 		}
 		if m.setup.validate == nil {
@@ -326,7 +327,7 @@ func (m model) advanceSetup() (tea.Model, tea.Cmd) {
 		return m, m.setupKeyCheckCmd()
 	case setupStageModel:
 		if m.setupCurrentModel().ID == "" {
-			m.setup.err = "Escolha um modelo correspondente para continuar."
+			m.setup.err = i18n.T("tui.onboarding.err.model")
 			return m, nil
 		}
 		return m.completeSetup()
@@ -337,7 +338,7 @@ func (m model) advanceSetup() (tea.Model, tea.Cmd) {
 func (m model) completeSetup() (tea.Model, tea.Cmd) {
 	option := m.setupProvider()
 	if option.ID == "" {
-		m.setup.err = "Nenhuma opção de provedor disponível."
+		m.setup.err = i18n.T("tui.onboarding.err.noProvider")
 		return m, nil
 	}
 	if m.setupSave == nil {
@@ -374,7 +375,7 @@ func (m model) completeSetup() (tea.Model, tea.Cmd) {
 	}
 
 	if result.KeyStoreFallback {
-		m = m.showTransientNoticeInline("Armazenamento de credenciais indisponível — chave de API salva em texto puro em "+result.ConfigPath, transientNoticeWarning)
+		m = m.showTransientNoticeInline(i18n.T("tui.onboarding.notice.keyFallback", result.ConfigPath), transientNoticeWarning)
 	}
 	updated, _ := m.exitSetupToChat()
 	m = updated.(model)
@@ -517,11 +518,11 @@ func (m model) applySetupBrowserOpened(msg setupBrowserOpenedMsg) model {
 func deviceLoginError(err error, key string) string {
 	switch {
 	case errors.Is(err, qgaccount.ErrAccessDenied):
-		return "Login negado no navegador."
+		return i18n.T("tui.onboarding.login.denied")
 	case errors.Is(err, qgaccount.ErrDeviceCodeExpired):
-		return "O código de login expirou antes da aprovação."
+		return i18n.T("tui.onboarding.login.expired")
 	}
-	return "Não foi possível entrar pelo navegador. Detalhe: " + redaction.RedactString(err.Error(), redaction.Options{ExtraSecretValues: []string{key}})
+	return i18n.T("tui.onboarding.login.failed", redaction.RedactString(err.Error(), redaction.Options{ExtraSecretValues: []string{key}}))
 }
 
 func deviceVerificationURL(auth DeviceAuth) string {
@@ -557,7 +558,7 @@ func (m model) setupCurrentModel() providerWizardModel {
 	m.ensureSetupModels()
 	models := m.setupFilteredModels()
 	if len(models) == 0 {
-		return providerWizardModel{Description: "nenhum modelo correspondente"}
+		return providerWizardModel{Description: i18n.T("tui.onboarding.model.none")}
 	}
 	index := clamp(m.setup.modelIndex, 0, len(models)-1)
 	return models[index]
@@ -695,13 +696,13 @@ func (m model) setupErrorAffordance() string {
 	switch m.setup.stage {
 	case setupStageCredentials:
 		if m.setupBrowserMode() && !m.setup.keyCheck {
-			return "→ Enter para tentar de novo, ou Tab para colar uma chave de API"
+			return i18n.T("tui.onboarding.affordance.browserRetry")
 		}
 		if m.setupCredentialInputActive() && !m.setup.keyCheck {
-			return "→ digite a chave de novo acima e Enter para tentar de novo (← para voltar)"
+			return i18n.T("tui.onboarding.affordance.keyRetry")
 		}
 	case setupStageModel:
-		return "→ escolha outro modelo com ↑/↓ ou digite para buscar"
+		return i18n.T("tui.onboarding.affordance.model")
 	}
 	return ""
 }
@@ -712,7 +713,7 @@ func (m model) setupView(width int) string {
 	height := normalizedStartupHeight(m.height)
 	content := m.setupStageLines(width, height)
 	if m.setup.err != "" {
-		content = append(content, "", qgTheme.red.Render("erro: "+m.setup.err))
+		content = append(content, "", qgTheme.red.Render(i18n.T("tui.onboarding.errorLine", m.setup.err)))
 		if hint := m.setupErrorAffordance(); hint != "" {
 			content = append(content, qgTheme.faint.Render(hint))
 		}
@@ -743,12 +744,12 @@ func (m model) setupStageLines(width int, height int) []string {
 		return m.setupModelLines(width, height)
 	default:
 		return []string{
-			qgTheme.accent.Render("Bem-vindo ao Quebra Galho"),
+			qgTheme.accent.Render(i18n.T("tui.onboarding.welcome.title")),
 			"",
-			qgTheme.ink.Render("Um agente no terminal para alterar código real."),
-			qgTheme.faint.Render("Planeje mudanças, edite com aprovação, rode verificações e retome sessões."),
+			qgTheme.ink.Render(i18n.T("tui.onboarding.welcome.sub")),
+			qgTheme.faint.Render(i18n.T("tui.onboarding.welcome.body")),
 			"",
-			qgTheme.faint.Render("A seguir, entre com o navegador ou cole uma chave de API."),
+			qgTheme.faint.Render(i18n.T("tui.onboarding.welcome.next")),
 		}
 	}
 }
@@ -760,13 +761,13 @@ func (m model) setupModelLines(width int, height int) []string {
 	maxVisible := setupModelMaxVisible(height, len(models))
 	start := m.setup.modelScroll.resolve(len(models), maxVisible, m.setup.modelIndex)
 	lines := []string{
-		padSetupLine("  "+qgTheme.ink.Bold(true).Render("Escolher modelo"), rowWidth),
+		padSetupLine("  "+qgTheme.ink.Bold(true).Render(i18n.T("tui.onboarding.model.choose")), rowWidth),
 		blankSetupBlockLine(rowWidth),
 		padSetupLine("  "+m.setupModelSearchLine(rowWidth-2), rowWidth),
 	}
 	lines = append(lines, blankSetupBlockLine(rowWidth))
 	if len(models) == 0 {
-		lines = append(lines, padSetupLine("  "+qgTheme.faint.Render("Nenhum modelo correspondente"), rowWidth))
+		lines = append(lines, padSetupLine("  "+qgTheme.faint.Render(i18n.T("tui.onboarding.model.noneFound")), rowWidth))
 		return lines
 	}
 	visibleModels := models[start : start+maxVisible]
@@ -800,8 +801,8 @@ func setupModelMaxVisible(height int, total int) int {
 
 func setupModelBlockWidth(terminalWidth int, models []providerWizardModel) int {
 	available := maxInt(34, minInt(terminalWidth-8, 72))
-	target := lipgloss.Width("  Escolher modelo")
-	target = maxInt(target, lipgloss.Width("  buscar > nome do modelo..."))
+	target := lipgloss.Width("  " + i18n.T("tui.onboarding.model.choose"))
+	target = maxInt(target, lipgloss.Width("  "+i18n.T("tui.onboarding.model.searchPrompt")+i18n.T("tui.onboarding.model.searchPlaceholder")))
 	for _, model := range models {
 		target = maxInt(target, 4+lipgloss.Width(model.displayLabel()))
 		if detail := setupModelSelectedDetail(model); detail != "" {
@@ -814,10 +815,10 @@ func setupModelBlockWidth(terminalWidth int, models []providerWizardModel) int {
 
 func (m model) setupModelSearchLine(width int) string {
 	query := strings.TrimSpace(m.setup.modelQuery)
-	prompt := qgTheme.userPrompt.Render("buscar > ")
+	prompt := qgTheme.userPrompt.Render(i18n.T("tui.onboarding.model.searchPrompt"))
 	cursor := qgTheme.accent.Render("▌")
 	if query == "" {
-		return fitStyledLine(prompt+cursor+qgTheme.faint.Render("nome do modelo..."), width)
+		return fitStyledLine(prompt+cursor+qgTheme.faint.Render(i18n.T("tui.onboarding.model.searchPlaceholder")), width)
 	}
 	return fitStyledLine(prompt+qgTheme.ink.Render(query)+cursor, width)
 }
@@ -857,56 +858,56 @@ func (m model) setupCredentialLines(width int) []string {
 		return m.setupBrowserLines(width)
 	}
 	return []string{
-		qgTheme.ink.Bold(true).Render("Sua chave de API do Quebra Galho"),
+		qgTheme.ink.Bold(true).Render(i18n.T("tui.onboarding.cred.title")),
 		"",
-		"Cole a chave e pressione Enter para validar no gateway.",
-		"Ela também pode vir das variáveis QG_API_KEY ou QUEBRAGALHO_API_KEY.",
+		i18n.T("tui.onboarding.cred.body"),
+		i18n.T("tui.onboarding.cred.env"),
 		"",
 		m.setupAPIKeyInputLine(width),
 		"",
-		qgTheme.faint.Render("As chaves salvas ficam criptografadas."),
-		qgTheme.faint.Render("Para trocar a chave depois, use: qg login (ou qg login --device)"),
+		qgTheme.faint.Render(i18n.T("tui.onboarding.cred.encrypted")),
+		qgTheme.faint.Render(i18n.T("tui.onboarding.cred.change")),
 	}
 }
 
 func (m model) setupBrowserLines(width int) []string {
-	title := qgTheme.ink.Bold(true).Render("Entrar no Quebra Galho")
+	title := qgTheme.ink.Bold(true).Render(i18n.T("tui.onboarding.browser.title"))
 	auth := m.setup.deviceAuth
 	switch {
 	case auth != nil:
 		lines := []string{
 			title,
 			"",
-			"Abra este link no navegador e digite o código:",
+			i18n.T("tui.onboarding.browser.open"),
 			qgTheme.accent.Render(auth.VerificationURI),
 			"",
-			"Código  " + qgTheme.accent.Bold(true).Render(auth.UserCode),
+			i18n.T("tui.onboarding.browser.code") + qgTheme.accent.Bold(true).Render(auth.UserCode),
 		}
 		if full := auth.VerificationURIComplete; full != "" && full != auth.VerificationURI && lipgloss.Width(full) <= width {
-			lines = append(lines, "", qgTheme.faint.Render("Ou abra o link já com o código:"), qgTheme.accent.Render(full))
+			lines = append(lines, "", qgTheme.faint.Render(i18n.T("tui.onboarding.browser.withCode")), qgTheme.accent.Render(full))
 		}
-		lines = append(lines, "", qgTheme.faint.Render("Aguardando aprovação..."))
+		lines = append(lines, "", qgTheme.faint.Render(i18n.T("tui.onboarding.browser.waiting")))
 		if m.setup.browserHint {
-			lines = append(lines, qgTheme.faint.Render("Não foi possível abrir o navegador; abra o link acima."))
+			lines = append(lines, qgTheme.faint.Render(i18n.T("tui.onboarding.browser.openFailed")))
 		}
 		return lines
 	case m.setup.deviceCancel != nil:
-		return []string{title, "", qgTheme.faint.Render("Solicitando um código de login…")}
+		return []string{title, "", qgTheme.faint.Render(i18n.T("tui.onboarding.browser.requesting"))}
 	}
 	return []string{
 		title,
 		"",
-		"Entre com o navegador: pressione Enter para gerar um código único.",
-		"Aprove lá e sua chave de API fica salva neste terminal.",
+		i18n.T("tui.onboarding.browser.idle"),
+		i18n.T("tui.onboarding.browser.approve"),
 		"",
-		qgTheme.faint.Render("Já tem uma chave de API? Pressione Tab para colar."),
+		qgTheme.faint.Render(i18n.T("tui.onboarding.browser.haveKey")),
 	}
 }
 
 func (m model) setupAPIKeyInputLine(width int) string {
 	input := m.setup.apiKey
 	if strings.TrimSpace(input.Value()) == "" {
-		return qgTheme.faint.Render(input.Placeholder)
+		return qgTheme.faint.Render(i18n.T("tui.onboarding.apiKey.placeholder"))
 	}
 	contentWidth := lipgloss.Width(input.Value())
 	if contentWidth == 0 {
@@ -920,23 +921,23 @@ func (m model) setupFooter() string {
 	switch m.setup.stage {
 	case setupStageCredentials:
 		if m.setup.keyCheck {
-			return qgTheme.faint.Render("validando a chave...")
+			return qgTheme.faint.Render(i18n.T("tui.onboarding.footer.validating"))
 		}
 		if m.setupBrowserMode() {
 			if m.setup.deviceCancel != nil {
-				return qgTheme.faint.Render("aguardando aprovação   ") + qgTheme.accent.Render("Esc") + qgTheme.faint.Render(" cancelar   Tab colar chave de API")
+				return qgTheme.faint.Render(i18n.T("tui.onboarding.footer.waiting")) + qgTheme.accent.Render("Esc") + qgTheme.faint.Render(i18n.T("tui.onboarding.footer.cancel"))
 			}
-			return qgTheme.accent.Render("Enter") + qgTheme.faint.Render(" entrar com o navegador   Tab colar chave de API   ← voltar")
+			return qgTheme.accent.Render("Enter") + qgTheme.faint.Render(i18n.T("tui.onboarding.footer.browser"))
 		}
-		footer := qgTheme.faint.Render("cole a chave   ") + qgTheme.accent.Render("Enter") + qgTheme.faint.Render(" validar e continuar   ← voltar")
+		footer := qgTheme.faint.Render(i18n.T("tui.onboarding.footer.pasteKey")) + qgTheme.accent.Render("Enter") + qgTheme.faint.Render(i18n.T("tui.onboarding.footer.validateContinue"))
 		if m.setup.deviceStart != nil {
-			footer += qgTheme.faint.Render("   Tab entrar no navegador")
+			footer += qgTheme.faint.Render(i18n.T("tui.onboarding.footer.browserTab"))
 		}
 		return footer
 	case setupStageModel:
-		return qgTheme.faint.Render("↑/↓ escolher   digite para buscar   ") + qgTheme.accent.Render("Enter") + qgTheme.faint.Render(" continuar")
+		return qgTheme.faint.Render(i18n.T("tui.onboarding.footer.modelChoose")) + qgTheme.accent.Render("Enter") + qgTheme.faint.Render(i18n.T("tui.onboarding.footer.modelContinue"))
 	default:
-		return qgTheme.accent.Render("Space/Enter") + qgTheme.faint.Render(" para configurar o QG")
+		return qgTheme.accent.Render("Space/Enter") + qgTheme.faint.Render(i18n.T("tui.onboarding.footer.setup"))
 	}
 }
 

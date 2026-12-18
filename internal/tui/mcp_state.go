@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
@@ -72,12 +73,12 @@ func mcpNeedsAuthSet(cfg config.MCPConfig, tokenStore *mcp.TokenStore) map[strin
 
 func mcpServerOrigin(name string, server config.MCPServerConfig) string {
 	if config.IsUnconfiguredDefault(name, server) {
-		return "padrão"
+		return i18n.T("tui.mcp.origin.default")
 	}
 	if server.ProjectConfigured {
-		return "projeto"
+		return i18n.T("tui.mcp.origin.project")
 	}
-	return "usuário"
+	return i18n.T("tui.mcp.origin.user")
 }
 
 func buildMCPServerViews(cfg config.MCPConfig, toolCounts map[string]int, skipped map[string]string, needsAuth map[string]bool, statuses []mcp.ServerStatus) []MCPServerView {
@@ -140,7 +141,7 @@ func explicitServerView(name string, raw config.MCPServerConfig, status mcp.Serv
 	case mcp.ServerStateConnected:
 		view.Status = "ok"
 		view.Glyph = "✔"
-		view.StateLabel = "conectado"
+		view.StateLabel = i18n.T("tui.mcp.state.connected")
 		if count == 1 {
 			view.CountLabel = "1 tool"
 		} else if count > 1 {
@@ -150,17 +151,17 @@ func explicitServerView(name string, raw config.MCPServerConfig, status mcp.Serv
 		view.Status = "ok"
 		view.NeedsAuth = true
 		view.Glyph = "⚠"
-		view.StateLabel = "precisa autenticar"
+		view.StateLabel = i18n.T("tui.mcp.needsAuth")
 	case mcp.ServerStateFailed:
 		view.Status = "failed"
 		view.Detail = status.Reason
 		view.Glyph = "✘"
-		view.StateLabel = "falhou"
+		view.StateLabel = i18n.T("tui.mcp.state.failed")
 	case mcp.ServerStateDisabled:
 		view.Status = "disabled"
 		view.State = "disabled"
 		view.Glyph = "○"
-		view.StateLabel = "desativado"
+		view.StateLabel = i18n.T("tui.mcp.state.disabled")
 	default:
 		view.Status = "ok"
 		view.StateLabel = view.State

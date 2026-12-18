@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const fileViewMaxLines = 4000
@@ -43,14 +45,14 @@ func (m model) setFileViewMode(mode int) model {
 
 func (m model) fileViewNavBar(width int) string {
 	mode := "diff"
-	other := "f completo"
+	other := i18n.T("tui.fileView.mode.otherFull")
 	if m.fileView.mode == fileViewFull {
-		mode = "completo"
+		mode = i18n.T("tui.fileView.mode.full")
 		other = "d diff"
 	}
 	left := qgTheme.accent.Render("← "+truncatePathLeft(m.fileView.path, maxInt(8, width/2))) +
 		qgTheme.faint.Render("  ·  "+mode)
-	right := qgTheme.faint.Render("esc voltar · " + other)
+	right := qgTheme.faint.Render(i18n.T("tui.fileView.nav", other))
 	return fitStyledLine(joinHeaderLine(left, right, width), width)
 }
 
@@ -108,7 +110,7 @@ func (m model) renderFileViewFull(width int) string {
 	}
 	file, err := os.Open(target)
 	if err != nil {
-		return qgTheme.faint.Render("Não foi possível ler o arquivo: " + err.Error())
+		return qgTheme.faint.Render(i18n.T("tui.fileView.readError", err.Error()))
 	}
 	defer file.Close()
 	var lines []string
@@ -124,7 +126,7 @@ func (m model) renderFileViewFull(width int) string {
 	}
 	if err := scanner.Err(); err != nil {
 		if len(lines) == 0 {
-			return qgTheme.faint.Render("Não foi possível ler o arquivo: " + err.Error())
+			return qgTheme.faint.Render(i18n.T("tui.fileView.readError", err.Error()))
 		}
 		truncated = true // e.g. a single over-long line mid-file: show what we have
 	}
