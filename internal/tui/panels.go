@@ -192,31 +192,28 @@ func (m model) liveQGModelPicker() *commandPicker {
 	}
 	items, selected = orderLivePaletteItems(m, items)
 	items = append(items, m.secondaryModelPickerItems()...)
+	items, selected = m.promoteFavoriteItems(items, selected)
 	return &commandPicker{kind: pickerModel, title: "Escolher modelo", items: items, allItems: append([]pickerItem{}, items...), selected: selected, panel: true}
 }
 
 func orderLivePaletteItems(m model, items []pickerItem) ([]pickerItem, int) {
-	recent := map[string]bool{}
-	for _, pair := range m.recentModelPairsForPicker() {
-		if strings.EqualFold(strings.TrimSpace(pair.Provider), strings.TrimSpace(m.providerName)) {
-			recent[strings.TrimSpace(pair.Model)] = true
-		}
+	descriptor, hasDescriptor := m.descriptorForProfile(m.providerProfile)
+	group := modelPickerProviderGroup(m.providerProfile, descriptor, hasDescriptor)
+	if group == "Provedor" {
+		group = "Quebra Galho"
 	}
-	var favorites, recents, catalog []pickerItem
+	var favorites, catalog []pickerItem
 	for _, item := range items {
-		switch {
-		case m.favoriteModels[item.Value]:
+		if m.favoriteModels[item.Value] {
 			item.Group = "Favoritos"
+			item.Favorite = true
 			favorites = append(favorites, item)
-		case strings.TrimSpace(item.Value) == strings.TrimSpace(m.modelName) || recent[item.Value]:
-			item.Group = "Recentes"
-			recents = append(recents, item)
-		default:
-			item.Group = "Catálogo"
-			catalog = append(catalog, item)
+			continue
 		}
+		item.Group = group
+		catalog = append(catalog, item)
 	}
-	ordered := append(append(append([]pickerItem{}, favorites...), recents...), catalog...)
+	ordered := append(append([]pickerItem{}, favorites...), catalog...)
 	selected := 0
 	for index, item := range ordered {
 		if strings.TrimSpace(item.Value) == strings.TrimSpace(m.modelName) {
@@ -274,7 +271,7 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	if keyIs(key, tea.KeyEsc) {
-		if p.kind == pickerEffort && p.resume != nil {
+		if p.resume != nil {
 			m.picker = p.resume
 			return m, nil, true
 		}
@@ -349,6 +346,9 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 	if keyIs(key, tea.KeyTab) {
+		if p.fusionStep == 1 {
+			return m, nil, true
+		}
 		if item, ok := p.current(); ok && strings.TrimSpace(item.Value) != "" {
 			preselect := p.effort
 			if preselect == "" {
@@ -364,6 +364,9 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 		return next, cmd, true
 	}
 	if keyIs(key, tea.KeyEnter) {
+		if next, ok := m.advanceDevinFusionPicker(); ok {
+			return next, nil, true
+		}
 		next, cmd := m.applyPanelChoice(false)
 		return next, cmd, true
 	}
@@ -395,6 +398,9 @@ func (m model) handlePanelKey(key tea.KeyPressMsg) (model, tea.Cmd, bool) {
 
 func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 	p := m.picker
+	if p != nil && p.fusionStep == 1 {
+		return m, nil
+	}
 	if m.modelPickerIsLoading() {
 		return m, nil
 	}

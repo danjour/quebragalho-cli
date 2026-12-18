@@ -3803,6 +3803,9 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	picker := m.picker
+	if picker.fusionStep == 1 {
+		return m, nil
+	}
 	item, ok := picker.current()
 	if !ok {
 		return m, nil
@@ -3855,6 +3858,9 @@ func (m model) choosePickerAsDefault() (tea.Model, tea.Cmd) {
 }
 
 func (m model) choosePicker() (tea.Model, tea.Cmd) {
+	if next, ok := m.advanceDevinFusionPicker(); ok {
+		return next, nil
+	}
 	if m.picker != nil && (m.picker.kind == pickerEffort || (m.picker.kind == pickerModel && m.picker.panel)) {
 		return m.applyPanelChoice(false)
 	}

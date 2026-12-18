@@ -234,7 +234,7 @@ func TestModelPickerSearchFiltersModels(t *testing.T) {
 	assertNotContains(t, view, "Muse Spark")
 }
 
-func TestModelPickerSearchMatchesRecentesGroup(t *testing.T) {
+func TestModelPickerSearchShowsNoRecentesGroup(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
 		ModelName:    "muse-spark-1.3-contributor",
@@ -252,12 +252,9 @@ func TestModelPickerSearchMatchesRecentesGroup(t *testing.T) {
 	}
 	m.picker.query = "recentes"
 	m.picker.applyQuery()
-	if len(m.picker.items) == 0 {
-		t.Fatal("search for recentes should match the Recentes group")
-	}
 	for _, item := range m.picker.items {
-		if item.Group != "Recentes" {
-			t.Fatalf("search for recentes matched non-Recentes group %q (%#v)", item.Group, item)
+		if item.Group == "Recentes" {
+			t.Fatalf("search for recentes must not match a Recentes group: %#v", item)
 		}
 	}
 }
@@ -329,7 +326,7 @@ func TestModelPickerLoadsFavoriteModelsFromOptions(t *testing.T) {
 	}
 }
 
-func TestModelPickerShowsRecentThenActiveProviderCatalog(t *testing.T) {
+func TestModelPickerShowsActiveProviderCatalogWithCurrentSelected(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
 		ModelName:    "muse-spark-1.3-contributor",
@@ -346,14 +343,15 @@ func TestModelPickerShowsRecentThenActiveProviderCatalog(t *testing.T) {
 	if picker == nil {
 		t.Fatal("expected a model picker")
 	}
-	if picker.items[0].Group != "Recentes" {
-		t.Fatalf("first picker group = %q, want Recentes", picker.items[0].Group)
+	if picker.items[0].Group != "Quebra Galho" {
+		t.Fatalf("first picker group = %q, want Quebra Galho", picker.items[0].Group)
 	}
-	if picker.items[0].Value != "muse-spark-1.3-contributor" {
-		t.Fatalf("first picker value = %q, want active recent model", picker.items[0].Value)
+	selected, ok := picker.current()
+	if !ok || selected.Value != "muse-spark-1.3-contributor" {
+		t.Fatalf("selected picker item = %#v, want active model", selected)
 	}
-	if picker.items[1].Group != "Quebra Galho" {
-		t.Fatalf("second picker group = %q, want Quebra Galho", picker.items[1].Group)
+	if selected.Group != "Quebra Galho" {
+		t.Fatalf("selected picker group = %q, want Quebra Galho", selected.Group)
 	}
 	got := pickerValues(picker.items)
 	if !contains(got, "deepseek-v4-pro") || !contains(got, "kimi-k3") {
@@ -432,11 +430,11 @@ func TestRecentModelPairsForPickerPinsActiveDedupesAndCaps(t *testing.T) {
 
 func TestAssembleModelPickerItemsDedupesByProviderAndModelPairNotModelIDAlone(t *testing.T) {
 	m := model{}
-	recent := []pickerItem{
+	catalog := []pickerItem{
 		{Value: "shared-model", OwnerProvider: "provider-a"},
 		{Value: "shared-model", OwnerProvider: "provider-b"},
 	}
-	items := m.assembleModelPickerItems(recent, nil)
+	items := m.assembleModelPickerItems(nil, catalog)
 	if len(items) != 2 {
 		t.Fatalf("expected both provider-a and provider-b rows to survive de-dup, got %#v", items)
 	}
@@ -565,7 +563,7 @@ func TestRestoreSnapshotModelRefusesDecisionModel(t *testing.T) {
 	}
 }
 
-func TestModelPickerRecentSectionShowsHistoryPastTheActiveModel(t *testing.T) {
+func TestModelPickerShowsCurrentModelInProviderGroupWithoutRecentes(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "openrouter",
 		ModelName:    "google/gemini-2.5-pro",
@@ -588,16 +586,17 @@ func TestModelPickerRecentSectionShowsHistoryPastTheActiveModel(t *testing.T) {
 	if picker == nil {
 		t.Fatal("expected a model picker")
 	}
-	recentValues := []string{}
 	for _, item := range picker.items {
-		if item.Group != "Recentes" {
-			break
+		if item.Group == "Recentes" {
+			t.Fatalf("picker must not have a Recentes group: %#v", item)
 		}
-		recentValues = append(recentValues, item.Value)
 	}
-	want := []string{"google/gemini-2.5-pro", "minimax/minimax-m2.1"}
-	if !reflect.DeepEqual(recentValues, want) {
-		t.Fatalf("Recent section values = %#v, want %#v (active pinned first, history deduped)", recentValues, want)
+	selected, ok := picker.current()
+	if !ok || selected.Value != "google/gemini-2.5-pro" {
+		t.Fatalf("selected picker item = %#v, want active model", selected)
+	}
+	if selected.Group != "OpenRouter" {
+		t.Fatalf("selected picker group = %q, want OpenRouter", selected.Group)
 	}
 }
 
