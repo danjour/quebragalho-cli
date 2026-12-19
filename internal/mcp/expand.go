@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 var mcpEnvRefPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
@@ -80,6 +81,5 @@ func (server Server) WithExpandedEnv() (Server, []string) {
 }
 
 func MissingEnvError(serverName string, names []string) string {
-	return "Servidor MCP " + serverName + " usa variável(is) de ambiente não definida(s): " +
-		strings.Join(names, ", ") + " (defina no ambiente ou use ${VAR:-padrão})"
+	return i18n.T(i18n.FinalMCPMissingEnv, serverName, strings.Join(names, ", "))
 }

@@ -294,7 +294,7 @@ func mcpProbeStatusMap(servers map[string]config.MCPServerConfig, probe map[stri
 		case server.Disabled:
 			status[name] = mcpServerProbeStatus{State: "disabled"}
 		case !trusted && server.ProjectConfigured:
-			status[name] = mcpServerProbeStatus{State: "unverified", Error: "projeto não confiável"}
+			status[name] = mcpServerProbeStatus{State: "unverified", Error: i18n.T(i18n.FinalMCPProjectUntrusted)}
 		case pending[name]:
 			status[name] = mcpServerProbeStatus{State: "pending_approval", Error: (&mcp.ApprovalPendingError{Server: name}).Error()}
 		case len(missing[name]) > 0:

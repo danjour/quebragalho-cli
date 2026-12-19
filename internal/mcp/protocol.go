@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 var mcpKnownProtocolVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -30,14 +32,14 @@ func knownMCPProtocolVersion(version string) bool {
 func negotiateMCPProtocolVersion(serverVersion string) (string, error) {
 	serverVersion = strings.TrimSpace(serverVersion)
 	if serverVersion == "" {
-		return "", fmt.Errorf("servidor MCP não informou protocolVersion na resposta do initialize (implementadas: %s)",
-			strings.Join(mcpKnownProtocolVersions, ", "))
+		return "", fmt.Errorf("%s", i18n.T(i18n.FinalMCPProtocolMissing,
+			strings.Join(mcpKnownProtocolVersions, ", ")))
 	}
 	if knownMCPProtocolVersion(serverVersion) {
 		return serverVersion, nil
 	}
-	return "", fmt.Errorf("servidor MCP exige protocolVersion %q, que não é suportada (implementadas: %s)",
-		serverVersion, strings.Join(mcpKnownProtocolVersions, ", "))
+	return "", fmt.Errorf("%s", i18n.T(i18n.FinalMCPProtocolUnsupported,
+		serverVersion, strings.Join(mcpKnownProtocolVersions, ", ")))
 }
 
 const maxMessageBytes = 64 * 1024 * 1024

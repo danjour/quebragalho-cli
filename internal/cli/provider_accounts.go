@@ -341,8 +341,8 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 		lookPath := exec.LookPath
 		loginPath, err := lookPath(descriptor.Agent.LoginCommand)
 		if err != nil {
-			if descriptor.Agent.LoginHint != "" {
-				return fail(descriptor.Agent.LoginHint)
+			if descriptor.Agent.LoginHintText() != "" {
+				return fail(descriptor.Agent.LoginHintText())
 			}
 			return fail(helpText(i18n.CLIErrorLoginCommandNotFound, descriptor.Agent.LoginCommand))
 		}

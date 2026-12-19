@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const defaultToolTimeout = 60 * time.Second
@@ -18,8 +20,7 @@ type ToolTimeoutError struct {
 }
 
 func (err *ToolTimeoutError) Error() string {
-	return fmt.Sprintf("ferramenta %s do servidor %s passou de %s sem responder (timeout)",
-		err.Tool, err.Server, formatTimeoutDuration(err.Timeout))
+	return i18n.T(i18n.FinalMCPToolTimeout, err.Tool, err.Server, formatTimeoutDuration(err.Timeout))
 }
 
 func formatTimeoutDuration(duration time.Duration) string {

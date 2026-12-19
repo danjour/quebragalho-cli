@@ -316,7 +316,7 @@ func (m model) liveEstimateRate() string {
 }
 
 func formatUsageTokens(n int) string {
-	return strings.ReplaceAll(formatTokenCount(n), ",", ".")
+	return formatTokenCount(n)
 }
 
 func (msg agentResponseMsg) usageReceiptAt(index int) transcriptRow {

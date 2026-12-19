@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type Transport string
@@ -30,6 +32,8 @@ type Agent struct {
 	InstallHint string
 	// LoginHint tells the user how to sign in with the client itself.
 	LoginHint      string
+	InstallHintKey i18n.Key
+	LoginHintKey   i18n.Key
 	InstallNPM     string
 	InstallUnix    string
 	InstallWindows string
@@ -131,33 +135,41 @@ var descriptors = []Descriptor{
 	withAPIKey(openAICompat("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", []string{"MISTRAL_API_KEY"}, "mistral-ai")),
 	customOpenAICompatible(),
 	officialAgent("claude-agent", "Claude", Agent{
-		Command:      "claude-agent-acp",
-		InstallHint:  "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com `claude-agent-acp --cli auth login`",
-		LoginHint:    "rode `claude-agent-acp --cli auth login` e entre na sua conta",
-		InstallNPM:   "@agentclientprotocol/claude-agent-acp",
-		LoginCommand: "claude-agent-acp",
-		LoginArgs:    []string{"--cli", "auth", "login"},
+		Command:        "claude-agent-acp",
+		InstallHint:    "npm install -g @agentclientprotocol/claude-agent-acp, e entre na sua conta com `claude-agent-acp --cli auth login`",
+		LoginHint:      "rode `claude-agent-acp --cli auth login` e entre na sua conta",
+		InstallHintKey: i18n.FinalACPHintInstallClaude,
+		LoginHintKey:   i18n.FinalACPHintLoginClaude,
+		InstallNPM:     "@agentclientprotocol/claude-agent-acp",
+		LoginCommand:   "claude-agent-acp",
+		LoginArgs:      []string{"--cli", "auth", "login"},
 	}),
 	officialAgent("codex-agent", "Codex", Agent{
-		Command:     "codex-acp",
-		InstallHint: "npm install -g @agentclientprotocol/codex-acp, e entre pelo /connect",
-		LoginHint:   "entre pelo /connect (abre o navegador) ou rode `qg providers connect codex-agent --auth-method chat-gpt`",
-		InstallNPM:  "@agentclientprotocol/codex-acp",
-		AuthMethod:  "chat-gpt",
+		Command:        "codex-acp",
+		InstallHint:    "npm install -g @agentclientprotocol/codex-acp, e entre pelo /connect",
+		LoginHint:      "entre pelo /connect (abre o navegador) ou rode `qg providers connect codex-agent --auth-method chat-gpt`",
+		InstallHintKey: i18n.FinalACPHintInstallCodex,
+		LoginHintKey:   i18n.FinalACPHintLoginCodex,
+		InstallNPM:     "@agentclientprotocol/codex-acp",
+		AuthMethod:     "chat-gpt",
 	}),
 	officialAgent("gemini-agent", "Gemini", Agent{
-		Command:     "gemini",
-		Args:        []string{"--acp"},
-		InstallHint: "npm install -g @google/gemini-cli",
-		LoginHint:   "entre pelo /connect (abre o navegador) ou rode `qg providers connect gemini-agent --auth-method oauth-personal`",
-		InstallNPM:  "@google/gemini-cli",
-		AuthMethod:  "oauth-personal",
+		Command:        "gemini",
+		Args:           []string{"--acp"},
+		InstallHint:    "npm install -g @google/gemini-cli",
+		LoginHint:      "entre pelo /connect (abre o navegador) ou rode `qg providers connect gemini-agent --auth-method oauth-personal`",
+		InstallHintKey: i18n.FinalACPHintInstallGemini,
+		LoginHintKey:   i18n.FinalACPHintLoginGemini,
+		InstallNPM:     "@google/gemini-cli",
+		AuthMethod:     "oauth-personal",
 	}),
 	officialAgent("grok-agent", "Grok", Agent{
 		Command:        "grok",
 		Args:           []string{"agent", "stdio"},
 		InstallHint:    "curl -fsSL https://x.ai/cli/install.sh | bash, e entre na sua conta com `grok login`",
 		LoginHint:      "rode `grok login` e entre na sua conta",
+		InstallHintKey: i18n.FinalACPHintInstallGrok,
+		LoginHintKey:   i18n.FinalACPHintLoginGrok,
 		InstallUnix:    "curl -fsSL https://x.ai/cli/install.sh | bash",
 		InstallWindows: "irm https://x.ai/cli/install.ps1 | iex",
 		LoginCommand:   "grok",
@@ -168,6 +180,8 @@ var descriptors = []Descriptor{
 		Args:           []string{"acp"},
 		InstallHint:    "instale o Antigravity e entre na sua conta com `agy login`",
 		LoginHint:      "rode `agy login` e entre na sua conta",
+		InstallHintKey: i18n.FinalACPHintInstallAntigravity,
+		LoginHintKey:   i18n.FinalACPHintLoginAntigravity,
 		InstallUnix:    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 		InstallWindows: "irm https://antigravity.google/cli/install.ps1 | iex",
 		LoginCommand:   "agy",
@@ -182,6 +196,8 @@ var descriptors = []Descriptor{
 		ModelsFormat:   "devin-models-json",
 		InstallHint:    "instale o Devin CLI e entre na sua conta com `devin auth login`",
 		LoginHint:      "rode `devin auth login` e entre na sua conta",
+		InstallHintKey: i18n.FinalACPHintInstallDevin,
+		LoginHintKey:   i18n.FinalACPHintLoginDevin,
 		InstallUnix:    "curl -fsSL https://cli.devin.ai/install.sh | bash",
 		InstallWindows: "irm https://cli.devin.ai/install.ps1 | iex",
 		LoginCommand:   "devin",
@@ -269,6 +285,20 @@ func officialAgent(id string, name string, agent Agent) Descriptor {
 // AgentDefaultModel is the model name of an official client profile: the
 // client decides which model answers.
 const AgentDefaultModel = "default"
+
+func (a Agent) InstallHintText() string {
+	if a.InstallHintKey != "" {
+		return i18n.T(a.InstallHintKey)
+	}
+	return a.InstallHint
+}
+
+func (a Agent) LoginHintText() string {
+	if a.LoginHintKey != "" {
+		return i18n.T(a.LoginHintKey)
+	}
+	return a.LoginHint
+}
 
 func (a Agent) InstallDisplay() string {
 	if a.InstallNPM != "" {

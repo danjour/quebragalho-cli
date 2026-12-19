@@ -69,8 +69,8 @@ func SpecFor(descriptor providercatalog.Descriptor, authMethod string) (Spec, er
 		Name:        descriptor.Name,
 		Command:     descriptor.Agent.Command,
 		Args:        append([]string(nil), descriptor.Agent.Args...),
-		InstallHint: descriptor.Agent.InstallHint,
-		LoginHint:   descriptor.Agent.LoginHint,
+		InstallHint: descriptor.Agent.InstallHintText(),
+		LoginHint:   descriptor.Agent.LoginHintText(),
 		AuthMethod:  strings.TrimSpace(authMethod),
 	}, nil
 }
