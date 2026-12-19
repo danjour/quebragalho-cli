@@ -231,6 +231,12 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	if autoTurnWasRetry {
 		autoTurnTried = m.accountAutoSwitchTried
 	}
+	var autoTurnProbation *accountAutoProbation
+	if m.accountAutoProbation != nil && msg.runID != 0 && m.accountAutoProbation.runID == msg.runID && normalizeAutoAccountID(m.currentAccountID()) == normalizeAutoAccountID(m.accountAutoProbation.candidateID) {
+		probationSnapshot := *m.accountAutoProbation
+		autoTurnProbation = &probationSnapshot
+	}
+	m.accountAutoProbation = nil
 	autoContinueOrigPartial := m.accountSwitchContinuePartial
 	autoContinueStartSeq := m.accountSwitchContinueStartSeq
 	autoTurnPartial := strings.TrimRight(m.streamingTextString(), "\n")
@@ -391,7 +397,7 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 		m, loopTickCmd = m.ensureLoopTick()
 	}
 	var autoSwitchCmd tea.Cmd
-	m, autoSwitchCmd = m.accountAutoSwitchAtTurnEnd(accountAutoTurn{err: msg.err, limit: autoTurnLimit, produced: autoTurnProduced, userText: autoTurnUserText, wasRetry: autoTurnWasRetry, partialText: autoTurnPartial, tried: autoTurnTried})
+	m, autoSwitchCmd = m.accountAutoSwitchAtTurnEnd(accountAutoTurn{err: msg.err, limit: autoTurnLimit, produced: autoTurnProduced, userText: autoTurnUserText, wasRetry: autoTurnWasRetry, partialText: autoTurnPartial, tried: autoTurnTried, probation: autoTurnProbation})
 	hadQueuedMessage := len(m.queuedMessages) > 0 ||
 		(m.interleave != nil && m.interleave.pendingCount() > 0)
 	holdForResume := m.accountAutoSwitchResumePending

@@ -99,6 +99,7 @@ func (m model) startNewSession() model {
 	m.accountSwitchRetryRunID = 0
 	m.accountSwitchContinuePartial = ""
 	m.accountSwitchContinueStartSeq = 0
+	m.accountAutoProbation = nil
 
 	if m.usageTracker != nil {
 		m.usageTracker.Reset()
