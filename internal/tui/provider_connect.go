@@ -324,8 +324,8 @@ func buildOfficialLoginCmdForAccount(catalogID string, account string) (*exec.Cm
 	}
 	loginPath, err := exec.LookPath(descriptor.Agent.LoginCommand)
 	if err != nil {
-		if descriptor.Agent.LoginHint != "" {
-			return nil, errors.New(descriptor.Agent.LoginHint)
+		if descriptor.Agent.LoginHintText() != "" {
+			return nil, errors.New(descriptor.Agent.LoginHintText())
 		}
 		return nil, errors.New(i18n.T("tui.final.provider.cmdMissing", descriptor.Agent.LoginCommand))
 	}

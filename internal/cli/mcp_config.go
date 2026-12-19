@@ -335,7 +335,7 @@ func runMCPCheck(ctx context.Context, args []string, stdout io.Writer, stderr io
 		return writeAppError(stderr, helpText(i18n.CLIErrorMCPServerDisabled, serverName), exitCrash)
 	}
 	if _, missing, _ := mcp.ExpandServerEnv(raw); len(missing) > 0 {
-		message := fmt.Sprintf("Servidor MCP %s não está acessível: %s", serverName, mcp.MissingEnvError(serverName, missing))
+		message := helpText(i18n.CLIOutputMCPServerUnreachableDetail, serverName, mcp.MissingEnvError(serverName, missing))
 		if options.json {
 			payload := struct {
 				ServerName string `json:"serverName"`

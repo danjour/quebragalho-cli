@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -31,33 +32,50 @@ type accountAutoTurn struct {
 	wasRetry    bool
 	partialText string
 	tried       map[string]bool
+	probation   *accountAutoProbation
+}
+
+type accountAutoProbation struct {
+	catalogID     string
+	candidateID   string
+	candidateName string
+	prevID        string
+	prevName      string
+	preventive    bool
+	limitErr      string
+	tried         map[string]bool
+	runID         int
 }
 
 type accountAutoSwitchMsg struct {
-	seq            int
-	stage          int
-	sessionID      string
-	tried          map[string]bool
-	catalogID      string
-	currentID      string
-	currentName    string
-	threshold      int
-	snapshot       providerquota.Snapshot
-	snapshotOK     bool
-	hit            accountswitch.Hit
-	hasHit         bool
-	fromLimit      bool
-	produced       bool
-	wasRetry       bool
-	retryText      string
-	partialText    string
-	chosen         agentaccounts.Account
-	found          bool
-	earliestReset  time.Time
-	profileAccount string
-	profileModel   string
-	authMethod     string
-	profileName    string
+	seq               int
+	stage             int
+	sessionID         string
+	tried             map[string]bool
+	catalogID         string
+	currentID         string
+	currentName       string
+	threshold         int
+	snapshot          providerquota.Snapshot
+	snapshotOK        bool
+	hit               accountswitch.Hit
+	hasHit            bool
+	fromLimit         bool
+	produced          bool
+	wasRetry          bool
+	retryText         string
+	partialText       string
+	chosen            agentaccounts.Account
+	found             bool
+	earliestReset     time.Time
+	profileAccount    string
+	profileModel      string
+	authMethod        string
+	profileName       string
+	limitErr          string
+	fallback          bool
+	fallbackCandidate string
+	probationRunID    int
 }
 
 func (m model) accountAutoSwitchThreshold() int {
@@ -96,6 +114,42 @@ func accountAutoTriedWithChosen(msg accountAutoSwitchMsg) map[string]bool {
 	return tried
 }
 
+func accountAutoProbationFor(msg accountAutoSwitchMsg, runID int) *accountAutoProbation {
+	if msg.fallback {
+		return nil
+	}
+	return &accountAutoProbation{
+		catalogID: msg.catalogID, candidateID: msg.chosen.ID, candidateName: displayValue(msg.chosen.Name, msg.chosen.ID),
+		prevID: msg.currentID, prevName: msg.currentName,
+		preventive: !msg.fromLimit && msg.threshold == 98 && !(msg.hasHit && msg.hit.HasPct && msg.hit.Percent >= 100),
+		limitErr:   msg.limitErr, tried: accountAutoTriedWithChosen(msg), runID: runID,
+	}
+}
+
+func (m model) accountAutoProbationReturn(turn accountAutoTurn) (model, tea.Cmd) {
+	probation := turn.probation
+	prev := agentaccounts.Account{ID: probation.prevID, Name: probation.prevName}
+	next, cmd := m.applyAccountSwitchQuiet(probation.catalogID, prev)
+	if normalizeAutoAccountID(next.currentAccountID()) != normalizeAutoAccountID(probation.prevID) {
+		next.accountAutoSwitchResumePending = false
+		queued, queueCmd := next.launchQueuedAfterAutoSwitch()
+		return queued, tea.Batch(cmd, queueCmd)
+	}
+	next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T(i18n.FinalAccountCandidateFailedBack, probation.candidateName, probation.prevName)})
+	if strings.TrimSpace(turn.userText) == "" {
+		queued, queueCmd := next.launchQueuedAfterAutoSwitch()
+		return queued, tea.Batch(cmd, queueCmd)
+	}
+	next = next.requeueStrandedInterleaves()
+	retryModel, retryCmd := next.launchPrompt(turn.userText)
+	retryModel.accountAutoSwitchTried = probation.tried
+	if retryModel.pending {
+		retryModel.accountSwitchRetryRunID = retryModel.activeRunID
+	}
+	queued, queueCmd := retryModel.launchQueuedAfterAutoSwitch()
+	return queued, tea.Batch(cmd, retryCmd, queueCmd)
+}
+
 func (m model) accountAutoSwitchMsgStale(msg accountAutoSwitchMsg) bool {
 	threshold := m.accountAutoSwitchThreshold()
 	if strings.TrimSpace(msg.sessionID) != "" && msg.sessionID != m.activeSession.SessionID {
@@ -110,6 +164,12 @@ func (m model) accountAutoSwitchMsgStale(msg accountAutoSwitchMsg) bool {
 		}
 	}
 	if strings.TrimSpace(msg.currentID) != "" && normalizeAutoAccountID(msg.currentID) != normalizeAutoAccountID(m.currentAccountID()) {
+		return true
+	}
+	if msg.seq != 0 && msg.seq != m.accountAutoSwitchSeq {
+		return true
+	}
+	if msg.probationRunID != 0 && msg.probationRunID != m.runID {
 		return true
 	}
 	return false
@@ -165,6 +225,9 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 			msg.wasRetry = turn.wasRetry
 			msg.retryText = turn.userText
 			msg.partialText = turn.partialText
+			if turn.err != nil {
+				msg.limitErr = turn.err.Error()
+			}
 			if msg.tried == nil {
 				msg.tried = accountAutoTriedFor(turn, msg.currentID)
 			}
@@ -175,6 +238,28 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 		} else {
 			return m.applyAccountAutoSwitchMsg(msg)
 		}
+	}
+	if turn.err != nil && !turn.limit && !turn.produced && turn.probation != nil && !errors.Is(turn.err, context.Canceled) && !errors.Is(turn.err, context.DeadlineExceeded) {
+		probation := turn.probation
+		if probation.preventive {
+			return m.accountAutoProbationReturn(turn)
+		}
+		m.accountAutoSwitchChecking = true
+		m.accountAutoSwitchResumePending = true
+		m.accountAutoSwitchSeq++
+		msg := accountAutoSwitchMsg{
+			seq: m.accountAutoSwitchSeq, stage: 2, sessionID: m.activeSession.SessionID, tried: probation.tried, catalogID: catalogID,
+			currentID: probation.candidateID, currentName: probation.candidateName,
+			threshold: threshold, fromLimit: true, produced: false, wasRetry: turn.wasRetry,
+			profileAccount: strings.TrimSpace(m.providerProfile.Account),
+			profileModel:   strings.TrimSpace(m.providerProfile.Model),
+			authMethod:     strings.TrimSpace(m.providerProfile.AgentAuthMethod),
+			profileName:    strings.TrimSpace(m.providerProfile.Name),
+			limitErr:       probation.limitErr, fallback: true, fallbackCandidate: probation.candidateName, probationRunID: probation.runID,
+		}
+		msg.retryText = turn.userText
+		msg.partialText = turn.partialText
+		return m, m.accountAutoSwitchStage2Cmd(msg)
 	}
 	_, isACP := m.provider.(*acpagent.Provider)
 	if m.accountAutoSwitchChecking {
@@ -196,6 +281,9 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 				msg.partialText = turn.partialText
 				msg.tried = accountAutoTriedFor(turn, msg.currentID)
 				m.accountAutoSwitchResumePending = true
+				if turn.err != nil {
+					msg.limitErr = turn.err.Error()
+				}
 			}
 			deferred := msg
 			m.accountAutoSwitchDeferred = &deferred
@@ -217,6 +305,9 @@ func (m model) accountAutoSwitchAtTurnEnd(turn accountAutoTurn) (model, tea.Cmd)
 		}
 		msg.retryText = turn.userText
 		msg.partialText = turn.partialText
+		if turn.err != nil {
+			msg.limitErr = turn.err.Error()
+		}
 		return m, m.accountAutoSwitchStage2Cmd(msg)
 	}
 	if turn.err != nil || !isACP {
@@ -341,6 +432,12 @@ func (m model) applyAccountAutoSwitchMsg(msg accountAutoSwitchMsg) (model, tea.C
 			msg.wasRetry = stashed.wasRetry
 			msg.retryText = stashed.retryText
 			msg.partialText = stashed.partialText
+			msg.limitErr = stashed.limitErr
+			msg.fallback = stashed.fallback
+			msg.fallbackCandidate = stashed.fallbackCandidate
+			if stashed.probationRunID != 0 {
+				msg.probationRunID = stashed.probationRunID
+			}
 			if msg.tried == nil {
 				msg.tried = stashed.tried
 			}
@@ -398,8 +495,12 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 	m.accountAutoSwitchResumePending = false
 	if !msg.found {
 		m.accountAutoSwitchTried = nil
-		text := m.accountAutoSwitchNoAccountText(msg)
-		if text != "" {
+		if msg.fallback {
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T(i18n.FinalAccountCandidateFailed, msg.fallbackCandidate)})
+			if strings.TrimSpace(msg.limitErr) != "" {
+				m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: msg.limitErr})
+			}
+		} else if text := m.accountAutoSwitchNoAccountText(msg); text != "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		}
 		next, queueCmd := m.launchQueuedAfterAutoSwitch()
@@ -419,8 +520,12 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 			window = accountAutoWindowText(msg.hit)
 		}
 		text := i18n.T("tui.final.account.limitContinued", msg.currentName, window, chosenName)
+		if msg.fallback {
+			text = i18n.T(i18n.FinalAccountCandidateSkipped, msg.fallbackCandidate, chosenName)
+		}
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		continued, continueCmd := next.launchAccountAutoContinue(msg, cmd)
+		continued.accountAutoProbation = accountAutoProbationFor(msg, continued.activeRunID)
 		queued, queueCmd := continued.launchQueuedAfterAutoSwitch()
 		return queued, tea.Batch(continueCmd, queueCmd)
 	}
@@ -430,10 +535,14 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 			window = accountAutoWindowText(msg.hit)
 		}
 		text := i18n.T("tui.final.account.limitContinued", msg.currentName, window, chosenName)
+		if msg.fallback {
+			text = i18n.T(i18n.FinalAccountCandidateSkipped, msg.fallbackCandidate, chosenName)
+		}
 		next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 		next = next.requeueStrandedInterleaves()
 		retryModel, retryCmd := next.launchPrompt(msg.retryText)
 		retryModel.accountAutoSwitchTried = accountAutoTriedWithChosen(msg)
+		retryModel.accountAutoProbation = accountAutoProbationFor(msg, retryModel.activeRunID)
 		if retryModel.pending {
 			retryModel.accountSwitchRetryRunID = retryModel.activeRunID
 		}
@@ -450,6 +559,10 @@ func (m model) applyAccountAutoSwitchDecision(msg accountAutoSwitchMsg) (model, 
 	} else {
 		text = i18n.T("tui.final.account.switchedNextUses", chosenName)
 	}
+	if msg.fallback {
+		text = i18n.T(i18n.FinalAccountCandidateSkipped, msg.fallbackCandidate, chosenName)
+	}
+	next.accountAutoProbation = accountAutoProbationFor(msg, 0)
 	next.transcript = reduceTranscript(next.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	queued, queueCmd := next.launchQueuedAfterAutoSwitch()
 	return queued, tea.Batch(cmd, queueCmd)
@@ -624,7 +737,7 @@ func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
 	}
 	volta := ""
 	if !reset.IsZero() {
-		volta = i18n.T("tui.final.account.volta", acpagent.FormatLimitResetPT(reset))
+		volta = i18n.T("tui.final.account.volta", acpagent.FormatLimitReset(reset))
 	}
 	if msg.hasHit && msg.hit.HasPct {
 		return i18n.T("tui.final.account.noAccountPct", msg.currentName, int(math.Round(msg.hit.Percent)), accountAutoWindowText(msg.hit), volta)

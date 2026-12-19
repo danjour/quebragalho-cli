@@ -163,25 +163,7 @@ func formatTokenCount(n int) string {
 	if n < 0 {
 		n = -n
 	}
-	digits := strconv.Itoa(n)
-	if len(digits) <= 3 {
-		return digits
-	}
-	var b strings.Builder
-	first := len(digits) % 3
-	if first > 0 {
-		b.WriteString(digits[:first])
-		if len(digits) > first {
-			b.WriteByte(',')
-		}
-	}
-	for i := first; i < len(digits); i += 3 {
-		b.WriteString(digits[i : i+3])
-		if i+3 < len(digits) {
-			b.WriteByte(',')
-		}
-	}
-	return b.String()
+	return i18n.FormatInt(int64(n))
 }
 
 func formatSpecialistElapsed(d time.Duration) string {

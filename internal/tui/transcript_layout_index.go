@@ -277,10 +277,18 @@ func (idx *transcriptLayoutIndex) usable(height int) bool {
 }
 
 func (m model) ensureTranscriptLayoutIndex(items []transcriptBodyItem, width int, detailed bool, height int) *transcriptLayoutIndex {
-	if m.layoutState == nil || len(items) == 0 {
+	if m.layoutState == nil {
 		return nil
 	}
 	sourceKey := m.transcriptLayoutSourceKey()
+	for key := range m.layoutState.indexes {
+		if key != sourceKey && key != "main" {
+			delete(m.layoutState.indexes, key)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
 	rows := m.transcriptLayoutRows()
 	gen := transcriptLayoutGen{
 		width:          width,
@@ -294,6 +302,14 @@ func (m model) ensureTranscriptLayoutIndex(items []transcriptBodyItem, width int
 	}
 	current := m.layoutState.indexes[sourceKey]
 	if current != nil && current.gen == gen {
+		if current.complete {
+			for index, item := range items {
+				if index >= len(current.keys) || !item.heightCacheStable || current.keys[index] != item.heightCacheKey {
+					current.complete = false
+					break
+				}
+			}
+		}
 		current.items = items
 		if !current.anchored || m.chatScrollOffset != current.lastDerivedOffset {
 			current.anchorFromOffset(m.chatScrollOffset, height)
@@ -311,20 +327,23 @@ func (m model) ensureTranscriptLayoutIndex(items []transcriptBodyItem, width int
 		current.keys = append(current.keys, make([]transcriptHeightKey, len(items)-oldLen)...)
 		current.measured = append(current.measured, make([]bool, len(items)-oldLen)...)
 		current.est = append(current.est, make([]int, len(items)-oldLen)...)
-		nextRow := gen.rowsLen
-		for index := oldLen; index < len(items); index++ {
-			if items[index].rowIndex >= 0 {
-				nextRow = items[index].rowIndex
-				break
-			}
-		}
 		current.nextRow = append(current.nextRow, make([]int, len(items)-oldLen)...)
-		for index := oldLen; index < len(items); index++ {
+		nextRow := gen.rowsLen
+		for index := len(items) - 1; index >= oldLen; index-- {
 			if items[index].rowIndex >= 0 {
 				nextRow = items[index].rowIndex
 			}
 			current.nextRow[index] = nextRow
-			current.est[index] = maxInt(0, estimateTranscriptItemHeight(m, items[index], rows, transcriptContentWidth(width), detailed))
+		}
+		minRow := len(rows)
+		for index := oldLen; index < len(items); index++ {
+			if items[index].rowIndex >= 0 && items[index].rowIndex < minRow {
+				minRow = items[index].rowIndex
+			}
+		}
+		exploreRemaining := exploreResultRemaining(rows, minRow)
+		for index := oldLen; index < len(items); index++ {
+			current.est[index] = maxInt(0, estimateTranscriptItemHeight(m, items[index], rows, transcriptContentWidth(width), detailed, exploreRemainingCount(exploreRemaining, items[index].rowIndex)))
 		}
 		current.prefixDirty = true
 		current.complete = false
@@ -351,8 +370,9 @@ func (m model) ensureTranscriptLayoutIndex(items []transcriptBodyItem, width int
 		next.nextRow[index] = nextRow
 	}
 	contentWidth := transcriptContentWidth(width)
+	exploreRemaining := exploreResultRemaining(rows, 0)
 	for index, item := range items {
-		est := estimateTranscriptItemHeight(m, item, rows, contentWidth, detailed)
+		est := estimateTranscriptItemHeight(m, item, rows, contentWidth, detailed, exploreRemainingCount(exploreRemaining, item.rowIndex))
 		if current != nil && current.gen.detailed == gen.detailed && index < len(current.items) &&
 			current.items[index].kind == item.kind && current.items[index].rowIndex == item.rowIndex {
 			oldHeight := current.heightAt(index)
@@ -395,7 +415,32 @@ func (m model) ensureTranscriptLayoutIndex(items []transcriptBodyItem, width int
 	return next
 }
 
-func estimateTranscriptItemHeight(m model, item transcriptBodyItem, rows []transcriptRow, contentWidth int, detailed bool) int {
+func exploreResultRemaining(rows []transcriptRow, minIndex int) map[int]int {
+	remaining := map[int]int{}
+	run := 0
+	for index := len(rows) - 1; index >= minIndex && index >= 0; index-- {
+		row := rows[index]
+		if row.kind == rowWelcome {
+			continue
+		}
+		if isSuccessfulExploreResult(row) {
+			run++
+			remaining[index] = run
+		} else {
+			run = 0
+		}
+	}
+	return remaining
+}
+
+func exploreRemainingCount(remaining map[int]int, rowIndex int) int {
+	if count, ok := remaining[rowIndex]; ok {
+		return count
+	}
+	return -1
+}
+
+func estimateTranscriptItemHeight(m model, item transcriptBodyItem, rows []transcriptRow, contentWidth int, detailed bool, exploreRemaining int) int {
 	if contentWidth < 1 {
 		contentWidth = 1
 	}
@@ -440,16 +485,19 @@ func estimateTranscriptItemHeight(m model, item transcriptBodyItem, rows []trans
 		return maxInt(1, est)
 	case rowToolResult:
 		if isSuccessfulExploreResult(row) {
-			group := 0
-			for index := item.rowIndex; index < len(rows); index++ {
-				candidate := rows[index]
-				if candidate.kind == rowWelcome {
-					continue
+			group := exploreRemaining
+			if group < 0 {
+				group = 0
+				for index := item.rowIndex; index < len(rows); index++ {
+					candidate := rows[index]
+					if candidate.kind == rowWelcome {
+						continue
+					}
+					if !isSuccessfulExploreResult(candidate) {
+						break
+					}
+					group++
 				}
-				if !isSuccessfulExploreResult(candidate) {
-					break
-				}
-				group++
 			}
 			if group > 0 {
 				return group + 2
@@ -480,6 +528,7 @@ func (m model) transcriptVirtualLayout(items []transcriptBodyItem, frame transcr
 	if !idx.usable(height) {
 		return transcriptBodyLayout{}, transcriptViewportWindow{}, false
 	}
+	syncedOffset := m.chatScrollOffset
 	if complete {
 		idx.completeAll(m)
 	} else {
@@ -497,13 +546,13 @@ func (m model) transcriptVirtualLayout(items []transcriptBodyItem, frame transcr
 		maxOffset: maxInt(0, total-height),
 		offset:    idx.derivedOffset(height),
 	}
-	idx.lastDerivedOffset = window.offset
+	idx.lastDerivedOffset = syncedOffset
 	metrics := transcriptBodyLayout{spans: idx.spans()}
 	layout := layoutVisibleTranscriptBodyItems(items, metrics, window)
 	return layout, window, true
 }
 
-func (m model) completeTranscriptLayoutIndex() {
+func (m model) completeTranscriptLayoutIndex() model {
 	header, items, width := m.transcriptHitTestSource()
 	footer := m.footerView(width)
 	if m.transcriptDetailed {
@@ -513,7 +562,22 @@ func (m model) completeTranscriptLayoutIndex() {
 	idx := m.ensureTranscriptLayoutIndex(items, width, m.transcriptDetailed, frame.bodyRect.height)
 	if idx != nil {
 		idx.completeAll(m)
+		if idx.usable(frame.bodyRect.height) {
+			derived := idx.derivedOffset(frame.bodyRect.height)
+			if derived <= 0 {
+				idx.anchorFromOffset(0, frame.bodyRect.height)
+				derived = 0
+			}
+			m.chatScrollOffset = derived
+			idx.lastDerivedOffset = derived
+			if derived <= 0 {
+				m.chatBodyLines = 0
+			} else {
+				m.chatBodyLines = idx.total()
+			}
+		}
 	}
+	return m
 }
 
 func (m model) transcriptLayoutIndexForViewport(header string, items []transcriptBodyItem, footer string, width int, detailed bool) (transcriptViewport, *transcriptLayoutIndex, bool) {

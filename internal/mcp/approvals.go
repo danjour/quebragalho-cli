@@ -10,6 +10,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
@@ -151,12 +152,10 @@ type ApprovalPendingError struct {
 }
 
 func (err *ApprovalPendingError) Error() string {
-	where := ""
 	if strings.TrimSpace(err.Project) != "" {
-		where = " do projeto " + err.Project
+		return i18n.T(i18n.FinalMCPApprovalPendingProject, err.Server, err.Project, err.Server)
 	}
-	return "servidor MCP " + err.Server + where +
-		" aguarda aprovação (rode `qg mcp approve " + err.Server + "`)"
+	return i18n.T(i18n.FinalMCPApprovalPending, err.Server, err.Server)
 }
 
 func FilterUnapproved(servers []Server, projectRoot string, approvals *ProjectApprovals) ([]Server, []SkippedServer) {

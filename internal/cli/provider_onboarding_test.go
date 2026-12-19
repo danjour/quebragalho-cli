@@ -117,6 +117,9 @@ func TestRunProvidersUseWarnsWhenEnvOverrides(t *testing.T) {
 		if key == config.ActiveProviderEnv {
 			return "work"
 		}
+		if key == "QG_LANG" {
+			return "pt"
+		}
 		return ""
 	}
 
@@ -144,6 +147,9 @@ func TestRunProvidersUseJSONFlagsEnvOverride(t *testing.T) {
 		if key == config.ActiveProviderEnv {
 			return "work"
 		}
+		if key == "QG_LANG" {
+			return "pt"
+		}
 		return ""
 	}
 
@@ -165,10 +171,18 @@ func TestRunProvidersUseJSONFlagsEnvOverride(t *testing.T) {
 
 func TestRunProvidersUseNoWarnWithoutEnvOverride(t *testing.T) {
 	cases := map[string]func(string) string{
-		"env unset": func(string) string { return "" },
+		"env unset": func(key string) string {
+			if key == "QG_LANG" {
+				return "pt"
+			}
+			return ""
+		},
 		"env matches fast": func(key string) string {
 			if key == config.ActiveProviderEnv {
 				return "fast"
+			}
+			if key == "QG_LANG" {
+				return "pt"
 			}
 			return ""
 		},

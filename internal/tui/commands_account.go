@@ -579,6 +579,7 @@ func (m model) applyAccountSwitchWithProfileQuiet(nextProfile config.ProviderPro
 	if !quiet {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
 	}
+	m.accountAutoProbation = nil
 	return m, m.activeProviderDiscoveryCmd()
 }
 
@@ -647,8 +648,8 @@ func (m model) startAccountLogin(catalogID string, account agentaccounts.Account
 		if err != nil {
 			m.accountLogin = nil
 			var message string
-			if descriptor.Agent.LoginHint != "" {
-				message = descriptor.Agent.LoginHint
+			if descriptor.Agent.LoginHintText() != "" {
+				message = descriptor.Agent.LoginHintText()
 			} else {
 				message = i18n.T("tui.final.account.cmdMissing", descriptor.Agent.LoginCommand)
 			}

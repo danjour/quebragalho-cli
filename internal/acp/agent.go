@@ -481,6 +481,15 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	autoTried := map[string]bool{}
 	var autoNotices []string
 	autoSelection := account
+	autoProbation := false
+	autoProbationPreventive := false
+	autoProbationFallbackDone := false
+	autoProbationPrev := ""
+	autoProbationPrevName := ""
+	autoProbationCandidate := ""
+	autoProbationCandidateName := ""
+	autoProbationLimit := ""
+	autoPendingAccount := ""
 	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) {
 		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
 		hit, reached, probeErr := a.acpCurrentHit(ctx, provider, resolved.Provider, autoCatalogID, autoThreshold, autoProbe)
@@ -502,6 +511,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			if chosenName == "" {
 				chosenName = chosen.ID
 			}
+			prevAccount := resolved.Provider.Account
 			if agentaccounts.IsSistema(chosen.ID) {
 				resolved.Provider.Account = ""
 			} else {
@@ -512,12 +522,16 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				return "", RPCError(codeInternalError, i18n.T(i18n.FinalACPProviderSwitchFailed, chosenName, err.Error()))
 			}
 			provider = nextProvider
-			if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
-				autoSelection = acpAutoAccountValue(chosen.ID)
-			} else {
-				currentAccount, _ := sess.accountState()
-				autoSelection = currentAccount
+			autoProbation = true
+			autoProbationPreventive = autoThreshold == 98 && !(hit.HasPct && hit.Percent >= 100)
+			autoProbationPrev = prevAccount
+			autoProbationPrevName = oldName
+			autoProbationCandidate = chosen.ID
+			autoProbationCandidateName = chosenName
+			if !autoProbationPreventive {
+				autoProbationLimit = acpAutoNoAccountText(oldName, hit.ResetsAt)
 			}
+			autoPendingAccount = acpAutoAccountValue(chosen.ID)
 			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
 			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountSwitched, oldName, chosenName))
 		}
@@ -602,7 +616,6 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		},
 		OnReasoning: func(text string) {
 			if strings.HasPrefix(text, "→") {
-				autoClientTools++
 				autoAttemptToolText.WriteString(text)
 			}
 			note.thought(text)
@@ -640,6 +653,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 	var autoContinuationLoaded []string
 	attemptPrompt := agentPrompt
 	attemptOpts := opts
+	confirmPendingAccount := func() {
+		if autoPendingAccount != "" && sess.confirmAccount(autoSelection, autoPendingAccount, autoCatalogID) {
+			autoSelection = autoPendingAccount
+		}
+		autoPendingAccount = ""
+	}
 	for {
 		autoAttemptText.Reset()
 		autoAttemptTextCurrent.Reset()
@@ -653,12 +672,10 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			clientToolsDelta = 0
 		}
 		if runErr == nil {
+			confirmPendingAccount()
 			if autoMergedPartial != "" {
 				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
 			}
-			break
-		}
-		if autoThreshold == 0 || autoProbe == nil || ctx.Err() != nil || !acpagent.IsUsageLimitText(runErr.Error()) {
 			break
 		}
 		partialTotal := strings.TrimRight(autoAttemptText.String(), "\n")
@@ -668,6 +685,68 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			clientTools = clientToolsDelta
 		}
 		attemptTools := autoAttemptTools + clientTools
+		attemptToolText := strings.TrimSpace(autoAttemptToolText.String())
+		if autoProbation && !autoProbationFallbackDone && autoThreshold != 0 && autoProbe != nil && ctx.Err() == nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, context.DeadlineExceeded) && !acpagent.IsUsageLimitText(runErr.Error()) && partialTotal == "" && attemptTools == 0 && attemptToolText == "" {
+			autoPendingAccount = ""
+			autoProbation = false
+			autoProbationFallbackDone = true
+			autoTried = accountswitch.MarkTried(autoTried, autoProbationCandidate, autoProbationCandidateName)
+			if autoProbationPreventive {
+				prevProfile := resolved.Provider
+				if agentaccounts.IsSistema(autoProbationPrev) || strings.TrimSpace(autoProbationPrev) == "" {
+					prevProfile.Account = ""
+				} else {
+					prevProfile.Account = autoProbationPrev
+				}
+				nextProvider, switchErr := a.providerForTurn(sess, prevProfile)
+				if switchErr != nil {
+					note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateFailedBack, autoProbationCandidateName, autoProbationPrevName) + "\n")
+					runErr = fmt.Errorf("trocar de conta para %s: %w", autoProbationPrevName, switchErr)
+					break
+				}
+				resolved.Provider = prevProfile
+				provider = nextProvider
+				opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+				attemptOpts.Summarizer = opts.Summarizer
+				note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateFailedBack, autoProbationCandidateName, autoProbationPrevName) + "\n")
+				continue
+			}
+			chosen, found, _ := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account, autoProbationPrev))
+			if !found {
+				note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateFailed, autoProbationCandidateName) + "\n")
+				if autoProbationLimit != "" {
+					runErr = fmt.Errorf("%s", autoProbationLimit)
+				}
+				break
+			}
+			chosenName := strings.TrimSpace(chosen.Name)
+			if chosenName == "" {
+				chosenName = chosen.ID
+			}
+			if agentaccounts.IsSistema(chosen.ID) {
+				resolved.Provider.Account = ""
+			} else {
+				resolved.Provider.Account = chosen.ID
+			}
+			nextProvider, switchErr := a.providerForTurn(sess, resolved.Provider)
+			if switchErr != nil {
+				runErr = fmt.Errorf("trocar de conta para %s: %w", chosenName, switchErr)
+				break
+			}
+			provider = nextProvider
+			autoPendingAccount = acpAutoAccountValue(chosen.ID)
+			opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+			attemptOpts.Summarizer = opts.Summarizer
+			autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+			note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateSkipped, autoProbationCandidateName, chosenName) + "\n")
+			continue
+		}
+		if partialTotal != "" || attemptTools > 0 || attemptToolText != "" || acpagent.IsUsageLimitText(runErr.Error()) {
+			confirmPendingAccount()
+		}
+		if autoThreshold == 0 || autoProbe == nil || ctx.Err() != nil || !acpagent.IsUsageLimitText(runErr.Error()) {
+			break
+		}
 		chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
 		if !found {
 			reset := earliest
@@ -685,6 +764,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		if chosenName == "" {
 			chosenName = chosen.ID
 		}
+		prevAccount := resolved.Provider.Account
 		if agentaccounts.IsSistema(chosen.ID) {
 			resolved.Provider.Account = ""
 		} else {
@@ -696,12 +776,14 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			break
 		}
 		provider = nextProvider
-		if sess.confirmAccount(autoSelection, acpAutoAccountValue(chosen.ID), autoCatalogID) {
-			autoSelection = acpAutoAccountValue(chosen.ID)
-		} else {
-			currentAccount, _ := sess.accountState()
-			autoSelection = currentAccount
-		}
+		autoProbation = true
+		autoProbationPreventive = false
+		autoProbationPrev = prevAccount
+		autoProbationPrevName = oldName
+		autoProbationCandidate = chosen.ID
+		autoProbationCandidateName = chosenName
+		autoProbationLimit = runErr.Error()
+		autoPendingAccount = acpAutoAccountValue(chosen.ID)
 		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
 		note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountSwitched, oldName, chosenName) + "\n")
@@ -723,11 +805,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				}
 				if fallbackText != "" {
 					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
-				} else if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
-					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 				}
 			} else if partial != "" {
 				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 			}
 			autoContinuation = continuation
 			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)

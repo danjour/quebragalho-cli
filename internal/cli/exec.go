@@ -326,6 +326,14 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	var autoProbe accountswitch.Probe
 	autoTried := map[string]bool{}
 	var precheckWarnings []string
+	autoProbation := false
+	autoProbationPreventive := false
+	autoProbationFallbackDone := false
+	autoProbationPrev := ""
+	autoProbationPrevName := ""
+	autoProbationCandidate := ""
+	autoProbationCandidateName := ""
+	autoProbationLimit := ""
 	if autoThreshold != 0 && agentaccounts.Supported(autoCatalogID) && deps.newProvider != nil {
 		autoProbe = accountswitch.ProbeFor(autoCatalogID, resolved.Provider.AgentAuthMethod, resolved.Provider.Model)
 		hit, reached, probeErr := accountswitch.CurrentReached(context.Background(), autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe)
@@ -340,6 +348,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				}
 				return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", execAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset))
 			}
+			prevAccount := resolved.Provider.Account
 			switched := resolved.Provider
 			if agentaccounts.IsSistema(chosen.ID) {
 				switched.Account = ""
@@ -363,6 +372,15 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			provider = nextProvider
 			bundle.provider = nextProvider
 			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+			autoProbation = true
+			autoProbationPreventive = autoThreshold == 98 && !(hit.HasPct && hit.Percent >= 100)
+			autoProbationPrev = prevAccount
+			autoProbationPrevName = oldName
+			autoProbationCandidate = chosen.ID
+			autoProbationCandidateName = chosenName
+			if !autoProbationPreventive {
+				autoProbationLimit = execAutoNoAccountText(oldName, hit.ResetsAt)
+			}
 			closeProvider(stderr, oldProvider)
 			precheckWarnings = append(precheckWarnings, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 		}
@@ -601,7 +619,6 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		},
 		OnReasoning: func(delta string) {
 			if strings.HasPrefix(delta, "→") {
-				autoClientTools++
 				autoAttemptToolText.WriteString(delta)
 			}
 			writer.reasoning(delta)
@@ -715,9 +732,6 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			}
 			break
 		}
-		if autoThreshold == 0 || autoProbe == nil || runCtx.Err() != nil || !acpagent.IsUsageLimitText(err.Error()) {
-			break
-		}
 		partialTotal := strings.TrimRight(autoAttemptText.String(), "\n")
 		partial := strings.TrimRight(autoAttemptTextCurrent.String(), "\n")
 		clientTools := autoClientTools
@@ -725,6 +739,98 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			clientTools = clientToolsDelta
 		}
 		attemptTools := autoAttemptTools + clientTools
+		attemptToolText := strings.TrimSpace(autoAttemptToolText.String())
+		if autoProbation && !autoProbationFallbackDone && autoThreshold != 0 && autoProbe != nil && runCtx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !acpagent.IsUsageLimitText(err.Error()) && partialTotal == "" && attemptTools == 0 && attemptToolText == "" {
+			autoProbation = false
+			autoProbationFallbackDone = true
+			autoTried = accountswitch.MarkTried(autoTried, autoProbationCandidate, autoProbationCandidateName)
+			if autoProbationPreventive {
+				prevProfile := resolved.Provider
+				if agentaccounts.IsSistema(autoProbationPrev) || strings.TrimSpace(autoProbationPrev) == "" {
+					prevProfile.Account = ""
+				} else {
+					prevProfile.Account = autoProbationPrev
+				}
+				nextProvider, switchErr := deps.newProvider(prevProfile)
+				if switchErr != nil || nextProvider == nil {
+					if switchErr != nil {
+						err = fmt.Errorf("trocar de conta para %s: %w", autoProbationPrevName, switchErr)
+					} else {
+						err = fmt.Errorf("trocar de conta para %s: provedor não retornado", autoProbationPrevName)
+					}
+					break
+				}
+				oldProvider := provider
+				resolved.Provider = prevProfile
+				provider = nextProvider
+				bundle.provider = nextProvider
+				if options.allowEscalation {
+					modelSwitcher, modelSessionSwitcher = providers.EscalationSwitchers(resolved.Provider, provider, deps.newProvider, func(modelID string) { currentModel = modelID })
+					agentOptions.ModelSwitcher = modelSwitcher
+					agentOptions.ModelSessionSwitcher = modelSessionSwitcher
+					attemptOptions.ModelSwitcher = modelSwitcher
+					attemptOptions.ModelSessionSwitcher = modelSessionSwitcher
+				}
+				agentOptions.Summarizer = summarizerFactory(resolved, deps.newProvider)
+				attemptOptions.Summarizer = agentOptions.Summarizer
+				closeProvider(stderr, oldProvider)
+				writer.warning(i18n.T(i18n.FinalAccountCandidateFailedBack, autoProbationCandidateName, autoProbationPrevName))
+				if writer.err != nil {
+					break
+				}
+				continue
+			}
+			chosen, found, _ := accountswitch.NextExcluding(runCtx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account, autoProbationPrev))
+			if !found {
+				writer.warning(i18n.T(i18n.FinalAccountCandidateFailed, autoProbationCandidateName))
+				if autoProbationLimit != "" {
+					err = fmt.Errorf("%s", autoProbationLimit)
+				}
+				break
+			}
+			switched := resolved.Provider
+			if agentaccounts.IsSistema(chosen.ID) {
+				switched.Account = ""
+			} else {
+				switched.Account = chosen.ID
+			}
+			chosenName := strings.TrimSpace(chosen.Name)
+			if chosenName == "" {
+				chosenName = chosen.ID
+			}
+			nextProvider, switchErr := deps.newProvider(switched)
+			if switchErr != nil || nextProvider == nil {
+				if switchErr != nil {
+					err = fmt.Errorf("trocar de conta para %s: %w", chosenName, switchErr)
+				} else {
+					err = fmt.Errorf("trocar de conta para %s: provedor não retornado", chosenName)
+				}
+				break
+			}
+			oldProvider := provider
+			resolved.Provider = switched
+			provider = nextProvider
+			bundle.provider = nextProvider
+			autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+			if options.allowEscalation {
+				modelSwitcher, modelSessionSwitcher = providers.EscalationSwitchers(resolved.Provider, provider, deps.newProvider, func(modelID string) { currentModel = modelID })
+				agentOptions.ModelSwitcher = modelSwitcher
+				agentOptions.ModelSessionSwitcher = modelSessionSwitcher
+				attemptOptions.ModelSwitcher = modelSwitcher
+				attemptOptions.ModelSessionSwitcher = modelSessionSwitcher
+			}
+			agentOptions.Summarizer = summarizerFactory(resolved, deps.newProvider)
+			attemptOptions.Summarizer = agentOptions.Summarizer
+			closeProvider(stderr, oldProvider)
+			writer.warning(i18n.T(i18n.FinalAccountCandidateSkipped, autoProbationCandidateName, chosenName))
+			if writer.err != nil {
+				break
+			}
+			continue
+		}
+		if autoThreshold == 0 || autoProbe == nil || runCtx.Err() != nil || !acpagent.IsUsageLimitText(err.Error()) {
+			break
+		}
 		chosen, found, earliest := accountswitch.NextExcluding(runCtx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
 		if !found {
 			reset := earliest
@@ -737,6 +843,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			writer.warning(execAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset))
 			break
 		}
+		prevAccount := resolved.Provider.Account
 		switched := resolved.Provider
 		if agentaccounts.IsSistema(chosen.ID) {
 			switched.Account = ""
@@ -762,11 +869,19 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		provider = nextProvider
 		bundle.provider = nextProvider
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
+		autoProbation = true
+		autoProbationPreventive = false
+		autoProbationPrev = prevAccount
+		autoProbationPrevName = oldName
+		autoProbationCandidate = chosen.ID
+		autoProbationCandidateName = chosenName
+		autoProbationLimit = err.Error()
 		if options.allowEscalation {
 			modelSwitcher, modelSessionSwitcher = providers.EscalationSwitchers(resolved.Provider, provider, deps.newProvider, func(modelID string) { currentModel = modelID })
 			agentOptions.ModelSwitcher = modelSwitcher
 			agentOptions.ModelSessionSwitcher = modelSessionSwitcher
 		}
+		agentOptions.Summarizer = summarizerFactory(resolved, deps.newProvider)
 		closeProvider(stderr, oldProvider)
 		writer.warning(fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 		if writer.err != nil {
@@ -790,11 +905,12 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				}
 				if fallbackText != "" {
 					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: fallbackText})
-				} else if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
-					continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 				}
 			} else if partial != "" {
 				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: partial})
+			}
+			if toolText := strings.TrimSpace(autoAttemptToolText.String()); toolText != "" {
+				continuation = append(continuation, qgruntime.Message{Role: qgruntime.MessageRoleAssistant, Content: toolText})
 			}
 			autoContinuation = continuation
 			autoContinuationLoaded = append([]string(nil), result.LoadedDeferredTools...)

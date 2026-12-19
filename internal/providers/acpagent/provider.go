@@ -69,8 +69,8 @@ func SpecFor(descriptor providercatalog.Descriptor, authMethod string) (Spec, er
 		Name:        descriptor.Name,
 		Command:     descriptor.Agent.Command,
 		Args:        append([]string(nil), descriptor.Agent.Args...),
-		InstallHint: descriptor.Agent.InstallHint,
-		LoginHint:   descriptor.Agent.LoginHint,
+		InstallHint: descriptor.Agent.InstallHintText(),
+		LoginHint:   descriptor.Agent.LoginHintText(),
 		AuthMethod:  strings.TrimSpace(authMethod),
 	}, nil
 }
@@ -232,6 +232,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 			queue.push(qgruntime.StreamEvent{Type: qgruntime.StreamEventText, Content: content})
 		}
 		clientTools := newClientToolTracker()
+		toolUpdateSeen := map[string]struct{}{}
 		stop, err := client.Prompt(ctx, session, blocks, func(update acpclient.Update) {
 			if update.Kind == "tool_call" || update.Kind == "tool_call_update" {
 				p.clientToolMu.Lock()
@@ -239,7 +240,7 @@ func (p *Provider) StreamCompletion(ctx context.Context, request qgruntime.Compl
 				p.clientToolMu.Unlock()
 			}
 			clientTools.record(update)
-			if event, ok := streamEvent(update); ok {
+			if event, ok := streamEvent(update, toolUpdateSeen); ok {
 				if event.Type == qgruntime.StreamEventText && strings.TrimSpace(event.Content) != "" {
 					denialMu.Lock()
 					sawVisibleText = true
@@ -425,7 +426,7 @@ func (tracker *clientToolTracker) snapshot() []qgruntime.ClientToolUse {
 	return qgruntime.NormalizeClientToolUses(tracker.list)
 }
 
-func streamEvent(update acpclient.Update) (qgruntime.StreamEvent, bool) {
+func streamEvent(update acpclient.Update, toolUpdateSeen map[string]struct{}) (qgruntime.StreamEvent, bool) {
 	switch update.Kind {
 	case "agent_message_chunk":
 		if update.Text != "" {
@@ -439,8 +440,51 @@ func streamEvent(update acpclient.Update) (qgruntime.StreamEvent, bool) {
 		if update.Title != "" {
 			return qgruntime.StreamEvent{Type: qgruntime.StreamEventReasoning, Content: "→ " + update.Title + "\n"}, true
 		}
+	case "tool_call_update":
+		if line := toolCallUpdateEvidence(update, toolUpdateSeen); line != "" {
+			return qgruntime.StreamEvent{Type: qgruntime.StreamEventReasoning, Content: line}, true
+		}
 	}
 	return qgruntime.StreamEvent{}, false
+}
+
+func toolCallUpdateEvidence(update acpclient.Update, seen map[string]struct{}) string {
+	status := strings.TrimSpace(update.Status)
+	text := strings.TrimSpace(update.Text)
+	terminal := false
+	switch strings.ToLower(status) {
+	case "completed", "complete", "succeeded", "success", "ok", "failed", "error", "cancelled", "canceled":
+		terminal = true
+	}
+	if !terminal {
+		return ""
+	}
+	if id := strings.TrimSpace(update.ToolCallID); id != "" && seen != nil {
+		if _, ok := seen[id]; ok {
+			return ""
+		}
+		seen[id] = struct{}{}
+	}
+	if runes := []rune(text); len(runes) > 1000 {
+		text = string(runes[:1000]) + "…"
+	}
+	label := strings.TrimSpace(update.Title)
+	if status != "" {
+		if label != "" {
+			label += " (" + status + ")"
+		} else {
+			label = status
+		}
+	}
+	if label == "" {
+		label = text
+		text = ""
+	}
+	line := "→ " + label
+	if text != "" {
+		line += ": " + text
+	}
+	return line + "\n"
 }
 
 func (p *Provider) usageSnapshot(client *acpclient.Client, session string, firstChunk time.Time) *qgruntime.StreamEvent {

@@ -1,6 +1,10 @@
 package mcp
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+)
 
 type memberState int
 
@@ -111,5 +115,5 @@ func (runtime *Runtime) membershipLocked(name string) memberState {
 }
 
 func disabledServerError(serverName string) error {
-	return fmt.Errorf("servidor MCP %s está desabilitado (habilite com `qg mcp enable %s`)", serverName, serverName)
+	return fmt.Errorf("%s", i18n.T(i18n.FinalMCPServerDisabled, serverName, serverName))
 }

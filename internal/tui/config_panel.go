@@ -140,10 +140,11 @@ func (m model) refreshConfigPicker() model {
 func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 	switch strings.TrimSpace(item.Value) {
 	case configRowLanguage:
-		m.language = nextLanguageSetting(m.language)
-		if err := m.persistLanguageSetting(); err != nil {
+		nextLanguage := nextLanguageSetting(m.language)
+		if err := m.persistLanguageSetting(nextLanguage); err != nil {
 			m = m.appendSystemNotice(i18n.T("tui.config.notice.languageFail", err.Error()))
 		} else {
+			m.language = nextLanguage
 			i18n.SetLanguage(i18n.Resolve(m.language, os.Getenv))
 			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.language", m.configLanguageValue()), transientNoticeSuccess)
 		}
@@ -361,11 +362,11 @@ func (m model) configLanguageValue() string {
 	}
 }
 
-func (m model) persistLanguageSetting() error {
+func (m model) persistLanguageSetting(language string) error {
 	if strings.TrimSpace(m.userConfigPath) == "" {
 		return nil
 	}
-	_, err := config.SetLanguage(m.userConfigPath, m.language)
+	_, err := config.SetLanguage(m.userConfigPath, language)
 	return err
 }
 

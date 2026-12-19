@@ -128,6 +128,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.accountAutoSwitchDeferred = nil
 	side.accountAutoSwitchTried = nil
 	side.accountSwitchRetryRunID = 0
+	side.accountAutoProbation = nil
 	side.accountSwitchContinuePartial = ""
 	side.accountSwitchContinueStartSeq = 0
 	side.queuedMessages = nil

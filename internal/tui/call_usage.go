@@ -316,10 +316,7 @@ func (m model) liveEstimateRate() string {
 }
 
 func formatUsageTokens(n int) string {
-	if n < 0 {
-		n = -n
-	}
-	return i18n.FormatInt(int64(n))
+	return formatTokenCount(n)
 }
 
 func (msg agentResponseMsg) usageReceiptAt(index int) transcriptRow {

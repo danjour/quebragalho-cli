@@ -199,8 +199,13 @@ func TestRunExecRejectsMalformedMCPConfigBeforeWork(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	resolveCalled := false
 	code := runWithDeps([]string{"exec", "--list-tools", "--mcp-config", `{"mcp":{}}`}, &stdout, &stderr, appDeps{
-		getwd:  func() (string, error) { return cwd, nil },
-		getenv: func(string) string { return "" },
+		getwd: func() (string, error) { return cwd, nil },
+		getenv: func(key string) string {
+			if key == "QG_LANG" {
+				return "pt"
+			}
+			return ""
+		},
 		resolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {
 			resolveCalled = true
 			return execResolvedConfig(), nil
