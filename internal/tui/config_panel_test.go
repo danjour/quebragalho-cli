@@ -497,6 +497,7 @@ func TestConfigLanguageOptionsCJK(t *testing.T) {
 		{setting: "ko", want: "한국어"},
 		{setting: "zh-CN", want: "简体中文"},
 		{setting: "zh_CN.UTF-8", want: "简体中文"},
+		{setting: "zh-TW", detected: i18n.EN, want: "Automático (English)"},
 		{setting: "auto", detected: i18n.JA, want: "Automático (日本語)"},
 		{setting: "auto", detected: i18n.KO, want: "Automático (한국어)"},
 		{setting: "auto", detected: i18n.ZHCN, want: "Automático (简体中文)"},

@@ -87,3 +87,24 @@ func TestCJKWidthAlignmentAndTruncation(t *testing.T) {
 		})
 	}
 }
+
+func TestTruncateDisplayWidthNeverExceedsBudget(t *testing.T) {
+	cases := []struct {
+		text   string
+		budget int
+		want   string
+	}{
+		{"中文abc", 2, "…"},
+		{"日本", 2, "…"},
+		{"中文abc", 3, "中…"},
+		{"中文abc", 4, "中…"},
+		{"abcdef", 3, "ab…"},
+		{"中", 2, "中"},
+	}
+	for _, tc := range cases {
+		got := truncateDisplayWidth(tc.text, tc.budget)
+		if got != tc.want || lipgloss.Width(got) > tc.budget {
+			t.Errorf("truncateDisplayWidth(%q, %d) = %q (%d cells), want %q", tc.text, tc.budget, got, lipgloss.Width(got), tc.want)
+		}
+	}
+}

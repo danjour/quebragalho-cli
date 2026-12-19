@@ -206,7 +206,7 @@ go install github.com/quebragalho-dev/quebragalho-cli/cmd/qg@latest
 ```
 
 Goのバイナリディレクトリ(`$GOBIN`または`~/go/bin`)に`qg`として
-インストールされます。この方法ではエイリアス`quebragalho`は作成されません — 
+インストールされます。この方法ではエイリアス`quebragalho`は作成されません —
 必要であれば作成してください:
 
 ```bash

@@ -46,13 +46,13 @@ func SetLanguage(lang Lang) {
 }
 
 func normalizeLang(lang Lang) Lang {
-	if mapped, ok := langFromValue(string(lang)); ok {
+	if mapped, ok := ParseLanguage(string(lang)); ok {
 		return mapped
 	}
 	return PTBR
 }
 
-func langFromValue(value string) (Lang, bool) {
+func ParseLanguage(value string) (Lang, bool) {
 	code := interfaceLanguageFromLocale(value)
 	if code == "" {
 		return "", false
@@ -98,7 +98,7 @@ func Resolve(configured string, getenv func(string) string) Lang {
 		if trimmed == "" || trimmed == "auto" {
 			continue
 		}
-		if lang, ok := langFromValue(trimmed); ok {
+		if lang, ok := ParseLanguage(trimmed); ok {
 			return lang
 		}
 	}

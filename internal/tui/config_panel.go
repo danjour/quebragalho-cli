@@ -307,7 +307,10 @@ func normalizeLanguageSetting(value string) string {
 	case strings.HasPrefix(v, "ko"):
 		return "ko"
 	case strings.HasPrefix(v, "zh"):
-		return "zh-CN"
+		if lang, _ := i18n.ParseLanguage(v); lang == i18n.ZHCN {
+			return "zh-CN"
+		}
+		return "auto"
 	default:
 		return "auto"
 	}
