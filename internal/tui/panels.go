@@ -580,7 +580,7 @@ func (m model) usagePanelOverlay(width int) string {
 		lines = append(lines, i18n.T("tui.final.usage.lastCall"))
 		if m.lastUsageSeen {
 			u := m.lastUsage
-			lines = append(lines, "Modelo: "+displayValue(m.displayModelID(m.lastUsageReceipt.meta["model"]), i18n.T("tui.final.usage.notReported")),
+			lines = append(lines, i18n.T("tui.final.usage.modelLine", displayValue(m.displayModelID(m.lastUsageReceipt.meta["model"]), i18n.T("tui.final.usage.notReported"))),
 				formatCacheLastCall(u, m.lastUsageReceipt.meta["amount"], m.lastUsageReceipt.meta["currency"]),
 				i18n.T("tui.final.usage.total", formatUsageTokens(u.TotalTokens)))
 		} else {

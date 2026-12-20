@@ -442,8 +442,8 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 	suffix, ok := engineAssetSuffix[key]
 	if !ok {
 		return EngineComponents{}, &SetupError{
-			Tool: "download do sherpa-onnx",
-			Hint: fmt.Sprintf("nenhum motor pronto para %s — instale o sherpa-onnx manualmente ou use um provedor de nuvem (rode /stt-model para ver as opções)", key),
+			Tool: i18n.T(i18n.DictationSetupDownloadTool),
+			Hint: i18n.T(i18n.DictationSetupNoEngineForPlatform, key),
 		}
 	}
 	version := strings.TrimSpace(opts.EngineVersion)
@@ -571,8 +571,8 @@ func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePr
 		return resolvedAsset{url: a.DownloadURL, sha256: digest, size: a.Size, name: a.Name}, nil
 	}
 	return resolvedAsset{}, &SetupError{
-		Tool: "download do sherpa-onnx",
-		Hint: fmt.Sprintf("a versão %s não tem asset %s*%s — tente outro stt.engineVersion ou instale manualmente", tag, namePrefix, nameSuffix),
+		Tool: i18n.T(i18n.DictationSetupDownloadTool),
+		Hint: i18n.T(i18n.DictationSetupNoAssetForVersion, tag, namePrefix, nameSuffix),
 	}
 }
 

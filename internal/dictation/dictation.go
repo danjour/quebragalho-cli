@@ -2,7 +2,8 @@ package dictation
 
 import (
 	"bytes"
-	"fmt"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -50,7 +51,7 @@ type SetupError struct {
 }
 
 func (e *SetupError) Error() string {
-	return fmt.Sprintf("%s não encontrado — %s", e.Tool, e.Hint)
+	return i18n.T(i18n.DictationSetupNotFound, e.Tool, e.Hint)
 }
 
 type AuthError struct {

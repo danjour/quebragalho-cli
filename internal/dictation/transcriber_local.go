@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type LocalConfig struct {
@@ -31,8 +33,8 @@ type localTranscriber struct {
 func NewLocalTranscriber(cfg LocalConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.ModelPath) == "" {
 		return nil, &SetupError{
-			Tool: "modelo de ditado local",
-			Hint: "defina stt.localModelPath para uma pasta de modelo sherpa-onnx (rode /stt-model para escolher e baixar um)",
+			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
+			Hint: i18n.T(i18n.DictationSetupLocalModelHint),
 		}
 	}
 	if cfg.Binary == "" {
@@ -93,9 +95,9 @@ func (l *localTranscriber) Transcribe(ctx context.Context, audio []byte) (string
 	out, err := l.cfg.runOutput(ctx, l.cfg.Binary, args...)
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			hint := "instale o sherpa-onnx e coloque o binário sherpa-onnx-offline no PATH (ou rode /stt-model para baixar o motor)"
+			hint := i18n.T(i18n.DictationSetupInstallOfflineHint)
 			if l.cfg.Online {
-				hint = "instale o sherpa-onnx e coloque o binário sherpa-onnx no PATH (ou rode /stt-model para baixar o motor)"
+				hint = i18n.T(i18n.DictationSetupInstallOnlineHint)
 			}
 			return "", &SetupError{
 				Tool: l.cfg.Binary,
@@ -131,8 +133,8 @@ func scanModelDir(dir string) (dirName string, files map[string]string, tokens s
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", nil, "", &SetupError{
-			Tool: "modelo de ditado local",
-			Hint: fmt.Sprintf("stt.localModelPath %q não pode ser lido: %v", dir, err),
+			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
+			Hint: i18n.T(i18n.DictationSetupModelPathUnreadable, dir, err),
 		}
 	}
 	files = map[string]string{}
@@ -146,8 +148,8 @@ func scanModelDir(dir string) (dirName string, files map[string]string, tokens s
 	tokens = findTokensFile(files)
 	if tokens == "" {
 		return "", nil, "", &SetupError{
-			Tool: "modelo de ditado local",
-			Hint: fmt.Sprintf("nenhum tokens.txt em stt.localModelPath %q — é uma pasta de modelo sherpa-onnx?", dir),
+			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
+			Hint: i18n.T(i18n.DictationSetupNoTokens, dir),
 		}
 	}
 	return strings.ToLower(filepath.Base(dir)), files, tokens, nil
@@ -215,8 +217,8 @@ func detectModelArgsFor(dir string, online bool) ([]string, error) {
 	}
 
 	return nil, &SetupError{
-		Tool: "modelo de ditado local",
-		Hint: fmt.Sprintf("não reconheci o modelo em %q (rode /stt-model para baixar um modelo suportado)", dir),
+		Tool: i18n.T(i18n.DictationSetupLocalModelTool),
+		Hint: i18n.T(i18n.DictationSetupUnrecognizedModel, dir),
 	}
 }
 

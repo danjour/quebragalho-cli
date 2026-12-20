@@ -58,9 +58,9 @@ func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps
 func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providercatalog.Descriptor, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	switch {
 	case descriptor.CustomBaseURL && parsed.baseURL == "":
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderNeedsBaseURL, descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderNeedsBaseURL, descriptor.DisplayName()))
 	case !descriptor.CustomBaseURL && parsed.baseURL != "":
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotFor, descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotFor, descriptor.DisplayName()))
 	}
 	if parsed.baseURL != "" {
 		if err := providerurl.Validate(parsed.baseURL); err != nil {
@@ -77,7 +77,7 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 	}
 	if key == "" {
 		var err error
-		key, err = readLoginKeyPrompt(stdout, deps.stdin, helpText(i18n.CLIOutputLoginKeyPromptFor, descriptor.Name))
+		key, err = readLoginKeyPrompt(stdout, deps.stdin, helpText(i18n.CLIOutputLoginKeyPromptFor, descriptor.DisplayName()))
 		if err != nil {
 			return writeExecUsageError(stderr, err.Error())
 		}
@@ -115,11 +115,11 @@ func runProvidersConnectAPIKey(parsed providersConnectArgs, descriptor providerc
 func runProvidersConnectAgent(parsed providersConnectArgs, descriptor providercatalog.Descriptor, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	switch {
 	case parsed.apiKeyStdin || parsed.apiKeyFromArgv:
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderOfficialAccountNoKey, descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderOfficialAccountNoKey, descriptor.DisplayName()))
 	case parsed.baseURL != "":
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotForOfficial, descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorBaseURLNotForOfficial, descriptor.DisplayName()))
 	case parsed.model != "":
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorModelNotForOfficial, descriptor.Name))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorModelNotForOfficial, descriptor.DisplayName()))
 	}
 	ctx, stop := signalContext()
 	defer stop()

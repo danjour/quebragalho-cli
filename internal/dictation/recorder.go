@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type Recorder interface {
@@ -567,7 +569,7 @@ func detectWindowsAudioDevice(runOutput commandOutputRunner) (string, error) {
 	}
 	return "", &SetupError{
 		Tool: "ffmpeg",
-		Hint: "nenhum dispositivo de captura dshow — defina stt.windowsAudioDevice com o nome do seu microfone (liste com: ffmpeg -list_devices true -f dshow -i dummy)",
+		Hint: i18n.T(i18n.DictationDshowHint),
 	}
 }
 
@@ -584,15 +586,15 @@ func startError(tool string, platform Platform, err error, output []byte) error 
 func installHint(platform Platform) string {
 	switch platform {
 	case PlatformLinux:
-		return "instale o alsa-utils para gravar pelo microfone: sudo apt install alsa-utils (ou sudo dnf install alsa-utils)"
+		return i18n.T(i18n.DictationInstallHintLinux)
 	case PlatformDarwin:
-		return "instale o SoX para gravar pelo microfone: brew install sox"
+		return i18n.T(i18n.DictationInstallHintDarwin)
 	case PlatformWindows:
-		return "instale o FFmpeg para gravar pelo microfone: winget install Gyan.FFmpeg (depois feche e abra o terminal)"
+		return i18n.T(i18n.DictationInstallHintWindows)
 	case PlatformTermux:
-		return "instale o Termux:API para gravar pelo microfone: pkg install termux-api (e instale o app Termux:API)"
+		return i18n.T(i18n.DictationInstallHintTermux)
 	}
-	return "ditado não é suportado nesta plataforma"
+	return i18n.T(i18n.DictationUnsupportedPlatform)
 }
 
 func captureTool(platform Platform) string {
@@ -616,7 +618,7 @@ func CheckCaptureTool(platform Platform, lookPath func(string) (string, error)) 
 	}
 	tool := captureTool(platform)
 	if tool == "" {
-		return fmt.Errorf("ditado não é suportado nesta plataforma")
+		return fmt.Errorf("%s", i18n.T(i18n.DictationUnsupportedPlatform))
 	}
 	if _, err := lookPath(tool); err != nil {
 		return &SetupError{Tool: tool, Hint: installHint(platform)}

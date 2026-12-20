@@ -186,7 +186,7 @@ func buildRoleSummaries(configured map[string]string) []roleSummary {
 		items = append(items, roleSummary{
 			Name:        def.Name,
 			Label:       def.Label,
-			Description: def.Description,
+			Description: def.DescriptionText(),
 			Model:       model,
 			Active:      model != "",
 		})

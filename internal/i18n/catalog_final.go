@@ -116,6 +116,9 @@ const (
 	FinalMCPProtocolMissing           Key = "final.mcp.protocolMissing"
 	FinalMCPProtocolUnsupported       Key = "final.mcp.protocolUnsupported"
 	FinalMCPProjectUntrusted          Key = "final.mcp.projectUntrusted"
+	FinalClipboardImageUnreadable     Key = "final.imageinput.clipboardImageUnreadable"
+	FinalClipboardToolMissing         Key = "final.imageinput.clipboardToolMissing"
+	FinalClipboardNativeUnavailable   Key = "final.imageinput.clipboardNativeUnavailable"
 )
 
 func init() {
@@ -234,6 +237,9 @@ func init() {
 	catalogs[PTBR][FinalMCPProtocolMissing] = "servidor MCP não informou protocolVersion na resposta do initialize (implementadas: %s)"
 	catalogs[PTBR][FinalMCPProtocolUnsupported] = "servidor MCP exige protocolVersion %q, que não é suportada (implementadas: %s)"
 	catalogs[PTBR][FinalMCPProjectUntrusted] = "projeto não confiável"
+	catalogs[PTBR][FinalClipboardImageUnreadable] = "A área de transferência tem uma imagem, mas o qg não conseguiu lê-la."
+	catalogs[PTBR][FinalClipboardToolMissing] = "Para colar imagens no Linux, instale wl-clipboard (Wayland) ou xclip (X11)."
+	catalogs[PTBR][FinalClipboardNativeUnavailable] = "leitura nativa da área de transferência indisponível"
 }
 
 func init() {
@@ -352,4 +358,7 @@ func init() {
 	catalogs[EN][FinalMCPProtocolMissing] = "MCP server did not report a protocolVersion in the initialize response (supported: %s)"
 	catalogs[EN][FinalMCPProtocolUnsupported] = "MCP server requires protocolVersion %q, which is not supported (supported: %s)"
 	catalogs[EN][FinalMCPProjectUntrusted] = "untrusted project"
+	catalogs[EN][FinalClipboardImageUnreadable] = "The clipboard has an image, but qg couldn't read it."
+	catalogs[EN][FinalClipboardToolMissing] = "To paste images on Linux, install wl-clipboard (Wayland) or xclip (X11)."
+	catalogs[EN][FinalClipboardNativeUnavailable] = "native clipboard reading unavailable"
 }

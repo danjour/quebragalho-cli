@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type micStream interface {
@@ -31,8 +32,8 @@ func (o RecorderOptions) useNativeMic() bool {
 
 func nativeMicSetupError(err error) *SetupError {
 	return &SetupError{
-		Tool: "microfone",
-		Hint: fmt.Sprintf("não foi possível abrir o microfone: %v. Confira se há um microfone ligado e se o terminal tem permissão para usá-lo.", err),
+		Tool: i18n.T(i18n.DictationMicTool),
+		Hint: i18n.T(i18n.DictationMicOpenHint, err),
 	}
 }
 

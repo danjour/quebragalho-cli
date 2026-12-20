@@ -481,6 +481,8 @@ func pickerGroupLabel(group string) string {
 		return i18n.T("tui.final.picker.group.activeRole")
 	case "SESSÃO":
 		return i18n.T("tui.final.picker.group.session")
+	case "Outro endpoint compatível com OpenAI":
+		return i18n.T(i18n.ProvidercatalogCustomName)
 	case "FAVORITOS":
 		return i18n.T("tui.final.picker.group.favoritesUpper")
 	case "RECENTES":

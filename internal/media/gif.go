@@ -22,7 +22,7 @@ func IsAnimatedGIF(data io.Reader) (bool, error) {
 	limited := io.LimitReader(data, maxGIFBytes+1)
 	decoded, err := gif.DecodeAll(limited)
 	if err != nil {
-		return false, fmt.Errorf("não foi possível ler o GIF: %w", err)
+		return false, fmt.Errorf(i18n.T(i18n.MediaGIFReadFailed), err)
 	}
 	return len(decoded.Image) > 1, nil
 }
@@ -53,7 +53,7 @@ func ExtractGIFFrames(data []byte, maxFrames, maxSide int) ([]Frame, float64, er
 	}
 	decoded, err := gif.DecodeAll(bytes.NewReader(data))
 	if err != nil {
-		return nil, 0, fmt.Errorf("não foi possível ler o GIF: %w", err)
+		return nil, 0, fmt.Errorf(i18n.T(i18n.MediaGIFReadFailed), err)
 	}
 	total := len(decoded.Image)
 	if total == 0 {
