@@ -262,6 +262,28 @@ func Entries(catalogID string) ([]agentaccounts.Account, error) {
 	return append(entries, stored...), nil
 }
 
+func Resolve(catalogID string, arg string) (agentaccounts.Account, bool) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return agentaccounts.Account{}, false
+	}
+	if agentaccounts.IsSistema(arg) {
+		account, err := agentaccounts.DefaultAccount(catalogID)
+		return account, err == nil
+	}
+	entries, err := Entries(catalogID)
+	if err != nil {
+		return agentaccounts.Account{}, false
+	}
+	slug := agentaccounts.Slug(arg)
+	for _, account := range entries {
+		if strings.EqualFold(account.ID, arg) || strings.EqualFold(account.Name, arg) || (slug != "" && strings.EqualFold(account.ID, slug)) {
+			return account, true
+		}
+	}
+	return agentaccounts.Account{}, false
+}
+
 func normalizeID(id string) string {
 	if agentaccounts.IsSistema(id) {
 		return "sistema"
