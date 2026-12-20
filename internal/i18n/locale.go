@@ -10,7 +10,28 @@ func LanguageFromLocale(locale string) string {
 }
 
 func interfaceLanguageFromLocale(locale string) string {
-	return languageCodeFromLocale(locale, true)
+	code := languageCodeFromLocale(locale, true)
+	if code == "zh" && isTraditionalChinese(locale) {
+		return "zh-hant"
+	}
+	return code
+}
+
+func isTraditionalChinese(locale string) bool {
+	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-"))
+	if i := strings.IndexAny(s, ".@"); i >= 0 {
+		s = s[:i]
+	}
+	traditional := false
+	for _, part := range strings.Split(s, "-")[1:] {
+		switch part {
+		case "hans":
+			return false
+		case "hant", "tw", "hk", "mo":
+			traditional = true
+		}
+	}
+	return traditional
 }
 
 func languageCodeFromLocale(locale string, allowThreeLetter bool) string {

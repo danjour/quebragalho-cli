@@ -174,7 +174,7 @@ func (m model) statusReadout(left string, width int) string {
 		budget := width - lipgloss.Width(left) - lipgloss.Width(right) - 12
 		take := minInt(24, budget-2)
 		if showCache {
-			take = minInt(24, len([]rune(strings.TrimSpace(m.gitBranch))))
+			take = minInt(24, lipgloss.Width(strings.TrimSpace(m.gitBranch)))
 		}
 		if take >= 5 || (showCache && take > 0) {
 			left += qgTheme.line.Render(" │ ") + qgTheme.muted.Render(" "+truncateDisplayWidth(strings.TrimSpace(m.gitBranch), take))

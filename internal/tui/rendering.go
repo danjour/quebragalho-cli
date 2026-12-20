@@ -2654,6 +2654,9 @@ func truncateDisplayWidth(text string, budget int) string {
 		return "…"
 	}
 	head, _ := splitAtWidth(text, budget-1)
+	if lipgloss.Width(head) > budget-1 {
+		return "…"
+	}
 	return head + "…"
 }
 
