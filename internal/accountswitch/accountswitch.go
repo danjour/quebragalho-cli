@@ -165,15 +165,17 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 	bestPct := -1.0
 	bestHasPct := false
 	for poolIndex := range snapshot.Pools {
-		if strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].State), "unavailable") {
-			continue
-		}
+		unavailable := strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].State), "unavailable")
 		for meterIndex := range snapshot.Pools[poolIndex].Meters {
 			meter := &snapshot.Pools[poolIndex].Meters[meterIndex]
 			if meter.Disabled {
 				continue
 			}
-			if !meter.ResetsAt.IsZero() && !meter.ResetsAt.After(now) {
+			exhausted := (meter.Remaining != nil && *meter.Remaining == 0) || (meter.UsedPercent != nil && *meter.UsedPercent >= 100)
+			if unavailable && !exhausted {
+				continue
+			}
+			if !meter.ResetsAt.IsZero() && !meter.ResetsAt.After(now) && !exhausted {
 				continue
 			}
 			pct := 0.0
