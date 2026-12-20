@@ -159,7 +159,13 @@ func (m model) startNewSession() model {
 		m = updated
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
 	}
-	m = m.restoreDefaultModelSelection()
+	m.suppressLastModelRecord = true
+	if m.openLastModel {
+		m = m.restoreLastModelSelection()
+	} else {
+		m = m.restoreDefaultModelSelection()
+	}
+	m.suppressLastModelRecord = false
 	m = m.restoreDefaultProviderAccount()
 	m = m.syncPeerIdentity()
 	return m
@@ -296,6 +302,82 @@ func (m model) restoreSessionMetadataSelection(session *sessions.Metadata, resum
 		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
 		m.requestedEffort = ""
 	}
+	return m
+}
+
+func (m model) recordLastModelUse(persistErr error) model {
+	provider := firstNonEmptyString(m.providerIdentityName(), m.providerName)
+	m.lastModelProvider = provider
+	m.lastModelName = strings.TrimSpace(m.modelName)
+	m.lastModelEffort = m.reasoningEffort
+	if errors.Is(persistErr, config.ErrLockUnavailable) {
+		return m
+	}
+	if path := strings.TrimSpace(m.userConfigPath); path != "" && strings.TrimSpace(m.modelName) != "" {
+		_, _ = config.SetLastModel(path, config.LastModelEntry{
+			Provider:        provider,
+			Model:           m.modelName,
+			ReasoningEffort: string(m.reasoningEffort),
+		})
+	}
+	return m
+}
+
+func (m model) applyLastModelSelection() model {
+	provider := strings.TrimSpace(m.lastModelProvider)
+	modelName := strings.TrimSpace(m.lastModelName)
+	if modelName == "" && provider == "" {
+		return m
+	}
+	if provider != "" && !m.isActiveProfileName(provider) {
+		if _, ok := m.savedProviderByName(provider); !ok || m.activeProviderDisconnected {
+			return m
+		}
+		restored, _, ok := m.restoreSnapshotProvider(provider)
+		if !ok {
+			return m
+		}
+		m = restored
+	}
+	if modelName != "" && !strings.EqualFold(modelName, strings.TrimSpace(m.modelName)) {
+		restored, _, ok := m.restoreSnapshotModel(modelName)
+		if !ok {
+			return m
+		}
+		m = restored
+	}
+	if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
+		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
+		m.requestedEffort = ""
+	}
+	return m
+}
+
+func (m model) restoreLastModelSelection() model {
+	provider := strings.TrimSpace(m.lastModelProvider)
+	modelName := strings.TrimSpace(m.lastModelName)
+	if modelName == "" && provider == "" {
+		return m.restoreDefaultModelSelection()
+	}
+	if provider != "" && !m.isActiveProfileName(provider) {
+		if next, _, switched, _ := m.switchSavedProviderScope(provider, modelName, false); switched {
+			m = next
+		} else {
+			return m.restoreDefaultModelSelection()
+		}
+	} else if modelName != "" && !strings.EqualFold(modelName, strings.TrimSpace(m.modelName)) {
+		if next, _, switched, _ := m.switchActiveModelScope(modelName, false); switched {
+			m = next
+		} else {
+			return m.restoreDefaultModelSelection()
+		}
+	}
+	if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
+		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
+	} else {
+		m.reasoningEffort = m.defaultReasoningEffort
+	}
+	m.requestedEffort = ""
 	return m
 }
 

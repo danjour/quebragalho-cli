@@ -433,6 +433,43 @@ func TestRecapsPreferenceRoundTrips(t *testing.T) {
 	}
 }
 
+func TestOpenLastModelPreferenceRoundTrips(t *testing.T) {
+	if (PreferencesConfig{}).OpenLastModelEnabled() {
+		t.Error("unset openLastModel should default to OFF")
+	}
+	if _, ok := (PreferencesConfig{}).LastModelSelection(); ok {
+		t.Error("unset lastModel should report no selection")
+	}
+
+	path := filepath.Join(t.TempDir(), "qg.json")
+	writeConfigFixture(t, path, FileConfig{ActiveProvider: "openai"}, 0o600)
+
+	if _, err := SetOpenLastModel(path, true); err != nil {
+		t.Fatalf("SetOpenLastModel(true) error = %v", err)
+	}
+	if _, err := SetLastModel(path, LastModelEntry{Provider: " openai ", Model: " gpt-x ", ReasoningEffort: " high "}); err != nil {
+		t.Fatalf("SetLastModel() error = %v", err)
+	}
+	persisted := readConfigFixture(t, path)
+	if !persisted.Preferences.OpenLastModelEnabled() {
+		t.Error("after SetOpenLastModel(true), OpenLastModelEnabled() should be true")
+	}
+	entry, ok := persisted.Preferences.LastModelSelection()
+	if !ok || entry.Provider != "openai" || entry.Model != "gpt-x" || entry.ReasoningEffort != "high" {
+		t.Errorf("persisted lastModel = %#v ok=%v, want trimmed openai/gpt-x/high", entry, ok)
+	}
+	if persisted.ActiveProvider != "openai" {
+		t.Errorf("unrelated config must be preserved, got %q", persisted.ActiveProvider)
+	}
+
+	if _, err := SetOpenLastModel(path, false); err != nil {
+		t.Fatalf("SetOpenLastModel(false) error = %v", err)
+	}
+	if readConfigFixture(t, path).Preferences.OpenLastModelEnabled() {
+		t.Error("after SetOpenLastModel(false), OpenLastModelEnabled() should be false")
+	}
+}
+
 func TestSetDesktopControlEnabled(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qg.json")
 	writeConfigFixture(t, path, FileConfig{ActiveProvider: "openai"}, 0o600)

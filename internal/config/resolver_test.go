@@ -255,6 +255,44 @@ func TestResolveIgnoresProjectOnlyRecentModels(t *testing.T) {
 	}
 }
 
+func TestResolveLoadsOpenLastModelFromUserConfigOnly(t *testing.T) {
+	userPath := writeConfig(t, `{
+		"activeProvider": "user",
+		"providers": [{
+			"name": "user",
+			"provider": "openai",
+			"apiKey": "sk-user",
+			"model": "gpt-user"
+		}],
+		"preferences": {
+			"openLastModel": true,
+			"lastModel": {"provider": " other ", "model": " other-model ", "reasoningEffort": "low"}
+		}
+	}`)
+	projectPath := writeConfig(t, `{
+		"preferences": {
+			"openLastModel": false,
+			"lastModel": {"provider": "project", "model": "project-model"}
+		}
+	}`)
+
+	resolved, err := Resolve(ResolveOptions{
+		UserConfigPath:    userPath,
+		ProjectConfigPath: projectPath,
+		Env:               map[string]string{},
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if !resolved.Preferences.OpenLastModelEnabled() {
+		t.Fatal("OpenLastModelEnabled() = false, want true from user config")
+	}
+	entry, ok := resolved.Preferences.LastModelSelection()
+	if !ok || entry.Provider != "other" || entry.Model != "other-model" || entry.ReasoningEffort != "low" {
+		t.Fatalf("LastModelSelection() = %#v ok=%v, want trimmed other/other-model/low (project must not override)", entry, ok)
+	}
+}
+
 func TestResolveLoadsProviderCatalogSnakeAndCamelJSONFields(t *testing.T) {
 	path := writeConfig(t, `{
 		"activeProvider": "snake",
