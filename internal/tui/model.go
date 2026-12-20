@@ -435,6 +435,8 @@ type model struct {
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
 	modelPickerDiscoveryAt       map[string]time.Time
 	modelPickerDiscoveryLoading  map[string]bool
+	modelPickerDiscoveryLoadAt   map[string]time.Time
+	modelPickerDiscoveryError    map[string]string
 	agentCurrentModelByProvider  map[string]string
 	devinModelPrices             map[string]acpagent.DevinModelPrice
 	devinPricesLoading           bool
@@ -1068,6 +1070,8 @@ func newModel(ctx context.Context, options Options) model {
 		liveUsageCounts:             map[int]int{},
 		modelPickerDiscoveryAt:      map[string]time.Time{},
 		modelPickerDiscoveryLoading: map[string]bool{},
+		modelPickerDiscoveryLoadAt:  map[string]time.Time{},
+		modelPickerDiscoveryError:   map[string]string{},
 		swarmSessionMap:             map[string]string{},
 		setup:                       newSetupState(options.Setup),
 		setupSave:                   options.Setup.Save,

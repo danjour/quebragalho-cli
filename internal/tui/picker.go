@@ -25,6 +25,8 @@ var errNoAgentModels = errors.New("the client exposed no models")
 
 const modelPickerDiscoveryTTL = 5 * time.Minute
 
+const modelPickerDiscoveryLoadingStaleAfter = 30 * time.Second
+
 const (
 	pickerModel pickerKind = iota
 	pickerEffort
@@ -496,6 +498,7 @@ func (m model) openModelPicker() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.picker = picker
+	m.refreshModelPickerDiscoveryErrorHeader()
 	m.clearModelPickerLoadState()
 	devinCmd := m.devinModelPricesCmd()
 	if devinCmd != nil {
@@ -536,10 +539,10 @@ func (m model) modelPickerDiscoveryFresh(key string) bool {
 		return false
 	}
 	at, ok := m.modelPickerDiscoveryAt[key]
-	if !ok {
-		return true
+	if !ok || at.IsZero() {
+		return false
 	}
-	return !at.IsZero() && time.Since(at) < modelPickerDiscoveryTTL
+	return time.Since(at) < modelPickerDiscoveryTTL
 }
 
 func (m *model) invalidateModelPickerDiscovery(keys ...string) {
@@ -553,6 +556,7 @@ func (m *model) invalidateModelPickerDiscovery(keys ...string) {
 		}
 		m.modelPickerDiscoveryAt[key] = time.Time{}
 		delete(m.modelPickerDiscoveryLoading, key)
+		delete(m.modelPickerDiscoveryLoadAt, key)
 	}
 }
 
@@ -577,12 +581,21 @@ func (m model) modelPickerProfileDiscoveryCmd(profile config.ProviderProfile, ke
 	}
 	if m.modelPickerDiscoveryLoading != nil {
 		if m.modelPickerDiscoveryLoading[key] {
-			return nil
+			startedAt, hasStartedAt := m.modelPickerDiscoveryLoadAt[key]
+			if hasStartedAt && !startedAt.IsZero() && time.Since(startedAt) < modelPickerDiscoveryLoadingStaleAfter {
+				return nil
+			}
+			delete(m.modelPickerDiscoveryLoading, key)
+			delete(m.modelPickerDiscoveryLoadAt, key)
 		}
 		m.modelPickerDiscoveryLoading[key] = true
+		if m.modelPickerDiscoveryLoadAt != nil {
+			m.modelPickerDiscoveryLoadAt[key] = time.Now()
+		}
 		defer func() {
 			if cmd == nil {
 				delete(m.modelPickerDiscoveryLoading, key)
+				delete(m.modelPickerDiscoveryLoadAt, key)
 			}
 		}()
 	}
@@ -1378,11 +1391,108 @@ func profileMatchesProviderBaseURL(profile config.ProviderProfile, provider prov
 	return baseURL != "" && baseURL == normalizeProviderBaseURL(provider.DefaultBaseURL)
 }
 
+func discoveryModelsAreLive(models []providermodeldiscovery.Model) bool {
+	for _, discovered := range models {
+		if strings.TrimSpace(discovered.Source) == "live" {
+			return true
+		}
+	}
+	return false
+}
+
+func modelPickerSourceMatchesKey(source modelPickerSource, key string) bool {
+	return source.key == key || profileDiscoveryKey(source.profile) == key || strings.TrimSpace(source.profile.Name) == key || strings.TrimSpace(source.profile.CatalogID) == key
+}
+
+func (m model) modelPickerDiscoveryErrorEnv(key string) string {
+	for _, source := range m.modelPickerProviders() {
+		if modelPickerSourceMatchesKey(source, key) {
+			return strings.TrimSpace(source.profile.APIKeyEnv)
+		}
+	}
+	return ""
+}
+
+func (m model) modelPickerDiscoveryErrorReason(key string, err error) string {
+	if errors.Is(err, providermodeldiscovery.ErrDiscoveryNoCredential) {
+		return i18n.T("tui.final.picker.modelListNoKey")
+	}
+	text := strings.ToLower(err.Error())
+	if strings.Contains(text, "401") || strings.Contains(text, "invalid api key") || strings.Contains(text, "invalid_api_key") || strings.Contains(text, "unauthorized") {
+		reason := i18n.T("tui.final.picker.modelListInvalidKey")
+		if env := m.modelPickerDiscoveryErrorEnv(key); env != "" {
+			reason += " (" + env + ")"
+		}
+		return reason
+	}
+	runes := []rune(strings.TrimSpace(err.Error()))
+	if len(runes) > 90 {
+		runes = runes[:90]
+	}
+	return string(runes)
+}
+
+func (m *model) recordModelPickerDiscoveryError(key string, err error) {
+	if m.modelPickerDiscoveryError == nil {
+		m.modelPickerDiscoveryError = map[string]string{}
+	}
+	m.modelPickerDiscoveryError[key] = m.modelPickerDiscoveryErrorReason(key, err)
+}
+
+func (m model) modelPickerDiscoveryErrorHeader() string {
+	if len(m.modelPickerDiscoveryError) == 0 {
+		return ""
+	}
+	matched := map[string]bool{}
+	lines := []string{}
+	for _, source := range m.modelPickerProviders() {
+		for key, reason := range m.modelPickerDiscoveryError {
+			if matched[key] || !modelPickerSourceMatchesKey(source, key) {
+				continue
+			}
+			matched[key] = true
+			name := firstNonEmptyString(strings.TrimSpace(source.group), strings.TrimSpace(source.profile.Name), key)
+			lines = append(lines, name+": "+i18n.T("tui.final.picker.modelListOffline", reason))
+		}
+	}
+	leftover := []string{}
+	for key := range m.modelPickerDiscoveryError {
+		if !matched[key] {
+			leftover = append(leftover, key)
+		}
+	}
+	sort.Strings(leftover)
+	for _, key := range leftover {
+		lines = append(lines, key+": "+i18n.T("tui.final.picker.modelListOffline", m.modelPickerDiscoveryError[key]))
+	}
+	return strings.Join(lines, " · ")
+}
+
+func (m *model) refreshModelPickerDiscoveryErrorHeader() {
+	if m.picker == nil {
+		return
+	}
+	m.picker.header = m.modelPickerDiscoveryErrorHeader()
+}
+
 func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredMsg) model {
 	m.modelPickerLoading = false
 	m.modelPickerLoadingProviderID = ""
-	delete(m.modelPickerDiscoveryLoading, strings.TrimSpace(msg.profile))
-	if msg.err != nil || len(msg.models) == 0 {
+	key := strings.TrimSpace(msg.profile)
+	delete(m.modelPickerDiscoveryLoading, key)
+	delete(m.modelPickerDiscoveryLoadAt, key)
+	if msg.err != nil {
+		m.recordModelPickerDiscoveryError(key, msg.err)
+	} else {
+		delete(m.modelPickerDiscoveryError, key)
+	}
+	if len(msg.models) == 0 {
+		m.refreshModelPickerDiscoveryErrorHeader()
+		return m
+	}
+	live := discoveryModelsAreLive(msg.models)
+	if !live && discoveryModelsAreLive(m.modelPickerLiveByProvider[key]) {
+		m.refreshModelPickerDiscoveryErrorHeader()
 		return m
 	}
 	if m.modelPickerLiveByProvider == nil {
@@ -1391,8 +1501,12 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 	if m.modelPickerDiscoveryAt == nil {
 		m.modelPickerDiscoveryAt = map[string]time.Time{}
 	}
-	m.modelPickerDiscoveryAt[strings.TrimSpace(msg.profile)] = time.Now()
-	m.modelPickerLiveByProvider[msg.profile] = append([]providermodeldiscovery.Model{}, msg.models...)
+	if live {
+		m.modelPickerDiscoveryAt[key] = time.Now()
+	} else {
+		m.modelPickerDiscoveryAt[key] = time.Time{}
+	}
+	m.modelPickerLiveByProvider[key] = append([]providermodeldiscovery.Model{}, msg.models...)
 	if strings.TrimSpace(msg.currentModel) != "" {
 		if m.agentCurrentModelByProvider == nil {
 			m.agentCurrentModelByProvider = map[string]string{}
@@ -1412,6 +1526,7 @@ func (m model) applyModelPickerModelsDiscovered(msg modelPickerModelsDiscoveredM
 			m.picker.searching = searching
 			m.picker.applyQuery()
 			m.selectPickerItem(selected)
+			m.refreshModelPickerDiscoveryErrorHeader()
 		}
 	}
 	return m

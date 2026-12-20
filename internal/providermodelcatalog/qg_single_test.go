@@ -30,22 +30,20 @@ func TestQGModelsFixedFallback(t *testing.T) {
 		"glm-5.2",
 		"glm-5.3",
 		"glm-5.3-flash",
-		"muse-wonder",
 		"claude-haiku-5.5",
 		"gpt-6-luna",
 		"gpt-6.1-terra",
 		"grok-4.7",
 		"kimi-k3",
 		"kimi-k3.1-pro",
-		"mimo-v2.6-flash",
 		"qwen3.8-omni-flash",
 	} {
 		if !ids[want] {
 			t.Fatalf("Models(qg) missing %q; got %#v", want, modelIDs(models))
 		}
 	}
-	if len(models) != 16 {
-		t.Fatalf("Models(qg) returned %d models, want 16", len(models))
+	if len(models) != 14 {
+		t.Fatalf("Models(qg) returned %d models, want 14", len(models))
 	}
 	for _, id := range []string{"jev-1.13", "jev-1.14"} {
 		if ids[id] {

@@ -1427,7 +1427,7 @@ func discoveredCatalogModels(ctx context.Context, profile config.ProviderProfile
 	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	models, err := providermodeldiscovery.DiscoverCatalog(dctx, descriptor, authed, providermodeldiscovery.Options{})
-	if err != nil {
+	if err != nil && len(models) == 0 {
 		return nil
 	}
 	return models

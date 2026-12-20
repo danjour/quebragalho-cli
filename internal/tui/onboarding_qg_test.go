@@ -109,13 +109,13 @@ func TestSetupCredentialsValidationFailureKeepsStage(t *testing.T) {
 	}
 }
 
-func TestSetupModelListIsQG16WithMuseSparkPreselected(t *testing.T) {
+func TestSetupModelListIsQG14WithMuseSparkPreselected(t *testing.T) {
 	m := newModel(context.Background(), Options{Setup: qgSetupOptions(nil, nil)})
 	m.setup.stage = setupStageModel
 	m.resetSetupModels()
 	models := m.setupFilteredModels()
-	if len(models) != 16 {
-		t.Fatalf("model count = %d, want 16 QG models", len(models))
+	if len(models) != 14 {
+		t.Fatalf("model count = %d, want 14 QG models", len(models))
 	}
 	if current := m.setupCurrentModel(); current.ID != "muse-spark-1.3-contributor" {
 		t.Fatalf("preselected model = %q, want muse-spark-1.3-contributor", current.ID)

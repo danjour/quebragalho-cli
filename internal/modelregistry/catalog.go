@@ -41,7 +41,6 @@ func DefaultRegistry() (Registry, error) {
 func DefaultModelEntries() []ModelEntry {
 	entries := []ModelEntry{
 		qgModel("muse-spark-1.3-contributor", "Muse Spark", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.09, OutputPerMillion: 0.18, CachedInputPerMillion: 0.0018}, []string{"muse-spark"}),
-		qgModel("muse-wonder", "Muse Wonder", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 2.40, OutputPerMillion: 12.00, CachedInputPerMillion: 0.12}, nil),
 		qgModel("claude-haiku-5.5", "Claude Haiku 5.5", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.25, OutputPerMillion: 1.25, CachedInputPerMillion: 0.025}, nil),
 		qgModel("deepseek-v4-pro", "DeepSeek V4 Pro", 1_000_000, []ModelCapability{ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.32, OutputPerMillion: 0.97, CachedInputPerMillion: 0.033}, nil),
 		qgModel("deepseek-v4.1-flash", "DeepSeek V4.1 Flash", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.14, OutputPerMillion: 0.56, CachedInputPerMillion: 0.0028}, nil),
@@ -57,7 +56,6 @@ func DefaultModelEntries() []ModelEntry {
 		qgDecisionModel("jev-1.14", "Jev 1.14", 32_000, ModelCost{InputPerMillion: 0.042, OutputPerMillion: 0, CachedInputPerMillion: 0}),
 		qgModel("kimi-k3", "Kimi K3", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 1.19, OutputPerMillion: 6.20, CachedInputPerMillion: 0.15}, nil),
 		qgModel("kimi-k3.1-pro", "Kimi K3.1 Pro", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.80, OutputPerMillion: 4.00, CachedInputPerMillion: 0.08}, nil),
-		qgModel("mimo-v2.6-flash", "Mimo V2.6 Flash", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.07, OutputPerMillion: 0.14, CachedInputPerMillion: 0.0014}, nil),
 		qgModel("qwen3.8-omni-flash", "Qwen 3.8 Omni Flash", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.063, OutputPerMillion: 0.198, CachedInputPerMillion: 0.0102}, nil),
 	}
 	decorateModelDepth(entries)

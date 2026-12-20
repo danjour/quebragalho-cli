@@ -532,8 +532,8 @@ func TestNewModelPickerFallbackSkipsDecisionModels(t *testing.T) {
 	if !seen["muse-spark-1.3-contributor"] {
 		t.Fatalf("registry fallback must offer chat models, got %#v", pickerValues(picker.items))
 	}
-	if len(picker.items) != 16 {
-		t.Fatalf("registry fallback has %d items, want the 16 chat models", len(picker.items))
+	if len(picker.items) != 14 {
+		t.Fatalf("registry fallback has %d items, want the 14 chat models", len(picker.items))
 	}
 }
 
