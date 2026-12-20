@@ -87,6 +87,14 @@ func CurrentReached(ctx context.Context, catalogID string, currentID string, thr
 			break
 		}
 	}
+	for _, entry := range entries {
+		if matchesCurrent(entry, account.ID) {
+			if signedIn, _ := agentaccounts.State(catalogID, entry); !signedIn {
+				return Hit{}, false, nil
+			}
+			break
+		}
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	snapshot, probeErr := probe(probeCtx, account)
 	cancel()
@@ -152,13 +160,20 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 	if threshold != 98 && threshold != 100 {
 		return Hit{}, false
 	}
+	now := time.Now()
 	var best *providerquota.Meter
 	bestPct := -1.0
 	bestHasPct := false
 	for poolIndex := range snapshot.Pools {
+		if strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].State), "unavailable") {
+			continue
+		}
 		for meterIndex := range snapshot.Pools[poolIndex].Meters {
 			meter := &snapshot.Pools[poolIndex].Meters[meterIndex]
 			if meter.Disabled {
+				continue
+			}
+			if !meter.ResetsAt.IsZero() && !meter.ResetsAt.After(now) {
 				continue
 			}
 			pct := 0.0
@@ -193,6 +208,16 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 		hit.Percent = bestPct
 	}
 	return hit, true
+}
+
+func PreventiveHit(hit Hit, threshold int) bool {
+	if threshold != 98 {
+		return false
+	}
+	if hit.HasPct && hit.Percent >= 100 {
+		return false
+	}
+	return !(hit.Meter.Remaining != nil && *hit.Meter.Remaining == 0)
 }
 
 type Probe func(ctx context.Context, account agentaccounts.Account) (providerquota.Snapshot, error)
@@ -248,6 +273,31 @@ func NextExcluding(ctx context.Context, catalogID string, currentID string, thre
 		return account, true, earliest
 	}
 	return agentaccounts.Account{}, false, earliest
+}
+
+func DisconnectedNames(catalogID string, currentID string, tried map[string]bool) []string {
+	entries, err := Entries(catalogID)
+	if err != nil {
+		return nil
+	}
+	names := []string{}
+	for _, account := range entries {
+		if matchesCurrent(account, currentID) {
+			continue
+		}
+		if tried[normalizeID(account.ID)] || tried[normalizeID(account.Name)] {
+			continue
+		}
+		if signedIn, _ := agentaccounts.State(catalogID, account); signedIn {
+			continue
+		}
+		name := strings.TrimSpace(account.Name)
+		if name == "" {
+			name = account.ID
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 func Entries(catalogID string) ([]agentaccounts.Account, error) {

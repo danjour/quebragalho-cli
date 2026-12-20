@@ -737,6 +737,8 @@ func init() {
 		"errhint.tui.rate_limit":                          "已达速率限制 — 请稍候或使用 /model 切换模型",
 		"final.account.noneAvailable":                     "没有其他可用账号：%s 已达限额。",
 		"final.account.noneAvailableReset":                "没有其他可用账号：%s 已达限额。重置时间：%s。",
+		"final.account.preventiveOffline":                 "账号 %s 已达到预防限额，账号 %s 未登录；继续使用此账号。",
+		"final.account.preventiveNoSwitch":                "账号 %s 已达到预防限额，没有其他账号可切换；继续使用此账号。",
 		"final.account.precheckFailed":                    "账号预检失败：%s",
 		"final.account.switchFailed":                      "切换账号至 %s：%s",
 		"final.account.switchNoProvider":                  "切换账号至 %s：未返回提供商",

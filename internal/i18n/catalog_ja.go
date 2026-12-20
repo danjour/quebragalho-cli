@@ -737,6 +737,8 @@ func init() {
 		"errhint.tui.rate_limit":                          "レート制限に達しました — しばらく待つか、/model でモデルを切り替えてください",
 		"final.account.noneAvailable":                     "他に利用可能なアカウントがありません: %s が上限に達しました。",
 		"final.account.noneAvailableReset":                "他に利用可能なアカウントがありません: %s が上限に達しました。%s にリセットされます。",
+		"final.account.preventiveOffline":                 "アカウント %s が予防的上限に達しましたが、アカウント %s はサインインしていません。このアカウントで続けます。",
+		"final.account.preventiveNoSwitch":                "アカウント %s が予防的上限に達しましたが、交換先のアカウントがありません。このアカウントで続けます。",
 		"final.account.precheckFailed":                    "アカウントの事前チェックに失敗しました: %s",
 		"final.account.switchFailed":                      "%s へのアカウント切り替え: %s",
 		"final.account.switchNoProvider":                  "%s へのアカウント切り替え: プロバイダーが返されませんでした",

@@ -737,6 +737,8 @@ func init() {
 		"errhint.tui.rate_limit":                          "요청 한도에 도달했습니다 — 잠시 기다리거나 /model로 모델을 변경하세요",
 		"final.account.noneAvailable":                     "사용 가능한 다른 계정이 없습니다: %s 한도에 도달했습니다.",
 		"final.account.noneAvailableReset":                "사용 가능한 다른 계정이 없습니다: %s 한도에 도달했습니다. %s에 초기화됩니다.",
+		"final.account.preventiveOffline":                 "계정 %s이(가) 예방 한도에 도달했고 계정 %s은(는) 로그인되어 있지 않습니다. 이 계정으로 계속합니다.",
+		"final.account.preventiveNoSwitch":                "계정 %s이(가) 예방 한도에 도달했고 교체할 다른 계정이 없습니다. 이 계정으로 계속합니다.",
 		"final.account.precheckFailed":                    "계정 사전 확인 실패: %s",
 		"final.account.switchFailed":                      "%s 계정으로 전환: %s",
 		"final.account.switchNoProvider":                  "%s 계정으로 전환: 반환된 제공자가 없습니다",

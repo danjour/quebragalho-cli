@@ -341,48 +341,53 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			precheckWarnings = append(precheckWarnings, fmt.Sprintf("pré-checagem de conta falhou: %v", probeErr))
 		} else if reached {
 			chosen, found, earliest := accountswitch.NextExcluding(context.Background(), autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
-			if !found {
+			if !found && accountswitch.PreventiveHit(hit, autoThreshold) {
+				precheckWarnings = append(precheckWarnings, execPreventiveNoAccountText(autoCatalogID, resolved.Provider.Account))
+			}
+			if !found && !accountswitch.PreventiveHit(hit, autoThreshold) {
 				reset := hit.ResetsAt
 				if !earliest.IsZero() && (reset.IsZero() || earliest.Before(reset)) {
 					reset = earliest
 				}
 				return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", execAutoNoAccountText(accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account), reset))
 			}
-			prevAccount := resolved.Provider.Account
-			switched := resolved.Provider
-			if agentaccounts.IsSistema(chosen.ID) {
-				switched.Account = ""
-			} else {
-				switched.Account = chosen.ID
+			if found {
+				prevAccount := resolved.Provider.Account
+				switched := resolved.Provider
+				if agentaccounts.IsSistema(chosen.ID) {
+					switched.Account = ""
+				} else {
+					switched.Account = chosen.ID
+				}
+				oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+				chosenName := strings.TrimSpace(chosen.Name)
+				if chosenName == "" {
+					chosenName = chosen.ID
+				}
+				nextProvider, switchErr := deps.newProvider(switched)
+				if switchErr != nil {
+					return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", fmt.Sprintf("trocar de conta para %s: %v", chosenName, switchErr))
+				}
+				if nextProvider == nil {
+					return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", fmt.Sprintf("trocar de conta para %s: provedor não retornado", chosenName))
+				}
+				oldProvider := provider
+				resolved.Provider = switched
+				provider = nextProvider
+				bundle.provider = nextProvider
+				autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+				autoProbation = true
+				autoProbationPreventive = accountswitch.PreventiveHit(hit, autoThreshold)
+				autoProbationPrev = prevAccount
+				autoProbationPrevName = oldName
+				autoProbationCandidate = chosen.ID
+				autoProbationCandidateName = chosenName
+				if !autoProbationPreventive {
+					autoProbationLimit = execAutoNoAccountText(oldName, hit.ResetsAt)
+				}
+				closeProvider(stderr, oldProvider)
+				precheckWarnings = append(precheckWarnings, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 			}
-			oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
-			chosenName := strings.TrimSpace(chosen.Name)
-			if chosenName == "" {
-				chosenName = chosen.ID
-			}
-			nextProvider, switchErr := deps.newProvider(switched)
-			if switchErr != nil {
-				return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", fmt.Sprintf("trocar de conta para %s: %v", chosenName, switchErr))
-			}
-			if nextProvider == nil {
-				return writeExecProviderError(stdout, stderr, options.outputFormat, "provider_error", fmt.Sprintf("trocar de conta para %s: provedor não retornado", chosenName))
-			}
-			oldProvider := provider
-			resolved.Provider = switched
-			provider = nextProvider
-			bundle.provider = nextProvider
-			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
-			autoProbation = true
-			autoProbationPreventive = autoThreshold == 98 && !(hit.HasPct && hit.Percent >= 100)
-			autoProbationPrev = prevAccount
-			autoProbationPrevName = oldName
-			autoProbationCandidate = chosen.ID
-			autoProbationCandidateName = chosenName
-			if !autoProbationPreventive {
-				autoProbationLimit = execAutoNoAccountText(oldName, hit.ResetsAt)
-			}
-			closeProvider(stderr, oldProvider)
-			precheckWarnings = append(precheckWarnings, fmt.Sprintf("conta trocada: %s → %s (limite atingido)", oldName, chosenName))
 		}
 	}
 
@@ -1458,6 +1463,14 @@ func execClientToolEvents(provider qgruntime.Provider) int {
 		return p.ClientToolEvents()
 	}
 	return 0
+}
+
+func execPreventiveNoAccountText(catalogID string, currentID string) string {
+	name := accountswitch.DisplayName(catalogID, currentID)
+	if names := accountswitch.DisconnectedNames(catalogID, currentID, accountswitch.MarkTried(nil, currentID)); len(names) > 0 {
+		return fmt.Sprintf("conta %s atingiu o limite preventivo e a conta %s não está conectada; continuando nesta conta.", name, strings.Join(names, ", "))
+	}
+	return fmt.Sprintf("conta %s atingiu o limite preventivo e não há outra conta para trocar; continuando nesta conta.", name)
 }
 
 func execAutoNoAccountText(name string, reset time.Time) string {
