@@ -129,6 +129,11 @@ const (
 	CLIErrorSessionsKindOnlyList          Key = "cli.error.sessions.kindOnlyList"
 	CLIErrorSessionsRewindFlags           Key = "cli.error.sessions.rewindFlags"
 	CLIErrorSessionsCompactFlags          Key = "cli.error.sessions.compactFlags"
+	CLIErrorSessionsRmLocked              Key = "cli.error.sessions.rmLocked"
+	CLIErrorSessionsPruneNeedsCriteria    Key = "cli.error.sessions.pruneNeedsCriteria"
+	CLIErrorSessionsPruneArgs             Key = "cli.error.sessions.pruneArgs"
+	CLIErrorSessionsPruneFlags            Key = "cli.error.sessions.pruneFlags"
+	CLIErrorSessionsOlderThanInvalid      Key = "cli.error.sessions.olderThanInvalid"
 	CLIErrorUpdateTimeoutFormat           Key = "cli.error.update.timeoutFormat"
 	CLIErrorUpdateTimeoutPositive         Key = "cli.error.update.timeoutPositive"
 	CLIErrorUpdateTargetEmpty             Key = "cli.error.update.targetEmpty"
@@ -439,9 +444,14 @@ func init() {
 		CLIErrorProviderConnectUsage:          "uso: qg providers connect <catálogo> [flags] (veja `qg providers catalog`)",
 		CLIErrorAPIKeyBothFlags:               "use --api-key ou --api-key-stdin, não os dois",
 		CLIErrorSessionsKindInvalid:           "valor inválido para --kind: %q. Valores: fork, child, side, spec-draft ou spec-impl.",
-		CLIErrorSessionsKindOnlyList:          "--kind só vale para sessions list",
+		CLIErrorSessionsKindOnlyList:          "--kind só vale para sessions list e prune",
 		CLIErrorSessionsRewindFlags:           "--sequence, --event e --exclude-target só valem para sessions rewind-plan e rewind",
 		CLIErrorSessionsCompactFlags:          "--preserve-last e --max-prompt-chars só valem para sessions compact-plan",
+		CLIErrorSessionsRmLocked:              "a sessão %s está em uso por outro processo",
+		CLIErrorSessionsPruneNeedsCriteria:    "sessions prune exige --older-than ou --keep",
+		CLIErrorSessionsPruneArgs:             "sessions prune não aceita argumentos posicionais",
+		CLIErrorSessionsPruneFlags:            "--older-than, --keep e --dry-run só valem para sessions prune",
+		CLIErrorSessionsOlderThanInvalid:      "valor inválido para --older-than: %q (use ex.: 7d, 2w, 24h)",
 		CLIErrorUpdateTimeoutFormat:           "timeout de atualização inválido %q: use uma duração como 5s ou 750ms",
 		CLIErrorUpdateTimeoutPositive:         "timeout de atualização inválido %q: o timeout precisa ser uma duração positiva",
 		CLIErrorUpdateTargetEmpty:             "--target exige um valor não vazio",
@@ -752,9 +762,14 @@ func init() {
 		CLIErrorProviderConnectUsage:          "usage: qg providers connect <catalog> [flags] (see `qg providers catalog`)",
 		CLIErrorAPIKeyBothFlags:               "use --api-key or --api-key-stdin, not both",
 		CLIErrorSessionsKindInvalid:           "invalid value for --kind: %q. Values: fork, child, side, spec-draft or spec-impl.",
-		CLIErrorSessionsKindOnlyList:          "--kind is only valid for sessions list",
+		CLIErrorSessionsKindOnlyList:          "--kind is only valid for sessions list and prune",
 		CLIErrorSessionsRewindFlags:           "--sequence, --event and --exclude-target are only valid for sessions rewind-plan and rewind",
 		CLIErrorSessionsCompactFlags:          "--preserve-last and --max-prompt-chars are only valid for sessions compact-plan",
+		CLIErrorSessionsRmLocked:              "session %s is in use by another process",
+		CLIErrorSessionsPruneNeedsCriteria:    "sessions prune requires --older-than or --keep",
+		CLIErrorSessionsPruneArgs:             "sessions prune takes no positional arguments",
+		CLIErrorSessionsPruneFlags:            "--older-than, --keep and --dry-run are only valid for sessions prune",
+		CLIErrorSessionsOlderThanInvalid:      "invalid --older-than value: %q (use e.g. 7d, 2w, 24h)",
 		CLIErrorUpdateTimeoutFormat:           "invalid update timeout %q: use a duration such as 5s or 750ms",
 		CLIErrorUpdateTimeoutPositive:         "invalid update timeout %q: the timeout must be a positive duration",
 		CLIErrorUpdateTargetEmpty:             "--target needs a non-empty value",

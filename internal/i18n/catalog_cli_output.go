@@ -16,6 +16,10 @@ const (
 	CLIOutputSessionsNoneFound                Key = "cli.output.sessions.noneFound"
 	CLIOutputSessionsListTitle                Key = "cli.output.sessions.listTitle"
 	CLIOutputSessionsTreeTitle                Key = "cli.output.sessions.treeTitle"
+	CLIOutputSessionsRmDeleted                Key = "cli.output.sessions.rmDeleted"
+	CLIOutputSessionsPruneDone                Key = "cli.output.sessions.pruneDone"
+	CLIOutputSessionsPruneDryRun              Key = "cli.output.sessions.pruneDryRun"
+	CLIOutputSessionsPruneSkipped             Key = "cli.output.sessions.pruneSkipped"
 	CLIOutputUsageGateway                     Key = "cli.output.usage.gateway"
 	CLIOutputUsageReportTitle                 Key = "cli.output.usage.reportTitle"
 	CLIOutputUsageHeaderDate                  Key = "cli.output.usage.headerDate"
@@ -345,6 +349,10 @@ func init() {
 		CLIOutputSessionsNoneFound:                "Nenhuma sessão QG encontrada.",
 		CLIOutputSessionsListTitle:                "Sessões QG (%d):",
 		CLIOutputSessionsTreeTitle:                "Árvore da sessão QG:",
+		CLIOutputSessionsRmDeleted:                "Sessão %s excluída.\n",
+		CLIOutputSessionsPruneDone:                "Limpeza concluída: %d sessões removidas, %d mantidas, %d bloqueadas.\n",
+		CLIOutputSessionsPruneDryRun:              "Simulação: %d sessões seriam removidas, %d mantidas, %d bloqueadas.\n",
+		CLIOutputSessionsPruneSkipped:             "Sessões bloqueadas ignoradas: %s\n",
 		CLIOutputUsageGateway:                     "Uso de tokens (gateway)\nJanela:  %[1]s → %[2]s\nEscopo:  %[3]s\nPedidos: %[4]s\nEntrada: %[5]s (inclui cache: %[6]s)\nSaída:   %[7]s\nTotal:   %[8]s\n",
 		CLIOutputUsageReportTitle:                 "Relatório de uso (custo é uma estimativa reconstruída)\n\n",
 		CLIOutputUsageHeaderDate:                  "data",
@@ -677,6 +685,10 @@ func init() {
 		CLIOutputSessionsNoneFound:                "No QG sessions found.",
 		CLIOutputSessionsListTitle:                "QG sessions (%d):",
 		CLIOutputSessionsTreeTitle:                "QG session tree:",
+		CLIOutputSessionsRmDeleted:                "Session %s deleted.\n",
+		CLIOutputSessionsPruneDone:                "Prune complete: %d sessions removed, %d kept, %d locked-skipped.\n",
+		CLIOutputSessionsPruneDryRun:              "Dry run: %d sessions would be removed, %d kept, %d locked-skipped.\n",
+		CLIOutputSessionsPruneSkipped:             "Locked sessions skipped: %s\n",
 		CLIOutputUsageGateway:                     "Token usage (gateway)\nWindow:  %[1]s → %[2]s\nScope:   %[3]s\nRequests: %[4]s\nInput:   %[5]s (incl. cache: %[6]s)\nOutput:  %[7]s\nTotal:   %[8]s\n",
 		CLIOutputUsageReportTitle:                 "Usage report (cost is a rebuilt estimate)\n\n",
 		CLIOutputUsageHeaderDate:                  "date",

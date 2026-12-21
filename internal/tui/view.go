@@ -768,6 +768,23 @@ func (m model) pickerOverlay(width int) string {
 		}
 		lines = append(lines, qgTheme.muted.Render(i18n.T("tui.final.view.deleteAccount", confirmName, accountProviderName(m.picker.accountCatalogID))))
 	}
+	if m.picker.kind == pickerSession && m.picker.deleteConfirmID != "" {
+		confirmLabel := m.picker.deleteConfirmID
+		for _, pool := range [][]pickerItem{m.picker.items, m.picker.allItems} {
+			found := false
+			for _, item := range pool {
+				if item.Value == m.picker.deleteConfirmID {
+					confirmLabel = item.Label
+					found = true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+		lines = append(lines, qgTheme.muted.Render(i18n.T("tui.final.sessionPicker.deleteConfirm", confirmLabel)))
+	}
 	lines = append(lines, qgTheme.line.Render(strings.Repeat("─", innerWidth)))
 	footer := qgTheme.faint.Render(i18n.T("tui.final.view.footerSelect"))
 	switch m.picker.kind {
@@ -787,7 +804,8 @@ func (m model) pickerOverlay(width int) string {
 			position = clampInt(m.picker.selected, 0, len(m.picker.items)-1) + 1
 		}
 		count := qgTheme.faint.Render(fmt.Sprintf("%d / %d", position, len(m.picker.items)))
-		footer = joinHeaderLine(footer, count, innerWidth)
+		hint := qgTheme.faint.Render(i18n.T("tui.final.sessionPicker.deleteHint"))
+		footer = joinHeaderLine(footer, count+"  "+hint, innerWidth)
 	}
 	lines = append(lines, footer)
 	return centerRenderedBlock(styledBlockFillTitle(overlayWidth, title, lines, qgTheme.lineStrong, lipgloss.NewStyle()), width)

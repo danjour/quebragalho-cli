@@ -119,6 +119,18 @@ func (store *Store) presenceSidecarPath(sessionID string) string {
 	return filepath.Join(store.sessionPath(sessionID), presenceSidecarName)
 }
 
+func (store *Store) presenceHolderPID(sessionID string) int {
+	data, err := os.ReadFile(store.presenceSidecarPath(sessionID))
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
 func (store *Store) TryAcquireSessionLock(sessionID string) (*SessionLock, error) {
 	if !ValidSessionID(sessionID) {
 		return nil, fmt.Errorf("invalid qg session id %q", sessionID)
@@ -137,14 +149,8 @@ func (store *Store) TryAcquireSessionLock(sessionID string) (*SessionLock, error
 	sidecarPath := store.presenceSidecarPath(sessionID)
 	fileLock, err := tryAcquireFileLock(path)
 	if err != nil {
-		holder := 0
-		if data, readErr := os.ReadFile(sidecarPath); readErr == nil {
-			if pid, convErr := strconv.Atoi(strings.TrimSpace(string(data))); convErr == nil && pid > 0 {
-				holder = pid
-			}
-		}
 		if errors.Is(err, errSessionLockHeld) {
-			return nil, &SessionLockedError{SessionID: sessionID, PID: holder}
+			return nil, &SessionLockedError{SessionID: sessionID, PID: store.presenceHolderPID(sessionID)}
 		}
 		return nil, err
 	}

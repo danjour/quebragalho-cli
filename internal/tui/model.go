@@ -1898,6 +1898,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m.choosePickerAsDefault()
+		case keyCtrl(msg, 'd') && m.picker != nil && m.picker.kind == pickerSession:
+			m.burstCount = 0
+			return m.handleSessionPickerDeleteKey()
 		case keyText(msg) == "?" && !keyAlt(msg) && !keyHasMod(msg, tea.ModCtrl):
 			if m.composerValue() == "" && m.noBlockingModal() && !m.transcriptDetailed && !m.subchat.active && !m.suggestionsActive() {
 				m.helpOverlay = true

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
@@ -1038,6 +1040,51 @@ func (m model) openSessionPicker() (model, bool) {
 	picker.keepsFlagModel = keepsFlagModel
 	m.picker = picker
 	return m, true
+}
+
+func (m model) handleSessionPickerDeleteKey() (model, tea.Cmd) {
+	picker := m.picker
+	if picker == nil || picker.kind != pickerSession || m.sessionStore == nil {
+		return m, nil
+	}
+	item, ok := picker.current()
+	if !ok {
+		return m, nil
+	}
+	sessionID := strings.TrimSpace(item.Value)
+	if sessionID == "" {
+		return m, nil
+	}
+	if m.activeSession.SessionID != "" && sessionID == m.activeSession.SessionID {
+		return m.showTransientNoticeInline(i18n.T("tui.final.sessionPicker.cannotDeleteActive"), transientNoticeWarning), nil
+	}
+	if picker.deleteConfirmID == sessionID {
+		picker.deleteConfirmID = ""
+		return m.deleteSessionFromPicker(sessionID)
+	}
+	picker.deleteConfirmID = sessionID
+	return m, nil
+}
+
+func (m model) deleteSessionFromPicker(sessionID string) (model, tea.Cmd) {
+	if err := m.sessionStore.Delete(sessionID); err != nil {
+		return m.showTransientNoticeInline(i18n.T("tui.final.sessionPicker.deleteFailed", sessionID, err.Error()), transientNoticeWarning), nil
+	}
+	fresh := m.newSessionPicker()
+	if fresh == nil {
+		m.picker = nil
+		return m.showTransientNotice(i18n.T("tui.final.sessionPicker.deletedLast"), transientNoticeSuccess)
+	}
+	picker := m.picker
+	if picker == nil {
+		m.picker = fresh
+		return m.showTransientNoticeInline(i18n.T("tui.final.sessionPicker.deleted", sessionID), transientNoticeSuccess), nil
+	}
+	picker.items = fresh.items
+	picker.allItems = fresh.allItems
+	picker.deleteConfirmID = ""
+	picker.applyQuery()
+	return m.showTransientNoticeInline(i18n.T("tui.final.sessionPicker.deleted", sessionID), transientNoticeSuccess), nil
 }
 
 func transcriptRowsFromSessionEvents(events []sessions.Event) []transcriptRow {
