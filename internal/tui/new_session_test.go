@@ -79,6 +79,14 @@ func TestNewCommandDoesNotResetDuringRun(t *testing.T) {
 
 func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
+	stateRoot := t.TempDir()
+	t.Setenv("HOME", stateRoot)
+	t.Setenv("USERPROFILE", stateRoot)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(stateRoot, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(stateRoot, "data"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(stateRoot, "state"))
+	t.Setenv("APPDATA", filepath.Join(stateRoot, "appdata"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(stateRoot, "localappdata"))
 	configPath := filepath.Join(t.TempDir(), "qg.json")
 	if _, err := config.UpsertProvider(configPath, config.ProviderProfile{
 		Name:         "qg",
