@@ -108,7 +108,7 @@ func TestRunModelsDegradesWithoutKey(t *testing.T) {
 	if code := runWithDeps([]string{"models", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
 		t.Fatalf("exit = %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "models") {
+	if !strings.Contains(stdout.String(), "muse-wonder") {
 		t.Fatalf("static catalog missing when live enrichment fails:\n%s", stdout.String())
 	}
 }
@@ -154,6 +154,42 @@ func TestRunModelsDegradesQuietlyWithoutKey(t *testing.T) {
 	}
 }
 
+func TestRunModelsListUsesAccountCatalogForQG(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		live []qgaccount.ModelInfo
+		want []string
+	}{
+		{"empty account", []qgaccount.ModelInfo{}, []string{}},
+		{"partial account", []qgaccount.ModelInfo{
+			{ID: "deepseek-v4-pro"},
+			{ID: "live-only"},
+			{ID: "muse-wonder", Type: strPtr(qgaccount.ModelTypeVideo)},
+		}, []string{"deepseek-v4-pro", "live-only"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := accountDeps(t, &fakeQGAccount{models: tc.live})
+			var stdout, stderr bytes.Buffer
+			if code := runWithDeps([]string{"models", "list", "--provider", "qg", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
+				t.Fatalf("exit = %d: %s", code, stderr.String())
+			}
+			var payload struct {
+				Models []modelSummary `json:"models"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, m := range payload.Models {
+				got = append(got, m.ID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("account models = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRunModelsListAppendsLiveOnlyModels(t *testing.T) {
 	liveOnly := "qg-live-only-test-model"
 	fake := &fakeQGAccount{models: []qgaccount.ModelInfo{
@@ -173,6 +209,9 @@ func TestRunModelsListAppendsLiveOnlyModels(t *testing.T) {
 		t.Fatalf("exit = %d: %s", code, stderr.String())
 	}
 	out := stdout.String()
+	if strings.Contains(out, "muse-wonder") {
+		t.Fatal("registry-only model listed despite a live account catalog")
+	}
 	liveRow := "  " + liveOnly + " [qg] ctx=262144 out=32768"
 	if !strings.Contains(out, liveRow) {
 		t.Fatalf("live-only model row missing %q:\n%s", liveRow, out)
@@ -446,7 +485,7 @@ func TestRunModelsListKeepsFirstOccurrenceOfDuplicateLiveID(t *testing.T) {
 	}
 }
 
-func TestAppendLiveOnlyModelsSkipsDeprecatedRegistryIDs(t *testing.T) {
+func TestMergeAccountModelsSkipsDeprecatedRegistryIDs(t *testing.T) {
 	deprecatedEntry := modelregistry.ModelEntry{
 		ID:            "qg-old-deprecated-model",
 		DisplayName:   "Old Deprecated Model",
@@ -478,7 +517,7 @@ func TestAppendLiveOnlyModelsSkipsDeprecatedRegistryIDs(t *testing.T) {
 		t.Fatalf("deprecated entry must not be listed without --include-deprecated, got %v", models)
 	}
 
-	out := appendLiveOnlyModels(registry, models, []qgaccount.ModelInfo{{ID: "qg-old-deprecated-model"}}, "")
+	out := mergeAccountModels(registry, models, []qgaccount.ModelInfo{{ID: "qg-old-deprecated-model"}}, "")
 	for _, model := range out {
 		if model.ID == "qg-old-deprecated-model" {
 			t.Fatalf("gateway-listed id of a deprecated registry model must not be appended as active")
@@ -509,6 +548,8 @@ func stringListValues(value any) []string {
 func TestRunModelsJSONPublishesTheOfferedReasoningEfforts(t *testing.T) {
 	var live []qgaccount.ModelInfo
 	if err := json.Unmarshal([]byte(`[
+		{"id":"glm-5.2"},
+		{"id":"kimi-k3"},
 		{"id":"deepseek-v4-pro","capabilities":{"reasoning":true}},
 		{"id":"glm-5.3","capabilities":{"reasoning":true},"reasoning_efforts":["low","high"]},
 		{"id":"qg-live-reasoner","capabilities":{"reasoning":true}},
