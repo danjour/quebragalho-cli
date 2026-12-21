@@ -67,6 +67,8 @@ jobs:
           expected_inputs = [
               "prompt", "prompt-file", "provider", "api-key", "api-key-env",
               "model", "mode", "auto", "self-correct", "add-dir", "worktree",
+              "reasoning-effort", "max-turns", "permission-judge",
+              "no-completion-gate",
               "output-format", "post-to", "slack-webhook-url", "github-token",
               "working-directory", "qg-version", "qg-repo",
           ]
@@ -85,14 +87,24 @@ jobs:
 
           # The action must never enable unsafe mode implicitly.
           serialized = yaml.safe_dump(doc)
-          assert "--skip-permissions-unsafe" not in serialized, \
-              "action must never pass --skip-permissions-unsafe"
+          for forbidden in ("--skip-permissions-unsafe", "--dangerously-skip-permissions", "--yolo"):
+              assert forbidden not in serialized, \
+                  f"action must never pass {forbidden}"
 
           run_qg = next((step for step in steps if step.get("name") == "Run QG"), None)
           assert run_qg is not None, "action.yml must contain a Run QG step"
           run_qg_script = run_qg.get("run") or ""
           assert 'export "${QG_INPUT_API_KEY_ENV}=${QG_INPUT_API_KEY}"' in run_qg_script, \
               "Run QG must export the provider key for the current step"
+          for flag in ("--reasoning-effort", "--max-turns", "--permission-judge", "--no-completion-gate"):
+              assert flag in run_qg_script, f"Run QG must wire {flag}"
+          install_qg = next((step for step in steps if step.get("name") == "Install QG"), None)
+          assert install_qg is not None, "action.yml must contain an Install QG step"
+          install_qg_script = install_qg.get("run") or ""
+          assert "install.ps1" in install_qg_script, \
+              "Install QG must invoke scripts/install.ps1 on Windows runners"
+          assert "install.sh" in install_qg_script, \
+              "Install QG must keep invoking scripts/install.sh on Linux/macOS runners"
           assert "later steps inherit" not in action_raw.lower(), \
               "provider keys must not be documented as inherited by later steps"
           for line in run_qg_script.splitlines():
