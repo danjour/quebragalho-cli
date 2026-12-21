@@ -69,6 +69,53 @@ func TestNextMessageStreamFilterHidesTheBlockAtEverySplit(t *testing.T) {
 	if got.String() != want {
 		t.Fatalf("rune by rune: got %q, want %q", got.String(), want)
 	}
+	if flushed := f.finish(); flushed != "" {
+		t.Fatalf("finish after a valid final block released %q", flushed)
+	}
+
+	// A tag cited mid-sentence, or followed by more prose, is ordinary text:
+	// everything held must come back out unchanged.
+	for _, cited := range []string{
+		"Ver <next_message>exemplo</next_message> aqui.\nFim.",
+		"Pronto.\n<next_message>abre o PR</next_message> depois disso.",
+	} {
+		var cf nextMessageStreamFilter
+		var visible strings.Builder
+		for _, r := range cited {
+			visible.WriteString(cf.write(string(r)))
+		}
+		visible.WriteString(cf.finish())
+		if visible.String() != cited {
+			t.Fatalf("cited tag altered the stream: got %q, want %q", visible.String(), cited)
+		}
+	}
+
+	// An unclosed candidate at the end of the run is released by finish; a
+	// step boundary settles with finish semantics too, dropping even a
+	// closed candidate (as the stored history strips it); reset drops it.
+	var uf nextMessageStreamFilter
+	if got := uf.write("Pronto.\n<next_message>abre o PR") + uf.finish(); got != "Pronto.\n<next_message>abre o PR" {
+		t.Fatalf("unclosed candidate: got %q", got)
+	}
+	var sf nextMessageStreamFilter
+	_ = sf.write("Pronto.\n<next_message>abre o PR</next_message>")
+	if got := sf.finish(); got != "" {
+		t.Fatalf("finish at a step boundary released a closed block %q", got)
+	}
+
+	// A second opening on its own line supersedes the first candidate: the
+	// earlier block becomes plain text and only the last one is hidden,
+	// mirroring SplitNextMessage.
+	var nf nextMessageStreamFilter
+	if got := nf.write("<next_message>exemplo\n<next_message>abre o PR</next_message>") + nf.finish(); got != "<next_message>exemplo\n" {
+		t.Fatalf("second opening on its own line: got %q", got)
+	}
+	var rf nextMessageStreamFilter
+	_ = rf.write("Pronto.\n<next_mess")
+	rf.reset()
+	if got := rf.write("de novo") + rf.finish(); got != "de novo" {
+		t.Fatalf("after reset: got %q", got)
+	}
 }
 
 func TestFinishedTurnOffersTheAgentSuggestionOnlyWhenIdle(t *testing.T) {

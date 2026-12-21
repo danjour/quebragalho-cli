@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
@@ -113,9 +114,11 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if style := responseStyleContext(options); style != "" {
 		sections = append(sections, style)
 	}
-	if options.SuggestNextMessage {
-		sections = append(sections, nextMessageContext)
-	}
+	// The next-message instruction is deliberately not a section: sections are
+	// frozen into the session system prompt and persisted with it, so the
+	// instruction would leak into saved sessions, exact-resume snapshots and
+	// other clients. The context planner appends it to the system message of
+	// the request only (see context_planner.go), keyed on SuggestNextMessage.
 	policy := strings.TrimSpace(confirmationPolicy)
 	if policy != "" {
 		sections = append(sections, policy)
@@ -240,15 +243,27 @@ const nextMessageContext = "Next message suggestion: when you finish your final 
 	"The user does not see this line; it is shown as a suggestion in their input box."
 
 // SplitNextMessage removes the next-message block from an answer and returns
-// the cleaned answer and the suggestion inside it.
+// the cleaned answer and the suggestion inside it. The parse is strict: only
+// a closed block that starts on its own line and is the last thing in the
+// answer (nothing but whitespace after the closing tag) is removed. Any
+// other shape — a quoted tag in the prose, an unclosed tag, trailing text —
+// leaves the answer intact and yields no suggestion, so a citation of the
+// tag can never truncate the visible answer.
 func SplitNextMessage(answer string) (string, string) {
-	start := strings.LastIndex(answer, NextMessageOpen)
-	if start < 0 {
+	body := strings.TrimRightFunc(answer, unicode.IsSpace)
+	if !strings.HasSuffix(body, NextMessageClose) {
 		return answer, ""
 	}
-	rest := answer[start+len(NextMessageOpen):]
-	suggestion, after, _ := strings.Cut(rest, NextMessageClose)
-	return strings.TrimRight(strings.TrimRight(answer[:start], " \t\r\n")+after, " \t\r\n"), strings.TrimSpace(suggestion)
+	body = body[:len(body)-len(NextMessageClose)]
+	start := strings.LastIndex(body, NextMessageOpen)
+	if start < 0 || (start > 0 && body[start-1] != '\n') {
+		return answer, ""
+	}
+	suggestion := body[start+len(NextMessageOpen):]
+	if strings.Contains(suggestion, NextMessageClose) {
+		return answer, ""
+	}
+	return strings.TrimRightFunc(body[:start], unicode.IsSpace), strings.TrimSpace(suggestion)
 }
 
 func responseStyleContext(options Options) string {

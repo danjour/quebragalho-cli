@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
 
@@ -419,20 +421,95 @@ func TestFindProjectGitRootIgnoresEmptyGitDirectory(t *testing.T) {
 }
 
 func TestNextMessageSuggestionIsAskedOnlyWhenEnabledAndSplitsOff(t *testing.T) {
+	// The persisted system prompt never carries the instruction, requested or
+	// not; only the request copy built by the planner gains it.
 	if strings.Contains(buildSystemPrompt(Options{}), NextMessageOpen) {
 		t.Fatal("next-message instruction must stay out unless requested")
 	}
-	if !strings.Contains(buildSystemPrompt(Options{SuggestNextMessage: true}), NextMessageOpen) {
-		t.Fatal("next-message instruction missing when requested")
+	if strings.Contains(buildSystemPrompt(Options{SuggestNextMessage: true}), NextMessageOpen) {
+		t.Fatal("next-message instruction must stay out of the saved system prompt")
 	}
 	for _, tc := range []struct{ in, answer, next string }{
 		{"Pronto.", "Pronto.", ""},
 		{"Pronto.\n\n<next_message> abre o PR </next_message>\n", "Pronto.", "abre o PR"},
-		{"Pronto.\n<next_message>abre o PR", "Pronto.", "abre o PR"},
+		{"Exemplo: <next_message>assim</next_message> no texto.\nPronto.", "Exemplo: <next_message>assim</next_message> no texto.\nPronto.", ""},
+		{"Pronto.\n<next_message>abre o PR", "Pronto.\n<next_message>abre o PR", ""},
+		{"Pronto. <next_message>abre o PR</next_message>", "Pronto. <next_message>abre o PR</next_message>", ""},
+		{"Pronto.\n<next_message>abre o PR</next_message> depois", "Pronto.\n<next_message>abre o PR</next_message> depois", ""},
+		{"Exemplo: <next_message>assim</next_message> ok.\n<next_message>abre o PR</next_message>", "Exemplo: <next_message>assim</next_message> ok.", "abre o PR"},
 	} {
 		answer, next := SplitNextMessage(tc.in)
 		if answer != tc.answer || next != tc.next {
 			t.Errorf("SplitNextMessage(%q) = %q, %q; want %q, %q", tc.in, answer, next, tc.answer, tc.next)
+		}
+	}
+	// With the option on, assistant responses are stored stripped (result
+	// history and step snapshots), while FinalAnswer stays raw so the caller
+	// can still split out the suggestion; with it off, nothing is stripped.
+	rawAnswer := "Pronto.\n<next_message>abre o PR</next_message>"
+	runOnce := func(suggest bool) (Result, [][]qgruntime.Message, *mockProvider) {
+		var steps [][]qgruntime.Message
+		provider := &mockProvider{turns: [][]qgruntime.StreamEvent{{
+			{Type: qgruntime.StreamEventText, Content: rawAnswer},
+			{Type: qgruntime.StreamEventDone},
+		}}}
+		result, err := Run(context.Background(), "oi", provider, Options{
+			Cwd:                t.TempDir(),
+			SuggestNextMessage: suggest,
+			OnStepMessages: func(messages []qgruntime.Message, loaded []string) {
+				steps = append(steps, append([]qgruntime.Message(nil), messages...))
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, steps, provider
+	}
+	assistantContents := func(messages []qgruntime.Message) []string {
+		var contents []string
+		for _, m := range messages {
+			if m.Role == qgruntime.MessageRoleAssistant {
+				contents = append(contents, m.Content)
+			}
+		}
+		return contents
+	}
+	result, steps, provider := runOnce(true)
+	if !strings.Contains(result.FinalAnswer, NextMessageOpen) {
+		t.Fatalf("FinalAnswer must keep the raw block for the caller to split, got %q", result.FinalAnswer)
+	}
+	// The instruction rides only the request copy: present in the first
+	// request's system message, absent from the persisted result messages.
+	if len(provider.requests) == 0 || len(provider.requests[0].Messages) == 0 ||
+		!strings.Contains(provider.requests[0].Messages[0].Content, nextMessageContext) {
+		t.Fatal("next-message instruction must be in the request system message when enabled")
+	}
+	if len(result.Messages) == 0 || strings.Contains(result.Messages[0].Content, nextMessageContext) {
+		t.Fatal("next-message instruction must stay out of the persisted messages")
+	}
+	for _, content := range assistantContents(result.Messages) {
+		if strings.Contains(content, NextMessageOpen) {
+			t.Fatalf("stored assistant message must be stripped when enabled, got %q", content)
+		}
+	}
+	for _, step := range steps {
+		for _, content := range assistantContents(step) {
+			if strings.Contains(content, NextMessageOpen) {
+				t.Fatalf("step snapshot must be stripped when enabled, got %q", content)
+			}
+		}
+	}
+	result, _, provider = runOnce(false)
+	if len(provider.requests) == 0 || len(provider.requests[0].Messages) == 0 ||
+		strings.Contains(provider.requests[0].Messages[0].Content, nextMessageContext) {
+		t.Fatal("next-message instruction must stay out of the request when disabled")
+	}
+	if len(result.Messages) == 0 || strings.Contains(result.Messages[0].Content, nextMessageContext) {
+		t.Fatal("next-message instruction must stay out of the persisted messages when disabled")
+	}
+	for _, content := range assistantContents(result.Messages) {
+		if !strings.Contains(content, NextMessageOpen) {
+			t.Fatalf("stored assistant message must stay raw when disabled, got %q", content)
 		}
 	}
 }

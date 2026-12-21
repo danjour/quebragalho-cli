@@ -120,12 +120,18 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 	}
 	planner := newContextPlanner(contextPlannerConfig{
-		contextWindow:       options.ContextWindow,
-		promptCacheKey:      options.SessionID,
-		promptParts:         promptParts,
-		permissionMode:      string(permissionMode),
-		depth:               options.Depth,
-		sessionID:           options.SessionID,
+		contextWindow:  options.ContextWindow,
+		promptCacheKey: options.SessionID,
+		promptParts:    promptParts,
+		permissionMode: string(permissionMode),
+		depth:          options.Depth,
+		sessionID:      options.SessionID,
+		// Only this main planner carries the next-message instruction into
+		// requests. The compaction summarizer uses its own planner: its output
+		// becomes a persisted summary, not a user-facing final answer, so it
+		// must not be asked for a suggestion. Requests rebuilt after a
+		// compaction (or a reactive-compaction retry) go through Plan here.
+		suggestNextMessage:  options.SuggestNextMessage,
 		onPermissionRequest: providerPermissionRequest,
 	})
 	toolDefCache := schemaRenderMemo{}
@@ -209,11 +215,11 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		collected, err := recovery.collect(ctx, lifecycle.provider, stream, request, exposed, callRetry, forwardingOpts)
 		if err != nil {
 			if len(collected.ClientTools) > 0 {
-				runTurn.messages = append(runTurn.messages, qgruntime.Message{
+				runTurn.appendAssistant(qgruntime.Message{
 					Role:        qgruntime.MessageRoleAssistant,
 					Content:     collected.Text,
 					ClientTools: collected.ClientTools,
-				})
+				}, options.SuggestNextMessage)
 				result.ClientTools = append(result.ClientTools, collected.ClientTools...)
 			}
 			result.Messages = runTurn.snapshot()
@@ -224,13 +230,13 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 
 		result.FinishReason = collected.FinishReason
 
-		runTurn.messages = append(runTurn.messages, qgruntime.Message{
+		runTurn.appendAssistant(qgruntime.Message{
 			Role:        qgruntime.MessageRoleAssistant,
 			Content:     collected.Text,
 			ToolCalls:   historySafeToolCalls(collected.ToolCalls),
 			ClientTools: collected.ClientTools,
 			Reasoning:   collected.ReasoningBlocks,
-		})
+		}, options.SuggestNextMessage)
 		result.ClientTools = append(result.ClientTools, collected.ClientTools...)
 		runTurn.suffixFused = false
 		runTurn.emitStep(options)
@@ -403,14 +409,14 @@ func finalAnswerAfterMaxTurns(ctx context.Context, provider Provider, planner *c
 		preserved := copyMessages(messages)
 		preserved = append(preserved, qgruntime.Message{
 			Role:        qgruntime.MessageRoleAssistant,
-			Content:     collected.Text,
+			Content:     storedAssistantText(collected.Text, options.SuggestNextMessage),
 			ClientTools: collected.ClientTools,
 		})
 		return "", preserved, ""
 	}
 	finalMessages = append(finalMessages, qgruntime.Message{
 		Role:        qgruntime.MessageRoleAssistant,
-		Content:     collected.Text,
+		Content:     storedAssistantText(collected.Text, options.SuggestNextMessage),
 		ClientTools: collected.ClientTools,
 	})
 	return collected.Text, finalMessages, collected.FinishReason

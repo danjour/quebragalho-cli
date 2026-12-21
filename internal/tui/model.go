@@ -462,6 +462,14 @@ type agentTextMsg struct {
 	delta string
 }
 
+// agentTextFlushMsg is a sink-only marker with no model effect: any
+// non-text message makes the text coalescer drain buffered text before
+// forwarding, so finishRun pushes one to flush the stream ahead of the
+// agentResponseMsg (see run_controller.go).
+type agentTextFlushMsg struct {
+	runID int
+}
+
 const streamClearThrottle = 100 * time.Millisecond
 
 type streamClearFlushMsg struct{}
@@ -2243,6 +2251,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleToolCallStreamDelta(msg)
 	case agentTextMsg:
 		return m.handleAgentText(msg)
+	case agentTextFlushMsg:
+		// Sink-only flush marker (see agentTextFlushMsg); the coalescer has
+		// already drained the buffered text by the time this arrives.
+		return m, nil
 	case agentReasoningMsg:
 		return m.handleAgentReasoning(msg)
 	case agentRetryWaitMsg:
