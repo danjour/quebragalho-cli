@@ -31,10 +31,7 @@ type cloudTranscriber struct {
 
 func NewCloudTranscriber(cfg CloudConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: i18n.T(i18n.DictationCloudKeyTool, cfg.Provider),
-			Hint: i18n.T(i18n.DictationCloudKeyHint, cfg.Provider),
-		}
+		return nil, newKeyedSetupError(i18n.DictationCloudKeyTool, i18n.DictationCloudKeyHint, []any{cfg.Provider}, []any{cfg.Provider})
 	}
 	if cfg.Model == "" {
 		return nil, fmt.Errorf("dictation: no model configured for provider %q", cfg.Provider)

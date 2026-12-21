@@ -41,6 +41,7 @@ func runRoles(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 }
 
 func runRolesList(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	applySavedLanguage()
 	jsonOutput := false
 	for _, arg := range args {
 		switch strings.TrimSpace(arg) {

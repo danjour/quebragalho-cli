@@ -636,10 +636,7 @@ func (s *localStreamingTranscriber) defaultAcquire() (onlineRecognizer, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, &SetupError{
-			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
-			Hint: i18n.T(i18n.DictationSetupUnrecognizedModel, s.cfg.ModelPath),
-		}
+		return nil, newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupUnrecognizedModel, nil, []any{s.cfg.ModelPath})
 	}
 	key := onlineRecCacheKey{
 		libPath:    s.libPath,

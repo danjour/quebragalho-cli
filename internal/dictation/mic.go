@@ -31,10 +31,7 @@ func (o RecorderOptions) useNativeMic() bool {
 }
 
 func nativeMicSetupError(err error) *SetupError {
-	return &SetupError{
-		Tool: i18n.T(i18n.DictationMicTool),
-		Hint: i18n.T(i18n.DictationMicOpenHint, err),
-	}
+	return newKeyedSetupError(i18n.DictationMicTool, i18n.DictationMicOpenHint, nil, []any{err})
 }
 
 const micBufferCapHold = 2 * time.Second

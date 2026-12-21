@@ -458,6 +458,7 @@ func profileNames(profiles []config.ProviderProfile) []string {
 }
 
 func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	applySavedLanguage()
 	parsed, err := parseProvidersAccountsArgs(args)
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())

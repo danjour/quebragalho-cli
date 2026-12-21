@@ -28,10 +28,7 @@ type deepgramTranscriber struct {
 
 func NewDeepgramTranscriber(cfg DeepgramConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: i18n.T(i18n.DictationDeepgramKeyTool),
-			Hint: i18n.T(i18n.DictationDeepgramKeyHint),
-		}
+		return nil, newKeyedSetupError(i18n.DictationDeepgramKeyTool, i18n.DictationDeepgramKeyHint, nil, nil)
 	}
 	if cfg.Model == "" {
 		cfg.Model = "nova-3"

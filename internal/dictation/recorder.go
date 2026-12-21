@@ -567,15 +567,12 @@ func detectWindowsAudioDevice(runOutput commandOutputRunner) (string, error) {
 		}
 		return rest[:end], nil
 	}
-	return "", &SetupError{
-		Tool: "ffmpeg",
-		Hint: i18n.T(i18n.DictationDshowHint),
-	}
+	return "", newLiteralSetupError("ffmpeg", i18n.DictationDshowHint, nil)
 }
 
 func startError(tool string, platform Platform, err error, output []byte) error {
 	if errors.Is(err, exec.ErrNotFound) {
-		return &SetupError{Tool: tool, Hint: installHint(platform)}
+		return newLiteralSetupError(tool, installHintKey(platform), nil)
 	}
 	if len(output) > 0 {
 		return fmt.Errorf("starting %s: %w (%s)", tool, err, strings.TrimSpace(string(output)))
@@ -583,18 +580,18 @@ func startError(tool string, platform Platform, err error, output []byte) error 
 	return fmt.Errorf("starting %s: %w", tool, err)
 }
 
-func installHint(platform Platform) string {
+func installHintKey(platform Platform) i18n.Key {
 	switch platform {
 	case PlatformLinux:
-		return i18n.T(i18n.DictationInstallHintLinux)
+		return i18n.DictationInstallHintLinux
 	case PlatformDarwin:
-		return i18n.T(i18n.DictationInstallHintDarwin)
+		return i18n.DictationInstallHintDarwin
 	case PlatformWindows:
-		return i18n.T(i18n.DictationInstallHintWindows)
+		return i18n.DictationInstallHintWindows
 	case PlatformTermux:
-		return i18n.T(i18n.DictationInstallHintTermux)
+		return i18n.DictationInstallHintTermux
 	}
-	return i18n.T(i18n.DictationUnsupportedPlatform)
+	return i18n.DictationUnsupportedPlatform
 }
 
 func captureTool(platform Platform) string {
@@ -621,7 +618,7 @@ func CheckCaptureTool(platform Platform, lookPath func(string) (string, error)) 
 		return fmt.Errorf("%s", i18n.T(i18n.DictationUnsupportedPlatform))
 	}
 	if _, err := lookPath(tool); err != nil {
-		return &SetupError{Tool: tool, Hint: installHint(platform)}
+		return newLiteralSetupError(tool, installHintKey(platform), nil)
 	}
 	return nil
 }

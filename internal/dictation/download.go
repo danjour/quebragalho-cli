@@ -441,10 +441,7 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 	}
 	suffix, ok := engineAssetSuffix[key]
 	if !ok {
-		return EngineComponents{}, &SetupError{
-			Tool: i18n.T(i18n.DictationSetupDownloadTool),
-			Hint: i18n.T(i18n.DictationSetupNoEngineForPlatform, key),
-		}
+		return EngineComponents{}, newKeyedSetupError(i18n.DictationSetupDownloadTool, i18n.DictationSetupNoEngineForPlatform, nil, []any{key})
 	}
 	version := strings.TrimSpace(opts.EngineVersion)
 	if version == "" {
@@ -570,10 +567,7 @@ func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePr
 		digest := strings.TrimPrefix(a.Digest, "sha256:")
 		return resolvedAsset{url: a.DownloadURL, sha256: digest, size: a.Size, name: a.Name}, nil
 	}
-	return resolvedAsset{}, &SetupError{
-		Tool: i18n.T(i18n.DictationSetupDownloadTool),
-		Hint: i18n.T(i18n.DictationSetupNoAssetForVersion, tag, namePrefix, nameSuffix),
-	}
+	return resolvedAsset{}, newKeyedSetupError(i18n.DictationSetupDownloadTool, i18n.DictationSetupNoAssetForVersion, nil, []any{tag, namePrefix, nameSuffix})
 }
 
 func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resolvedAsset, pinned string, allowUnverified bool, label, destDir string, progress func(string), progressBytes func(string, int64, int64)) error {

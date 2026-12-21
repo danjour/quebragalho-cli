@@ -28,10 +28,7 @@ type openAIRealtimeTranscriber struct {
 
 func NewOpenAIRealtimeTranscriber(cfg OpenAIRealtimeConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: i18n.T(i18n.DictationOpenAIKeyTool),
-			Hint: i18n.T(i18n.DictationOpenAIKeyHint),
-		}
+		return nil, newKeyedSetupError(i18n.DictationOpenAIKeyTool, i18n.DictationOpenAIKeyHint, nil, nil)
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-4o-transcribe"

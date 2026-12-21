@@ -29,6 +29,7 @@ type providersConnectArgs struct {
 }
 
 func runProvidersConnect(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	applySavedLanguage()
 	parsed, err := parseProvidersConnectArgs(args)
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())

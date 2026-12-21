@@ -32,10 +32,7 @@ type localTranscriber struct {
 
 func NewLocalTranscriber(cfg LocalConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.ModelPath) == "" {
-		return nil, &SetupError{
-			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
-			Hint: i18n.T(i18n.DictationSetupLocalModelHint),
-		}
+		return nil, newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupLocalModelHint, nil, nil)
 	}
 	if cfg.Binary == "" {
 		if cfg.Online {
@@ -95,14 +92,11 @@ func (l *localTranscriber) Transcribe(ctx context.Context, audio []byte) (string
 	out, err := l.cfg.runOutput(ctx, l.cfg.Binary, args...)
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			hint := i18n.T(i18n.DictationSetupInstallOfflineHint)
+			hintKey := i18n.DictationSetupInstallOfflineHint
 			if l.cfg.Online {
-				hint = i18n.T(i18n.DictationSetupInstallOnlineHint)
+				hintKey = i18n.DictationSetupInstallOnlineHint
 			}
-			return "", &SetupError{
-				Tool: l.cfg.Binary,
-				Hint: hint,
-			}
+			return "", newLiteralSetupError(l.cfg.Binary, hintKey, nil)
 		}
 		return "", fmt.Errorf("sherpa-onnx transcription failed: %w (%s)", err, lastLines(out, 3))
 	}
@@ -132,10 +126,7 @@ func effectiveNumThreads(cfgNum int) int {
 func scanModelDir(dir string) (dirName string, files map[string]string, tokens string, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", nil, "", &SetupError{
-			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
-			Hint: i18n.T(i18n.DictationSetupModelPathUnreadable, dir, err),
-		}
+		return "", nil, "", newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupModelPathUnreadable, nil, []any{dir, err})
 	}
 	files = map[string]string{}
 	for _, e := range entries {
@@ -147,10 +138,7 @@ func scanModelDir(dir string) (dirName string, files map[string]string, tokens s
 
 	tokens = findTokensFile(files)
 	if tokens == "" {
-		return "", nil, "", &SetupError{
-			Tool: i18n.T(i18n.DictationSetupLocalModelTool),
-			Hint: i18n.T(i18n.DictationSetupNoTokens, dir),
-		}
+		return "", nil, "", newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupNoTokens, nil, []any{dir})
 	}
 	return strings.ToLower(filepath.Base(dir)), files, tokens, nil
 }
@@ -216,10 +204,7 @@ func detectModelArgsFor(dir string, online bool) ([]string, error) {
 		}
 	}
 
-	return nil, &SetupError{
-		Tool: i18n.T(i18n.DictationSetupLocalModelTool),
-		Hint: i18n.T(i18n.DictationSetupUnrecognizedModel, dir),
-	}
+	return nil, newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupUnrecognizedModel, nil, []any{dir})
 }
 
 var singleModelFamilies = []struct {
