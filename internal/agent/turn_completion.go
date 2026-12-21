@@ -20,6 +20,9 @@ type turnCompletionStage struct {
 	diagnostics   *asyncDiagnostics
 	schema        *jsonschema.Schema
 	schemaRetries int
+	// schemaValidated is set only when the final answer passed schema; Run
+	// reports every other schema run as incomplete.
+	schemaValidated bool
 }
 
 func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collected qgruntime.CollectedStream, result *Result) bool {
@@ -49,10 +52,14 @@ func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collec
 			"Continue the task by using a tool or reply with your final answer.")
 		return false
 	}
+	evaluation := completionEvaluation{Decision: CompletionComplete}
 	if s.options.RequireCompletionSignal {
 		completionContext := s.task.completionContext(s.turn.messages, s.guards.pendingPlanItems())
-		evaluation := s.policy.evaluate(collected.Text, completionContext)
-		s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
+		evaluation = s.policy.evaluate(collected.Text, completionContext)
+		// With a schema, completion is only known once the answer validates.
+		if s.schema == nil || evaluation.Decision != CompletionComplete {
+			s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
+		}
 		switch evaluation.Decision {
 		case CompletionIncomplete:
 			result.Incomplete = true
@@ -73,8 +80,8 @@ func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collec
 			return false
 		case CompletionComplete:
 		}
-	} else {
-		s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: completionEvaluation{Decision: CompletionComplete}})
+	} else if s.schema == nil {
+		s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
 	}
 	if nudge := s.diagnostics.drainFinal(ctx); nudge != "" {
 		s.turn.appendSuffixNote(nudge)
@@ -83,6 +90,8 @@ func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collec
 	if s.schema != nil {
 		normalized, err := s.schema.ValidateText(collected.Text)
 		if err == nil {
+			s.schemaValidated = true
+			s.task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: evaluation})
 			result.FinalAnswer = normalized
 			result.Messages = s.turn.snapshot()
 			s.turn.emitStep(*s.options)

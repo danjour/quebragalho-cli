@@ -780,7 +780,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			clientToolsDelta = 0
 		}
 		if err == nil {
-			if autoMergedPartial != "" {
+			// With a schema the answer is already a complete validated document.
+			if autoMergedPartial != "" && outputSchema == "" {
 				result.FinalAnswer = accountswitch.ConcatVisible(autoMergedPartial, result.FinalAnswer)
 			}
 			break
@@ -1089,7 +1090,10 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				return exitCrash
 			}
 		default:
-			writer.final(result.FinalAnswer)
+			// A schema consumer parses stdout: never hand it a rejected answer.
+			if outputSchema == "" {
+				writer.final(result.FinalAnswer)
+			}
 			fmt.Fprintln(stderr, "Run incomplete (not reported as success): "+reason)
 		}
 		return exitIncomplete

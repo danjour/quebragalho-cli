@@ -78,6 +78,11 @@ func TestParseExecArgsJSONSchemaFlags(t *testing.T) {
 	if _, _, err := parseExecArgs([]string{"--json-schema", `{"type":"object"}`, "--json-schema-file", "schema.json", "hello"}); err == nil {
 		t.Fatal("expected mutually exclusive error")
 	}
+	for _, flag := range []string{`--json-schema={"type":"object"}`, "--json-schema-file=schema.json"} {
+		if _, _, err := parseExecArgs([]string{"--use-spec", flag, "hello"}); err == nil || !strings.Contains(err.Error(), "--use-spec") {
+			t.Fatalf("--use-spec with %s: err = %v, want usage error", flag, err)
+		}
+	}
 	if _, _, err := parseExecArgs([]string{"--json-schema=", "hello"}); err == nil {
 		t.Fatal("expected empty inline --json-schema error")
 	}
@@ -149,7 +154,7 @@ func TestRunExecJSONSchemaValidationErrorsBeforeProvider(t *testing.T) {
 }
 
 func TestRunExecJSONSchemaEndToEndPassAndRetry(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateCLIUserState(t)
 	cwd := t.TempDir()
 	schema := `{"type":"object","properties":{"status":{"type":"string"},"count":{"type":"integer"}},"required":["status","count"],"additionalProperties":false}`
 	provider := &scriptedExecProvider{
@@ -189,7 +194,7 @@ func TestRunExecJSONSchemaEndToEndPassAndRetry(t *testing.T) {
 }
 
 func TestRunExecJSONSchemaFileAndJSONOutput(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateCLIUserState(t)
 	cwd := t.TempDir()
 	schemaPath := filepath.Join(cwd, "out.schema.json")
 	if err := os.WriteFile(schemaPath, []byte(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}`), 0o600); err != nil {
@@ -223,7 +228,7 @@ func TestRunExecJSONSchemaFileAndJSONOutput(t *testing.T) {
 func TestRunExecJSONSchemaExhaustedRetriesExitsIncomplete(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		t.Run(format, func(t *testing.T) {
-			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			isolateCLIUserState(t)
 			cwd := t.TempDir()
 			schema := `{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}`
 			provider := &scriptedExecProvider{
@@ -256,8 +261,13 @@ func TestRunExecJSONSchemaExhaustedRetriesExitsIncomplete(t *testing.T) {
 				if int(doneEvent["exit_code"].(float64)) != exitIncomplete {
 					t.Fatalf("unexpected done event: %#v", doneEvent)
 				}
-			} else if !strings.Contains(stderr.String(), "output did not match json schema") {
-				t.Fatalf("expected schema error on stderr, got %q", stderr.String())
+			} else {
+				if !strings.Contains(stderr.String(), "output did not match json schema") {
+					t.Fatalf("expected schema error on stderr, got %q", stderr.String())
+				}
+				if stdout.Len() != 0 {
+					t.Fatalf("rejected answer reached stdout: %q", stdout.String())
+				}
 			}
 		})
 	}

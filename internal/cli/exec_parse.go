@@ -603,6 +603,9 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 	if options.useSpec && strings.EqualFold(strings.TrimSpace(options.tag), specialist.SessionTagSpecialist) {
 		return options, false, execUsageError{"--use-spec cannot be used inside a specialist child session."}
 	}
+	if options.useSpec && (options.jsonSchema != "" || options.jsonSchemaFile != "") {
+		return options, false, execUsageError{"--use-spec cannot be combined with --json-schema or --json-schema-file."}
+	}
 	if options.useSpec && options.selfCorrect {
 		return options, false, execUsageError{"--self-correct cannot be combined with --use-spec."}
 	}

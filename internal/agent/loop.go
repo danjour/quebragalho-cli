@@ -188,6 +188,17 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	runTurn.emitStep(options)
 	dispatchSessionStart(ctx, options, prompt)
 	defer lifecycle.sessionEnd(ctx, &result, &err)
+	defer func() {
+		if compiledSchema == nil || err != nil || completion.schemaValidated {
+			return
+		}
+		// Guard stops answer in prose without reaching schema validation.
+		if !result.Incomplete {
+			result.Incomplete = true
+			result.IncompleteReason = "output did not match json schema: " + result.FinalAnswer
+		}
+		task.observe(taskStateEvent{kind: taskStateEventCompletion, completion: completionEvaluation{Decision: CompletionIncomplete, Reason: result.IncompleteReason}})
+	}()
 	recovery := &streamRecovery{options: &options, turn: runTurn, compactor: compactor, planner: planner}
 	pipeline := &toolExecutionPipeline{registry: registry, permissionMode: permissionMode, options: &options, turn: runTurn, guards: guards, task: task, diagnostics: postEditDiagnostics}
 	modelSwitch := &modelSwitchStage{options: &options, turn: runTurn, planner: planner, compactor: compactor, lifecycle: lifecycle}
@@ -309,6 +320,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		runTurn.messages = finalMessages
 		if compiledSchema != nil {
 			if normalized, schemaErr := compiledSchema.ValidateText(answer); schemaErr == nil {
+				completion.schemaValidated = true
 				result.FinalAnswer = normalized
 			} else {
 				result.Incomplete = true
