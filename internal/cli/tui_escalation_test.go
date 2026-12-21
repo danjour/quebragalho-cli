@@ -109,3 +109,32 @@ func TestRootHelpDocumentsAllowEscalation(t *testing.T) {
 		t.Error("the root help does not mention --allow-escalation, so the flag is undiscoverable")
 	}
 }
+
+func TestTUIRuntimeReportsUnavailablePromptHistory(t *testing.T) {
+	isolateCLIUserState(t)
+	for _, name := range []string{"HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_STATE_HOME"} {
+		t.Setenv(name, "")
+	}
+	var captured tui.Options
+	var stdout, stderr bytes.Buffer
+	workspace := t.TempDir()
+	exitCode := runWithDeps([]string{}, &stdout, &stderr, appDeps{
+		getwd: func() (string, error) { return workspace, nil },
+		resolveConfig: func(_ string, overrides config.Overrides) (config.ResolvedConfig, error) {
+			return configHonoringModelOverride(overrides), nil
+		},
+		runTUI: func(_ context.Context, options tui.Options) int {
+			captured = options
+			return exitSuccess
+		},
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("exitCode = %d stdout=%s stderr=%s", exitCode, stdout.String(), stderr.String())
+	}
+	if captured.PromptHistoryErr == nil {
+		t.Fatalf("PromptHistoryErr = nil, want the state-directory error; PromptHistoryPath = %q", captured.PromptHistoryPath)
+	}
+	if captured.PromptHistoryPath != "" {
+		t.Fatalf("PromptHistoryPath = %q, want empty", captured.PromptHistoryPath)
+	}
+}

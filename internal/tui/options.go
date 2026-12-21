@@ -35,6 +35,7 @@ type Options struct {
 
 	Cwd                         string
 	PromptHistoryPath           string
+	PromptHistoryErr            error
 	Version                     string
 	UserConfigPath              string
 	DoctorUserConfigPath        string

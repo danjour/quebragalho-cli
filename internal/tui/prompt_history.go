@@ -2,16 +2,22 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/privatedir"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
@@ -20,33 +26,42 @@ import (
 const (
 	promptHistoryMaxEntries      = 500
 	promptHistoryPreviewMaxWidth = 80
+	// promptHistoryLockWait bounds how long a save waits for another session to release the history lock.
+	promptHistoryLockWait = 250 * time.Millisecond
+	promptHistoryLockPoll = 10 * time.Millisecond
 )
 
 type promptHistoryRecord struct {
 	Text string `json:"text"`
 }
 
-func DefaultPromptHistoryPath(workspaceRoot string) string {
+// DefaultPromptHistoryPath returns the history file for workspaceRoot. An empty
+// workspace has no history and no error; an error means the state directory
+// could not be resolved, so history is unavailable for this session.
+func DefaultPromptHistoryPath(workspaceRoot string) (string, error) {
 	canonical := canonicalPromptHistoryWorkspace(workspaceRoot)
 	if canonical == "" {
-		return ""
+		return "", nil
 	}
 	stateHome, err := userdirs.StateHome(userdirs.MapEnvironment(nil), userdirs.StateModeMCPApprovals)
-	if err != nil || strings.TrimSpace(stateHome) == "" {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("prompt history: %w", err)
+	}
+	if strings.TrimSpace(stateHome) == "" {
+		return "", errors.New("prompt history: state directory is empty")
 	}
 	sum := sha256.Sum256([]byte(canonical))
-	return filepath.Join(stateHome, "qg", "history", hex.EncodeToString(sum[:8])+".jsonl")
+	return filepath.Join(stateHome, "qg", "history", hex.EncodeToString(sum[:8])+".jsonl"), nil
 }
 
 func canonicalPromptHistoryWorkspace(workspaceRoot string) string {
-	trimmed := strings.TrimSpace(workspaceRoot)
-	if trimmed == "" {
+	if strings.TrimSpace(workspaceRoot) == "" {
 		return ""
 	}
-	abs, err := filepath.Abs(trimmed)
+	// Trim only to detect empty input: a trailing space can be part of a real directory name.
+	abs, err := filepath.Abs(workspaceRoot)
 	if err != nil {
-		abs = filepath.Clean(trimmed)
+		abs = filepath.Clean(workspaceRoot)
 	}
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = resolved
@@ -58,13 +73,23 @@ func canonicalPromptHistoryWorkspace(workspaceRoot string) string {
 	return clean
 }
 
+// promptHistoryExcludedCommand reports whether input is /logout or /btw, which
+// must not reach disk. It uses the dispatch parser, so separators and aliases
+// match what the TUI actually runs.
+func promptHistoryExcludedCommand(input string) bool {
+	switch parseCommand(input).kind {
+	case commandLogout, commandBTW:
+		return true
+	}
+	return false
+}
+
 func sanitizePromptHistoryEntry(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", false
 	}
-	lower := strings.ToLower(trimmed)
-	if lower == "/logout" || strings.HasPrefix(lower, "/logout ") || strings.HasPrefix(lower, "/logout\t") || strings.HasPrefix(lower, "/logout\n") {
+	if promptHistoryExcludedCommand(trimmed) {
 		return "", false
 	}
 	redacted := strings.TrimSpace(redaction.RedactString(trimmed, redaction.Options{}))
@@ -98,14 +123,24 @@ func normalizePromptHistory(entries []string) []string {
 	return append([]string(nil), out...)
 }
 
-func loadPromptHistory(path string) []string {
+// readPromptHistoryFile is a seam so tests can simulate unreadable history files.
+var readPromptHistoryFile = os.ReadFile
+
+// loadPromptHistory returns no entries and no error when the file does not exist yet.
+func loadPromptHistory(path string) ([]string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return nil
+		return nil, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
-		return nil
+	data, err := readPromptHistoryFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read prompt history: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, nil
 	}
 	lines := bytes.Split(data, []byte("\n"))
 	raw := make([]string, 0, len(lines))
@@ -120,18 +155,40 @@ func loadPromptHistory(path string) []string {
 		}
 		raw = append(raw, rec.Text)
 	}
-	return normalizePromptHistory(raw)
+	return normalizePromptHistory(raw), nil
 }
 
-func savePromptHistory(path string, entries []string) error {
+// appendPromptHistory adds entries to the history file under an inter-process
+// lock. Inside the lock it re-reads the file, so entries from other sessions
+// survive. It writes nothing when the file cannot be read, and it gives up
+// after promptHistoryLockWait so the UI never stalls on another session.
+func appendPromptHistory(path string, entries []string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return nil
 	}
-	normalized := normalizePromptHistory(entries)
 	if err := privatedir.Ensure(filepath.Dir(path)); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), promptHistoryLockWait)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, promptHistoryLockPoll, path+".lock")
+	if err != nil {
+		return fmt.Errorf("lock prompt history: %w", err)
+	}
+	err = rewritePromptHistory(path, entries)
+	if releaseErr := lock.Release(); err == nil && releaseErr != nil {
+		err = fmt.Errorf("unlock prompt history: %w", releaseErr)
+	}
+	return err
+}
+
+func rewritePromptHistory(path string, entries []string) error {
+	current, err := loadPromptHistory(path)
+	if err != nil {
+		return err
+	}
+	normalized := normalizePromptHistory(append(current, entries...))
 	var buf bytes.Buffer
 	for _, entry := range normalized {
 		encoded, err := json.Marshal(promptHistoryRecord{Text: entry})
