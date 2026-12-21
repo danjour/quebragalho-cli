@@ -9,6 +9,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# No PowerShell 5.1 a barra de progresso faz o download levar minutos em vez de segundos.
+$ProgressPreference = "SilentlyContinue"
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
   $Version = "latest"
@@ -423,7 +425,8 @@ try {
   Write-Host "QG instalado em $targetPath"
 
   $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-  if (-not (Test-QGPathContainsDir -PathValue $userPath -Dir $InstallDir)) {
+  # QG_NO_MODIFY_PATH=1 deixa o PATH permanente como esta (CI, runners self-hosted).
+  if ($env:QG_NO_MODIFY_PATH -ne "1" -and -not (Test-QGPathContainsDir -PathValue $userPath -Dir $InstallDir)) {
     try {
       $newUserPath = if ([string]::IsNullOrEmpty($userPath)) { $InstallDir } else { "$userPath;$InstallDir" }
       [Environment]::SetEnvironmentVariable("PATH", $newUserPath, "User")

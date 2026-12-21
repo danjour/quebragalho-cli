@@ -253,6 +253,8 @@ irm https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/main/scrip
 デフォルトでは`%LOCALAPPDATA%\qg\bin`にインストールし(または`$env:QG_INSTALL_DIR`
 が設定されている場合はそこに)、そのディレクトリをユーザーの`PATH`に追加します;
 どこからでも`qg`を使うにはターミナルを開き直してください。
+永続的な`PATH`を変更せずにインストールするには(CIなど)、事前に
+`$env:QG_NO_MODIFY_PATH = "1"`を設定してください。
 
 PowerShellが`qg.ps1`をブロックする場合(「このシステムではスクリプトの実行が
 無効になっているため読み込めません」)、`qg.cmd`を使う(または`cmd`経由で実行する)

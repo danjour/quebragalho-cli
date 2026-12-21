@@ -195,7 +195,7 @@ go build -o qg-seccomp ./cmd/qg-seccomp   # 可选的兼容 wrapper
 irm https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/main/scripts/install.ps1 | iex
 ```
 
-默认安装到 `%LOCALAPPDATA%\qg\bin`（如果设置了 `$env:QG_INSTALL_DIR` 则使用该目录），并将该目录添加到用户 `PATH`；重新打开终端后即可在任意位置使用 `qg`。
+默认安装到 `%LOCALAPPDATA%\qg\bin`（如果设置了 `$env:QG_INSTALL_DIR` 则使用该目录），并将该目录添加到用户 `PATH`；重新打开终端后即可在任意位置使用 `qg`。如需安装时不修改永久 `PATH`（例如 CI），请先设置 `$env:QG_NO_MODIFY_PATH = "1"`。
 
 如果 PowerShell 阻止 `qg.ps1`（"无法加载，因为在此系统上禁止执行脚本"），请改用 `qg.cmd`（或通过 `cmd` 运行），或者用以下命令放行本地脚本：
 

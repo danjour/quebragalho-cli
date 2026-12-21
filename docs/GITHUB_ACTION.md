@@ -5,8 +5,9 @@ Run QG headlessly inside a GitHub workflow. The action is a thin wrapper around
 repository, surfaces QG's exit code as the step status, captures the output as a
 file, and can optionally post a summary to the triggering pull request or to Slack.
 
-QG talks to its single OpenAI-compatible provider, and so does this action:
-**you** supply the API key. Nothing is hardcoded to any other provider.
+QG talks to its built-in provider or any configured OpenAI-compatible
+provider, and so does this action: **you** supply the API key. Nothing is
+hardcoded to any other provider.
 
 ## Quick start
 
@@ -63,6 +64,10 @@ jobs:
 | `self-correct` | no | `false` | Allow mid-run model escalation (`qg exec --allow-escalation`). |
 | `add-dir` | no | `""` | Newline-/comma-separated extra write roots (`qg exec --add-dir`). |
 | `worktree` | no | `false` | Run in an isolated git worktree (`qg exec --worktree`). |
+| `reasoning-effort` | no | `""` | Reasoning level (`qg exec --reasoning-effort`), e.g. `low`, `medium`, `high`, `auto`; resolved against the model's supported levels. |
+| `max-turns` | no | `""` | Agent loop turn cap (`qg exec --max-turns`). |
+| `permission-judge` | no | `false` | Enable the permission judge for the headless run (`qg exec --permission-judge`; requires `sandbox.decisionModel` in the QG config). |
+| `no-completion-gate` | no | `false` | Accept a tool-free reply as final instead of degrading it to INCOMPLETE (`qg exec --no-completion-gate`). |
 | `output-format` | no | `stream-json` | `text`, `json`, or `stream-json`. Captured to a file. |
 | `post-to` | no | `none` | `pr-comment`, `slack`, or `none`. Where to post a summary after the run. |
 | `slack-webhook-url` | no | `""` | Slack incoming-webhook (or generic webhook) URL for `post-to: slack`. Pass from a secret. |
@@ -182,8 +187,9 @@ jobs:
 - **Pin the action.** Reference a tag (`quebragalho-dev/quebragalho-cli@v1`) or a commit SHA so a
   workflow run uses a known QG version. `qg-version` lets you pin the
   installed binary independently of the action ref.
-- **Linux and macOS runners** are supported; Windows runners are rejected with a
-  clear error.
+- **Linux, macOS, and Windows runners** are supported. On Windows the action
+  installs with `QG_NO_MODIFY_PATH=1`, so it never changes the runner's permanent
+  user `PATH`.
 
 ## Slack / webhook notifier
 

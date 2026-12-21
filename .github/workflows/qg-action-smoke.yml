@@ -7,6 +7,7 @@ on:
       - docs/GITHUB_ACTION.md
       - scripts/action-summary.mjs
       - scripts/action-summary.test.mjs
+      - scripts/install.ps1
       - .github/workflows/qg-action-smoke.yml
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - docs/GITHUB_ACTION.md
       - scripts/action-summary.mjs
       - scripts/action-summary.test.mjs
+      - scripts/install.ps1
       - .github/workflows/qg-action-smoke.yml
 
 permissions:
@@ -67,6 +69,8 @@ jobs:
           expected_inputs = [
               "prompt", "prompt-file", "provider", "api-key", "api-key-env",
               "model", "mode", "auto", "self-correct", "add-dir", "worktree",
+              "reasoning-effort", "max-turns", "permission-judge",
+              "no-completion-gate",
               "output-format", "post-to", "slack-webhook-url", "github-token",
               "working-directory", "qg-version", "qg-repo",
           ]
@@ -85,14 +89,24 @@ jobs:
 
           # The action must never enable unsafe mode implicitly.
           serialized = yaml.safe_dump(doc)
-          assert "--skip-permissions-unsafe" not in serialized, \
-              "action must never pass --skip-permissions-unsafe"
+          for forbidden in ("--skip-permissions-unsafe", "--dangerously-skip-permissions", "--yolo"):
+              assert forbidden not in serialized, \
+                  f"action must never pass {forbidden}"
 
           run_qg = next((step for step in steps if step.get("name") == "Run QG"), None)
           assert run_qg is not None, "action.yml must contain a Run QG step"
           run_qg_script = run_qg.get("run") or ""
           assert 'export "${QG_INPUT_API_KEY_ENV}=${QG_INPUT_API_KEY}"' in run_qg_script, \
               "Run QG must export the provider key for the current step"
+          for flag in ("--reasoning-effort", "--max-turns", "--permission-judge", "--no-completion-gate"):
+              assert flag in run_qg_script, f"Run QG must wire {flag}"
+          install_qg = next((step for step in steps if step.get("name") == "Install QG"), None)
+          assert install_qg is not None, "action.yml must contain an Install QG step"
+          install_qg_script = install_qg.get("run") or ""
+          assert "install.ps1" in install_qg_script, \
+              "Install QG must invoke scripts/install.ps1 on Windows runners"
+          assert "install.sh" in install_qg_script, \
+              "Install QG must keep invoking scripts/install.sh on Linux/macOS runners"
           assert "later steps inherit" not in action_raw.lower(), \
               "provider keys must not be documented as inherited by later steps"
           for line in run_qg_script.splitlines():
@@ -123,3 +137,74 @@ jobs:
             echo "bash -n ${script}"
             bash -n "${script}"
           done
+
+  windows:
+    name: Run the action on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+
+      # The missing prompt file makes qg stop with a usage error before it needs
+      # a provider key; the steps below prove the install itself worked.
+      - name: Run the action without a provider
+        uses: ./
+        continue-on-error: true
+        with:
+          prompt-file: does-not-exist.txt
+
+      - name: Installed qg runs and the permanent PATH is untouched
+        shell: pwsh
+        run: |
+          $qg = (Get-Command qg).Source
+          if ($qg -notlike "$env:RUNNER_TEMP\qg-bin\*") { throw "qg came from $qg" }
+          qg --version
+          if ($LASTEXITCODE -ne 0) { throw "qg --version exited with $LASTEXITCODE" }
+          $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+          if ($userPath -like "*qg-bin*") { throw "the action changed the permanent user PATH: $userPath" }
+
+      # Only a native .exe triggers the Git Bash argument rewrite, so the real
+      # Run QG script runs against a tiny stand-in that prints what it received.
+      - name: A prompt that starts with a slash reaches qg intact
+        shell: bash
+        run: |
+          set -euo pipefail
+          stub="${RUNNER_TEMP}/stub"
+          mkdir -p "${stub}"
+          cat > "${stub}/main.go" <<'GO'
+          package main
+
+          import (
+              "fmt"
+              "os"
+          )
+
+          func main() {
+              for i, arg := range os.Args {
+                  switch arg {
+                  case "--prompt":
+                      fmt.Println("prompt=" + os.Args[i+1])
+                  case "--file":
+                      data, err := os.ReadFile(os.Args[i+1])
+                      if err != nil {
+                          panic(err)
+                      }
+                      fmt.Println("prompt=" + string(data))
+                  }
+              }
+          }
+          GO
+          go build -o "${stub}/qg.exe" "${stub}/main.go"
+          awk '/^    - name: Run QG/{step=1} step&&/^      run: \|/{body=1;next} body&&/^    - name:/{exit} body{sub(/^        /,"");print}' \
+            action.yml > "${stub}/run.sh"
+          grep -q 'qg "${args\[@\]}"' "${stub}/run.sh"
+          export QG_INPUT_API_KEY="" QG_INPUT_API_KEY_ENV="" QG_INPUT_PROVIDER="" QG_INPUT_PROMPT_FILE="" \
+            QG_INPUT_MODEL="" QG_INPUT_MODE="" QG_INPUT_AUTO=low QG_INPUT_SELF_CORRECT=false QG_INPUT_ADD_DIR="" \
+            QG_INPUT_WORKTREE=false QG_INPUT_REASONING_EFFORT="" QG_INPUT_MAX_TURNS="" \
+            QG_INPUT_PERMISSION_JUDGE=false QG_INPUT_NO_COMPLETION_GATE=false QG_INPUT_OUTPUT_FORMAT=text \
+            QG_INPUT_PROMPT="/review this" ACTION_PATH="${GITHUB_WORKSPACE}"
+          PATH="$(cygpath -u "${stub}"):${PATH}" bash "${stub}/run.sh" | tee "${stub}/out.txt"
+          grep -qxF 'prompt=/review this' "${stub}/out.txt"

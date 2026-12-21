@@ -1,7 +1,8 @@
 name: QG
 description: >-
   Run the QG coding agent headlessly in a GitHub workflow. QG talks to its
-  single OpenAI-compatible provider: you supply the API key as input.
+  built-in provider or any configured OpenAI-compatible provider: you supply
+  the API key as input.
 author: Quebra Galho
 
 branding:
@@ -19,9 +20,9 @@ inputs:
     default: ""
   provider:
     description: >-
-      Provider id to activate (QG ships a single OpenAI-compatible provider;
-      `qg` is the built-in id). Optional when the repository already carries
-      a .qg/config.json with an active provider.
+      Provider id to activate (the built-in `qg` provider or any configured
+      OpenAI-compatible provider). Optional when the repository already
+      carries a .qg/config.json with an active provider.
     required: false
     default: ""
   api-key:
@@ -67,6 +68,32 @@ inputs:
     default: ""
   worktree:
     description: When true, run inside an isolated git worktree (`qg exec --worktree`).
+    required: false
+    default: "false"
+  reasoning-effort:
+    description: >-
+      Reasoning level passed to `qg exec --reasoning-effort` (for example
+      low, medium, high, or auto; resolved against the levels the model
+      supports). Empty keeps the provider default.
+    required: false
+    default: ""
+  max-turns:
+    description: >-
+      Agent loop turn cap passed to `qg exec --max-turns`. Empty keeps the
+      default cap.
+    required: false
+    default: ""
+  permission-judge:
+    description: >-
+      When true, turn on the permission judge for this headless run
+      (`qg exec --permission-judge`; requires sandbox.decisionModel in the
+      QG config).
+    required: false
+    default: "false"
+  no-completion-gate:
+    description: >-
+      When true, accept a tool-free reply as the final answer instead of
+      degrading it to INCOMPLETE (`qg exec --no-completion-gate`).
     required: false
     default: "false"
   output-format:
@@ -134,10 +161,6 @@ runs:
         RUNNER_TEMP: ${{ runner.temp }}
       run: |
         set -euo pipefail
-        if [ "${RUNNER_OS}" = "Windows" ]; then
-          echo "::error::The QG action currently supports Linux and macOS runners only." >&2
-          exit 1
-        fi
         # Resolve the version to install: explicit input wins; otherwise the ref
         # this action was checked out at (a tag); otherwise the latest release.
         version="${QG_VERSION_INPUT}"
@@ -155,9 +178,24 @@ runs:
         install_dir="${RUNNER_TEMP}/qg-bin"
         mkdir -p "${install_dir}"
         # Reuse QG's own checksum-verifying installer, shipped with the action.
-        QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir}" \
-          bash "${ACTION_PATH}/scripts/install.sh"
-        echo "${install_dir}" >> "${GITHUB_PATH}"
+        if [ "${RUNNER_OS}" = "Windows" ]; then
+          install_dir_win="${install_dir}"
+          install_script_win="${ACTION_PATH}/scripts/install.ps1"
+          if command -v cygpath >/dev/null 2>&1; then
+            install_dir_win="$(cygpath -w "${install_dir}")"
+            install_script_win="$(cygpath -w "${install_script_win}")"
+          fi
+          # GITHUB_PATH below covers this job; a self-hosted runner's permanent
+          # user PATH must not keep a RUNNER_TEMP directory. PSModulePath is dropped
+          # because one inherited from PowerShell 7 hides Get-FileHash from 5.1.
+          QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir_win}" QG_NO_MODIFY_PATH=1 \
+            env -u PSModulePath powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${install_script_win}"
+          echo "${install_dir_win}" >> "${GITHUB_PATH}"
+        else
+          QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir}" \
+            bash "${ACTION_PATH}/scripts/install.sh"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+        fi
 
     - name: Run QG
       id: run
@@ -177,6 +215,10 @@ runs:
         QG_INPUT_SELF_CORRECT: ${{ inputs.self-correct }}
         QG_INPUT_ADD_DIR: ${{ inputs.add-dir }}
         QG_INPUT_WORKTREE: ${{ inputs.worktree }}
+        QG_INPUT_REASONING_EFFORT: ${{ inputs.reasoning-effort }}
+        QG_INPUT_MAX_TURNS: ${{ inputs.max-turns }}
+        QG_INPUT_PERMISSION_JUDGE: ${{ inputs.permission-judge }}
+        QG_INPUT_NO_COMPLETION_GATE: ${{ inputs.no-completion-gate }}
         QG_INPUT_OUTPUT_FORMAT: ${{ inputs.output-format }}
         ACTION_PATH: ${{ github.action_path }}
         RUNNER_TEMP: ${{ runner.temp }}
@@ -207,6 +249,13 @@ runs:
         fi
         if [ -n "${QG_INPUT_PROMPT_FILE}" ]; then
           args+=(--file "${QG_INPUT_PROMPT_FILE}")
+        elif [ -n "${QG_INPUT_PROMPT}" ] && [ "${RUNNER_OS}" = "Windows" ]; then
+          # Git Bash rewrites arguments that start with "/" for native programs
+          # ("/review" -> "C:/Program Files/Git/review"). A file keeps the prompt
+          # intact and leaves path conversion on for real paths such as add-dir.
+          prompt_file="${RUNNER_TEMP}/qg-prompt.txt"
+          printf '%s' "${QG_INPUT_PROMPT}" > "${prompt_file}"
+          args+=(--file "${prompt_file}")
         elif [ -n "${QG_INPUT_PROMPT}" ]; then
           args+=(--prompt "${QG_INPUT_PROMPT}")
         else
@@ -219,6 +268,10 @@ runs:
         [ -n "${QG_INPUT_AUTO}" ] && args+=(--auto "${QG_INPUT_AUTO}")
         [ "${QG_INPUT_SELF_CORRECT}" = "true" ] && args+=(--allow-escalation)
         [ "${QG_INPUT_WORKTREE}" = "true" ] && args+=(--worktree)
+        [ -n "${QG_INPUT_REASONING_EFFORT}" ] && args+=(--reasoning-effort "${QG_INPUT_REASONING_EFFORT}")
+        [ -n "${QG_INPUT_MAX_TURNS}" ] && args+=(--max-turns "${QG_INPUT_MAX_TURNS}")
+        [ "${QG_INPUT_PERMISSION_JUDGE}" = "true" ] && args+=(--permission-judge)
+        [ "${QG_INPUT_NO_COMPLETION_GATE}" = "true" ] && args+=(--no-completion-gate)
         args+=(--output-format "${QG_INPUT_OUTPUT_FORMAT}")
         # No --notify in CI (no terminal); the optional Slack post is handled
         # separately below so it works regardless of output format.

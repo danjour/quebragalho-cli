@@ -14,7 +14,7 @@ import (
 var hostedRunnersByWorkflow = map[string][]string{
 	"ci.yml":                {"ubuntu-latest", "macos-latest", "windows-latest"},
 	"release-artifacts.yml": {"ubuntu-latest"},
-	"qg-action-smoke.yml":   {"ubuntu-latest"},
+	"qg-action-smoke.yml":   {"ubuntu-latest", "windows-latest"},
 	"sdk.yml":               {"ubuntu-latest"},
 	"sdk-publish.yml":       {"ubuntu-latest"},
 }

@@ -64,6 +64,7 @@ func TestPowerShellInstallerScriptMatchesWindowsReleaseContracts(t *testing.T) {
 		`"qg-windows-command-runner.exe"`,
 		`"qg-windows-sandbox-setup.exe"`,
 		`$destPath = Join-Path $InstallDir $fileName`,
+		`$env:QG_NO_MODIFY_PATH -ne "1"`,
 		`Rename-Item -Path $destPath -NewName $trashName -Force`,
 		`.qg-install-`,
 		`.trash`,
