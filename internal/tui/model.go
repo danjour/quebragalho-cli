@@ -3457,10 +3457,8 @@ func (m model) composerLine(width int) string {
 		input.SetWidth(0)
 		return fitStyledLine(commandArgumentHintComposerLine(input, argumentHint, m.composerCursorVisible), width)
 	}
-	if prediction, ok := m.visibleComposerPrediction(); ok {
-		typed := len([]rune(state.text))
-		ghost := composerState{text: prediction, cursor: typed}
-		dim := composerDimRange{active: true, start: typed, end: len([]rune(prediction))}
+	if ghost, ok := m.composerPredictionDisplayState(state); ok {
+		dim := composerDimRange{active: true, start: ghost.cursor, end: len([]rune(ghost.text))}
 		return renderComposerInput(input, ghost, width, m.composerCursorVisible, composerSelectionState{}, scanSkillTokens(state.text, m.installedSkills()), dim)
 	}
 	previews := validComposerPastePreviews(state, m.composerPastePreviews)
