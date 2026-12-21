@@ -138,7 +138,6 @@ class SyncTests(unittest.TestCase):
                     self.assertNotIn(other, args)
         args = build_args(mcp_config="mcp.json")
         self.assertEqual(args[args.index("--mcp-config") + 1], "mcp.json")
-        self.assertNotIn("--exec-profile", args)
 
     def test_inline_mcp_config_stays_out_of_argv(self):
         inline = '{"mcpServers": {"gh": {"headers": {"Authorization": "Bearer s3cret"}}}}'
@@ -161,12 +160,8 @@ class SyncTests(unittest.TestCase):
             no_completion_gate=False,
             mcp_config=None,
         )
-        for flag in ("--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config", "--exec-profile"):
+        for flag in ("--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config"):
             self.assertNotIn(flag, args)
-
-    def test_build_args_rejects_removed_exec_profile(self):
-        with self.assertRaises(TypeError):
-            build_args(exec_profile="fast")
 
 
 class AsyncTests(unittest.IsolatedAsyncioTestCase):

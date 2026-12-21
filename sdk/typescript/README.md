@@ -30,6 +30,18 @@ const done = await run.result(); // { text, status, usage, changedFiles, session
 - `prompt` is a string or `{ text, images: [{ mediaType, data }] }`.
 - Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permissionMode`, `maxTurns`, `reasoningEffort`, `mcpConfig`, `permissionJudge`, `selfCorrect`, `allowEscalation`, `noCompletionGate`, `enabledTools`, `disabledTools`, `addDirs`, `resume` (id or `true`), `fork`, `sessionTitle`, `worktree`, `dangerouslySkipPermissions`, `extraArgs`, `signal` (`AbortSignal`).
 - `mcpConfig` takes a file path or inline JSON. Inline JSON goes to `qg` in `QG_MCP_SERVERS`, never on the command line, so credentials in it stay out of the process list; an existing `QG_MCP_SERVERS` is kept (a path moves to `--mcp-config`, JSON is merged).
+- If you call `buildArgs` yourself and spawn `qg` on your own, also call the exported `mcpEnv(mcpConfig, env)` and append the flags it returns; otherwise inline JSON is dropped from argv and never reaches `qg`:
+
+```ts
+import { spawn } from "node:child_process";
+import { buildArgs, mcpEnv } from "@quebragalho-dev/sdk";
+
+const mcpConfig = '{"mcpServers": {"gh": {"command": "..."}}}';
+const env = { ...process.env };
+const mcpArgs = mcpEnv(mcpConfig, env);
+// env.QG_MCP_SERVERS now carries the inline JSON; buildArgs omits it from argv.
+const child = spawn("qg", [...buildArgs({ mcpConfig }), ...mcpArgs], { env });
+```
 - Continue a conversation with `resume: result.sessionId`.
 
 Errors: `QGRunError` (has `exitCode`, `code`, `result`, `stderr`), `QGProtocolError`, `QGAbortError`, `QGBinaryNotFoundError`, all extending `QGError`.

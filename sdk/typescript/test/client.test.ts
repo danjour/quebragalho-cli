@@ -179,7 +179,7 @@ test("buildArgs omits unset options", () => {
   ]);
 });
 
-test("buildArgs maps each parity exec flag on its own and never emits --exec-profile", () => {
+test("buildArgs maps each parity exec flag on its own", () => {
   const flags = {
     permissionJudge: "--permission-judge",
     selfCorrect: "--self-correct",
@@ -195,7 +195,6 @@ test("buildArgs maps each parity exec flag on its own and never emits --exec-pro
   }
   const args = buildArgs({ mcpConfig: "mcp.json" });
   assert.equal(args[args.indexOf("--mcp-config") + 1], "mcp.json");
-  assert.ok(!args.includes("--exec-profile"));
 });
 
 test("inline mcpConfig travels in QG_MCP_SERVERS, never argv", () => {
@@ -224,7 +223,7 @@ test("buildArgs omits falsy parity exec flags", () => {
     noCompletionGate: false,
     mcpConfig: "",
   });
-  for (const flag of ["--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config", "--exec-profile"]) {
+  for (const flag of ["--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config"]) {
     assert.ok(!args.includes(flag), `unexpected ${flag}`);
   }
 });

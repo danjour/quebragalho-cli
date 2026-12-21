@@ -33,11 +33,21 @@ _KNOWN = set(_SCALAR) | {
 }
 
 
+def _check_mcp_config(value: Any) -> None:
+    # Mirror the TS type (`mcpConfig?: string`): anything else would land on argv via str().
+    if value is not None and not isinstance(value, str):
+        raise TypeError(
+            f"mcp_config must be a string (file path or inline JSON), got {type(value).__name__}; "
+            "pass json.dumps(value) to serialize a dict"
+        )
+
+
 def build_args(**opts: Any) -> List[str]:
     """Translate keyword options into `qg exec` flags. The prompt travels on stdin, never argv."""
     unknown = set(opts) - _KNOWN
     if unknown:
         raise TypeError(f"unknown qg option(s): {', '.join(sorted(unknown))}")
+    _check_mcp_config(opts.get("mcp_config"))
     args = ["exec", "--input-format", "stream-json", "--output-format", "stream-json"]
     for key, flag in _SCALAR.items():
         value = opts.get(key)
@@ -81,12 +91,13 @@ def _inline_json(value: Any) -> bool:
     return isinstance(value, str) and value.strip().startswith("{")
 
 
-def mcp_env(mcp_config: Any, env: Mapping[str, str]) -> Tuple[Dict[str, str], List[str]]:
+def mcp_env(mcp_config: Optional[str], env: Mapping[str, str]) -> Tuple[Dict[str, str], List[str]]:
     """Move an inline mcp_config into QG_MCP_SERVERS so credentials never reach argv.
 
     Returns the child env and the extra flags to add. An existing QG_MCP_SERVERS is kept:
     a file path moves to --mcp-config, inline JSON is merged (a repeated server name is refused).
     """
+    _check_mcp_config(mcp_config)
     out = dict(env)
     if not _inline_json(mcp_config):
         return out, []
