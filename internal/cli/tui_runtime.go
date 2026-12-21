@@ -449,9 +449,11 @@ func (b *tuiRuntimeBundle) run() int {
 	lastEntry, lastOK := b.resolved.Preferences.LastModelSelection()
 	applyLastAtStart := b.resolved.Preferences.OpenLastModelEnabled() && lastOK && strings.TrimSpace(b.modelFlag) == "" && strings.TrimSpace(b.resumeSessionID) == "" && !b.resumePicker && !b.onboarding
 	updateNotice, updateNoticeState := buildUpdateNoticeOptions(b.deps.getenv)
+	promptHistoryPath, promptHistoryErr := tui.DefaultPromptHistoryPath(b.workspaceRoot)
 	return b.deps.runTUI(context.Background(), tui.Options{
 		Cwd:                        b.workspaceRoot,
-		PromptHistoryPath:          tui.DefaultPromptHistoryPath(b.workspaceRoot),
+		PromptHistoryPath:          promptHistoryPath,
+		PromptHistoryErr:           promptHistoryErr,
 		Version:                    version,
 		Theme:                      b.theme,
 		SavedTheme:                 b.resolved.Preferences.Theme,

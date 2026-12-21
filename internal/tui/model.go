@@ -1116,6 +1116,9 @@ func newModel(ctx context.Context, options Options) model {
 		m.inputHistory = history
 		m.historyIdx = len(m.inputHistory)
 	}
+	if options.PromptHistoryErr != nil {
+		m.transcript = appendStartupNoticeRow(m.transcript, i18n.T("tui.history.unavailable"))
+	}
 	switch m.requestedEffort {
 	case "":
 		m = m.loadPanelEffort()

@@ -35,17 +35,23 @@ type promptHistoryRecord struct {
 	Text string `json:"text"`
 }
 
-func DefaultPromptHistoryPath(workspaceRoot string) string {
+// DefaultPromptHistoryPath returns the history file for workspaceRoot. An empty
+// workspace has no history and no error; an error means the state directory
+// could not be resolved, so history is unavailable for this session.
+func DefaultPromptHistoryPath(workspaceRoot string) (string, error) {
 	canonical := canonicalPromptHistoryWorkspace(workspaceRoot)
 	if canonical == "" {
-		return ""
+		return "", nil
 	}
 	stateHome, err := userdirs.StateHome(userdirs.MapEnvironment(nil), userdirs.StateModeMCPApprovals)
-	if err != nil || strings.TrimSpace(stateHome) == "" {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("prompt history: %w", err)
+	}
+	if strings.TrimSpace(stateHome) == "" {
+		return "", errors.New("prompt history: state directory is empty")
 	}
 	sum := sha256.Sum256([]byte(canonical))
-	return filepath.Join(stateHome, "qg", "history", hex.EncodeToString(sum[:8])+".jsonl")
+	return filepath.Join(stateHome, "qg", "history", hex.EncodeToString(sum[:8])+".jsonl"), nil
 }
 
 func canonicalPromptHistoryWorkspace(workspaceRoot string) string {

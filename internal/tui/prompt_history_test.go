@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -201,10 +202,10 @@ func TestPromptHistoryEmptyPathNoOp(t *testing.T) {
 }
 
 func TestDefaultPromptHistoryPath(t *testing.T) {
-	if got := DefaultPromptHistoryPath(""); got != "" {
+	if got := historyPathFor(t, ""); got != "" {
 		t.Fatalf("DefaultPromptHistoryPath empty = %q, want empty", got)
 	}
-	if got := DefaultPromptHistoryPath("   "); got != "" {
+	if got := historyPathFor(t, "   "); got != "" {
 		t.Fatalf("DefaultPromptHistoryPath whitespace = %q, want empty", got)
 	}
 
@@ -213,10 +214,10 @@ func TestDefaultPromptHistoryPath(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", stateDir)
 
 	workspace := t.TempDir()
-	p1 := DefaultPromptHistoryPath(workspace)
+	p1 := historyPathFor(t, workspace)
 	// Build the unnormalized spelling by hand: filepath.Join would clean "."
 	// away before the function under test sees it.
-	p2 := DefaultPromptHistoryPath(workspace + string(filepath.Separator) + ".")
+	p2 := historyPathFor(t, workspace+string(filepath.Separator)+".")
 	if p1 == "" {
 		t.Fatal("DefaultPromptHistoryPath returned empty for valid workspace")
 	}
@@ -240,8 +241,8 @@ func TestDefaultPromptHistoryPathKeepsTrailingSpaceInWorkspaceName(t *testing.T)
 
 	// Nonexistent directories on purpose, so no symlink resolution applies.
 	base := t.TempDir()
-	plain := DefaultPromptHistoryPath(filepath.Join(base, "proj"))
-	spaced := DefaultPromptHistoryPath(filepath.Join(base, "proj") + " ")
+	plain := historyPathFor(t, filepath.Join(base, "proj"))
+	spaced := historyPathFor(t, filepath.Join(base, "proj")+" ")
 	if plain == "" || spaced == "" {
 		t.Fatalf("DefaultPromptHistoryPath returned empty: plain=%q spaced=%q", plain, spaced)
 	}
@@ -616,4 +617,39 @@ func countSystemRows(m model, text string) int {
 		}
 	}
 	return n
+}
+
+func TestDefaultPromptHistoryPathReportsUnavailableStateDir(t *testing.T) {
+	for _, name := range []string{"XDG_STATE_HOME", "LOCALAPPDATA", "USERPROFILE", "HOME"} {
+		t.Setenv(name, "")
+	}
+	got, err := DefaultPromptHistoryPath(t.TempDir())
+	if err == nil {
+		t.Fatalf("DefaultPromptHistoryPath with no state directory = %q, nil error; want an error", got)
+	}
+	if got != "" {
+		t.Fatalf("path = %q, want empty when the state directory is unavailable", got)
+	}
+}
+
+func TestPromptHistoryUnavailableWarnsAtStartup(t *testing.T) {
+	m := newModel(context.Background(), Options{
+		ModelName:        "gpt-4o",
+		PromptHistoryErr: errors.New("resolve user state directory: set XDG_STATE_HOME or HOME"),
+	})
+	if !transcriptHasSystemRow(m, i18n.T("tui.history.unavailable")) {
+		t.Fatalf("expected unavailable-history notice, got %+v", m.transcript)
+	}
+	if m.promptHistoryPath != "" {
+		t.Fatalf("promptHistoryPath = %q, want empty", m.promptHistoryPath)
+	}
+}
+
+func historyPathFor(t *testing.T, workspace string) string {
+	t.Helper()
+	path, err := DefaultPromptHistoryPath(workspace)
+	if err != nil {
+		t.Fatalf("DefaultPromptHistoryPath(%q): %v", workspace, err)
+	}
+	return path
 }
