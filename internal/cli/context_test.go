@@ -83,7 +83,7 @@ func TestRunContextJSONReport(t *testing.T) {
 				Provider: config.ProviderProfile{
 					Name:         "openai",
 					ProviderKind: config.ProviderKindOpenAI,
-					Model:        "muse-spark-1.3-contributor",
+					Model:        "muse-ember-1.1",
 				},
 			}, nil
 		},
@@ -104,8 +104,8 @@ func TestRunContextJSONReport(t *testing.T) {
 	if report.Root != cwd {
 		t.Fatalf("Root = %q, want %q", report.Root, cwd)
 	}
-	if report.ModelID != "muse-spark-1.3-contributor" {
-		t.Fatalf("ModelID = %q, want muse-spark-1.3-contributor", report.ModelID)
+	if report.ModelID != "muse-ember-1.1" {
+		t.Fatalf("ModelID = %q, want muse-ember-1.1", report.ModelID)
 	}
 	if report.ContextWindow <= 0 {
 		t.Fatalf("ContextWindow = %d, want > 0", report.ContextWindow)

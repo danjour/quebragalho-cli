@@ -82,7 +82,7 @@ func writeTinyGIF(t *testing.T, dir, name string, frames int) string {
 
 func videoAttachModel(t *testing.T, root string) model {
 	t.Helper()
-	return newModel(context.Background(), Options{Cwd: root, ModelName: "muse-spark-1.3-contributor"})
+	return newModel(context.Background(), Options{Cwd: root, ModelName: "muse-ember-1.1"})
 }
 
 func attachVideoAndFinish(t *testing.T, m model, path string) model {
@@ -266,7 +266,7 @@ func TestVideoPreambleDroppedWithoutVision(t *testing.T) {
 		t.Fatal("infos deveriam ser descartadas junto com os quadros")
 	}
 
-	vision := newModel(context.Background(), Options{Cwd: t.TempDir(), ModelName: "muse-spark-1.3-contributor"})
+	vision := newModel(context.Background(), Options{Cwd: t.TempDir(), ModelName: "muse-ember-1.1"})
 	vision.pendingVideoInfos = []pendingVideoInfo{{label: "a.mov", text: "Attached video: a.mov", frames: 2}}
 	if got := vision.consumePendingVideoPreamble(); got != "Attached video: a.mov\n" {
 		t.Fatalf("preâmbulo com visão = %q", got)
@@ -441,7 +441,7 @@ func videoBTWModel(t *testing.T, root string) model {
 		SessionID: "video-main-session",
 		Title:     "tarefa com vídeo",
 		Cwd:       root,
-		ModelID:   "muse-spark-1.3-contributor",
+		ModelID:   "muse-ember-1.1",
 		Provider:  "test-provider",
 	})
 	if err != nil {
@@ -453,7 +453,7 @@ func videoBTWModel(t *testing.T, root string) model {
 	}
 	m := newModel(context.Background(), Options{
 		Cwd:          root,
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderName: "test-provider",
 		SessionStore: store,
 	})
@@ -643,7 +643,7 @@ func TestTranscriptShowsSingleVideoChipAfterSubmit(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		Cwd:          root,
 		ProviderName: "openai",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		Registry:     tools.NewRegistry(),
 		SessionStore: testSessionStore(t),

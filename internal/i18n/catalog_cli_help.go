@@ -919,7 +919,7 @@ Exemplos:
   qg setup qg
   qg setup qg --api-key-env QG_API_KEY
   qg setup qg --api-key-stdin
-  qg setup qg --model muse-spark-1.3-contributor
+  qg setup qg --model muse-ember-1.1
 
 Opções:
       --name <name>             Nome do perfil de provedor
@@ -1971,7 +1971,7 @@ Examples:
   qg setup qg
   qg setup qg --api-key-env QG_API_KEY
   qg setup qg --api-key-stdin
-  qg setup qg --model muse-spark-1.3-contributor
+  qg setup qg --model muse-ember-1.1
 
 Options:
       --name <name>             Provider profile name

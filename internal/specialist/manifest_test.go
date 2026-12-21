@@ -55,13 +55,13 @@ Review.`)
 	manifest, err = ParseMarkdown(`---
 name: reviewer
 description: Reviews code
-model: gateway/muse-spark
+model: gateway/muse-ember
 ---
 Review.`)
 	if err != nil {
 		t.Fatalf("ParseMarkdown returned error: %v", err)
 	}
-	if manifest.Metadata.Model != "gateway/muse-spark-1.3-contributor" {
+	if manifest.Metadata.Model != "gateway/muse-ember-1.1" {
 		t.Fatalf("Model = %q, want the alias canonicalised after the provider", manifest.Metadata.Model)
 	}
 
@@ -126,15 +126,15 @@ func TestParseMarkdownValidatesModelAndReasoningEffort(t *testing.T) {
 	manifest, err := ParseMarkdown(`---
 name: reviewer
 description: Reviews code
-model: muse-spark
+model: muse-ember
 reasoningEffort: HIGH
 ---
 Review.`)
 	if err != nil {
 		t.Fatalf("ParseMarkdown returned error: %v", err)
 	}
-	if manifest.Metadata.Model != "muse-spark-1.3-contributor" {
-		t.Fatalf("Model = %q, want canonical muse-spark-1.3-contributor", manifest.Metadata.Model)
+	if manifest.Metadata.Model != "muse-ember-1.1" {
+		t.Fatalf("Model = %q, want canonical muse-ember-1.1", manifest.Metadata.Model)
 	}
 	if manifest.Metadata.ReasoningEffort != "high" {
 		t.Fatalf("ReasoningEffort = %q, want high", manifest.Metadata.ReasoningEffort)

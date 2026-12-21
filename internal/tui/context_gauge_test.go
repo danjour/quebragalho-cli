@@ -22,7 +22,7 @@ func TestSidebarContextGaugeUsesAPIWindow(t *testing.T) {
 		t.Fatalf("expected no token readout before any request, got %q", got)
 	}
 	if _, err := m.usageTracker.Record(usage.RecordInput{
-		ModelID: "muse-spark-1.3-contributor",
+		ModelID: "muse-ember-1.1",
 		Usage:   qgruntime.Usage{InputTokens: 160_000, OutputTokens: 1000},
 	}); err != nil {
 		t.Fatalf("Record: %v", err)

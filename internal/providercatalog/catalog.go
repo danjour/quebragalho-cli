@@ -125,7 +125,7 @@ const anthropicOAuthUnavailable = "O login com a conta do Claude não está disp
 const xaiOAuthUnavailable = "O login com a conta do xAI ainda não é suportado. Use uma chave de API da xAI."
 
 var descriptors = []Descriptor{
-	recommended(withAPIKey(openAICompat(QGID, "Quebra Galho", "https://api.quebragalho.dev/v1", "muse-spark-1.3-contributor", []string{"QUEBRAGALHO_API_KEY"}, "quebragalho", "quebra-galho"))),
+	recommended(withAPIKey(openAICompat(QGID, "Quebra Galho", "https://api.quebragalho.dev/v1", "muse-ember-1.1", []string{"QUEBRAGALHO_API_KEY"}, "quebragalho", "quebra-galho"))),
 	withAPIKey(openAI("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4.1", []string{"OPENAI_API_KEY"})),
 	withOAuthUnavailableKey(withOAuthUnavailable(withAPIKey(anthropic("anthropic", "Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", []string{"ANTHROPIC_API_KEY"}, "claude")), anthropicOAuthUnavailable), i18n.ProvidercatalogOAuthUnavailableAnthropic),
 	withAPIKey(google("google", "Google Gemini", "https://generativelanguage.googleapis.com", "gemini-2.5-pro", []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}, "gemini", "google-gemini")),
