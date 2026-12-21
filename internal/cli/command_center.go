@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -231,7 +232,7 @@ func runModels(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) 
 	}
 	live := loadLiveQGModels(stderr, deps)
 	live = uniqueLiveModels(live)
-	models = appendLiveOnlyModels(registry, models, live, options.provider)
+	models = mergeAccountModels(registry, models, live, options.provider)
 	applyLiveReasoningEfforts(registry, models, live)
 	if options.json {
 		entries := snapshotMaps(models)
@@ -564,8 +565,9 @@ func loadLiveQGModels(stderr io.Writer, deps appDeps) []qgaccount.ModelInfo {
 	return models
 }
 
-func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary, live []qgaccount.ModelInfo, providerFilter string) []modelSummary {
-	if len(live) == 0 {
+func mergeAccountModels(registry modelregistry.Registry, models []modelSummary, live []qgaccount.ModelInfo, providerFilter string) []modelSummary {
+	// A failed lookup keeps the offline registry. An empty account lists no QG models.
+	if live == nil {
 		return models
 	}
 	filter := modelregistry.ProviderKind(strings.TrimSpace(strings.ToLower(providerFilter)))
@@ -577,6 +579,7 @@ func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary
 	for _, entry := range entries {
 		known[entry.ID] = struct{}{}
 	}
+	offered := make(map[string]bool, len(live))
 	appended := make([]modelSummary, 0, len(live))
 	for _, info := range live {
 		info.ID = strings.TrimSpace(info.ID)
@@ -586,12 +589,16 @@ func appendLiveOnlyModels(registry modelregistry.Registry, models []modelSummary
 		if !info.ConversationUsable() {
 			continue
 		}
+		offered[info.ID] = true
 		if _, ok := known[info.ID]; ok {
 			continue
 		}
 		known[info.ID] = struct{}{}
 		appended = append(appended, liveModelSnapshot(info))
 	}
+	models = slices.DeleteFunc(models, func(model modelSummary) bool {
+		return model.Provider == string(modelregistry.ProviderQG) && !offered[model.ID]
+	})
 	if len(appended) == 0 {
 		return models
 	}
@@ -672,6 +679,9 @@ func qgLiveByIndex(models []qgaccount.ModelInfo) map[string]qgaccount.ModelInfo 
 }
 
 func uniqueLiveModels(models []qgaccount.ModelInfo) []qgaccount.ModelInfo {
+	if models == nil {
+		return nil
+	}
 	seen := make(map[string]struct{}, len(models))
 	unique := make([]qgaccount.ModelInfo, 0, len(models))
 	for _, model := range models {
