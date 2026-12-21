@@ -43,6 +43,7 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 				{"Enter", i18n.T(i18n.Key("tui.keybindings.chat.enter"))},
 				{"Ctrl+Enter, Ctrl+X Ctrl+S", i18n.T(i18n.Key("tui.keybindings.chat.sendQueue"))},
 				{"Shift+Enter / Alt+Enter", i18n.T(i18n.Key("tui.keybindings.chat.newline"))},
+				{"Ctrl+R", i18n.T(i18n.Key("tui.keybindings.chat.history"))},
 				{"Esc (\u00d72)", i18n.T(i18n.Key("tui.keybindings.chat.esc"))},
 				{"Ctrl+V / Alt+V", i18n.T(i18n.Key("tui.keybindings.chat.paste"))},
 				{"?", i18n.T(i18n.Key("tui.keybindings.chat.help"))},

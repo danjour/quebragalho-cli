@@ -412,6 +412,7 @@ func (b *tuiRuntimeBundle) run() int {
 	updateNotice, updateNoticeState := buildUpdateNoticeOptions(b.deps.getenv)
 	return b.deps.runTUI(context.Background(), tui.Options{
 		Cwd:                   b.workspaceRoot,
+		PromptHistoryPath:     tui.DefaultPromptHistoryPath(b.workspaceRoot),
 		Version:               version,
 		Theme:                 b.theme,
 		SavedTheme:            b.resolved.Preferences.Theme,
