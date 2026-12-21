@@ -351,6 +351,7 @@ type model struct {
 	lastVideos        []pendingVideoInfo
 	promptHistoryPath string
 	pendingHistory    []string
+	historyWarned     bool
 	inputHistory      []string
 	historyIdx        int
 	historyDraft      string
@@ -1110,6 +1111,7 @@ func newModel(ctx context.Context, options Options) model {
 		history, err := loadPromptHistory(m.promptHistoryPath)
 		if err != nil {
 			m.transcript = appendStartupNoticeRow(m.transcript, i18n.T("tui.history.loadFailed"))
+			m.historyWarned = true
 		}
 		m.inputHistory = history
 		m.historyIdx = len(m.inputHistory)
@@ -5103,12 +5105,17 @@ func (m *model) rememberInput(value string) {
 }
 
 // flushPromptHistory writes the session's pending entries. A failed write keeps
-// them pending, so the next submit retries.
+// them pending, so the next submit retries, and warns once until a write succeeds.
 func (m *model) flushPromptHistory() {
 	if err := appendPromptHistory(m.promptHistoryPath, m.pendingHistory); err != nil {
+		if !m.historyWarned {
+			m.historyWarned = true
+			m.transcript = appendRow(m.transcript, rowSystem, i18n.T("tui.history.saveFailed"))
+		}
 		return
 	}
 	m.pendingHistory = nil
+	m.historyWarned = false
 }
 
 func (m *model) cancelRun(keepQueuedMessages ...bool) {

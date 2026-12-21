@@ -567,3 +567,53 @@ func TestPromptHistoryConcurrentSessionsKeepAllEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptHistorySaveFailureWarnsOnceAndRetriesPending(t *testing.T) {
+	historyDir := filepath.Join(t.TempDir(), "history")
+	historyPath := filepath.Join(historyDir, "history.jsonl")
+	if err := os.MkdirAll(historyDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	m := newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+
+	// Turn the history directory into a file so every save fails.
+	if err := os.RemoveAll(historyDir); err != nil {
+		t.Fatalf("RemoveAll: %v", err)
+	}
+	if err := os.WriteFile(historyDir, []byte("blocker"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	warning := i18n.T("tui.history.saveFailed")
+	m.rememberInput("first")
+	m.rememberInput("second")
+	if n := countSystemRows(m, warning); n != 1 {
+		t.Fatalf("save-failure warning shown %d times, want exactly 1", n)
+	}
+	if strings.Contains(warning, "first") || strings.Contains(warning, "second") {
+		t.Fatalf("warning leaks prompt text: %q", warning)
+	}
+
+	// Restore the directory, then repeat the last prompt. Deduplication must not
+	// drop the entries that failed earlier.
+	if err := os.Remove(historyDir); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if err := os.MkdirAll(historyDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	m.rememberInput("second")
+	want := []string{"first", "second"}
+	if got := mustLoadPromptHistory(t, historyPath); !slices.Equal(got, want) {
+		t.Fatalf("history = %#v, want %#v after retry", got, want)
+	}
+}
+
+func countSystemRows(m model, text string) int {
+	n := 0
+	for _, row := range m.transcript {
+		if row.kind == rowSystem && strings.Contains(row.text, text) {
+			n++
+		}
+	}
+	return n
+}

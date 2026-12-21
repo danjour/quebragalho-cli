@@ -2143,6 +2143,7 @@ func init() {
 		"tui.keybindings.chat.esc":                        "取消运行 / 关闭弹窗 / 清空输入",
 		"tui.history.empty":                               "暂无提示词历史。",
 		"tui.history.loadFailed":                          "无法读取提示词历史；在可读取之前不会覆盖它。",
+		"tui.history.saveFailed":                          "无法保存提示词历史；可写入后将保存新的提示词。",
 		"tui.history.hint":                                "输入以筛选 · Enter 填入输入框 · Esc 取消",
 		"tui.history.title":                               "提示词历史",
 		"tui.keybindings.chat.help":                       "显示此帮助（输入框为空时）",
