@@ -12,6 +12,7 @@ from quebragalho import (
     QGRunError,
     build_args,
 )
+from quebragalho.args import mcp_env
 
 FAKE = os.path.join(os.path.dirname(__file__), "fixtures", "fake_qg.py")
 
@@ -121,6 +122,46 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(build_args(add_dirs=["/a"], fork="s9", worktree="wt")[5:], ["--fork", "s9", "--add-dir", "/a", "--worktree", "wt"])
         with self.assertRaises(TypeError):
             build_args(modle="x")
+
+    def test_build_args_parity_flags(self):
+        flags = {
+            "permission_judge": "--permission-judge",
+            "self_correct": "--self-correct",
+            "allow_escalation": "--allow-escalation",
+            "no_completion_gate": "--no-completion-gate",
+        }
+        for option, flag in flags.items():
+            with self.subTest(option=option):
+                args = build_args(**{option: True})
+                self.assertIn(flag, args)
+                for other in set(flags.values()) - {flag}:
+                    self.assertNotIn(other, args)
+        args = build_args(mcp_config="mcp.json")
+        self.assertEqual(args[args.index("--mcp-config") + 1], "mcp.json")
+
+    def test_inline_mcp_config_stays_out_of_argv(self):
+        inline = '{"mcpServers": {"gh": {"headers": {"Authorization": "Bearer s3cret"}}}}'
+        self.assertNotIn("s3cret", " ".join(build_args(mcp_config=inline)))
+        env, extra = mcp_env(inline, {})
+        self.assertEqual((env["QG_MCP_SERVERS"], extra), (inline, []))
+        env, extra = mcp_env(inline, {"QG_MCP_SERVERS": "/etc/mcp.json"})
+        self.assertEqual((env["QG_MCP_SERVERS"], extra), (inline, ["--mcp-config", "/etc/mcp.json"]))
+        env, _ = mcp_env(inline, {"QG_MCP_SERVERS": '{"mcpServers": {"fs": {}}}'})
+        self.assertEqual(set(json.loads(env["QG_MCP_SERVERS"])["mcpServers"]), {"fs", "gh"})
+        with self.assertRaises(ValueError):
+            mcp_env(inline, {"QG_MCP_SERVERS": '{"mcpServers": {"gh": {}}}'})
+        self.assertEqual(mcp_env("mcp.json", {"A": "1"}), ({"A": "1"}, []))
+
+    def test_build_args_omits_falsy_parity_flags(self):
+        args = build_args(
+            permission_judge=False,
+            self_correct=False,
+            allow_escalation=False,
+            no_completion_gate=False,
+            mcp_config=None,
+        )
+        for flag in ("--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config"):
+            self.assertNotIn(flag, args)
 
 
 class AsyncTests(unittest.IsolatedAsyncioTestCase):

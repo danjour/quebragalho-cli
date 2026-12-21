@@ -66,3 +66,37 @@ func resolveConfigWithModel(deps configDeps, root string, overrides config.Overr
 	}
 	return resolved, notice, nil
 }
+
+func applyOpenLastModel(resolved *config.ResolvedConfig) {
+	if resolved == nil || !resolved.Preferences.OpenLastModelEnabled() {
+		return
+	}
+	last, ok := resolved.Preferences.LastModelSelection()
+	if !ok {
+		return
+	}
+	if registry, err := modelregistry.DefaultRegistry(); err == nil {
+		if entry, known := registry.Resolve(last.Model); known && !entry.ConversationUsable() {
+			return
+		}
+	}
+	for _, profile := range usableSavedProviders(resolved.Providers) {
+		if last.Provider != "" {
+			if !strings.EqualFold(strings.TrimSpace(profile.Name), last.Provider) {
+				continue
+			}
+		} else if !strings.EqualFold(strings.TrimSpace(profile.Name), strings.TrimSpace(resolved.ActiveProvider)) {
+			continue
+		}
+		profile.Model = last.Model
+		resolved.Provider = profile
+		resolved.ActiveProvider = profile.Name
+		for i := range resolved.Providers {
+			if strings.EqualFold(strings.TrimSpace(resolved.Providers[i].Name), profile.Name) {
+				resolved.Providers[i].Model = last.Model
+				break
+			}
+		}
+		return
+	}
+}

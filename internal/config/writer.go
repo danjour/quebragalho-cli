@@ -422,6 +422,29 @@ func SetRecapsEnabled(path string, enabled bool) (FileConfig, error) {
 	})
 }
 
+func SetComposerPredictionsEnabled(path string, enabled bool) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		v := enabled
+		cfg.Preferences.ComposerPredictions = &v
+		return nil
+	})
+}
+
+func SetOpenLastModel(path string, enabled bool) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		v := enabled
+		cfg.Preferences.OpenLastModel = &v
+		return nil
+	})
+}
+
+func SetLastModel(path string, entry LastModelEntry) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		cfg.Preferences.LastModel = NormalizeLastModelEntry(entry)
+		return nil
+	})
+}
+
 func SetDesktopControlEnabled(path string, enabled bool) (FileConfig, error) {
 	return setLocalControlToggle(path, func(lc *LocalControlConfig) {
 		lc.Desktop.Enabled = enabled

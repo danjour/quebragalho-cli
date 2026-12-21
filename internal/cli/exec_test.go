@@ -347,7 +347,7 @@ func TestRunExecModeSeedsModelAndTurnOverrides(t *testing.T) {
 	if exitCode != exitProvider {
 		t.Fatalf("expected provider exit %d, got %d", exitProvider, exitCode)
 	}
-	if gotModel != "muse-spark-1.3-contributor" {
+	if gotModel != "muse-ember-1.1" {
 		t.Fatalf("overrides.Provider.Model = %q, want the smart mode model", gotModel)
 	}
 	if gotMaxTurns != 0 {
@@ -398,8 +398,8 @@ func TestRunExecModeRoutesModelThroughRegistry(t *testing.T) {
 	if exitCode != exitProvider {
 		t.Fatalf("expected provider exit %d, got %d", exitProvider, exitCode)
 	}
-	if gotModel != "muse-spark-1.3-contributor" {
-		t.Fatalf("expected mode smart to select muse-spark-1.3-contributor, got %q", gotModel)
+	if gotModel != "muse-ember-1.1" {
+		t.Fatalf("expected mode smart to select muse-ember-1.1, got %q", gotModel)
 	}
 }
 
@@ -448,9 +448,9 @@ func TestRunExecModeModelSurfacesDeprecationNoticeViaSharedPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
-	resolved, notice := resolveSelectedModel(registry, "muse-spark")
-	if resolved != "muse-spark-1.3-contributor" {
-		t.Fatalf("expected alias to resolve to muse-spark-1.3-contributor, got %q", resolved)
+	resolved, notice := resolveSelectedModel(registry, "muse-ember")
+	if resolved != "muse-ember-1.1" {
+		t.Fatalf("expected alias to resolve to muse-ember-1.1, got %q", resolved)
 	}
 	if notice != "" {
 		t.Fatalf("expected no notice for a live model, got %q", notice)
@@ -809,7 +809,7 @@ func TestRunExecJSONOutputsNDJSONEvents(t *testing.T) {
 func TestRunExecResolvesCanonicalModelAlias(t *testing.T) {
 	root := t.TempDir()
 
-	exitCode, stdout, stderr := runExecWithEcho(t, []string{"exec", "--cwd", root, "-m", "muse-spark", "-o", "json", "hi"})
+	exitCode, stdout, stderr := runExecWithEcho(t, []string{"exec", "--cwd", root, "-m", "muse-ember", "-o", "json", "hi"})
 
 	if exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d: %s", exitCode, stderr)
@@ -818,8 +818,8 @@ func TestRunExecResolvesCanonicalModelAlias(t *testing.T) {
 		t.Fatalf("expected empty stderr for active model, got %q", stderr)
 	}
 	events := decodeJSONLines(t, stdout)
-	if got := events[0]["model"]; got != "muse-spark-1.3-contributor" {
-		t.Fatalf("expected alias to resolve to muse-spark-1.3-contributor, got %v", got)
+	if got := events[0]["model"]; got != "muse-ember-1.1" {
+		t.Fatalf("expected alias to resolve to muse-ember-1.1, got %v", got)
 	}
 }
 

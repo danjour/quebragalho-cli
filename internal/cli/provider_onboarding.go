@@ -500,11 +500,7 @@ func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, option
 	if !providerResolvedByName(resolved.Providers, options.name) {
 		return exitCode, false
 	}
-	message := fmt.Sprintf(
-		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente), então não há perfil salvo para ativar.\nEle fica disponível enquanto a variável de ambiente estiver definida, mas só vale quando selecionado (por exemplo via QG_PROVIDER); remova a variável de ambiente para o QG parar de detectá-lo.",
-		options.name,
-	)
-	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedUse, options.name)
+	message := helpText(i18n.CLIOutputProviderUnpersistedUse, options.name)
 	if options.json {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"activeProvider": resolved.ActiveProvider,
@@ -516,7 +512,7 @@ func reportUnpersistedProviderUse(stdout, stderr io.Writer, deps appDeps, option
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
+	if _, err := fmt.Fprintln(stdout, message); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true
@@ -530,11 +526,7 @@ func reportUnpersistedProviderRemove(stdout, stderr io.Writer, deps appDeps, nam
 	if !providerResolvedByName(resolved.Providers, name) {
 		return exitCode, false
 	}
-	message := fmt.Sprintf(
-		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente) — não há nada para remover.\nRemova a variável de ambiente para o QG parar de detectá-lo.",
-		name,
-	)
-	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedRemove, name)
+	message := helpText(i18n.CLIOutputProviderUnpersistedRemove, name)
 	if jsonOutput {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"removed":        "",
@@ -548,7 +540,7 @@ func reportUnpersistedProviderRemove(stdout, stderr io.Writer, deps appDeps, nam
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
+	if _, err := fmt.Fprintln(stdout, message); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true
@@ -562,11 +554,7 @@ func reportUnpersistedProviderRename(stdout, stderr io.Writer, deps appDeps, nam
 	if !providerResolvedByName(resolved.Providers, name) {
 		return exitCode, false
 	}
-	message := fmt.Sprintf(
-		"O provedor %q não está salvo no config.json (provavelmente definido por variável de ambiente), então não há perfil salvo para renomear.",
-		name,
-	)
-	humanMessage := helpText(i18n.CLIOutputProviderUnpersistedRename, name)
+	message := helpText(i18n.CLIOutputProviderUnpersistedRename, name)
 	if jsonOutput {
 		if err := writePrettyJSON(stdout, map[string]any{
 			"renamed":    nil,
@@ -578,7 +566,7 @@ func reportUnpersistedProviderRename(stdout, stderr io.Writer, deps appDeps, nam
 		}
 		return exitSuccess, true
 	}
-	if _, err := fmt.Fprintln(stdout, humanMessage); err != nil {
+	if _, err := fmt.Fprintln(stdout, message); err != nil {
 		return exitCrash, true
 	}
 	return exitSuccess, true

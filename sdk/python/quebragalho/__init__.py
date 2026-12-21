@@ -1,4 +1,4 @@
-from .args import build_args
+from .args import build_args, mcp_env
 from .client import QG, AsyncRun, Run
 from .errors import (
     QGAbortError,
@@ -14,6 +14,7 @@ __all__ = [
     "Run",
     "AsyncRun",
     "build_args",
+    "mcp_env",
     "RunResult",
     "Usage",
     "PermissionDenial",

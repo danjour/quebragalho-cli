@@ -21,7 +21,7 @@ type completionContext struct {
 }
 
 var completionRoot = completionNode{
-	flags: []string{"-h", "--help", "-v", "--version", "-p", "--prompt", "-c", "--continue", "--resume", "--add-dir", "--allow-escalation", "--no-browser", "--theme", "-m", "--model", "--reasoning-effort", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--yolo"},
+	flags: []string{"-h", "--help", "-v", "--version", "-p", "--prompt", "-c", "--continue", "--resume", "--add-dir", "--allow-escalation", "--no-browser", "--theme", "-m", "--model", "--reasoning-effort", "-w", "--worktree", "--worktree-dir", "--dangerously-skip-permissions", "--skip-permissions-unsafe", "--yolo"},
 	children: []completionNode{
 		{names: []string{"exec"}, flags: []string{
 			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model", "--api-key-stdin",
@@ -117,7 +117,7 @@ var completionRoot = completionNode{
 		{names: []string{"usage"}, children: leafNodes("report")},
 		{names: []string{"cron"}, children: leafNodes("add", "list", "rm", "pause", "resume", "run")},
 		{names: []string{"repo-info", "repoinfo"}},
-		{names: []string{"ffmpeg"}, children: leafNodes("status", "baixar")},
+		{names: []string{"ffmpeg"}, children: leafNodes("status", "baixar", "download")},
 		{names: []string{"serve"}, flags: []string{"--mcp", "--subagents", "--permission-mode", "--depth", "--calling-session-id", "--cwd", "-C", "--add-dir", "--allow-unsafe-tools", "-h", "--help"}},
 		{names: []string{"acp"}},
 		{names: []string{"help"}},

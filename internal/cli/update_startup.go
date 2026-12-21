@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"io"
@@ -17,7 +16,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/updatenotice"
 )
 
-var errUpdateStartupNoWrapper = errors.New("instalação npm indisponível fora do wrapper")
+var errUpdateStartupNoWrapper = i18n.LocalizedError{Key: i18n.CLIErrorUpdateStartupNoWrapper}
 
 const startupCheckTimeout = 1500 * time.Millisecond
 

@@ -128,7 +128,7 @@ func (m model) newRolePicker() *commandPicker {
 			Label:  def.Name,
 			Value:  def.Name,
 			Meta:   meta,
-			Detail: config.RoleDescription(def.Name),
+			Detail: def.DescriptionText(),
 		})
 	}
 	return &commandPicker{
@@ -357,7 +357,7 @@ func (m model) formatRolesStatus() string {
 		if modelID := m.roleModel(def.Name); modelID != "" {
 			status = modelID
 		}
-		fmt.Fprintf(&b, "  %s: %s — %s\n", def.Name, status, config.RoleDescription(def.Name))
+		fmt.Fprintf(&b, "  %s: %s — %s\n", def.Name, status, def.DescriptionText())
 	}
 	b.WriteString(i18n.T("tui.final.roles.statusHint"))
 	return b.String()

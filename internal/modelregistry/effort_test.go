@@ -81,7 +81,7 @@ func TestRegistryEffortModelResolvesPatternsAndUnknownIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if model, ok := registry.EffortModel("Muse Spark", ProviderOpenAICompatible); !ok || model.ID != "muse-spark-1.3-contributor" || model.Provider != ProviderOpenAICompatible || model.Offered() != nil {
+	if model, ok := registry.EffortModel("Muse Ember", ProviderOpenAICompatible); !ok || model.ID != "muse-ember-1.1" || model.Provider != ProviderOpenAICompatible || model.Offered() != nil {
 		t.Fatalf("pattern lookup from another provider = %#v, %v; want the caller's provider and no QG levels", model, ok)
 	}
 	if model, ok := registry.EffortModel(" claude-opus-5.5 ", ProviderQG); ok || model.ID != "claude-opus-5.5" || model.Provider != ProviderQG {

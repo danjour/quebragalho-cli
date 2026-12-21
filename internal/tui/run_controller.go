@@ -30,6 +30,7 @@ type runController struct {
 	prompt                  string
 	images                  []qgruntime.ImageBlock
 	runOptions              tuiAgentRunOptions
+	nextMessage             nextMessageStreamFilter
 	callCatalog             map[string]qgaccount.ModelInfo
 	started                 time.Time
 	firstTokenElapsed       time.Duration
@@ -234,6 +235,18 @@ func (c *runController) wireRunIdentity() {
 	c.options.Model = c.model.modelName
 	c.options.ModelRoles = config.CloneModelRoles(c.model.modelRoles)
 	c.options.ResponseStyle = c.model.responseStyle
+	// A suggestion is only asked for when it can actually be offered: goal
+	// continuations, runs launched for a peer message and /btw side runs all
+	// end by launching something else (or in another conversation), which
+	// discards it. The explicit peer launch is the one carrying the peer
+	// transient prompt; a normal user turn in a session that merely contains
+	// peer history still counts. Runs behind queued messages keep the flag:
+	// they execute like any other turn with the same prefix, and toggling
+	// the instruction between them would bust the prompt cache;
+	// offerComposerPrediction already declines to offer while a queue waits.
+	c.options.SuggestNextMessage = c.model.composerPredictionsEnabled && !c.runOptions.specDraft &&
+		c.model.activeLoopID == "" && !c.runOptions.goalContinuation &&
+		c.runOptions.transientSystemPrompt == "" && !c.model.btw.active
 	c.options.Cwd = c.model.cwd
 	c.options.Images = c.images
 	c.options.Continuation = c.runOptions.continuation
@@ -265,6 +278,12 @@ func (c *runController) wireContextTracking() {
 	c.compactedSinceMainUsage = false
 	prevOnContext := c.options.OnContext
 	c.options.OnContext = func(breakdown agent.ContextBreakdown) {
+		// OnContext fires before every request. A text-only step that turns
+		// out not to be final (completion gate, diagnostics nudge) has no
+		// tool call to trigger flushNextMessageStep, so settle the filter
+		// here: a closed block is dropped (as storedAssistantText strips it
+		// from history) instead of being glued to the next step's text.
+		c.finishNextMessage()
 		c.runPrefixTools = breakdown.PrefixToolsHash
 		c.runPrefixSystem = breakdown.PrefixSystemHash
 		c.runArmed = true
@@ -453,9 +472,16 @@ func (c *runController) wireStreamingTranscriptUsage() {
 		if strings.TrimSpace(c.reasoningText) != "" {
 			c.flushReasoning(now)
 		}
-		c.model.sendAgentText(c.runID, delta)
+		visible := delta
+		if c.options.SuggestNextMessage {
+			visible = c.nextMessage.write(delta)
+		}
+		if visible == "" {
+			return
+		}
+		c.model.sendAgentText(c.runID, visible)
 		if onText != nil {
-			onText(delta)
+			onText(visible)
 		}
 	}
 	c.options.OnToolCallStart = func(id, name string) {
@@ -483,6 +509,10 @@ func (c *runController) wireStreamingTranscriptUsage() {
 		}
 	}
 	c.options.OnRetryWait = func(info agent.RetryWaitInfo) {
+		if info.DiscardedOutput {
+			// The discarded attempt's held tail must not poison the retry.
+			c.nextMessage.reset()
+		}
 		if c.model.runtimeMessageSink == nil {
 			return
 		}
@@ -502,6 +532,7 @@ func (c *runController) wireStreamingTranscriptUsage() {
 	onToolCall := c.options.OnToolCall
 	c.options.OnToolCall = func(call agent.ToolCall) {
 		c.flushReasoning(c.model.now())
+		c.flushNextMessageStep()
 		c.toolCalls++
 		c.callSeq[call.ID]++
 		row := transcriptRow{
@@ -711,11 +742,45 @@ func (c *runController) wireStreamingTranscriptUsage() {
 	}
 }
 
+// flushNextMessageStep settles the streaming filter when a step ends
+// without becoming the final answer (a tool call follows), with the same
+// semantics as the end of a run: a valid closed block is dropped, matching
+// storedAssistantText stripping it from the stored history, and anything
+// else held is released so a would-be block in intermediate text stays visible.
+func (c *runController) flushNextMessageStep() {
+	if !c.options.SuggestNextMessage {
+		return
+	}
+	if visible := c.nextMessage.finish(); visible != "" {
+		c.model.sendAgentText(c.runID, visible)
+	}
+}
+
+// finishNextMessage settles the streaming filter at a step boundary,
+// before each request and at the end of a run: a valid closed block stays
+// hidden (and is dropped), anything else held is released.
+func (c *runController) finishNextMessage() {
+	if !c.options.SuggestNextMessage {
+		return
+	}
+	if visible := c.nextMessage.finish(); visible != "" {
+		c.model.sendAgentText(c.runID, visible)
+	}
+}
+
 func (c *runController) finishRun() tea.Msg {
 	if c.model.captureRunOptions != nil {
 		c.model.captureRunOptions(c.options)
 	}
 	result, err := agent.Run(c.runCtx, c.prompt, c.model.provider, c.options)
+	c.finishNextMessage()
+	if c.model.runtimeMessageSink != nil {
+		// Force the text coalescer to drain buffered text (held up to 16ms)
+		// before the agentResponseMsg below is handled and clears
+		// activeRunID: any non-text message makes it flush synchronously.
+		// agentTextFlushMsg is a sink-only no-op marker for exactly this.
+		c.model.runtimeMessageSink(agentTextFlushMsg{runID: c.runID})
+	}
 	if err != nil {
 		c.flushReasoning(c.model.now())
 		if c.runCtx.Err() == nil {
@@ -756,9 +821,13 @@ func (c *runController) finishRun() tea.Msg {
 	}
 	c.flushReasoning(c.model.now())
 	elapsed := c.model.activeTurnElapsed(c.started)
+	answer, nextMessage := result.FinalAnswer, ""
+	if c.options.SuggestNextMessage {
+		answer, nextMessage = agent.SplitNextMessage(result.FinalAnswer)
+	}
 	c.rows = append(c.rows, transcriptRow{
 		kind:        rowAssistant,
-		text:        result.FinalAnswer,
+		text:        answer,
 		final:       true,
 		turnTools:   c.toolCalls,
 		turnElapsed: elapsed,
@@ -768,7 +837,7 @@ func (c *runController) finishRun() tea.Msg {
 	}
 	assistantPayload := map[string]any{
 		"role":    "assistant",
-		"content": result.FinalAnswer,
+		"content": answer,
 	}
 	if tools := qgruntime.NormalizeClientToolUses(result.ClientTools); len(tools) > 0 {
 		assistantPayload["clientTools"] = tools
@@ -794,5 +863,5 @@ func (c *runController) finishRun() tea.Msg {
 		postCompactTokens = compactedContextTokens(result.Messages, nil, 0)
 		hasPostCompactTokens = postCompactTokens > 0
 	}
-	return agentResponseMsg{runID: c.runID, rows: c.rows, usageEvents: c.usageEvents, postCompactTokens: postCompactTokens, hasPostCompactTokens: hasPostCompactTokens, usageModelID: c.usageModelID, usageModelIDs: c.usageModelIDs, sessionEvents: c.sessionEvents, goalAware: c.goalAwareRun, turnTools: c.toolCalls, turnElapsed: elapsed, ttft: c.firstTokenElapsed, continuation: continuation, persistErr: c.liveAppendErr, flushedEvents: c.flushedLive}
+	return agentResponseMsg{runID: c.runID, rows: c.rows, usageEvents: c.usageEvents, postCompactTokens: postCompactTokens, hasPostCompactTokens: hasPostCompactTokens, usageModelID: c.usageModelID, usageModelIDs: c.usageModelIDs, sessionEvents: c.sessionEvents, goalAware: c.goalAwareRun, turnTools: c.toolCalls, turnElapsed: elapsed, ttft: c.firstTokenElapsed, continuation: continuation, persistErr: c.liveAppendErr, flushedEvents: c.flushedLive, nextMessage: nextMessage}
 }

@@ -57,6 +57,17 @@ var knownRoles = []RoleDefinition{
 	},
 }
 
+// DescriptionText returns the localized description for the role. It
+// delegates to RoleDescription so every known role (not just task) gets
+// its translated text, falling back to the definition's own Description
+// for roles without a translation entry.
+func (r RoleDefinition) DescriptionText() string {
+	if text := RoleDescription(r.Name); text != "" {
+		return text
+	}
+	return r.Description
+}
+
 func KnownRoles() []RoleDefinition {
 	out := make([]RoleDefinition, len(knownRoles))
 	copy(out, knownRoles)

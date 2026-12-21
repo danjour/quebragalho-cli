@@ -30,6 +30,7 @@ func runUpgrade(args []string, stdout io.Writer, stderr io.Writer, deps appDeps)
 }
 
 func runUpdateCommand(args []string, stdout io.Writer, stderr io.Writer, deps appDeps, defaultApply bool) int {
+	applySavedLanguage()
 	options, help, err := parseUpdateArgs(args)
 	if err != nil {
 		return writeUsageError(stderr, err.Error())

@@ -7,7 +7,11 @@ import (
 	"io"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -100,6 +104,62 @@ func preflightExecSessionWithStore(options execOptions, store *sessions.Store) e
 		if latest == nil {
 			return execUsageError{"No QG sessions available to resume."}
 		}
+	}
+	return nil
+}
+
+func applyExecSessionProviderAccount(options execOptions, store *sessions.Store, profile *config.ProviderProfile) {
+	if store == nil || profile == nil {
+		return
+	}
+	catalogID := providercatalog.NormalizeID(profile.CatalogID)
+	if !agentaccounts.Supported(catalogID) {
+		if descriptor, ok := providercatalog.Get(profile.Name); ok && agentaccounts.Supported(descriptor.ID) {
+			catalogID = descriptor.ID
+		} else {
+			return
+		}
+	}
+	session := execAccountSourceSession(options, store)
+	if session == nil {
+		return
+	}
+	targetID, ok := session.ProviderAccounts[catalogID]
+	if !ok || strings.TrimSpace(targetID) == "" {
+		return
+	}
+	account, found := accountswitch.Resolve(catalogID, targetID)
+	if !found {
+		return
+	}
+	if agentaccounts.IsSistema(account.ID) {
+		profile.Account = ""
+		return
+	}
+	profile.Account = account.ID
+}
+
+func execAccountSourceSession(options execOptions, store *sessions.Store) *sessions.Metadata {
+	sessionID := strings.TrimSpace(options.fork)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(options.resume)
+	}
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(options.callingSessionID)
+	}
+	if sessionID != "" {
+		session, err := store.Get(sessionID)
+		if err != nil {
+			return nil
+		}
+		return session
+	}
+	if options.resumeLatest {
+		session, err := store.LatestResumable()
+		if err != nil {
+			return nil
+		}
+		return session
 	}
 	return nil
 }

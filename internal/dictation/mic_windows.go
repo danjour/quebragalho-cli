@@ -10,6 +10,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -154,7 +156,7 @@ func (s *windowsMicStream) loop() {
 func openNativeMic(sampleRate int) (micStream, error) {
 	r1, _, _ := winmmGetNumDevs.Call()
 	if r1 == 0 {
-		return nil, fmt.Errorf("nenhum microfone encontrado")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.DictationNoMicrophone))
 	}
 	format := waveFormatEx{
 		FormatTag:      1,

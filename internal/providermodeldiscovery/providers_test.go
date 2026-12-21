@@ -200,8 +200,8 @@ func TestDiscoverCatalogFallsBackToCuratedListWithoutCredential(t *testing.T) {
 		ProviderKind: config.ProviderKindAnthropic,
 		BaseURL:      descriptor.DefaultBaseURL,
 	}, noNetwork(t))
-	if err != nil {
-		t.Fatalf("DiscoverCatalog: %v", err)
+	if !errors.Is(err, ErrDiscoveryNoCredential) {
+		t.Fatalf("DiscoverCatalog error = %v, want ErrDiscoveryNoCredential", err)
 	}
 	if len(models) == 0 || models[0].ID != descriptor.DefaultModel {
 		t.Fatalf("models = %#v, want the curated list led by %s", modelIDs(models), descriptor.DefaultModel)
