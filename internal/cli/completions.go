@@ -74,7 +74,7 @@ var completionRoot = completionNode{
 		{names: []string{"context"}},
 		{names: []string{"repo-map", "repomap"}},
 		{names: []string{"search", "find"}},
-		{names: []string{"sessions", "session"}, children: leafNodes("list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan")},
+		{names: []string{"sessions", "session"}, children: leafNodes("list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan", "rm", "delete", "remove", "prune")},
 		{names: []string{"spec"}, children: leafNodes("show", "approve", "reject")},
 		{names: []string{"init"}},
 		{names: []string{"specialists", "specialist"}, children: []completionNode{

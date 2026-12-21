@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgcommands"
@@ -19,6 +22,9 @@ type sessionCommandOptions struct {
 	excludeTarget  bool
 	preserveLast   int
 	maxPromptChars int
+	olderThan      time.Duration
+	keepLast       int
+	dryRun         bool
 }
 
 func runSessions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
@@ -73,6 +79,16 @@ func runSessions(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions compact-plan"))
 		}
 		return runSessionsCompactPlan(store, remaining[0], options, stdout, stderr)
+	case "rm", "delete", "remove":
+		if len(remaining) == 0 {
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsNeedsID, "sessions rm"))
+		}
+		return runSessionsRm(store, remaining, options, stdout, stderr)
+	case "prune":
+		if len(remaining) != 0 {
+			return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsPruneArgs))
+		}
+		return runSessionsPrune(store, options, stdout, stderr)
 	default:
 		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsUnknown, command))
 	}
@@ -90,6 +106,8 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 			return command, remaining, options, true, nil
 		case "--json":
 			options.json = true
+		case "--dry-run":
+			options.dryRun = true
 		case "--exclude-target":
 			options.excludeTarget = true
 		case "--kind":
@@ -169,6 +187,44 @@ func parseSessionsArgs(args []string) (string, []string, sessionCommandOptions, 
 				}
 				options.preserveLast = preserveLast
 				continue
+			case arg == "--older-than":
+				value, next, err := nextFlagValue(args, index, arg)
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				olderThan, err := parseSessionsOlderThan(value)
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				options.olderThan = olderThan
+				index = next
+				continue
+			case strings.HasPrefix(arg, "--older-than="):
+				olderThan, err := parseSessionsOlderThan(strings.TrimPrefix(arg, "--older-than="))
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				options.olderThan = olderThan
+				continue
+			case arg == "--keep":
+				value, next, err := nextFlagValue(args, index, arg)
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				keepLast, err := parsePositiveIntFlag(arg, value)
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				options.keepLast = keepLast
+				index = next
+				continue
+			case strings.HasPrefix(arg, "--keep="):
+				keepLast, err := parsePositiveIntFlag("--keep", strings.TrimSpace(strings.TrimPrefix(arg, "--keep=")))
+				if err != nil {
+					return command, remaining, options, false, err
+				}
+				options.keepLast = keepLast
+				continue
 			case arg == "--max-prompt-chars":
 				value, next, err := nextFlagValue(args, index, arg)
 				if err != nil {
@@ -224,9 +280,35 @@ func parseSessionKindFlag(value string) (sessions.SessionKind, error) {
 	}
 }
 
+func parseSessionsOlderThan(value string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0, execUsageError{helpText(i18n.CLIErrorFlagNeedsValue, "--older-than")}
+	}
+	if len(trimmed) > 1 {
+		suffix := trimmed[len(trimmed)-1]
+		if suffix == 'd' || suffix == 'D' || suffix == 'w' || suffix == 'W' {
+			number, err := strconv.ParseInt(trimmed[:len(trimmed)-1], 10, 64)
+			if err != nil || number <= 0 {
+				return 0, execUsageError{helpText(i18n.CLIErrorSessionsOlderThanInvalid, value)}
+			}
+			days := time.Duration(number) * 24 * time.Hour
+			if suffix == 'w' || suffix == 'W' {
+				days *= 7
+			}
+			return days, nil
+		}
+	}
+	duration, err := time.ParseDuration(trimmed)
+	if err != nil || duration <= 0 {
+		return 0, execUsageError{helpText(i18n.CLIErrorSessionsOlderThanInvalid, value)}
+	}
+	return duration, nil
+}
+
 func isSessionsCommand(command string) bool {
 	switch command {
-	case "list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan":
+	case "list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan", "rm", "delete", "remove", "prune":
 		return true
 	default:
 		return false
@@ -234,7 +316,7 @@ func isSessionsCommand(command string) bool {
 }
 
 func validateSessionCommandFlags(command string, options sessionCommandOptions) error {
-	if options.kind != "" && command != "list" {
+	if options.kind != "" && command != "list" && command != "prune" {
 		return execUsageError{helpText(i18n.CLIErrorSessionsKindOnlyList)}
 	}
 	hasRewindFlag := options.sequence > 0 || strings.TrimSpace(options.eventID) != "" || options.excludeTarget
@@ -244,6 +326,10 @@ func validateSessionCommandFlags(command string, options sessionCommandOptions) 
 	hasCompactionFlag := options.preserveLast > 0 || options.maxPromptChars > 0
 	if hasCompactionFlag && command != "compact-plan" {
 		return execUsageError{helpText(i18n.CLIErrorSessionsCompactFlags)}
+	}
+	hasPruneFlag := options.olderThan > 0 || options.keepLast > 0 || options.dryRun
+	if hasPruneFlag && command != "prune" {
+		return execUsageError{helpText(i18n.CLIErrorSessionsPruneFlags)}
 	}
 	return nil
 }
@@ -531,6 +617,112 @@ func formatSessionSnapshotLine(session qgcommands.SessionSnapshot) string {
 
 func redact(value string) string {
 	return redaction.RedactString(value, redaction.Options{})
+}
+
+type sessionsRmFailure struct {
+	SessionID string `json:"sessionId"`
+	Error     string `json:"error"`
+}
+
+type sessionsRmReport struct {
+	Deleted []string            `json:"deleted"`
+	Errors  []sessionsRmFailure `json:"errors"`
+}
+
+func runSessionsRm(store *sessions.Store, ids []string, options sessionCommandOptions, stdout io.Writer, stderr io.Writer) int {
+	report := sessionsRmReport{Deleted: []string{}, Errors: []sessionsRmFailure{}}
+	usageFailed := false
+	otherFailed := false
+	for _, sessionID := range ids {
+		if err := store.Delete(sessionID); err != nil {
+			message, usage := sessionDeleteFailureMessage(err, sessionID)
+			if usage {
+				usageFailed = true
+			} else {
+				otherFailed = true
+			}
+			report.Errors = append(report.Errors, sessionsRmFailure{SessionID: sessionID, Error: message})
+			if !options.json {
+				if _, writeErr := fmt.Fprintln(stderr, message); writeErr != nil {
+					return exitCrash
+				}
+			}
+			continue
+		}
+		report.Deleted = append(report.Deleted, sessionID)
+		if !options.json {
+			if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsRmDeleted, redact(sessionID))); err != nil {
+				return exitCrash
+			}
+		}
+	}
+	if options.json {
+		if err := writePrettyJSON(stdout, redaction.RedactValue(report, redaction.Options{})); err != nil {
+			return exitCrash
+		}
+	}
+	switch {
+	case otherFailed:
+		return exitCrash
+	case usageFailed:
+		return exitUsage
+	default:
+		return exitSuccess
+	}
+}
+
+func sessionDeleteFailureMessage(err error, sessionID string) (string, bool) {
+	switch {
+	case errors.Is(err, sessions.ErrSessionLocked):
+		return helpText(i18n.CLIErrorSessionsRmLocked, redact(sessionID)), false
+	case errors.Is(err, sessions.ErrSessionNotFound):
+		return helpText(i18n.CLIErrorSessionNotFound, redact(sessionID)), true
+	case strings.HasPrefix(err.Error(), "invalid qg session id"):
+		return helpText(i18n.CLIErrorSessionInvalidID, redact(sessionID)), true
+	default:
+		return err.Error(), false
+	}
+}
+
+func runSessionsPrune(store *sessions.Store, options sessionCommandOptions, stdout io.Writer, stderr io.Writer) int {
+	if options.olderThan <= 0 && options.keepLast <= 0 {
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorSessionsPruneNeedsCriteria))
+	}
+	result, err := store.Prune(sessions.PruneOptions{
+		OlderThan: options.olderThan,
+		Keep:      options.keepLast,
+		Kind:      options.kind,
+		DryRun:    options.dryRun,
+	})
+	if err != nil {
+		return writeAppError(stderr, err.Error(), exitCrash)
+	}
+	if options.json {
+		if err := writePrettyJSON(stdout, redaction.RedactValue(result, redaction.Options{})); err != nil {
+			return exitCrash
+		}
+		return exitSuccess
+	}
+	deletedCount := len(result.Deleted)
+	if options.dryRun {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsPruneDryRun, deletedCount, result.Kept, len(result.SkippedLocked))); err != nil {
+			return exitCrash
+		}
+	} else {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsPruneDone, deletedCount, result.Kept, len(result.SkippedLocked))); err != nil {
+			return exitCrash
+		}
+	}
+	if len(result.SkippedLocked) > 0 {
+		ids := make([]string, 0, len(result.SkippedLocked))
+		for _, sessionID := range result.SkippedLocked {
+			ids = append(ids, redact(sessionID))
+		}
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputSessionsPruneSkipped, strings.Join(ids, ", "))); err != nil {
+			return exitCrash
+		}
+	}
+	return exitSuccess
 }
 
 func writeSessionsHelp(w io.Writer) error {

@@ -922,10 +922,12 @@ Comandos:
   rewind <id>           Restaura arquivos da pasta de trabalho
                         e trunca o log até o ponto de restauração
   compact-plan <id>     Pré-visualiza eventos compactados e preservados
+  rm <id>...            Exclui uma ou mais sessões pelo id
+  prune                 Remove sessões antigas ou excedentes
 
 Opções:
       --json            Imprime a saída em JSON
-      --kind <kind>     Filtra a lista por fork, child, side,
+      --kind <kind>     Filtra lista/prune por fork, child, side,
                         spec-draft, spec-impl
       --sequence <n>    Sequência alvo (rewind-plan, rewind)
       --event <id>      Evento alvo por id (rewind-plan, rewind)
@@ -933,6 +935,10 @@ Opções:
       --preserve-last <n> Mantém eventos recentes no compact-plan
       --max-prompt-chars <n> Limite de caracteres da mensagem
                              de resumo do compact-plan
+      --older-than <d>  Remove sessões mais antigas que a duração
+                        (ex.: 7d, 2w, 24h) — só para prune
+      --keep <n>        Mantém as n sessões mais recentes — só para prune
+      --dry-run         Mostra o que prune removeria, sem excluir
   -h, --help            Mostra esta ajuda
 `,
 		CLIHelpSetup: `Uso:
@@ -1999,10 +2005,12 @@ Commands:
   rewind <id>           Restore working-folder files
                         and truncate the log at the restore point
   compact-plan <id>     Preview compacted and preserved events
+  rm <id>...            Delete one or more sessions by id
+  prune                 Remove old or excess sessions
 
 Options:
       --json            Print the output as JSON
-      --kind <kind>     Filter the list by fork, child, side,
+      --kind <kind>     Filter list/prune by fork, child, side,
                         spec-draft, spec-impl
       --sequence <n>    Target sequence (rewind-plan, rewind)
       --event <id>      Target event by id (rewind-plan, rewind)
@@ -2010,6 +2018,10 @@ Options:
       --preserve-last <n> Keep recent events in compact-plan
       --max-prompt-chars <n> Character limit for the compact-plan
                              summary message
+      --older-than <d>  Remove sessions older than the duration
+                        (e.g. 7d, 2w, 24h) — prune only
+      --keep <n>        Keep the n newest sessions — prune only
+      --dry-run         Show what prune would remove, without deleting
   -h, --help            Show this help
 `,
 		CLIHelpSetup: `Usage:
