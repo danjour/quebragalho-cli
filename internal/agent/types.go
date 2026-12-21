@@ -271,6 +271,7 @@ type Options struct {
 	ReasoningEffort       string
 	Cwd                   string
 	SystemPrompt          string
+	AppendSystemPrompt    string
 	TransientSystemPrompt string
 	ResponseStyle         string
 	// SuggestNextMessage asks the model to end its final answer with a

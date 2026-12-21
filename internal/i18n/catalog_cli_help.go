@@ -292,6 +292,13 @@ Opções:
                                      Saída em texto, JSON ou JSONL com versão
                                      de schema; "debug" é alias de stream-json
       --prompt <prompt>              Passa o texto da mensagem como flag
+      --system-prompt <text>         Substitui o prompt de sistema base
+      --system-prompt-file <path>    Substitui o prompt de sistema por arquivo
+      --append-system-prompt <text>  Acrescenta instruções ao prompt de sistema
+                                     (repetível)
+      --append-system-prompt-file <path>
+                                     Acrescenta instruções de um arquivo ao
+                                     prompt de sistema (repetível)
       --resume [id]                  Retoma sessão; sem id usa a mais recente
       --fork <id>                    Faz fork de sessão para sessão nova
       --calling-session-id <id>      Id da sessão pai do especialista
@@ -1345,6 +1352,13 @@ Options:
                                      Text, JSON, or versioned JSONL output;
                                      "debug" is an alias for stream-json
       --prompt <prompt>              Pass the message text as a flag
+      --system-prompt <text>         Replace the core system prompt
+      --system-prompt-file <path>    Replace the core system prompt from a file
+      --append-system-prompt <text>  Append instructions to the system prompt
+                                     (repeatable)
+      --append-system-prompt-file <path>
+                                     Append instructions from a file to the
+                                     system prompt (repeatable)
       --resume [id]                  Resume a session; no id uses the most
                                      recent one
       --fork <id>                    Fork a session into a new session

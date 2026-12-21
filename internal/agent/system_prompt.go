@@ -114,6 +114,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if style := responseStyleContext(options); style != "" {
 		sections = append(sections, style)
 	}
+	if extra := strings.TrimSpace(options.AppendSystemPrompt); extra != "" {
+		sections = append(sections, extra)
+	}
 	// The next-message instruction is deliberately not a section: sections are
 	// frozen into the session system prompt and persisted with it, so the
 	// instruction would leak into saved sessions, exact-resume snapshots and
