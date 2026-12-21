@@ -18,7 +18,7 @@ var defaultModes = []Mode{
 	{
 		Name:        "smart",
 		Description: "QG default coding model.",
-		Model:       "muse-spark-1.3-contributor",
+		Model:       "muse-ember-1.1",
 	},
 	{
 		Name:        MegaBrainMode,

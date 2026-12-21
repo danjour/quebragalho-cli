@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 )
 
@@ -27,10 +28,7 @@ type deepgramTranscriber struct {
 
 func NewDeepgramTranscriber(cfg DeepgramConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: "chave de API Deepgram",
-			Hint: "defina DEEPGRAM_API_KEY ou rode `qg auth` para usar o ditado com streaming",
-		}
+		return nil, newKeyedSetupError(i18n.DictationDeepgramKeyTool, i18n.DictationDeepgramKeyHint, nil, nil)
 	}
 	if cfg.Model == "" {
 		cfg.Model = "nova-3"

@@ -47,11 +47,15 @@ type Options struct {
 	FavoriteModels              []string
 	RecentModels                []config.RecentModelEntry
 	RecapsEnabled               bool
+	ComposerPredictionsEnabled  bool
 	LocalControl                config.LocalControlConfig
 	ModelRoles                  map[string]string
 	CompactionModel             string
 	AutoCompactLimit            int
 	AccountAutoSwitch           string
+	OpenLastModel               bool
+	LastModel                   config.LastModelEntry
+	ApplyLastModelAtStart       bool
 	PasteCollapse               config.PasteCollapse
 	StatusLine                  config.StatusLineConfig
 	StatusLineWarning           string

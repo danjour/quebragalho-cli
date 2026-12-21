@@ -66,7 +66,7 @@ func (o ExtractOptions) withDefaults() ExtractOptions {
 func checkVideoSize(path string, maxBytes int64) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("não foi possível ler o vídeo %s: %w", filepath.Base(path), err)
+		return fmt.Errorf(i18n.T(i18n.MediaVideoReadFailedStat), filepath.Base(path), err)
 	}
 	if info.Size() > maxBytes {
 		return fmt.Errorf("%s", i18n.T(i18n.MediaVideoTooLarge, filepath.Base(path), formatBytes(info.Size()), formatBytes(maxBytes)))
@@ -232,12 +232,12 @@ func ExtractAttachmentFrames(ctx context.Context, ffmpegPath, ffprobePath, path,
 func readCappedFile(path string, limit int64) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível ler %s: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf(i18n.T(i18n.MediaVideoReadFailed), filepath.Base(path), err)
 	}
 	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, limit))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível ler %s: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf(i18n.T(i18n.MediaVideoReadFailed), filepath.Base(path), err)
 	}
 	return data, nil
 }
@@ -281,7 +281,7 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 
 	outDir, err := os.MkdirTemp("", "qg-video-frames-*")
 	if err != nil {
-		return nil, 0, fmt.Errorf("preparar extração de quadros: %w", err)
+		return nil, 0, fmt.Errorf(i18n.T(i18n.MediaVideoPrepareExtraction), err)
 	}
 	defer func() { _ = os.RemoveAll(outDir) }()
 	pattern := filepath.Join(outDir, "frame%03d.jpg")
@@ -312,7 +312,7 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 
 	entries, err := os.ReadDir(outDir)
 	if err != nil {
-		return nil, 0, fmt.Errorf("ler quadros extraídos: %w", err)
+		return nil, 0, fmt.Errorf(i18n.T(i18n.MediaVideoReadExtractedFrames), err)
 	}
 	result := []Frame{}
 	for index, entry := range entries {
@@ -321,7 +321,7 @@ func ExtractFrames(ctx context.Context, ffmpegPath, ffprobePath, videoPath strin
 		}
 		data, err := os.ReadFile(filepath.Join(outDir, entry.Name()))
 		if err != nil {
-			return nil, 0, fmt.Errorf("ler quadro extraído: %w", err)
+			return nil, 0, fmt.Errorf(i18n.T(i18n.MediaVideoReadExtractedFrame), err)
 		}
 		if len(data) == 0 {
 			continue

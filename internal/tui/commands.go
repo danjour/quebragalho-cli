@@ -36,6 +36,7 @@ const (
 	commandSearch
 	commandResume
 	commandRename
+	commandFork
 	commandSpec
 	commandInit
 	commandCompact
@@ -285,6 +286,13 @@ var commandDefinitions = []commandDefinition{
 		kind:           commandRename,
 	},
 	{
+		name:           "/fork",
+		usage:          "/fork [title]",
+		group:          commandGroupSession,
+		descriptionKey: i18n.Key("tui.commands.fork.description"),
+		kind:           commandFork,
+	},
+	{
 		name:           "/spec",
 		usage:          "/spec <task>",
 		group:          commandGroupSession,
@@ -425,7 +433,7 @@ var commandDefinitions = []commandDefinition{
 	{
 		name:           "/memory",
 		aliases:        []string{"/mem"},
-		usage:          "/memory [list|add|rm|clear|path] [--user] ...",
+		usage:          "/memory [list|add|rm|clear|path]",
 		group:          commandGroupSession,
 		descriptionKey: i18n.Key("tui.commands.memory.description"),
 		kind:           commandMemory,

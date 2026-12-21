@@ -117,7 +117,7 @@ func attachClipboardSettled(t *testing.T, m model, data []byte) model {
 
 func thumbnailTestModel(t *testing.T) model {
 	t.Helper()
-	m := newModel(context.Background(), Options{ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{ModelName: "muse-ember-1.1"})
 	m.width, m.height = 100, 30
 	m.altScreen = true
 	m.headerPrinted = true

@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func TestFFmpegMissingHintPerPlatform(t *testing.T) {
@@ -58,6 +60,28 @@ func TestFFmpegMissingHintOffersDownloadOnlyWithPinnedAsset(t *testing.T) {
 			if offers != pinned {
 				t.Fatalf("%s/%s: aviso oferece download = %v, want %v (%q)", goos, goarch, offers, pinned, hint)
 			}
+		}
+	}
+}
+
+func TestFFmpegMissingHintEnglishOffersDownloadAlias(t *testing.T) {
+	previous := i18n.Language()
+	i18n.SetLanguage(i18n.EN)
+	defer i18n.SetLanguage(previous)
+
+	for _, tc := range []struct {
+		goos   string
+		goarch string
+	}{
+		{"linux", "amd64"},
+		{"windows", "amd64"},
+	} {
+		hint := FFmpegMissingHint(tc.goos, tc.goarch)
+		if !strings.Contains(hint, "qg ffmpeg download") {
+			t.Fatalf("%s/%s: aviso em inglês deveria citar `qg ffmpeg download`, foi: %q", tc.goos, tc.goarch, hint)
+		}
+		if strings.Contains(hint, "qg ffmpeg baixar") {
+			t.Fatalf("%s/%s: aviso em inglês não deveria citar `qg ffmpeg baixar`, foi: %q", tc.goos, tc.goarch, hint)
 		}
 	}
 }

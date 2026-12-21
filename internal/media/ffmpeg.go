@@ -104,7 +104,7 @@ func FFmpegMissingHint(goos, goarch string) string {
 func DefaultFFmpegRoot() (string, error) {
 	userConfigDir, err := config.UserConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("resolver pasta de configuração do QG: %w", err)
+		return "", fmt.Errorf(i18n.T(i18n.MediaFFmpegResolveConfigDir), err)
 	}
 	return filepath.Join(userConfigDir, "qg", "tools", "ffmpeg"), nil
 }
@@ -224,7 +224,7 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return "", "", fmt.Errorf("resolver pasta de instalação do ffmpeg: %w", err)
+		return "", "", fmt.Errorf(i18n.T(i18n.MediaFFmpegResolveInstallDir), err)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", "", err
@@ -252,7 +252,7 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 	defer cancel()
 
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", "", fmt.Errorf("criar pasta de instalação do ffmpeg: %w", err)
+		return "", "", fmt.Errorf(i18n.T(i18n.MediaFFmpegCreateInstallDir), err)
 	}
 
 	expectedSHA := strings.TrimSpace(opts.ExpectedSHA256)
@@ -270,7 +270,7 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 
 	stageDir, err := os.MkdirTemp(root, ".ffmpeg-stage-*")
 	if err != nil {
-		return "", "", fmt.Errorf("criar pasta temporária de instalação: %w", err)
+		return "", "", fmt.Errorf(i18n.T(i18n.MediaFFmpegCreateTempInstallDir), err)
 	}
 	committed := false
 	defer func() {
@@ -283,12 +283,12 @@ func EnsureFFmpeg(ctx context.Context, opts FFmpegInstallOptions) (string, strin
 		return "", "", err
 	}
 	if err := os.WriteFile(filepath.Join(stageDir, ffmpegInstalledMarker), []byte(FFmpegVersion+"\n"), 0o644); err != nil {
-		return "", "", fmt.Errorf("gravar marcador de instalação: %w", err)
+		return "", "", fmt.Errorf(i18n.T(i18n.MediaFFmpegWriteInstallMarker), err)
 	}
 	installDir := managedFFmpegDir(root, goos, goarch)
 	_ = os.RemoveAll(installDir)
 	if err := os.Rename(stageDir, installDir); err != nil {
-		return "", "", fmt.Errorf("publicar ffmpeg instalado: %w", err)
+		return "", "", fmt.Errorf(i18n.T(i18n.MediaFFmpegPublishInstalled), err)
 	}
 	committed = true
 
@@ -324,7 +324,7 @@ func requireSecureFFmpegURL(raw string) error {
 func fetchAndVerify(ctx context.Context, client *http.Client, downloadURL, assetName, expectedSHA256 string, maxBytes int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("criar requisição de download do %s: %w", assetName, err)
+		return nil, fmt.Errorf(i18n.T(i18n.MediaFFmpegCreateDownloadRequest), assetName, err)
 	}
 	request.Header.Set("User-Agent", "qg/ffmpeg-installer")
 
@@ -334,7 +334,7 @@ func fetchAndVerify(ctx context.Context, client *http.Client, downloadURL, asset
 	}
 	resp, err := httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("baixar %s: %w", assetName, err)
+		return nil, fmt.Errorf(i18n.T(i18n.MediaFFmpegDownloadAsset), assetName, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -346,7 +346,7 @@ func fetchAndVerify(ctx context.Context, client *http.Client, downloadURL, asset
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("ler download do %s: %w", assetName, err)
+		return nil, fmt.Errorf(i18n.T(i18n.MediaFFmpegReadDownload), assetName, err)
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegFileTooLarge, assetName, maxBytes))
@@ -389,12 +389,12 @@ func writeArchiveBinary(destDir, name string, data []byte) error {
 	destPath := filepath.Join(destDir, name)
 	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o755)
 	if err != nil {
-		return fmt.Errorf("criar executável %q: %w", name, err)
+		return fmt.Errorf(i18n.T(i18n.MediaFFmpegCreateExecutable), name, err)
 	}
 	execErr := func() error {
 		if runtime.GOOS != "windows" {
 			if err := out.Chmod(0o755); err != nil {
-				return fmt.Errorf("ajustar permissões de %q: %w", name, err)
+				return fmt.Errorf(i18n.T(i18n.MediaFFmpegChmodExecutable), name, err)
 			}
 		}
 		n, writeErr := out.Write(data)
@@ -402,7 +402,7 @@ func writeArchiveBinary(destDir, name string, data []byte) error {
 			writeErr = fmt.Errorf("%s", i18n.T(i18n.MediaFFmpegIncompleteWrite, n, len(data)))
 		}
 		if writeErr != nil {
-			return fmt.Errorf("gravar executável %q: %w", name, writeErr)
+			return fmt.Errorf(i18n.T(i18n.MediaFFmpegWriteExecutable), name, writeErr)
 		}
 		return nil
 	}()
@@ -421,7 +421,7 @@ func writeArchiveBinary(destDir, name string, data []byte) error {
 func extractFFmpegZip(archive []byte, destDir, goos string) error {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
-		return fmt.Errorf("abrir pacote zip do ffmpeg: %w", err)
+		return fmt.Errorf(i18n.T(i18n.MediaFFmpegOpenZip), err)
 	}
 	found := 0
 	for _, entry := range reader.File {
@@ -434,12 +434,12 @@ func extractFFmpegZip(archive []byte, destDir, goos string) error {
 		}
 		content, err := entry.Open()
 		if err != nil {
-			return fmt.Errorf("ler %s do pacote: %w", entry.Name, err)
+			return fmt.Errorf(i18n.T(i18n.MediaFFmpegReadPackageEntry), entry.Name, err)
 		}
 		data, readErr := io.ReadAll(io.LimitReader(content, defaultFFmpegMaxArchiveBytes+1))
 		_ = content.Close()
 		if readErr != nil {
-			return fmt.Errorf("ler %s do pacote: %w", entry.Name, readErr)
+			return fmt.Errorf(i18n.T(i18n.MediaFFmpegReadPackageEntry), entry.Name, readErr)
 		}
 		if writeErr := writeArchiveBinary(destDir, base, data); writeErr != nil {
 			return writeErr
@@ -455,7 +455,7 @@ func extractFFmpegZip(archive []byte, destDir, goos string) error {
 func extractFFmpegTarXz(archive []byte, destDir, goos string) error {
 	xzReader, err := xz.NewReader(bytes.NewReader(archive))
 	if err != nil {
-		return fmt.Errorf("abrir pacote tar.xz do ffmpeg: %w", err)
+		return fmt.Errorf(i18n.T(i18n.MediaFFmpegOpenTar), err)
 	}
 	tarReader := tar.NewReader(xzReader)
 	found := 0
@@ -465,7 +465,7 @@ func extractFFmpegTarXz(archive []byte, destDir, goos string) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("ler pacote tar.xz do ffmpeg: %w", err)
+			return fmt.Errorf(i18n.T(i18n.MediaFFmpegReadTarPackage), err)
 		}
 		if header.FileInfo().IsDir() {
 			continue
@@ -479,7 +479,7 @@ func extractFFmpegTarXz(archive []byte, destDir, goos string) error {
 		}
 		data, err := io.ReadAll(io.LimitReader(tarReader, defaultFFmpegMaxArchiveBytes+1))
 		if err != nil {
-			return fmt.Errorf("ler %s do pacote: %w", header.Name, err)
+			return fmt.Errorf(i18n.T(i18n.MediaFFmpegReadPackageEntry), header.Name, err)
 		}
 		if err := writeArchiveBinary(destDir, base, data); err != nil {
 			return err
