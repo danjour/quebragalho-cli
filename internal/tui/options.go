@@ -34,6 +34,7 @@ type Options struct {
 	ResumeSessionLock *sessions.SessionLock
 
 	Cwd                         string
+	PromptHistoryPath           string
 	Version                     string
 	UserConfigPath              string
 	DoctorUserConfigPath        string

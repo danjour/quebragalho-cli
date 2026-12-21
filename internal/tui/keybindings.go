@@ -292,6 +292,7 @@ var reservedBindings = []struct {
 	{parseBinding("pgup"), "transcript scroll"},
 	{parseBinding("pgdown"), "transcript scroll"},
 	{parseBinding("ctrl+f"), "favorite model (in the /model picker)"},
+	{parseBinding("ctrl+r"), "search prompt history"},
 	{parseBinding("?"), "help overlay"},
 }
 
