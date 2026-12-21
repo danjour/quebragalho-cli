@@ -149,11 +149,12 @@ func Threshold(value string) int {
 }
 
 type Hit struct {
-	Meter    providerquota.Meter
-	Window   string
-	Percent  float64
-	HasPct   bool
-	ResetsAt time.Time
+	Meter         providerquota.Meter
+	Window        string
+	Percent       float64
+	HasPct        bool
+	ResetsAt      time.Time
+	RemainingZero bool
 }
 
 func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
@@ -164,14 +165,25 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 	var best *providerquota.Meter
 	bestPct := -1.0
 	bestHasPct := false
+	var creditsBest *providerquota.Meter
+	creditsBestPct := -1.0
+	creditsBestHasPct := false
+	planAvailable := false
+	remainingZero := false
 	for poolIndex := range snapshot.Pools {
 		unavailable := strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].State), "unavailable")
+		poolExhausted := strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].State), "exhausted")
+		creditsPool := strings.EqualFold(strings.TrimSpace(snapshot.Pools[poolIndex].ID), "credits")
 		for meterIndex := range snapshot.Pools[poolIndex].Meters {
 			meter := &snapshot.Pools[poolIndex].Meters[meterIndex]
 			if meter.Disabled {
 				continue
 			}
+			creditsMeter := (creditsPool || strings.EqualFold(strings.TrimSpace(meter.Unit), "credits")) && strings.TrimSpace(meter.Window) == ""
 			exhausted := (meter.Remaining != nil && *meter.Remaining == 0) || (meter.UsedPercent != nil && *meter.UsedPercent >= 100)
+			if !creditsMeter && !unavailable && !poolExhausted && !exhausted && ((meter.UsedPercent != nil && *meter.UsedPercent < float64(threshold)) || (meter.Remaining != nil && *meter.Remaining > 0)) {
+				planAvailable = true
+			}
 			if unavailable && !exhausted {
 				continue
 			}
@@ -194,6 +206,18 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 			if hasPct {
 				score = pct
 			}
+			if !creditsMeter && meter.Remaining != nil && *meter.Remaining == 0 {
+				remainingZero = true
+			}
+			if creditsMeter {
+				if creditsBest == nil || score > creditsBestPct {
+					copyMeter := *meter
+					creditsBest = &copyMeter
+					creditsBestPct = score
+					creditsBestHasPct = hasPct
+				}
+				continue
+			}
 			if best == nil || score > bestPct {
 				copyMeter := *meter
 				best = &copyMeter
@@ -202,10 +226,15 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 			}
 		}
 	}
+	if best == nil && creditsBest != nil && !planAvailable {
+		best = creditsBest
+		bestPct = creditsBestPct
+		bestHasPct = creditsBestHasPct
+	}
 	if best == nil {
 		return Hit{}, false
 	}
-	hit := Hit{Meter: *best, Window: strings.TrimSpace(best.Window), ResetsAt: best.ResetsAt, HasPct: bestHasPct}
+	hit := Hit{Meter: *best, Window: strings.TrimSpace(best.Window), ResetsAt: best.ResetsAt, HasPct: bestHasPct, RemainingZero: remainingZero || (best.Remaining != nil && *best.Remaining == 0)}
 	if bestHasPct {
 		hit.Percent = bestPct
 	}
@@ -214,6 +243,9 @@ func Reached(snapshot providerquota.Snapshot, threshold int) (Hit, bool) {
 
 func PreventiveHit(hit Hit, threshold int) bool {
 	if threshold != 98 {
+		return false
+	}
+	if hit.RemainingZero {
 		return false
 	}
 	if hit.HasPct && hit.Percent >= 100 {

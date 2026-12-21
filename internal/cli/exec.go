@@ -447,6 +447,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			reasoningEffort:    forwardEffort,
 			specPermissionMode: permissionMode,
 			notifier:           notifier,
+			precheckWarnings:   precheckWarnings,
 		})
 	}
 
