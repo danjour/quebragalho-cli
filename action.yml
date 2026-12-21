@@ -186,9 +186,10 @@ runs:
             install_script_win="$(cygpath -w "${install_script_win}")"
           fi
           # GITHUB_PATH below covers this job; a self-hosted runner's permanent
-          # user PATH must not keep a RUNNER_TEMP directory.
+          # user PATH must not keep a RUNNER_TEMP directory. PSModulePath is dropped
+          # because one inherited from PowerShell 7 hides Get-FileHash from 5.1.
           QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir_win}" QG_NO_MODIFY_PATH=1 \
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${install_script_win}"
+            env -u PSModulePath powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${install_script_win}"
           echo "${install_dir_win}" >> "${GITHUB_PATH}"
         else
           QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir}" \
