@@ -15,7 +15,7 @@ func TestHeaderOmitsContextCapacity(t *testing.T) {
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA"} {
 		t.Setenv(key, t.TempDir())
 	}
-	m := newModel(context.Background(), Options{Cwd: "/workspace/qg", ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: "/workspace/qg", ModelName: "muse-ember-1.1"})
 	if m.modelContextWindow(m.modelName) != 1000000 {
 		t.Fatal("fixture must exercise the 1M context header")
 	}
@@ -32,7 +32,7 @@ func TestHeaderOmitsContextCapacity(t *testing.T) {
 
 func TestComposerModelUsesPaddingBeforeTruncating(t *testing.T) {
 	m := mouseTestModel()
-	m.modelName = "muse-spark-1.3-contributor"
+	m.modelName = "muse-ember-1.1"
 	for _, width := range []int{40, 57, 58, 79, 80, 99, 100, 120} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m.width = width

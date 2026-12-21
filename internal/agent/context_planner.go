@@ -3,17 +3,24 @@ package agent
 import (
 	"context"
 	"strings"
+	"unicode"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
 type contextPlannerConfig struct {
-	contextWindow       int
-	promptCacheKey      string
-	promptParts         systemPromptParts
-	permissionMode      string
-	depth               int
-	sessionID           string
+	contextWindow  int
+	promptCacheKey string
+	promptParts    systemPromptParts
+	permissionMode string
+	depth          int
+	sessionID      string
+	// suggestNextMessage appends the next-message instruction to the system
+	// message of each request this planner builds. It stays out of the
+	// planner's promptParts (and therefore out of every persisted message):
+	// only the request copy carries it, so sessions, snapshots and resumed
+	// runs in other clients never see it.
+	suggestNextMessage  bool
 	onPermissionRequest func(context.Context, qgruntime.PermissionRequest) (qgruntime.PermissionDecision, error)
 }
 
@@ -45,9 +52,16 @@ func (planner *contextPlanner) planWithPromptParts(messages []qgruntime.Message,
 
 func (planner *contextPlanner) plan(messages []qgruntime.Message, toolDefs []qgruntime.ToolDefinition, reasoningEffort string, parts systemPromptParts) contextPlan {
 	requestMessages := copyMessages(messages)
+	// Compare (and possibly flatten) against the system prompt as persisted,
+	// before the request-only next-message instruction is appended below:
+	// flattening against the instructed system would discard the per-section
+	// hashes even though the persisted prompt did not change.
 	requestSystemPrompt := leadingSystemContent(requestMessages)
 	if parts.prompt != requestSystemPrompt {
 		parts = systemPromptParts{prompt: requestSystemPrompt}
+	}
+	if planner.config.suggestNextMessage {
+		requestMessages = appendNextMessageInstruction(requestMessages)
 	}
 	fingerprint := computePrefixFingerprint(buildPromptSubstringsFromParts(parts, toolDefs))
 	request := qgruntime.CompletionRequest{
@@ -129,6 +143,35 @@ func copySchemaValue(value any) any {
 	default:
 		return value
 	}
+}
+
+// appendNextMessageInstruction adds the next-message instruction at the end
+// of the leading system block of a request copy and returns the copy. The
+// caller's messages are never touched: requestMessages is already a copy, so
+// nothing persisted (session history, exact-resume snapshots) gains it.
+func appendNextMessageInstruction(messages []qgruntime.Message) []qgruntime.Message {
+	lastSystem := -1
+	for index, message := range messages {
+		if message.Role != qgruntime.MessageRoleSystem {
+			break
+		}
+		lastSystem = index
+	}
+	if lastSystem < 0 {
+		return append([]qgruntime.Message{{Role: qgruntime.MessageRoleSystem, Content: nextMessageContext}}, messages...)
+	}
+	content := messages[lastSystem].Content
+	// A session frozen by an older build may already carry the instruction in
+	// its system prompt; appending again would duplicate it in the request.
+	if strings.Contains(content, nextMessageContext) {
+		return messages
+	}
+	if strings.TrimSpace(content) == "" {
+		messages[lastSystem].Content = nextMessageContext
+		return messages
+	}
+	messages[lastSystem].Content = strings.TrimRightFunc(content, unicode.IsSpace) + "\n\n" + nextMessageContext
+	return messages
 }
 
 func leadingSystemContent(messages []qgruntime.Message) string {

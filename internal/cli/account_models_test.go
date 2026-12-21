@@ -108,7 +108,7 @@ func TestRunModelsDegradesWithoutKey(t *testing.T) {
 	if code := runWithDeps([]string{"models", "--json"}, &stdout, &stderr, deps); code != exitSuccess {
 		t.Fatalf("exit = %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "muse-wonder") {
+	if !strings.Contains(stdout.String(), "muse-ember-1.1") {
 		t.Fatalf("static catalog missing when live enrichment fails:\n%s", stdout.String())
 	}
 }
@@ -164,7 +164,7 @@ func TestRunModelsListUsesAccountCatalogForQG(t *testing.T) {
 		{"partial account", []qgaccount.ModelInfo{
 			{ID: "deepseek-v4-pro"},
 			{ID: "live-only"},
-			{ID: "muse-wonder", Type: strPtr(qgaccount.ModelTypeVideo)},
+			{ID: "muse-ember-1.1", Type: strPtr(qgaccount.ModelTypeVideo)},
 		}, []string{"deepseek-v4-pro", "live-only"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestRunModelsListAppendsLiveOnlyModels(t *testing.T) {
 		t.Fatalf("exit = %d: %s", code, stderr.String())
 	}
 	out := stdout.String()
-	if strings.Contains(out, "muse-wonder") {
+	if strings.Contains(out, "muse-ember-1.1") {
 		t.Fatal("registry-only model listed despite a live account catalog")
 	}
 	liveRow := "  " + liveOnly + " [qg] ctx=262144 out=32768"
@@ -236,7 +236,7 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 			Pricing:         qgaccount.ModelPricing{Currency: "USD", Input: "0.25", Output: "1.00"},
 			PricingBRL:      qgaccount.ModelPricing{Currency: "BRL", Input: "1.25", Output: "5.00"},
 		},
-		{ID: "muse-spark-1.3-contributor", DisplayName: strPtr("Muse Spark"), Pricing: qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40"}},
+		{ID: "muse-ember-1.1", DisplayName: strPtr("Muse Ember 1.1"), Pricing: qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40"}},
 	}}
 	deps := accountDeps(t, fake)
 
@@ -259,7 +259,7 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 	if appended == nil {
 		t.Fatalf("live-only model missing from JSON:\n%s", stdout.String())
 	}
-	known := entries["muse-spark-1.3-contributor"]
+	known := entries["muse-ember-1.1"]
 	if known == nil {
 		t.Fatalf("registry model missing from JSON:\n%s", stdout.String())
 	}

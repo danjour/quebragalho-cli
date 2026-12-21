@@ -16,7 +16,7 @@ func TestProviderCatalogRuntimeProvidersShowOnboardingSetupHints(t *testing.T) {
 		transport    string
 		defaultModel string
 	}{
-		{id: "qg", name: "Quebra Galho", transport: "openai-compatible", defaultModel: "muse-spark-1.3-contributor"},
+		{id: "qg", name: "Quebra Galho", transport: "openai-compatible", defaultModel: "muse-ember-1.1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {

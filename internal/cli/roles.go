@@ -41,6 +41,7 @@ func runRoles(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 }
 
 func runRolesList(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	applySavedLanguage()
 	jsonOutput := false
 	for _, arg := range args {
 		switch strings.TrimSpace(arg) {
@@ -186,7 +187,7 @@ func buildRoleSummaries(configured map[string]string) []roleSummary {
 		items = append(items, roleSummary{
 			Name:        def.Name,
 			Label:       def.Label,
-			Description: def.Description,
+			Description: def.DescriptionText(),
 			Model:       model,
 			Active:      model != "",
 		})

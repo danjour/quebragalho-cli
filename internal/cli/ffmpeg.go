@@ -54,7 +54,7 @@ func runFFmpegCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 	switch subcommand {
 	case "status":
 		return runFFmpegStatus(stdout, stderr)
-	case "baixar":
+	case "baixar", "download":
 		return runFFmpegDownload(root, baseURL, stdout, stderr)
 	default:
 		return writeUsageError(stderr, helpText(i18n.CLIErrorFFmpegUsage))

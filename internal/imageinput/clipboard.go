@@ -36,12 +36,7 @@ func IsClipboardTimeout(err error) bool {
 	return errors.As(err, &timeoutErr)
 }
 
-type clipboardNotice string
-
-func (n clipboardNotice) Error() string { return string(n) }
-
-var ErrClipboardImageUnreadable error = clipboardNotice(
-	"A área de transferência tem uma imagem, mas o qg não conseguiu lê-la.")
+var ErrClipboardImageUnreadable error = i18n.LocalizedError{Key: i18n.FinalClipboardImageUnreadable}
 
 func ReadClipboardImage() ([]byte, string, error) {
 	data, err := readClipboardImageBytes()
@@ -173,7 +168,7 @@ type darwinClipboardReport struct {
 	Written bool     `json:"written"`
 }
 
-var errNativeClipboardUnavailable = errors.New("leitura nativa da área de transferência indisponível")
+var errNativeClipboardUnavailable = i18n.LocalizedError{Key: i18n.FinalClipboardNativeUnavailable}
 
 var clipboardNativeReader = readClipboardContentNative
 

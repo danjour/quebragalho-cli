@@ -15,7 +15,7 @@ func qgSetupOptions(save func(SetupSelection) (SetupResult, error), validate fun
 		Required:   true,
 		ConfigPath: "/tmp/qg/config.json",
 		Providers: []SetupProviderOption{
-			{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-spark-1.3-contributor", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
+			{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-ember-1.1", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
 		},
 		ValidateAPIKey: validate,
 		Save:           save,
@@ -109,21 +109,21 @@ func TestSetupCredentialsValidationFailureKeepsStage(t *testing.T) {
 	}
 }
 
-func TestSetupModelListIsQG16WithMuseSparkPreselected(t *testing.T) {
+func TestSetupModelListIsQG14WithMuseEmberPreselected(t *testing.T) {
 	m := newModel(context.Background(), Options{Setup: qgSetupOptions(nil, nil)})
 	m.setup.stage = setupStageModel
 	m.resetSetupModels()
 	models := m.setupFilteredModels()
-	if len(models) != 16 {
-		t.Fatalf("model count = %d, want 16 QG models", len(models))
+	if len(models) != 14 {
+		t.Fatalf("model count = %d, want 14 QG models", len(models))
 	}
-	if current := m.setupCurrentModel(); current.ID != "muse-spark-1.3-contributor" {
-		t.Fatalf("preselected model = %q, want muse-spark-1.3-contributor", current.ID)
+	if current := m.setupCurrentModel(); current.ID != "muse-ember-1.1" {
+		t.Fatalf("preselected model = %q, want muse-ember-1.1", current.ID)
 	}
 	m.width, m.height = 100, 30
 	view := plainRender(t, m.View())
-	if !strings.Contains(view, "muse-spark-1.3-contributor") {
-		t.Fatalf("model screen must show muse-spark:\n%s", view)
+	if !strings.Contains(view, "muse-ember-1.1") {
+		t.Fatalf("model screen must show muse-ember:\n%s", view)
 	}
 }
 

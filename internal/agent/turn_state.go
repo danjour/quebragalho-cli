@@ -22,6 +22,26 @@ func newTurnState(messages []qgruntime.Message, loaded map[string]bool, toolDefC
 	}
 }
 
+// storedAssistantText is the text of an assistant response as it may be
+// kept in the turn history. When the run asked for a next-message
+// suggestion, the strict block is stripped so result.Messages,
+// OnStepMessages snapshots and later continuations never carry it (the
+// model would imitate its own old blocks); Result.FinalAnswer keeps the
+// raw text, which the caller splits to recover the suggestion.
+func storedAssistantText(content string, suggestNextMessage bool) string {
+	if !suggestNextMessage {
+		return content
+	}
+	clean, _ := SplitNextMessage(content)
+	return clean
+}
+
+// appendAssistant stores an assistant response in the turn history.
+func (s *turnState) appendAssistant(message qgruntime.Message, suggestNextMessage bool) {
+	message.Content = storedAssistantText(message.Content, suggestNextMessage)
+	s.messages = append(s.messages, message)
+}
+
 func (s *turnState) appendSuffixNote(content string) {
 	if strings.TrimSpace(content) == "" {
 		return

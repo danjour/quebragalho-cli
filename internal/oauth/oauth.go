@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type Token struct {
@@ -94,7 +96,7 @@ var (
 	ErrSlowDown              = errors.New("oauth: slow down")
 	ErrNoBinding             = errors.New("oauth: stored login is not bound to a base URL")
 	ErrBindingMismatch       = errors.New("oauth: stored login is bound to a different base URL")
-	ErrDeprecatedLogin       = errors.New("oauth: este login usa um provedor antigo que não é mais aceito")
+	ErrDeprecatedLogin       = i18n.LocalizedError{Key: i18n.OAuthErrDeprecatedLogin}
 )
 
 // IsDeprecatedToken recognizes the retired presets even for renamed profiles.
