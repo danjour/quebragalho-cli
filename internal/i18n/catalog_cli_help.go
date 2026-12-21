@@ -685,7 +685,12 @@ Opções:
   qg roles unset <role> [--json]
 
 Roles disponíveis:
-  task   Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
+  task       Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
+  plan       Modelo dedicado para planejamento (qg exec --plan / /plan).
+  compaction Modelo dedicado para sumários de compactação de contexto.
+  spec       Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).
+  btw        Modelo dedicado para conversas paralelas /btw.
+  fast       Modelo leve para tarefas auxiliares (ex.: título automático da sessão).
 
 Exemplos:
   qg roles
@@ -1737,7 +1742,12 @@ Options:
   qg roles unset <role> [--json]
 
 Available roles:
-  task   Dedicated model for task and subagent delegation (Task and swarm).
+  task       Dedicated model for task and subagent delegation (Task and swarm).
+  plan       Dedicated model for planning (qg exec --plan / /plan).
+  compaction Dedicated model for context compaction summaries.
+  spec       Dedicated model for spec drafting (qg exec --use-spec / /spec).
+  btw        Dedicated model for /btw side conversations.
+  fast       Lightweight model for auxiliary tasks (e.g. automatic session titles).
 
 Examples:
   qg roles

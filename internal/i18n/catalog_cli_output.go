@@ -203,6 +203,11 @@ const (
 	CLIOutputRolesUnsetDone                   Key = "cli.output.roles.unsetDone"
 	CLIOutputRolesDefaultStatus               Key = "cli.output.roles.defaultStatus"
 	CLIOutputRolesTaskDescription             Key = "cli.output.roles.taskDescription"
+	CLIOutputRolesPlanDescription             Key = "cli.output.roles.planDescription"
+	CLIOutputRolesCompactionDescription       Key = "cli.output.roles.compactionDescription"
+	CLIOutputRolesSpecDescription             Key = "cli.output.roles.specDescription"
+	CLIOutputRolesBTWDescription              Key = "cli.output.roles.btwDescription"
+	CLIOutputRolesFastDescription             Key = "cli.output.roles.fastDescription"
 	CLIOutputSpecialistCreated                Key = "cli.output.specialist.created"
 	CLIOutputSpecialistDeleted                Key = "cli.output.specialist.deleted"
 	CLIOutputSpecialistEdited                 Key = "cli.output.specialist.edited"
@@ -532,6 +537,11 @@ func init() {
 		CLIOutputRolesUnsetDone:                   "Role %q removida (voltará a usar o modelo ativo da sessão).\n",
 		CLIOutputRolesDefaultStatus:               "(padrão da sessão)",
 		CLIOutputRolesTaskDescription:             "Modelo dedicado para delegação de tasks e subagentes (Task e swarm).",
+		CLIOutputRolesPlanDescription:             "Modelo dedicado para planejamento (qg exec --plan / /plan).",
+		CLIOutputRolesCompactionDescription:       "Modelo dedicado para sumários de compactação de contexto.",
+		CLIOutputRolesSpecDescription:             "Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).",
+		CLIOutputRolesBTWDescription:              "Modelo dedicado para conversas paralelas /btw.",
+		CLIOutputRolesFastDescription:             "Modelo leve para tarefas auxiliares (ex.: título automático da sessão).",
 		CLIOutputSpecialistCreated:                "Especialista %s criado em %s\n",
 		CLIOutputSpecialistDeleted:                "Especialista %s removido de %s\n",
 		CLIOutputSpecialistEdited:                 "Especialista %s editado em %s\n",
@@ -864,6 +874,11 @@ func init() {
 		CLIOutputRolesUnsetDone:                   "Role %q removed (will use the session's active model again).\n",
 		CLIOutputRolesDefaultStatus:               "(session default)",
 		CLIOutputRolesTaskDescription:             "Dedicated model for delegating tasks and subagents (Task and swarm).",
+		CLIOutputRolesPlanDescription:             "Dedicated model for planning (qg exec --plan / /plan).",
+		CLIOutputRolesCompactionDescription:       "Dedicated model for context compaction summaries.",
+		CLIOutputRolesSpecDescription:             "Dedicated model for spec drafting (qg exec --use-spec / /spec).",
+		CLIOutputRolesBTWDescription:              "Dedicated model for /btw side conversations.",
+		CLIOutputRolesFastDescription:             "Lightweight model for auxiliary tasks (e.g. automatic session titles).",
 		CLIOutputSpecialistCreated:                "Specialist %s created in %s\n",
 		CLIOutputSpecialistDeleted:                "Specialist %s removed from %s\n",
 		CLIOutputSpecialistEdited:                 "Specialist %s edited in %s\n",

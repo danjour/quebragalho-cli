@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -186,10 +187,20 @@ func generateSessionTitle(ctx context.Context, provider qgruntime.Provider, effo
 
 func (m model) generateSessionTitleCmd(sessionID string, digest string) tea.Cmd {
 	provider := m.provider
+	ownsProvider := false
+	if ref := strings.TrimSpace(m.roleModel(config.RoleFast)); ref != "" {
+		if _, _, fastProvider, ok := m.providerForModelRef(ref); ok {
+			provider = fastProvider
+			ownsProvider = true
+		}
+	}
 	store := m.sessionStore
 	originalTitle := m.activeSession.Title
 	efforts := m.panelReasoningEfforts()
 	return func() tea.Msg {
+		if ownsProvider {
+			defer closeModelProvider(provider)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), sessionTitleTimeout)
 		defer cancel()
 		title, err := generateSessionTitle(ctx, provider, efforts, digest)

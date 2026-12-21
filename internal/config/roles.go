@@ -5,11 +5,17 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 )
 
 const (
-	RoleTask = "task"
+	RoleTask       = "task"
+	RolePlan       = "plan"
+	RoleCompaction = "compaction"
+	RoleSpec       = "spec"
+	RoleBTW        = "btw"
+	RoleFast       = "fast"
 )
 
 type RoleDefinition struct {
@@ -23,6 +29,31 @@ var knownRoles = []RoleDefinition{
 		Name:        RoleTask,
 		Label:       "Task",
 		Description: "Modelo dedicado para delegação de tasks e subagentes (Task e swarm).",
+	},
+	{
+		Name:        RolePlan,
+		Label:       "Plan",
+		Description: "Modelo dedicado para planejamento (qg exec --plan / /plan).",
+	},
+	{
+		Name:        RoleCompaction,
+		Label:       "Compaction",
+		Description: "Modelo dedicado para sumários de compactação de contexto.",
+	},
+	{
+		Name:        RoleSpec,
+		Label:       "Spec",
+		Description: "Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).",
+	},
+	{
+		Name:        RoleBTW,
+		Label:       "BTW",
+		Description: "Modelo dedicado para conversas paralelas /btw.",
+	},
+	{
+		Name:        RoleFast,
+		Label:       "Fast",
+		Description: "Modelo leve para tarefas auxiliares (ex.: título automático da sessão).",
 	},
 }
 
@@ -57,6 +88,28 @@ func LookupRole(name string) (RoleDefinition, bool) {
 func IsValidRole(name string) bool {
 	_, ok := LookupRole(name)
 	return ok
+}
+
+var roleDescriptionKeys = map[string]i18n.Key{
+	RoleTask:       i18n.CLIOutputRolesTaskDescription,
+	RolePlan:       i18n.CLIOutputRolesPlanDescription,
+	RoleCompaction: i18n.CLIOutputRolesCompactionDescription,
+	RoleSpec:       i18n.CLIOutputRolesSpecDescription,
+	RoleBTW:        i18n.CLIOutputRolesBTWDescription,
+	RoleFast:       i18n.CLIOutputRolesFastDescription,
+}
+
+func RoleDescription(name string) string {
+	def, ok := LookupRole(name)
+	if !ok {
+		return ""
+	}
+	if key, ok := roleDescriptionKeys[def.Name]; ok {
+		if text := i18n.T(key); text != string(key) {
+			return text
+		}
+	}
+	return def.Description
 }
 
 func ValidateRoleModelRef(raw string) error {

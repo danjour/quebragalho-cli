@@ -591,7 +591,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		ContextWindow:           windowFor(resolved.Provider.Model),
 		ContextWindowFor:        windowFor,
 		AutoCompactLimit:        resolved.Preferences.AutoCompactLimit,
-		Summarizer:              providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider),
+		Summarizer:              providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.EffectiveCompactionModel(), resolved.Providers, a.deps.NewProvider),
 		OnUsage: func(u agent.Usage) {
 			queue(sessions.AppendEventInput{Type: sessions.EventUsage, Payload: sessions.UsagePayload(u)})
 		},
@@ -706,7 +706,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				}
 				resolved.Provider = prevProfile
 				provider = nextProvider
-				opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+				opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.EffectiveCompactionModel(), resolved.Providers, a.deps.NewProvider)
 				attemptOpts.Summarizer = opts.Summarizer
 				note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateFailedBack, autoProbationCandidateName, autoProbationPrevName) + "\n")
 				continue
@@ -735,7 +735,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			}
 			provider = nextProvider
 			autoPendingAccount = acpAutoAccountValue(chosen.ID)
-			opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+			opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.EffectiveCompactionModel(), resolved.Providers, a.deps.NewProvider)
 			attemptOpts.Summarizer = opts.Summarizer
 			autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
 			note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountCandidateSkipped, autoProbationCandidateName, chosenName) + "\n")
@@ -784,7 +784,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		autoProbationCandidateName = chosenName
 		autoProbationLimit = runErr.Error()
 		autoPendingAccount = acpAutoAccountValue(chosen.ID)
-		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, a.deps.NewProvider)
+		opts.Summarizer = providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.EffectiveCompactionModel(), resolved.Providers, a.deps.NewProvider)
 		autoTried = accountswitch.MarkTried(autoTried, chosen.ID, chosen.Name)
 		note.text("\n\n[qg warning] " + i18n.T(i18n.FinalAccountSwitched, oldName, chosenName) + "\n")
 		if partialTotal != "" {
