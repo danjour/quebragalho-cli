@@ -439,7 +439,14 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 			return m.showTransientNoticeInline(i18n.T("tui.final.panel.levelUnavailable"), transientNoticeWarning), nil
 		}
 		var switched bool
+		// Record the last model once the picked effort is applied, not before.
+		// Restore the previous flag instead of clearing it: only a direct /model
+		// choice records, so an outer suppression (automatic account switches
+		// must not rewrite the last model) survives this call.
+		previousSuppressLastModelRecord := m.suppressLastModelRecord
+		m.suppressLastModelRecord = true
 		m, detail, switched, err = m.switchPickerModel(owner, item.Value, persist)
+		m.suppressLastModelRecord = previousSuppressLastModelRecord
 		if !switched {
 			return m.showTransientNoticeInline(detail, transientNoticeWarning), nil
 		}
@@ -447,12 +454,18 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 			cmd = m.activeProviderDiscoveryCmd()
 		}
 		if m.modelName != item.Value {
+			if !previousSuppressLastModelRecord {
+				m = m.recordLastModelUse(err)
+			}
 			return m.showTransientNoticeInline(detail, transientNoticeWarning), cmd
 		}
 		if p.effort != "" {
 			m, _ = m.handleEffortCommand(p.effort)
 		} else {
 			m = m.announceEffortSubstitution()
+		}
+		if !previousSuppressLastModelRecord {
+			m = m.recordLastModelUse(err)
 		}
 	} else if target := strings.TrimSpace(p.effortModel); target != "" && (!strings.EqualFold(target, strings.TrimSpace(m.modelName)) || (p.effortOwner != "" && !m.isActiveProfileName(p.effortOwner))) {
 		var switched bool
@@ -519,7 +532,12 @@ func (m model) switchPickerModel(owner, modelID string, persist bool) (model, st
 }
 
 func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool) (model, string, bool, error) {
+	// As in applyPanelChoice: record only after the picked effort is applied,
+	// and only when the caller did not suppress recording.
+	previousSuppressLastModelRecord := m.suppressLastModelRecord
+	m.suppressLastModelRecord = true
 	m, detail, switched, err := m.switchPickerModel(owner, target, persist)
+	m.suppressLastModelRecord = previousSuppressLastModelRecord
 	if !switched {
 		return m, detail, false, err
 	}
@@ -527,6 +545,9 @@ func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool
 		m, _ = m.handleEffortCommand(effort)
 	} else {
 		m = m.announceEffortSubstitution()
+	}
+	if !previousSuppressLastModelRecord {
+		m = m.recordLastModelUse(err)
 	}
 	if persist && m.userConfigPath != "" && err == nil {
 		saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name)

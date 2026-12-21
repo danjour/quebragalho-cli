@@ -123,6 +123,8 @@ type PreferencesConfig struct {
 	Language          string             `json:"language,omitempty"`
 	ResponseStyle     string             `json:"responseStyle,omitempty"`
 	Recaps            *bool              `json:"recaps,omitempty"`
+	OpenLastModel     *bool              `json:"openLastModel,omitempty"`
+	LastModel         *LastModelEntry    `json:"lastModel,omitempty"`
 	CompactionModel   string             `json:"compactionModel,omitempty"`
 	AutoCompactLimit  int                `json:"autoCompactLimit,omitempty"`
 	AccountAutoSwitch string             `json:"accountAutoSwitch,omitempty"`
@@ -156,10 +158,47 @@ type RecentModelEntry struct {
 	Model    string `json:"model"`
 }
 
+type LastModelEntry struct {
+	Provider        string `json:"provider,omitempty"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+}
+
 const MaxRecentModels = 5
 
 func (p PreferencesConfig) RecapsEnabled() bool {
 	return p.Recaps == nil || *p.Recaps
+}
+
+func (p PreferencesConfig) OpenLastModelEnabled() bool {
+	return p.OpenLastModel != nil && *p.OpenLastModel
+}
+
+func (p PreferencesConfig) LastModelSelection() (LastModelEntry, bool) {
+	if p.LastModel == nil {
+		return LastModelEntry{}, false
+	}
+	entry := LastModelEntry{
+		Provider:        strings.TrimSpace(p.LastModel.Provider),
+		Model:           strings.TrimSpace(p.LastModel.Model),
+		ReasoningEffort: strings.TrimSpace(p.LastModel.ReasoningEffort),
+	}
+	if entry.Model == "" {
+		return LastModelEntry{}, false
+	}
+	return entry, true
+}
+
+func NormalizeLastModelEntry(entry LastModelEntry) *LastModelEntry {
+	normalized := LastModelEntry{
+		Provider:        strings.TrimSpace(entry.Provider),
+		Model:           strings.TrimSpace(entry.Model),
+		ReasoningEffort: strings.TrimSpace(entry.ReasoningEffort),
+	}
+	if normalized.Model == "" {
+		return nil
+	}
+	return &normalized
 }
 
 func NormalizeAccountAutoSwitch(value string) string {

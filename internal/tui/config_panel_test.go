@@ -57,8 +57,8 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 	if title := strings.TrimSpace(m.picker.title); title != "Configurações" {
 		t.Fatalf("panel title wrong: %q", title)
 	}
-	if len(m.picker.items) != 19 {
-		t.Fatalf("expected 19 config rows, got %d", len(m.picker.items))
+	if len(m.picker.items) != 20 {
+		t.Fatalf("expected 20 config rows, got %d", len(m.picker.items))
 	}
 	wantGroups := []string{"MODELO", "EXECUÇÃO", "VOZ", "APARÊNCIA", "CONEXÕES"}
 	seen := map[string]bool{}
@@ -520,5 +520,44 @@ func TestConfigLanguageOptionsCJK(t *testing.T) {
 		if got := panelDecimalSep(); got != "." {
 			t.Errorf("panelDecimalSep() in %s = %q, want %q", lang, got, ".")
 		}
+	}
+}
+
+func TestConfigPanelToggleOpenLastModelPersistsAndReportsFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	m := configPanelTestModel()
+	m.userConfigPath = path
+	m = openConfigPanel(t, m)
+
+	persisted := func() any {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded struct {
+			Preferences map[string]any `json:"preferences"`
+		}
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		return decoded.Preferences["openLastModel"]
+	}
+	updated, _ := m.chooseConfigRow(findConfigRow(t, m, configRowOpenLastModel))
+	m = updated.(model)
+	if !m.openLastModel || persisted() != true {
+		t.Fatalf("first toggle: enabled=%v persisted=%v, want on", m.openLastModel, persisted())
+	}
+	updated, _ = m.chooseConfigRow(findConfigRow(t, m, configRowOpenLastModel))
+	m = updated.(model)
+	if m.openLastModel || persisted() != false {
+		t.Fatalf("second toggle: enabled=%v persisted=%v, want off", m.openLastModel, persisted())
+	}
+
+	m.userConfigPath = t.TempDir() // a directory cannot be written as the config file
+	updated, _ = m.chooseConfigRow(findConfigRow(t, m, configRowOpenLastModel))
+	m = updated.(model)
+	if !m.openLastModel || !transcriptContains(m.transcript, "Abrir no último modelo usado: falha ao salvar") {
+		t.Fatalf("failed save must keep the session value and warn: enabled=%v transcript=%q", m.openLastModel, transcriptText(m.transcript))
 	}
 }

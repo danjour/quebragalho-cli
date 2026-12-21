@@ -51,6 +51,9 @@ type Options struct {
 	CompactionModel             string
 	AutoCompactLimit            int
 	AccountAutoSwitch           string
+	OpenLastModel               bool
+	LastModel                   config.LastModelEntry
+	ApplyLastModelAtStart       bool
 	PasteCollapse               config.PasteCollapse
 	StatusLine                  config.StatusLineConfig
 	StatusLineWarning           string
