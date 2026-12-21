@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 )
@@ -56,11 +57,11 @@ func sandboxBackendWarning(goos string, backend sandbox.Backend) string {
 func linuxSandboxPieceMessage(backendMessage string) string {
 	switch backendMessage {
 	case sandbox.LinuxSandboxHelperMissingMessage:
-		return "Helper do ambiente isolado do Linux (qg-linux-sandbox) não encontrado ao lado do qg nem no PATH; reinstale o qg para restaurar o ambiente isolado."
+		return i18n.T(i18n.DoctorSandboxHelperMissing)
 	case sandbox.BubblewrapMissingMessage:
-		return "bubblewrap (bwrap) não encontrado no PATH; instale com `sudo apt install bubblewrap` (ou o equivalente da sua distribuição) para ativar o ambiente isolado."
+		return i18n.T(i18n.DoctorBubblewrapMissing)
 	default:
-		if strings.HasPrefix(backendMessage, sandbox.BubblewrapUnusableMessagePrefix) {
+		if sandbox.IsBubblewrapUnusableMessage(backendMessage) {
 			return backendMessage
 		}
 		return ""

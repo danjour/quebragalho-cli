@@ -131,8 +131,8 @@ func startExecPricingWithMode(ctx context.Context, profile config.ProviderProfil
 		} else {
 			dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			fetched, err := providermodeldiscovery.DiscoverCatalog(dctx, descriptor, discoveryCredentialProfile(profile), providermodeldiscovery.Options{})
-			if err == nil {
+			fetched, _ := providermodeldiscovery.DiscoverCatalog(dctx, descriptor, discoveryCredentialProfile(profile), providermodeldiscovery.Options{})
+			if len(fetched) > 0 {
 				models = fetched
 			}
 		}

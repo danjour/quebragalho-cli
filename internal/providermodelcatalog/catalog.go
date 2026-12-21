@@ -24,8 +24,7 @@ type Model struct {
 }
 
 var qgCuratedModels = []Model{
-	{ID: "muse-spark-1.3-contributor", Description: "catalog default (QG default coding model)"},
-	{ID: "muse-wonder", Description: "QG model"},
+	{ID: "muse-ember-1.1", Description: "catalog default (QG default coding model)"},
 	{ID: "claude-haiku-5.5", Description: "QG model"},
 	{ID: "deepseek-v4-pro", Description: "QG model"},
 	{ID: "deepseek-v4.1-flash", Description: "QG model"},
@@ -38,7 +37,6 @@ var qgCuratedModels = []Model{
 	{ID: "grok-4.7", Description: "QG model"},
 	{ID: "kimi-k3", Description: "QG model"},
 	{ID: "kimi-k3.1-pro", Description: "QG model"},
-	{ID: "mimo-v2.6-flash", Description: "QG model"},
 	{ID: "qwen3.8-omni-flash", Description: "QG model"},
 }
 

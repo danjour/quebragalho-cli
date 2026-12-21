@@ -290,7 +290,7 @@ func TestRunExecMaxBudgetUSDStopsMultiTurnRun(t *testing.T) {
 			code := runWithDeps([]string{
 				"exec",
 				"--max-turns", "5",
-				"--max-budget-usd", "0.50",
+				"--max-budget-usd", "0.25",
 				"--output-format", format,
 				"inspect workspace",
 			}, &stdout, &stderr, appDeps{
@@ -299,7 +299,7 @@ func TestRunExecMaxBudgetUSDStopsMultiTurnRun(t *testing.T) {
 					cfg := execResolvedConfig()
 					cfg.MaxTurns = overrides.MaxTurns
 					cfg.Provider.CatalogID = "openai"
-					cfg.Provider.Model = "muse-wonder"
+					cfg.Provider.Model = "kimi-k3"
 					return cfg, nil
 				},
 				newProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
@@ -311,7 +311,7 @@ func TestRunExecMaxBudgetUSDStopsMultiTurnRun(t *testing.T) {
 				t.Fatalf("exitCode = %d, want %d (stdout=%q stderr=%q)", code, exitIncomplete, stdout.String(), stderr.String())
 			}
 			if got := turns.Load(); got != 2 {
-				t.Fatalf("provider turns = %d, want 2 (turn 1 = $0.36 < $0.50, turn 2 = $0.72 >= $0.50)", got)
+				t.Fatalf("provider turns = %d, want 2 (turn 1 = $0.181 < $0.25, turn 2 = $0.362 >= $0.25)", got)
 			}
 
 			switch format {
@@ -410,7 +410,7 @@ func TestStartExecBudgetPricingNonQGRegistryFallback(t *testing.T) {
 	profile := config.ProviderProfile{
 		Name:      "openai",
 		CatalogID: "openai",
-		Model:     "muse-wonder",
+		Model:     "kimi-k3",
 	}
 	if pricing := startExecPricing(context.Background(), profile, nil); pricing != nil {
 		t.Fatalf("startExecPricing for non-QG = %v, want nil", pricing)
@@ -419,12 +419,12 @@ func TestStartExecBudgetPricingNonQGRegistryFallback(t *testing.T) {
 	if budgetPricing == nil {
 		t.Fatal("startExecBudgetPricing for non-QG = nil, want static registry pricing")
 	}
-	brl, usd := budgetPricing.cost("muse-wonder", agent.Usage{InputTokens: 1_000_000, OutputTokens: 100_000})
+	brl, usd := budgetPricing.cost("kimi-k3", agent.Usage{InputTokens: 1_000_000, OutputTokens: 100_000})
 	if brl != nil {
 		t.Fatalf("non-QG brl = %v, want nil", *brl)
 	}
-	if usd == nil || *usd < 3.5999 || *usd > 3.6001 {
-		t.Fatalf("non-QG muse-wonder usd = %v, want 3.60", usd)
+	if usd == nil || *usd < 1.8099 || *usd > 1.8101 {
+		t.Fatalf("non-QG kimi-k3 usd = %v, want 1.81", usd)
 	}
 }
 

@@ -30,8 +30,8 @@ func TestQGDescriptorDefaults(t *testing.T) {
 	if descriptor.DefaultBaseURL != "https://api.quebragalho.dev/v1" {
 		t.Fatalf("DefaultBaseURL = %q, want https://api.quebragalho.dev/v1", descriptor.DefaultBaseURL)
 	}
-	if descriptor.DefaultModel != "muse-spark-1.3-contributor" {
-		t.Fatalf("DefaultModel = %q, want muse-spark-1.3-contributor", descriptor.DefaultModel)
+	if descriptor.DefaultModel != "muse-ember-1.1" {
+		t.Fatalf("DefaultModel = %q, want muse-ember-1.1", descriptor.DefaultModel)
 	}
 	if descriptor.Transport != TransportOpenAICompatible {
 		t.Fatalf("Transport = %q, want %q", descriptor.Transport, TransportOpenAICompatible)

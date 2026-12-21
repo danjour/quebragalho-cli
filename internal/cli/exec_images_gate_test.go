@@ -125,7 +125,7 @@ func TestRunExecAPIVisionCapabilityAllowsImage(t *testing.T) {
 }
 
 func TestRunExecRegistryVisionModelDoesNotCallModelsAPI(t *testing.T) {
-	exitCode, _, stderr, provider, modelsRequests := runExecImageWithModelsAPI(t, "muse-spark-1.3-contributor", `{"data":[]}`)
+	exitCode, _, stderr, provider, modelsRequests := runExecImageWithModelsAPI(t, "muse-ember-1.1", `{"data":[]}`)
 
 	if exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d: %s", exitCode, stderr)

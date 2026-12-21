@@ -130,6 +130,9 @@ func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overri
 	if err != nil {
 		return err
 	}
+	if strings.TrimSpace(model) == "" && !options.useSpec && !options.listTools && strings.TrimSpace(options.resume) == "" && !options.resumeLatest && strings.TrimSpace(options.fork) == "" && strings.TrimSpace(options.initSessionID) == "" && strings.TrimSpace(options.callingSessionID) == "" {
+		applyOpenLastModel(&resolved)
+	}
 	if key := strings.TrimSpace(options.apiKey); key != "" && config.HasProviderProfile(resolved.Provider) {
 		resolved.Provider.APIKey = key
 	}

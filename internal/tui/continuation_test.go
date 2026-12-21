@@ -283,7 +283,7 @@ func TestModelSwitchDropsForeignReasoning(t *testing.T) {
 		t.Fatal("setup: snapshot must carry the recorded reasoning")
 	}
 
-	switched, text, ok, err := m.handleModelCommandScope("muse-spark-1.3-contributor", false)
+	switched, text, ok, err := m.handleModelCommandScope("muse-ember-1.1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestTUIContinuationSurvivesTriggers(t *testing.T) {
 		m = dropTurns(t, m)
 		assertSecondTurnUsedHistory(t, provider)
 
-		switched, text, ok, err := m.handleModelCommandScope("muse-spark-1.3-contributor", false)
+		switched, text, ok, err := m.handleModelCommandScope("muse-ember-1.1", false)
 		if err != nil {
 			t.Fatal(err)
 		}

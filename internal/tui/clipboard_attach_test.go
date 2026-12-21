@@ -16,7 +16,7 @@ func TestCtrlVPastesClipboardImageAsAttachment(t *testing.T) {
 	dir := t.TempDir()
 	stubClipboardContent(t, clipboardStub{image: testPNGBytes(), mediaType: "image/png"})
 
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 	m.input.SetValue("veja isso")
 	updated, cmd := m.Update(testKeyCtrl('v'))
 	next := updated.(model)
@@ -45,7 +45,7 @@ func TestCtrlVPastesClipboardFilesLikeDragDrop(t *testing.T) {
 	img := writeTestPNG(t, dir, "print.png")
 	stubClipboardContent(t, clipboardStub{files: []string{img}})
 
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 	updated, cmd := m.Update(testKeyCtrl('v'))
 	msg := execCmd(cmd)
 	updated2, _ := updated.(model).Update(msg.(clipboardImageMsg))
@@ -69,7 +69,7 @@ func TestCtrlVPastesVideoAsFrames(t *testing.T) {
 	}
 	stubClipboardContent(t, clipboardStub{files: []string{clip}})
 
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 	updated, cmd := m.Update(testKeyCtrl('v'))
 	msg := execCmd(cmd)
 	updated2, attachCmd := updated.(model).Update(msg.(clipboardImageMsg))
@@ -96,7 +96,7 @@ func TestCtrlVPastesAnimatedGIFAsFrames(t *testing.T) {
 	clip := writeTinyGIF(t, dir, "animado.gif", 4)
 	stubClipboardContent(t, clipboardStub{files: []string{clip}})
 
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 	updated, cmd := m.Update(testKeyCtrl('v'))
 	msg := execCmd(cmd)
 	updated2, attachCmd := updated.(model).Update(msg.(clipboardImageMsg))
@@ -112,7 +112,7 @@ func TestClipboardImageTempRemovedOnDiscard(t *testing.T) {
 	dir := t.TempDir()
 	stub := stubClipboardContent(t, clipboardStub{image: testPNGBytes(), mediaType: "image/png"})
 
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 	updated, cmd := m.Update(testKeyCtrl('v'))
 	updated2, _ := updated.(model).Update(execCmd(cmd).(clipboardImageMsg))
 	got := updated2.(model)

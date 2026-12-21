@@ -194,7 +194,11 @@ export interface RunOptions {
   permissionMode?: "plan" | "spec-draft" | "auto" | "member" | "ask" | "unsafe";
   maxTurns?: number;
   reasoningEffort?: string;
-  execProfile?: "balanced" | "fast" | "thorough";
+  mcpConfig?: string;
+  permissionJudge?: boolean;
+  selfCorrect?: boolean;
+  allowEscalation?: boolean;
+  noCompletionGate?: boolean;
   enabledTools?: string[];
   disabledTools?: string[];
   addDirs?: string[];

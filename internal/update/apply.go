@@ -279,9 +279,9 @@ func applyNpmUpdate(ctx context.Context, executablePath string, wantVersion stri
 	if err := runNpm(ctx, npmPath, args); err != nil {
 		command := "npm " + strings.Join(args, " ")
 		if isWritePermissionError(err) {
-			return fmt.Errorf("falha ao atualizar pelo npm (%s): %w. Sem permissão de escrita em %s. Para atualizar à mão, rode: %s", command, err, prefix, manual)
+			return fmt.Errorf(i18n.T(i18n.UpdateApplyNpmRunFailedWritePerm), command, err, prefix, manual)
 		}
-		return fmt.Errorf("falha ao atualizar pelo npm (%s): %w. Para atualizar à mão, rode: %s", command, err, manual)
+		return fmt.Errorf(i18n.T(i18n.UpdateApplyNpmRunFailed), command, err, manual)
 	}
 	gotVersion, err := readNpmPackageVersion(packageRoot)
 	if err != nil {

@@ -34,8 +34,8 @@ func TestSessionTitleEffortFollowsModelSupport(t *testing.T) {
 		model string
 		want  string
 	}{
-		{"muse-spark-1.3-contributor", "low"},
-		{"muse-spark", "low"},
+		{"muse-ember-1.1", "low"},
+		{"muse-ember", "low"},
 		{"deepseek-v4.1-flash", "low"},
 		{"glm-5.2", "minimal"},
 		{"gpt-6-luna", "minimal"},
