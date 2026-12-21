@@ -276,6 +276,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			options.resumeLatest = false
 		}
 	}
+	applyExecSessionProviderAccount(options, sessionStore, &resolved.Provider)
+	bundle.resolved.Provider.Account = resolved.Provider.Account
 
 	prompt, streamImages, err := resolveExecPrompt(options, workspaceRoot, deps.stdin)
 	if err != nil {

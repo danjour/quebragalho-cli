@@ -488,6 +488,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	}
 	m = m.persistSessionModelSelection()
+	m = m.persistSessionProviderAccount()
 	summary := m.displayModelID(target.modelID) + " · " + displayValue(nextProfile.Name, string(metadata.ProviderKind))
 	if resetEffort {
 		summary += i18n.T("tui.final.model.effortResetSuffix")
@@ -592,6 +593,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
 	}
 	m = m.persistSessionModelSelection()
+	m = m.persistSessionProviderAccount()
 	summary := m.displayModelID(modelID) + " · " + m.providerName
 	if resetEffort {
 		summary += i18n.T("tui.final.model.effortResetSuffix")

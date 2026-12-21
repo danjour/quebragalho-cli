@@ -36,6 +36,7 @@ func (store *Store) CreateChild(parentSessionID string, input ChildInput) (Metad
 		ModelID:             envstr.FirstNonEmpty(input.ModelID, parent.ModelID),
 		Provider:            envstr.FirstNonEmpty(input.Provider, parent.Provider),
 		ProviderName:        envstr.FirstNonEmpty(input.ProviderName, parent.ProviderName),
+		ProviderAccounts:    cloneProviderAccounts(firstNonEmptyProviderAccounts(input.ProviderAccounts, parent.ProviderAccounts)),
 		ReasoningEffort:     envstr.FirstNonEmpty(input.ReasoningEffort, parent.ReasoningEffort),
 		Tag:                 input.Tag,
 		Depth:               input.Depth,
