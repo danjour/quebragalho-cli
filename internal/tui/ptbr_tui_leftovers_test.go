@@ -82,12 +82,12 @@ func TestPTBRModelCards(t *testing.T) {
 	sw := newModel(context.Background(), Options{
 		UserConfigPath:  filepath.Join(blockedParent, "config.json"),
 		ProviderName:    "qg",
-		ModelName:       "muse-spark-1.3-contributor",
+		ModelName:       "muse-ember-1.1",
 		Provider:        &fakeProvider{},
-		ProviderProfile: config.ProviderProfile{Name: "qg", CatalogID: "qg", Model: "muse-spark-1.3-contributor", APIKeyEnv: "QUEBRAGALHO_API_KEY", Provider: string(config.ProviderKindOpenAICompatible)},
+		ProviderProfile: config.ProviderProfile{Name: "qg", CatalogID: "qg", Model: "muse-ember-1.1", APIKeyEnv: "QUEBRAGALHO_API_KEY", Provider: string(config.ProviderKindOpenAICompatible)},
 		NewProvider:     func(config.ProviderProfile) (qgruntime.Provider, error) { return &fakeProvider{}, nil },
 	})
-	_, text, _, _ := sw.handleModelCommandScope("muse-spark-1.3-contributor", true)
+	_, text, _, _ := sw.handleModelCommandScope("muse-ember-1.1", true)
 	if !strings.Contains(text, "não salvo (") {
 		t.Fatalf("switch summary missing não salvo: %q", text)
 	}

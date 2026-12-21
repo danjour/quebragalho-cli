@@ -512,7 +512,7 @@ func TestRunExecStreamJSONRunStartUsesResolvedAPIModel(t *testing.T) {
 				ActiveProvider: "work",
 				Provider: config.ProviderProfile{
 					Name:  "work",
-					Model: "muse-spark",
+					Model: "muse-ember",
 				},
 				MaxTurns: 2,
 			}, nil
@@ -530,10 +530,10 @@ func TestRunExecStreamJSONRunStartUsesResolvedAPIModel(t *testing.T) {
 	if runStart["provider"] != "openai-compatible" {
 		t.Fatalf("expected resolved provider kind openai-compatible, got %#v", runStart)
 	}
-	if runStart["model"] != "muse-spark" {
+	if runStart["model"] != "muse-ember" {
 		t.Fatalf("expected logical model alias, got %#v", runStart)
 	}
-	if runStart["apiModel"] != "muse-spark-1.3-contributor" {
+	if runStart["apiModel"] != "muse-ember-1.1" {
 		t.Fatalf("expected resolved API model, got %#v", runStart)
 	}
 }

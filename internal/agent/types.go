@@ -254,25 +254,32 @@ type PermissionJudge interface {
 }
 
 type Options struct {
-	MaxTurns               int
-	DeferThreshold         int
-	Specialists            []SpecialistInfo
-	Skills                 []SkillInfo
-	SessionID              string
-	CallingSessionID       string
-	CallingToolUseID       string
-	Tag                    string
-	Depth                  int
-	SessionTitle           string
-	ProviderName           string
-	ProviderLabel          string // Display only; never used to route a child.
-	Model                  string
-	ModelRoles             map[string]string
-	ReasoningEffort        string
-	Cwd                    string
-	SystemPrompt           string
-	TransientSystemPrompt  string
-	ResponseStyle          string
+	MaxTurns              int
+	DeferThreshold        int
+	Specialists           []SpecialistInfo
+	Skills                []SkillInfo
+	SessionID             string
+	CallingSessionID      string
+	CallingToolUseID      string
+	Tag                   string
+	Depth                 int
+	SessionTitle          string
+	ProviderName          string
+	ProviderLabel         string // Display only; never used to route a child.
+	Model                 string
+	ModelRoles            map[string]string
+	ReasoningEffort       string
+	Cwd                   string
+	SystemPrompt          string
+	TransientSystemPrompt string
+	ResponseStyle         string
+	// SuggestNextMessage asks the model to end its final answer with a
+	// NextMessageOpen…NextMessageClose block the caller strips and shows. The
+	// instruction is appended to the request system message only; it is never
+	// part of the persisted system prompt (see context_planner.go), and the
+	// block is stripped from assistant messages stored in the turn history —
+	// Result.FinalAnswer keeps the raw text for the caller to split.
+	SuggestNextMessage     bool
 	Images                 []qgruntime.ImageBlock
 	Continuation           []Message
 	LoadedDeferredTools    []string

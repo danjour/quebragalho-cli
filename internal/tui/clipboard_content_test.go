@@ -55,7 +55,7 @@ func TestClipboardPasteMatrix(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stubClipboardContent(t, tc.stub)
-			m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+			m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 			before := len(m.transcript)
 
 			var updated model

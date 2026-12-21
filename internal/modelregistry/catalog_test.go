@@ -46,15 +46,15 @@ func TestDefaultRegistryCoversM1ModelCatalog(t *testing.T) {
 	if deprecated := registry.List(ListOptions{IncludeDeprecated: true}); len(deprecated) != len(models) {
 		t.Fatalf("include-deprecated list has %d rows, want %d (no legacy deprecated entries)", len(deprecated), len(models))
 	}
-	if DefaultModelID != "muse-spark-1.3-contributor" {
-		t.Fatalf("DefaultModelID = %q, want muse-spark-1.3-contributor", DefaultModelID)
+	if DefaultModelID != "muse-ember-1.1" {
+		t.Fatalf("DefaultModelID = %q, want muse-ember-1.1", DefaultModelID)
 	}
 
-	muse, err := registry.Require("muse-spark")
+	muse, err := registry.Require("muse-ember")
 	if err != nil {
-		t.Fatalf("muse-spark alias should resolve: %v", err)
+		t.Fatalf("muse-ember alias should resolve: %v", err)
 	}
-	if muse.APIModel != "muse-spark-1.3-contributor" {
+	if muse.APIModel != "muse-ember-1.1" {
 		t.Fatalf("muse APIModel = %q, want the bare served id", muse.APIModel)
 	}
 	if muse.ContextLimits.ContextWindow != 1_000_000 {
@@ -71,11 +71,11 @@ func TestDefaultRegistryResolvesAliasesAndStableFilters(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 
-	if id, ok := registry.ResolveID(" QG:MUSE-SPARK-1.3-CONTRIBUTOR "); !ok || id != "muse-spark-1.3-contributor" {
-		t.Fatalf("ResolveID(qg alias) = %q/%v, want muse-spark-1.3-contributor/true", id, ok)
+	if id, ok := registry.ResolveID(" QG:MUSE-EMBER-1.1 "); !ok || id != "muse-ember-1.1" {
+		t.Fatalf("ResolveID(qg alias) = %q/%v, want muse-ember-1.1/true", id, ok)
 	}
-	if id, ok := registry.ResolveID("muse-spark"); !ok || id != "muse-spark-1.3-contributor" {
-		t.Fatalf("ResolveID(muse-spark) = %q/%v, want muse-spark-1.3-contributor/true", id, ok)
+	if id, ok := registry.ResolveID("muse-ember"); !ok || id != "muse-ember-1.1" {
+		t.Fatalf("ResolveID(muse-ember) = %q/%v, want muse-ember-1.1/true", id, ok)
 	}
 	if _, ok := registry.ResolveID("gpt-latest"); ok {
 		t.Fatal("registry should not expose speculative latest aliases")
@@ -131,14 +131,14 @@ func TestDefaultRegistryReasoningAndProviderAssertions(t *testing.T) {
 		t.Fatalf("qwen3.8-omni-flash reasoning efforts = %#v, want low through max", efforts)
 	}
 
-	model, err := registry.RequireProvider("muse-spark-1.3-contributor", ProviderQG)
+	model, err := registry.RequireProvider("muse-ember-1.1", ProviderQG)
 	if err != nil {
 		t.Fatalf("RequireProvider(qg) returned error: %v", err)
 	}
-	if model.ID != "muse-spark-1.3-contributor" {
+	if model.ID != "muse-ember-1.1" {
 		t.Fatalf("RequireProvider returned %q", model.ID)
 	}
-	if _, err := registry.RequireProvider("muse-spark-1.3-contributor", ProviderAnthropic); err == nil {
+	if _, err := registry.RequireProvider("muse-ember-1.1", ProviderAnthropic); err == nil {
 		t.Fatal("RequireProvider should reject provider mismatches")
 	} else if !strings.Contains(err.Error(), "belongs to qg") {
 		t.Fatalf("provider mismatch error = %q, want belongs to qg", err.Error())
@@ -156,8 +156,8 @@ func TestDefaultRegistryResolvesFuzzyMatchPatterns(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 	cases := map[string]string{
-		"muse spark": "muse-spark-1.3-contributor",
-		"MUSE SPARK": "muse-spark-1.3-contributor",
+		"muse ember": "muse-ember-1.1",
+		"MUSE EMBER": "muse-ember-1.1",
 	}
 	for input, want := range cases {
 		model, ok := registry.Resolve(input)

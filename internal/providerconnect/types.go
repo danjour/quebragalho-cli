@@ -2,17 +2,17 @@ package providerconnect
 
 import (
 	"context"
-	"errors"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 var (
-	ErrAPIKeyUnavailable   = errors.New("este provedor não aceita chave de API")
-	ErrSecureStoreRequired = errors.New("não foi possível guardar a credencial no cofre seguro; nada foi salvo")
-	ErrUnknownProvider     = errors.New("provedor desconhecido")
-	ErrNotConnected        = errors.New("provedor não está conectado")
-	ErrNotAnOfficialClient = errors.New("este provedor não entra pela conta de um cliente oficial")
+	ErrAPIKeyUnavailable   = i18n.LocalizedError{Key: i18n.ProviderconnectErrAPIKeyUnavailable}
+	ErrSecureStoreRequired = i18n.LocalizedError{Key: i18n.ProviderconnectErrSecureStoreRequired}
+	ErrUnknownProvider     = i18n.LocalizedError{Key: i18n.ProviderconnectErrUnknownProvider}
+	ErrNotConnected        = i18n.LocalizedError{Key: i18n.ProviderconnectErrNotConnected}
+	ErrNotAnOfficialClient = i18n.LocalizedError{Key: i18n.ProviderconnectErrNotAnOfficialClient}
 )
 
 type Method string

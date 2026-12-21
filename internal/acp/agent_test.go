@@ -20,6 +20,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgaccount"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sandbox"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -504,22 +505,30 @@ func TestACPCustomProviderAllowsUnadvertisedModel(t *testing.T) {
 	}
 }
 
-func TestACPModelDiscoveryAddsAllDiscoveredModels(t *testing.T) {
+func TestACPModelDiscoveryFiltersQGConversationChoices(t *testing.T) {
 	a := &Agent{deps: Deps{
 		ResolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {
 			return config.ResolvedConfig{Provider: config.ProviderProfile{
-				CatalogID: "qg", Model: "muse-spark-1.3-contributor",
+				CatalogID: "qg", Model: "muse-ember-1.1",
 			}}, nil
 		},
 		DiscoverModels: func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
-			return []providermodeldiscovery.Model{{ID: "qwen3.8-max"}, {ID: "deepseek-v4.1-flash"}}, nil
+			return []providermodeldiscovery.Model{
+				{ID: "qwen3.8-max"},
+				{ID: "deepseek-v4.1-flash", APIModel: &qgaccount.ModelInfo{Type: new(qgaccount.ModelTypeChat)}},
+				{ID: "gpt-image-2"},
+				{ID: "canvas", APIModel: &qgaccount.ModelInfo{Type: new(qgaccount.ModelTypeImage)}},
+				{ID: "seedance", APIModel: &qgaccount.ModelInfo{Type: new(qgaccount.ModelTypeVideo)}},
+				{ID: "jev", APIModel: &qgaccount.ModelInfo{Type: new(qgaccount.ModelTypeDecision)}},
+			}, nil
 		},
 	}}
 	_, options, restricted, _, err := a.resolveModelChoices(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !restricted || !modelChoiceExists(options, "qwen3.8-max") || !modelChoiceExists(options, "deepseek-v4.1-flash") {
+	if !restricted || len(options) != 3 || !modelChoiceExists(options, "muse-ember-1.1") ||
+		!modelChoiceExists(options, "qwen3.8-max") || !modelChoiceExists(options, "deepseek-v4.1-flash") {
 		t.Fatalf("discovered model options = %+v, restricted=%v", options, restricted)
 	}
 }

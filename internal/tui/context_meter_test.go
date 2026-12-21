@@ -182,11 +182,11 @@ func TestContextMeterFollowsUsageAcrossModelSwitch(t *testing.T) {
 		ProviderKind: config.ProviderKindOpenAICompatible,
 		BaseURL:      "https://api.quebragalho.dev/v1",
 		APIKey:       "sk-test",
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}
 	m := newModel(context.Background(), Options{
 		ProviderName:    "qg",
-		ModelName:       "muse-spark-1.3-contributor",
+		ModelName:       "muse-ember-1.1",
 		ProviderProfile: baseProfile,
 		Provider:        &fakeProvider{},
 		NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
@@ -197,11 +197,11 @@ func TestContextMeterFollowsUsageAcrossModelSwitch(t *testing.T) {
 	window500k := int64(500000)
 	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{
 		"qg": {
-			{ID: "muse-spark-1.3-contributor", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "muse-spark-1.3-contributor", ContextLength: &window1M}},
+			{ID: "muse-ember-1.1", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "muse-ember-1.1", ContextLength: &window1M}},
 			{ID: "other-model", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "other-model", ContextLength: &window500k}},
 		},
 	}
-	m, _ = m.recordUsageEvent("muse-spark-1.3-contributor", qgruntime.Usage{InputTokens: 300000, OutputTokens: 10}, transcriptRow{})
+	m, _ = m.recordUsageEvent("muse-ember-1.1", qgruntime.Usage{InputTokens: 300000, OutputTokens: 10}, transcriptRow{})
 	if got := plainRender(t, m.statusLine(120)); !strings.Contains(got, "30%") {
 		t.Fatalf("precondition: status should show 30%%, got %q", got)
 	}
@@ -225,11 +225,11 @@ func TestContextMeterSwitchAfterCompactionStaysZeroed(t *testing.T) {
 		ProviderKind: config.ProviderKindOpenAICompatible,
 		BaseURL:      "https://api.quebragalho.dev/v1",
 		APIKey:       "sk-test",
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}
 	m := newModel(context.Background(), Options{
 		ProviderName:    "qg",
-		ModelName:       "muse-spark-1.3-contributor",
+		ModelName:       "muse-ember-1.1",
 		ProviderProfile: baseProfile,
 		Provider:        &fakeProvider{},
 		NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
@@ -240,11 +240,11 @@ func TestContextMeterSwitchAfterCompactionStaysZeroed(t *testing.T) {
 	window500k := int64(500000)
 	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{
 		"qg": {
-			{ID: "muse-spark-1.3-contributor", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "muse-spark-1.3-contributor", ContextLength: &window1M}},
+			{ID: "muse-ember-1.1", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "muse-ember-1.1", ContextLength: &window1M}},
 			{ID: "other-model", Source: "live", APIModel: &qgaccount.ModelInfo{ID: "other-model", ContextLength: &window500k}},
 		},
 	}
-	m, _ = m.recordUsageEvent("muse-spark-1.3-contributor", qgruntime.Usage{InputTokens: 300000, OutputTokens: 10}, transcriptRow{})
+	m, _ = m.recordUsageEvent("muse-ember-1.1", qgruntime.Usage{InputTokens: 300000, OutputTokens: 10}, transcriptRow{})
 	m.cwd = "/workspace/qg"
 	m.gitBranch = "feature-x"
 	m.compactInFlight = true
@@ -539,7 +539,7 @@ func TestContextMeterWindowFromGatewayCatalog(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":[` +
-			`{"id":"muse-spark-1.3-contributor","context_length":1000000,"capabilities":{"tools":true,"reasoning":true}},` +
+			`{"id":"muse-ember-1.1","context_length":1000000,"capabilities":{"tools":true,"reasoning":true}},` +
 			`{"id":"legacy-model","capabilities":{"tools":false}}` +
 			`]}`))
 	}))
@@ -557,7 +557,7 @@ func TestContextMeterWindowFromGatewayCatalog(t *testing.T) {
 	var withWindow, withoutWindow *providermodeldiscovery.Model
 	for i := range models {
 		switch models[i].ID {
-		case "muse-spark-1.3-contributor":
+		case "muse-ember-1.1":
 			withWindow = &models[i]
 		case "legacy-model":
 			withoutWindow = &models[i]

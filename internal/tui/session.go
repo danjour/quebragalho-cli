@@ -159,7 +159,13 @@ func (m model) startNewSession() model {
 		m = updated
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
 	}
-	m = m.restoreDefaultModelSelection()
+	m.suppressLastModelRecord = true
+	if m.openLastModel {
+		m = m.restoreLastModelSelection()
+	} else {
+		m = m.restoreDefaultModelSelection()
+	}
+	m.suppressLastModelRecord = false
 	m = m.restoreDefaultProviderAccount()
 	m = m.syncPeerIdentity()
 	return m
@@ -296,6 +302,102 @@ func (m model) restoreSessionMetadataSelection(session *sessions.Metadata, resum
 		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
 		m.requestedEffort = ""
 	}
+	return m
+}
+
+func (m model) recordLastModelUse(persistErr error) model {
+	provider := firstNonEmptyString(m.providerIdentityName(), m.providerName)
+	m.lastModelProvider = provider
+	m.lastModelName = strings.TrimSpace(m.modelName)
+	m.lastModelEffort = m.reasoningEffort
+	if errors.Is(persistErr, config.ErrLockUnavailable) {
+		return m
+	}
+	if path := strings.TrimSpace(m.userConfigPath); path != "" && strings.TrimSpace(m.modelName) != "" {
+		if _, err := config.SetLastModel(path, config.LastModelEntry{
+			Provider:        provider,
+			Model:           m.modelName,
+			ReasoningEffort: string(m.reasoningEffort),
+		}); err != nil {
+			// The switch already happened; only the remembered choice is lost.
+			m = m.appendSystemNotice(i18n.T("tui.lastModel.saveFail", err.Error()))
+		}
+	}
+	return m
+}
+
+func (m model) applyLastModelSelection() model {
+	provider := strings.TrimSpace(m.lastModelProvider)
+	modelName := strings.TrimSpace(m.lastModelName)
+	if modelName == "" && provider == "" {
+		return m
+	}
+	providerSwitched := false
+	if provider != "" && !m.isActiveProfileName(provider) {
+		if _, ok := m.savedProviderByName(provider); !ok || m.activeProviderDisconnected {
+			return m
+		}
+		restored, _, ok := m.restoreSnapshotProvider(provider)
+		if !ok {
+			return m
+		}
+		m = restored
+		providerSwitched = true
+	}
+	// restoreSnapshotProvider builds the profile's default model while keeping
+	// the old modelName, so a provider switch always rebuilds the saved model.
+	if modelName != "" && (providerSwitched || !strings.EqualFold(modelName, strings.TrimSpace(m.modelName))) {
+		restored, _, ok := m.restoreSnapshotModel(modelName)
+		if !ok {
+			return m
+		}
+		m = restored
+	}
+	// An explicit --reasoning-effort wins over the remembered one.
+	if strings.TrimSpace(string(m.requestedEffort)) == "" {
+		if effort, ok := m.rememberedEffort(); ok {
+			m.reasoningEffort = effort
+		}
+	}
+	return m
+}
+
+// rememberedEffort is the effort saved with the last model; "" means auto,
+// which is a choice of its own rather than a missing value.
+func (m model) rememberedEffort() (modelregistry.ReasoningEffort, bool) {
+	effort := modelregistry.ReasoningEffort(strings.TrimSpace(string(m.lastModelEffort)))
+	return effort, effort == "" || modelregistry.ValidReasoningEffort(effort)
+}
+
+func (m model) restoreLastModelSelection() model {
+	provider := strings.TrimSpace(m.lastModelProvider)
+	modelName := strings.TrimSpace(m.lastModelName)
+	if modelName == "" && provider == "" {
+		return m.restoreDefaultModelSelection()
+	}
+	// A disconnected active provider stays loaded for the old session only.
+	if m.activeProviderDisconnected && (provider == "" || m.isActiveProfileName(provider)) {
+		return m.restoreDefaultModelSelection()
+	}
+	if provider != "" && !m.isActiveProfileName(provider) {
+		if next, _, switched, _ := m.switchSavedProviderScope(provider, modelName, false); switched {
+			m = next
+		} else {
+			return m.restoreDefaultModelSelection()
+		}
+	} else if modelName != "" && !strings.EqualFold(modelName, strings.TrimSpace(m.modelName)) {
+		if next, _, switched, _ := m.switchActiveModelScope(modelName, false); switched {
+			m = next
+		} else {
+			return m.restoreDefaultModelSelection()
+		}
+	}
+	if effort, ok := m.rememberedEffort(); ok {
+		m.reasoningEffort = effort
+	} else {
+		m.reasoningEffort = m.defaultReasoningEffort
+	}
+	m.requestedEffort = ""
 	return m
 }
 

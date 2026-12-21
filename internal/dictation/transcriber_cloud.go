@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 )
 
@@ -30,10 +31,7 @@ type cloudTranscriber struct {
 
 func NewCloudTranscriber(cfg CloudConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: "chave de API " + cfg.Provider,
-			Hint: fmt.Sprintf("rode `qg auth` para definir uma chave %s e usar o ditado na nuvem", cfg.Provider),
-		}
+		return nil, newKeyedSetupError(i18n.DictationCloudKeyTool, i18n.DictationCloudKeyHint, []any{cfg.Provider}, []any{cfg.Provider})
 	}
 	if cfg.Model == "" {
 		return nil, fmt.Errorf("dictation: no model configured for provider %q", cfg.Provider)

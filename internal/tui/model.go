@@ -86,6 +86,11 @@ type model struct {
 	defaultModelName                string
 	defaultProviderProfile          config.ProviderProfile
 	defaultReasoningEffort          modelregistry.ReasoningEffort
+	openLastModel                   bool
+	lastModelProvider               string
+	lastModelName                   string
+	lastModelEffort                 modelregistry.ReasoningEffort
+	suppressLastModelRecord         bool
 	modelCatalog                    modelregistry.Registry
 	providerProfile                 config.ProviderProfile
 	savedProviders                  []config.ProviderProfile
@@ -425,6 +430,8 @@ type model struct {
 	recapIdleArmed               bool
 	recapIdleRunID               int
 	idleRecap                    string
+	composerPredictionsEnabled   bool
+	composerPrediction           composerPrediction
 	modelRoles                   map[string]string
 	pendingRoleName              string
 	compactionModel              string
@@ -436,6 +443,8 @@ type model struct {
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
 	modelPickerDiscoveryAt       map[string]time.Time
 	modelPickerDiscoveryLoading  map[string]bool
+	modelPickerDiscoveryLoadAt   map[string]time.Time
+	modelPickerDiscoveryError    map[string]string
 	agentCurrentModelByProvider  map[string]string
 	devinModelPrices             map[string]acpagent.DevinModelPrice
 	devinPricesLoading           bool
@@ -459,6 +468,14 @@ type model struct {
 type agentTextMsg struct {
 	runID int
 	delta string
+}
+
+// agentTextFlushMsg is a sink-only marker with no model effect: any
+// non-text message makes the text coalescer drain buffered text before
+// forwarding, so finishRun pushes one to flush the stream ahead of the
+// agentResponseMsg (see run_controller.go).
+type agentTextFlushMsg struct {
+	runID int
 }
 
 const streamClearThrottle = 100 * time.Millisecond
@@ -537,6 +554,8 @@ type agentResponseMsg struct {
 	turnTools            int
 	turnElapsed          time.Duration
 	ttft                 time.Duration
+	// nextMessage is the suggestion the agent appended to its final answer.
+	nextMessage string
 }
 
 func (msg agentResponseMsg) usageModelIDAt(index int) string {
@@ -1005,9 +1024,14 @@ func newModel(ctx context.Context, options Options) model {
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
 		accountAutoSwitch:           config.NormalizeAccountAutoSwitch(options.AccountAutoSwitch),
+		openLastModel:               options.OpenLastModel,
+		lastModelProvider:           strings.TrimSpace(options.LastModel.Provider),
+		lastModelName:               strings.TrimSpace(options.LastModel.Model),
+		lastModelEffort:             modelregistry.ReasoningEffort(strings.TrimSpace(options.LastModel.ReasoningEffort)),
 		pasteCollapse:               options.PasteCollapse,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
+		composerPredictionsEnabled:  options.ComposerPredictionsEnabled,
 		permissionJudgeModel:        strings.TrimSpace(options.PermissionJudgeModel),
 		newPermissionJudge:          options.NewPermissionJudge,
 		localControl:                options.LocalControl,
@@ -1069,6 +1093,8 @@ func newModel(ctx context.Context, options Options) model {
 		liveUsageCounts:             map[int]int{},
 		modelPickerDiscoveryAt:      map[string]time.Time{},
 		modelPickerDiscoveryLoading: map[string]bool{},
+		modelPickerDiscoveryLoadAt:  map[string]time.Time{},
+		modelPickerDiscoveryError:   map[string]string{},
 		swarmSessionMap:             map[string]string{},
 		setup:                       newSetupState(options.Setup),
 		setupSave:                   options.Setup.Save,
@@ -1092,6 +1118,9 @@ func newModel(ctx context.Context, options Options) model {
 	m.defaultModelName = m.modelName
 	m.defaultProviderProfile = m.providerProfile
 	m.defaultReasoningEffort = m.reasoningEffort
+	if options.ApplyLastModelAtStart {
+		m = m.applyLastModelSelection()
+	}
 	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)
@@ -1630,6 +1659,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleStatuslinePendingKey(msg)
 		}
 		m.transcriptSelection = transcriptSelectionState{}
+		if _, _, selected := m.composerSelection.rangeFor(normalizeComposerState(m.currentComposerState())); selected {
+			// The selection hid the prediction; → or Tab must not insert it now.
+			m = m.clearComposerPrediction()
+		}
 		m.composerSelection = composerSelectionState{}
 		m.clearMouseSelection()
 		if !keyCtrl(msg, 'c') {
@@ -1967,6 +2000,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.moveSuggestion(1)
 				return m, nil
 			}
+			if next, ok := m.acceptComposerPrediction(); ok {
+				next.recomputeSuggestions()
+				return next, nil
+			}
 		case keyIs(msg, tea.KeyPgUp):
 			m = m.clearHover()
 			return m.scrollChat(m.chatPageScrollLines()), nil
@@ -2240,6 +2277,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleToolCallStreamDelta(msg)
 	case agentTextMsg:
 		return m.handleAgentText(msg)
+	case agentTextFlushMsg:
+		// Sink-only flush marker (see agentTextFlushMsg); the coalescer has
+		// already drained the buffered text by the time this arrives.
+		return m, nil
 	case agentReasoningMsg:
 		return m.handleAgentReasoning(msg)
 	case agentRetryWaitMsg:
@@ -2624,6 +2665,9 @@ func (m model) composerIdleHint() string {
 		}
 		parts = append(parts, detailKey+" detail", mouseKey+" copy", "Shift+Tab mode")
 		hint = strings.Join(parts, " · ")
+	}
+	if _, ok := m.visibleComposerPrediction(); ok {
+		hint = i18n.T("tui.prediction.hint") + " · " + hint
 	}
 	return qgTheme.faint.Render(hint)
 }
@@ -3407,6 +3451,12 @@ func (m model) composerLine(width int) string {
 	if argumentHint != "" {
 		input.SetWidth(0)
 		return fitStyledLine(commandArgumentHintComposerLine(input, argumentHint, m.composerCursorVisible), width)
+	}
+	if prediction, ok := m.visibleComposerPrediction(); ok {
+		typed := len([]rune(state.text))
+		ghost := composerState{text: prediction, cursor: typed}
+		dim := composerDimRange{active: true, start: typed, end: len([]rune(prediction))}
+		return renderComposerInput(input, ghost, width, m.composerCursorVisible, composerSelectionState{}, scanSkillTokens(state.text, m.installedSkills()), dim)
 	}
 	previews := validComposerPastePreviews(state, m.composerPastePreviews)
 	displayState := composerDisplayStateForPastePreviews(state, previews)
@@ -4485,6 +4535,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchResumeCommand(command)
 	case commandRename:
 		return m.dispatchRenameCommand(command)
+	case commandFork:
+		return m.dispatchForkCommand(command)
 	case commandSpec:
 		return m.dispatchSpecCommand(command)
 	case commandInit:
@@ -4823,6 +4875,7 @@ func (m *model) clearTurnTransient() {
 
 func (m model) beginRun(cancel context.CancelFunc) model {
 	m = m.cancelIdleRecap()
+	m = m.clearComposerPrediction()
 	if m.prepareRunCompletionWarning != nil {
 		m.prepareRunCompletionWarning()
 	}
