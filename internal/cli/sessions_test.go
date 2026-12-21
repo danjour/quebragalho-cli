@@ -273,6 +273,244 @@ func TestRunSessionsListFiltersByKind(t *testing.T) {
 	}
 }
 
+func TestRunSessionsRmDeletesByID(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedCLITime("2026-06-04T19:30:00Z")})
+	first, err := store.Create(sessions.CreateInput{SessionID: "qg_rm_1", Title: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Create(sessions.CreateInput{SessionID: "qg_rm_2", Title: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runWithDeps([]string{"sessions", "rm", first.SessionID, second.SessionID}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("sessions rm exit = %d, stderr = %q", exitCode, stderr.String())
+	}
+	output := stdout.String()
+	if !strings.Contains(output, "Sessão "+first.SessionID+" excluída.") || !strings.Contains(output, "Sessão "+second.SessionID+" excluída.") {
+		t.Fatalf("sessions rm output = %q", output)
+	}
+	for _, id := range []string{first.SessionID, second.SessionID} {
+		if loaded, _ := store.Get(id); loaded != nil {
+			t.Fatalf("session %s still exists after rm", id)
+		}
+	}
+
+	third, err := store.Create(sessions.CreateInput{SessionID: "qg_rm_3", Title: "Third"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	exitCode = runWithDeps([]string{"sessions", "delete", third.SessionID}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("sessions delete alias exit = %d, stderr = %q", exitCode, stderr.String())
+	}
+	if loaded, _ := store.Get(third.SessionID); loaded != nil {
+		t.Fatal("sessions delete alias did not remove the session")
+	}
+}
+
+func TestRunSessionsRmReportsMissingLockedAndJSON(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedCLITime("2026-06-04T19:30:00Z")})
+	victim, err := store.Create(sessions.CreateInput{SessionID: "qg_rm_ok", Title: "OK"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := store.Create(sessions.CreateInput{SessionID: "qg_rm_locked", Title: "Locked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := store.TryAcquireSessionLock(locked.SessionID)
+	if err != nil {
+		t.Fatalf("TryAcquireSessionLock: %v", err)
+	}
+	defer lock.Release()
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runWithDeps([]string{"sessions", "rm", victim.SessionID, "ghost", locked.SessionID}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitCrash {
+		t.Fatalf("sessions rm mixed exit = %d, want crash", exitCode)
+	}
+	if loaded, _ := store.Get(victim.SessionID); loaded != nil {
+		t.Fatal("unlocked session was not deleted")
+	}
+	if loaded, _ := store.Get(locked.SessionID); loaded == nil {
+		t.Fatal("locked session was deleted")
+	}
+	errText := stderr.String()
+	if !strings.Contains(errText, "Sessão QG não encontrada: ghost") {
+		t.Fatalf("missing-session error missing from stderr: %q", errText)
+	}
+	if !strings.Contains(errText, "em uso por outro processo") {
+		t.Fatalf("locked-session error missing from stderr: %q", errText)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	exitCode = runWithDeps([]string{"sessions", "rm", "ghost2", "--json"}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitUsage {
+		t.Fatalf("sessions rm --json missing exit = %d, want usage", exitCode)
+	}
+	var report struct {
+		Deleted []string `json:"deleted"`
+		Errors  []struct {
+			SessionID string `json:"sessionId"`
+			Error     string `json:"error"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf("sessions rm --json did not decode: %v\n%s", err, stdout.String())
+	}
+	if len(report.Deleted) != 0 || len(report.Errors) != 1 || report.Errors[0].SessionID != "ghost2" {
+		t.Fatalf("sessions rm --json report = %#v", report)
+	}
+}
+
+func TestRunSessionsPruneDeletesByAgeAndKeep(t *testing.T) {
+	now := time.Now()
+	mutable := now.Add(-200 * time.Hour)
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: func() time.Time { return mutable }})
+	if _, err := store.Create(sessions.CreateInput{SessionID: "qg_prune_old", Title: "Old"}); err != nil {
+		t.Fatal(err)
+	}
+	mutable = now
+	if _, err := store.Create(sessions.CreateInput{SessionID: "qg_prune_new", Title: "New"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runWithDeps([]string{"sessions", "prune", "--older-than", "7d"}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("sessions prune exit = %d, stderr = %q", exitCode, stderr.String())
+	}
+	if loaded, _ := store.Get("qg_prune_old"); loaded != nil {
+		t.Fatal("old session survived prune --older-than 7d")
+	}
+	if loaded, _ := store.Get("qg_prune_new"); loaded == nil {
+		t.Fatal("new session was pruned")
+	}
+	if !strings.Contains(stdout.String(), "1") {
+		t.Fatalf("prune output = %q", stdout.String())
+	}
+}
+
+func TestRunSessionsPruneKeepDryRunJSONAndValidation(t *testing.T) {
+	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: sequenceClockCLI([]time.Time{
+		time.Date(2026, 6, 8, 12, 0, 0, 0, time.UTC),
+		time.Date(2026, 6, 8, 12, 0, 1, 0, time.UTC),
+		time.Date(2026, 6, 8, 12, 0, 2, 0, time.UTC),
+	})})
+	for _, id := range []string{"qg_pk_1", "qg_pk_2", "qg_pk_3"} {
+		if _, err := store.Create(sessions.CreateInput{SessionID: id, Title: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runWithDeps([]string{"sessions", "prune", "--keep", "1", "--dry-run", "--json"}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("sessions prune --dry-run exit = %d, stderr = %q", exitCode, stderr.String())
+	}
+	var result sessions.PruneResult
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatalf("prune JSON did not decode: %v\n%s", err, stdout.String())
+	}
+	if !result.DryRun || len(result.Deleted) != 2 || result.Kept != 1 {
+		t.Fatalf("prune dry-run result = %#v", result)
+	}
+	for _, id := range []string{"qg_pk_1", "qg_pk_2", "qg_pk_3"} {
+		if loaded, _ := store.Get(id); loaded == nil {
+			t.Fatalf("dry-run removed %s", id)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	exitCode = runWithDeps([]string{"sessions", "prune", "--keep", "1"}, &stdout, &stderr, appDeps{
+		newSessionStore: func() *sessions.Store { return store },
+	})
+	if exitCode != exitSuccess {
+		t.Fatalf("sessions prune --keep exit = %d, stderr = %q", exitCode, stderr.String())
+	}
+	if loaded, _ := store.Get("qg_pk_3"); loaded == nil {
+		t.Fatal("newest session was pruned by --keep 1")
+	}
+	for _, id := range []string{"qg_pk_1", "qg_pk_2"} {
+		if loaded, _ := store.Get(id); loaded != nil {
+			t.Fatalf("%s survived prune --keep 1", id)
+		}
+	}
+
+	for _, test := range []struct {
+		name       string
+		args       []string
+		wantStderr string
+	}{
+		{name: "no criteria", args: []string{"sessions", "prune"}, wantStderr: "sessions prune exige --older-than ou --keep"},
+		{name: "bad duration", args: []string{"sessions", "prune", "--older-than", "banana"}, wantStderr: "valor inválido para --older-than"},
+		{name: "positional arg", args: []string{"sessions", "prune", "extra"}, wantStderr: "sessions prune não aceita argumentos posicionais"},
+		{name: "prune flag on list", args: []string{"sessions", "list", "--keep", "2"}, wantStderr: "só valem para sessions prune"},
+		{name: "dry-run on rm", args: []string{"sessions", "rm", "qg_pk_3", "--dry-run"}, wantStderr: "só valem para sessions prune"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stdout.Reset()
+			stderr.Reset()
+			exitCode := runWithDeps(test.args, &stdout, &stderr, appDeps{
+				newSessionStore: func() *sessions.Store { return store },
+			})
+			if exitCode != exitUsage {
+				t.Fatalf("%v exit = %d, want usage", test.args, exitCode)
+			}
+			if !strings.Contains(stderr.String(), test.wantStderr) {
+				t.Fatalf("%v stderr = %q, want %q", test.args, stderr.String(), test.wantStderr)
+			}
+		})
+	}
+}
+
+func TestSessionsCompletionsIncludeManageSubcommands(t *testing.T) {
+	contexts := completionContexts(completionRoot)
+	found := false
+	for _, context := range contexts {
+		if context.path != "sessions" && context.path != "session" {
+			continue
+		}
+		found = true
+		set := map[string]bool{}
+		for _, candidate := range context.candidates {
+			set[candidate] = true
+		}
+		for _, want := range []string{"rm", "delete", "remove", "prune"} {
+			if !set[want] {
+				t.Fatalf("sessions completions %v missing %q", context.candidates, want)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("sessions completion context not found")
+	}
+}
+
 func sequenceClockCLI(values []time.Time) func() time.Time {
 	index := 0
 	return func() time.Time {

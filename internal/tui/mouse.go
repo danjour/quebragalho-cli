@@ -545,6 +545,7 @@ func (m *model) selectGenericPickerAtMouse(msg tea.MouseMsg) (mouseSelectionTarg
 		if hit.y >= line && hit.y < line+rowLines {
 			index := start + offset
 			m.picker.selected = index
+			m.picker.deleteConfirmID = ""
 			m.picker.scroll.pin(start)
 			return mouseSelectionTarget{Scope: "picker", Kind: int(m.picker.kind), Value: item.Value, Index: index}, true
 		}

@@ -310,7 +310,7 @@ func (c *runController) wireContextTracking() {
 	}
 	c.options.ContextWindow = modelregistry.AgentContextWindow(c.model.modelContextWindow(c.model.modelName))
 	c.options.AutoCompactLimit = c.model.autoCompactLimit
-	c.options.Summarizer = providers.CompactionSummarizerFactory(c.model.providerProfile, c.model.compactionModel, c.model.newProvider)
+	c.options.Summarizer = providers.CompactionSummarizerFactory(c.model.providerProfile, c.model.effectiveCompactionModel(), c.model.savedProviders, c.model.newProvider)
 	c.options.ContextWindowFor = func(modelID string) int {
 		return modelregistry.AgentContextWindow(c.model.modelContextWindow(modelID))
 	}

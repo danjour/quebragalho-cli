@@ -10,12 +10,79 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
 const roleModelUnsetValue = "__unset__"
 
 func (m model) roleModel(role string) string {
 	return config.PreferencesConfig{Roles: m.modelRoles}.RoleModel(role)
+}
+
+func (m model) effectiveCompactionModel() string {
+	if model := strings.TrimSpace(m.roleModel(config.RoleCompaction)); model != "" {
+		return model
+	}
+	return m.compactionModel
+}
+
+func (m model) roleProviderNames() []string {
+	names := make([]string, 0, len(m.savedProviders)+1)
+	seen := map[string]bool{}
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		names = append(names, name)
+	}
+	add(m.providerIdentityName())
+	for _, profile := range m.savedProviders {
+		add(profile.Name)
+	}
+	return names
+}
+
+func (m model) profileForModelRef(ref string) (config.ProviderProfile, string, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return config.ProviderProfile{}, "", false
+	}
+	resolved := providermodelref.Resolve(ref, m.roleProviderNames())
+	modelID := strings.TrimSpace(resolved.Model)
+	if modelID == "" {
+		return config.ProviderProfile{}, "", false
+	}
+	var profile config.ProviderProfile
+	if resolved.Provider == "" || m.isActiveProfileName(resolved.Provider) {
+		profile = m.switchableActiveProfile()
+	} else {
+		found, ok := m.savedProviderByName(resolved.Provider)
+		if !ok {
+			return config.ProviderProfile{}, "", false
+		}
+		profile = found
+	}
+	profile.Model = modelID
+	profile = m.profileWithCredential(profile)
+	return profile, modelID, true
+}
+
+func (m model) providerForModelRef(ref string) (config.ProviderProfile, string, qgruntime.Provider, bool) {
+	profile, modelID, ok := m.profileForModelRef(ref)
+	if !ok || m.newProvider == nil {
+		return config.ProviderProfile{}, "", nil, false
+	}
+	provider, err := m.newProvider(profile)
+	if err != nil || provider == nil {
+		return config.ProviderProfile{}, "", nil, false
+	}
+	return profile, modelID, provider, true
 }
 
 func (m model) configRolesValue() string {

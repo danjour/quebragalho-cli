@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
@@ -24,17 +25,41 @@ func CompactionModelID(preference string) string {
 	return value
 }
 
-func CompactionSummarizerFactory(base config.ProviderProfile, preference string, newProvider func(config.ProviderProfile) (qgruntime.Provider, error)) func(context.Context, string) (qgruntime.Provider, error) {
+func compactionProfileFor(profiles []config.ProviderProfile, base config.ProviderProfile, name string) (config.ProviderProfile, bool) {
+	for _, profile := range profiles {
+		if strings.EqualFold(strings.TrimSpace(profile.Name), name) {
+			return profile, true
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(base.Name), name) {
+		return base, true
+	}
+	return config.ProviderProfile{}, false
+}
+
+func CompactionSummarizerFactory(base config.ProviderProfile, preference string, profiles []config.ProviderProfile, newProvider func(config.ProviderProfile) (qgruntime.Provider, error)) func(context.Context, string) (qgruntime.Provider, error) {
 	if newProvider == nil {
 		return nil
 	}
 	return func(_ context.Context, mainModelID string) (qgruntime.Provider, error) {
 		profile := base
+		modelRef := strings.TrimSpace(preference)
+		providerSwitched := false
+		if head, rest, ok := providermodelref.Cut(modelRef); ok {
+			if target, found := compactionProfileFor(profiles, base, head); found {
+				profile = target
+				modelRef = rest
+				providerSwitched = !strings.EqualFold(strings.TrimSpace(target.Name), strings.TrimSpace(base.Name))
+			}
+		}
+		modelID := CompactionModelID(modelRef)
+		if modelID == "" {
+			return nil, nil
+		}
 		if strings.TrimSpace(mainModelID) != "" {
 			profile.Model = mainModelID
 		}
-		modelID := CompactionModelID(preference)
-		if modelID == "" || strings.EqualFold(modelID, strings.TrimSpace(profile.Model)) {
+		if !providerSwitched && strings.EqualFold(modelID, strings.TrimSpace(profile.Model)) {
 			return nil, nil
 		}
 		profile.Model = modelID

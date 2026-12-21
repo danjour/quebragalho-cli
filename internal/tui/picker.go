@@ -41,6 +41,7 @@ const (
 	pickerRole
 	pickerRoleModel
 	pickerAccount
+	pickerKindHistory
 )
 
 type pickerItem struct {
@@ -94,6 +95,7 @@ type commandPicker struct {
 	accountCatalogID string
 	accountConfirm   bool
 	accountConfirmID string
+	deleteConfirmID  string
 }
 
 func (p *commandPicker) wrappedHeader(innerWidth int) []string {
@@ -105,6 +107,7 @@ func (p *commandPicker) wrappedHeader(innerWidth int) []string {
 
 func (p *commandPicker) move(delta int) {
 	p.scroll.unpin()
+	p.deleteConfirmID = ""
 	n := len(p.items)
 	if n == 0 {
 		return
@@ -130,6 +133,7 @@ func (p *commandPicker) appendQuery(runes []rune) {
 }
 
 func (p *commandPicker) deleteQueryRune() {
+	p.deleteConfirmID = ""
 	if p.query == "" {
 		return
 	}
@@ -140,6 +144,7 @@ func (p *commandPicker) deleteQueryRune() {
 
 func (p *commandPicker) applyQuery() {
 	p.scroll.unpin()
+	p.deleteConfirmID = ""
 	source := p.allItems
 	if len(source) == 0 {
 		source = p.items

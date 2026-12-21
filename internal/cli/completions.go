@@ -26,7 +26,7 @@ var completionRoot = completionNode{
 		{names: []string{"exec"}, flags: []string{
 			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model", "--api-key-stdin",
 			"--use-spec", "--spec-model", "--spec-reasoning-effort", "--plan", "--permission-mode",
-			"--max-turns",
+			"--max-turns", "--timeout", "--max-budget-usd", "--max-budget-brl",
 			"--auto", "--enabled-tools", "--disabled-tools", "--list-tools", "--mcp-config", "--profile", "-r",
 			"--reasoning-effort", "-C", "--cwd", "-w", "--worktree", "--worktree-dir", "-i",
 			"--input-format", "-o", "--output-format", "--json-schema", "--json-schema-file", "--prompt",
@@ -74,7 +74,7 @@ var completionRoot = completionNode{
 		{names: []string{"context"}},
 		{names: []string{"repo-map", "repomap"}},
 		{names: []string{"search", "find"}},
-		{names: []string{"sessions", "session"}, children: leafNodes("list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan")},
+		{names: []string{"sessions", "session"}, children: leafNodes("list", "children", "lineage", "tree", "rewind-plan", "rewind", "compact-plan", "rm", "delete", "remove", "prune")},
 		{names: []string{"spec"}, children: leafNodes("show", "approve", "reject")},
 		{names: []string{"init"}},
 		{names: []string{"specialists", "specialist"}, children: []completionNode{
@@ -99,6 +99,13 @@ var completionRoot = completionNode{
 			{names: []string{"permissions"}, children: leafNodes("list", "revoke", "clear")},
 			{names: []string{"tools"}, children: leafNodes("list")},
 			{names: []string{"oauth"}, children: leafNodes("login", "logout", "status")},
+		}},
+		{names: []string{"memory", "mem"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}, children: []completionNode{
+			{names: []string{"list", "ls"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"add"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"rm", "remove", "delete"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"clear"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"path"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
 		}},
 		{names: []string{"auth"}, children: append(leafNodes("logout", "status", "refresh"),
 			completionNode{names: []string{"reset"}, flags: []string{"--confirm", "--json", "--help"}})},

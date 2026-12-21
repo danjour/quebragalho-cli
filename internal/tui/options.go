@@ -34,10 +34,12 @@ type Options struct {
 	ResumeSessionLock *sessions.SessionLock
 
 	Cwd                         string
+	PromptHistoryPath           string
 	Version                     string
 	UserConfigPath              string
 	DoctorUserConfigPath        string
 	ProjectConfigPath           string
+	MemoryConfigDir             string
 	ProviderName                string
 	ModelName                   string
 	ResumeKeepsFlagModel        bool

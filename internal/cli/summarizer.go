@@ -10,5 +10,5 @@ import (
 )
 
 func summarizerFactory(resolved config.ResolvedConfig, newProvider func(config.ProviderProfile) (qgruntime.Provider, error)) func(context.Context, string) (agent.Provider, error) {
-	return providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.CompactionModel, newProvider)
+	return providers.CompactionSummarizerFactory(resolved.Provider, resolved.Preferences.EffectiveCompactionModel(), resolved.Providers, newProvider)
 }

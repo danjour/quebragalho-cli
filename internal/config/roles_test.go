@@ -39,6 +39,68 @@ func TestSetRoleModelPersistsAndClears(t *testing.T) {
 	}
 }
 
+func TestKnownRolesIncludesAllModelRoles(t *testing.T) {
+	want := []string{RoleTask, RolePlan, RoleCompaction, RoleSpec, RoleBTW, RoleFast}
+	defs := KnownRoles()
+	if len(defs) != len(want) {
+		t.Fatalf("KnownRoles() = %d entries, want %d", len(defs), len(want))
+	}
+	for i, name := range want {
+		if defs[i].Name != name {
+			t.Fatalf("KnownRoles()[%d].Name = %q, want %q", i, defs[i].Name, name)
+		}
+		if !IsValidRole(name) {
+			t.Fatalf("IsValidRole(%q) = false", name)
+		}
+		if def, ok := LookupRole(name); !ok || def.Name != name || def.Description == "" {
+			t.Fatalf("LookupRole(%q) = %#v ok=%v", name, def, ok)
+		}
+	}
+	if got := strings.Join(KnownRoleNames(), ","); got != "task,plan,compaction,spec,btw,fast" {
+		t.Fatalf("KnownRoleNames() = %q", got)
+	}
+}
+
+func TestEffectiveCompactionModelPrecedence(t *testing.T) {
+	prefs := PreferencesConfig{}
+	if got := prefs.EffectiveCompactionModel(); got != "" {
+		t.Fatalf("empty preferences EffectiveCompactionModel() = %q, want empty", got)
+	}
+	prefs.CompactionModel = "  legacy-model  "
+	if got := prefs.EffectiveCompactionModel(); got != "legacy-model" {
+		t.Fatalf("legacy compactionModel EffectiveCompactionModel() = %q, want legacy-model", got)
+	}
+	prefs.Roles = map[string]string{RoleCompaction: "role-model"}
+	if got := prefs.EffectiveCompactionModel(); got != "role-model" {
+		t.Fatalf("role must win over legacy compactionModel, got %q", got)
+	}
+	prefs.Roles[RoleCompaction] = "  "
+	if got := prefs.EffectiveCompactionModel(); got != "legacy-model" {
+		t.Fatalf("blank role must fall back to legacy compactionModel, got %q", got)
+	}
+}
+
+func TestSetRoleModelRoundTripsNewRoles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for _, role := range []string{RolePlan, RoleCompaction, RoleSpec, RoleBTW, RoleFast} {
+		if _, err := SetRoleModel(path, role, "fast/gpt-mini"); err != nil {
+			t.Fatalf("SetRoleModel(%s) error = %v", role, err)
+		}
+	}
+	resolved, err := Resolve(ResolveOptions{UserConfigPath: path, Env: map[string]string{}})
+	if err != nil {
+		t.Fatalf("Resolve error = %v", err)
+	}
+	for _, role := range []string{RolePlan, RoleCompaction, RoleSpec, RoleBTW, RoleFast} {
+		if got := resolved.Preferences.RoleModel(role); got != "fast/gpt-mini" {
+			t.Fatalf("RoleModel(%s) = %q, want fast/gpt-mini", role, got)
+		}
+	}
+	if got := resolved.Preferences.EffectiveCompactionModel(); got != "fast/gpt-mini" {
+		t.Fatalf("EffectiveCompactionModel() = %q, want fast/gpt-mini", got)
+	}
+}
+
 func TestRoleSurvivesReplacementOfPreferencesByOlderWriter(t *testing.T) {
 	path := writeConfig(t, `{"preferences":{"roles":{" TASK ":"beta/original"}}}`)
 	if _, err := SetTheme(path, "dracula"); err != nil {

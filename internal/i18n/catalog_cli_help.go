@@ -34,6 +34,7 @@ const (
 	CLIHelpMCPRemove          Key = "cli.help.mcpRemove"
 	CLIHelpMCPToggle          Key = "cli.help.mcpToggle"
 	CLIHelpMCPTools           Key = "cli.help.mcpTools"
+	CLIHelpMemory             Key = "cli.help.memory"
 	CLIHelpModels             Key = "cli.help.models"
 	CLIHelpPluginAdd          Key = "cli.help.pluginAdd"
 	CLIHelpPluginInfo         Key = "cli.help.pluginInfo"
@@ -269,6 +270,9 @@ Opções:
                                      prefira --plan / --auto no uso interativo.
                                      Para filhos de especialista/swarm.
       --max-turns <number>           Troca o máximo de turnos do loop do agente
+      --timeout <duration>           Limita o tempo total (ex.: 30s, 5m, 1d)
+      --max-budget-usd <amount>      Para a execução ao atingir o limite em USD
+      --max-budget-brl <amount>      Para a execução ao atingir o limite em BRL
       --auto <low|medium|high>       Autonomia (high roda sem isolamento, sem
                                      confirmar e com acesso total ao computador)
       --enabled-tools <tools>        Expõe só estas ferramentas, por vírgula
@@ -501,6 +505,21 @@ Opções:
       --json    Imprime ferramentas MCP em JSON
   -h, --help    Mostra esta ajuda
 `,
+		CLIHelpMemory: `Uso:
+  qg memory [list|add|rm|clear|path] [flags]
+
+Comandos:
+  list    Lista entradas de memória do usuário e do projeto (padrão)
+  add     Salva uma nova nota na memória do projeto (ou --user)
+  rm      Remove uma entrada pelo número (1-based)
+  clear   Limpa a memória do projeto (ou --user)
+  path    Mostra os caminhos dos arquivos de memória
+
+Opções:
+  --user      Usa o escopo global do usuário
+  --project   Usa o escopo do projeto atual (padrão)
+  --json      Imprime a saída em JSON
+  -h, --help  Mostra esta ajuda`,
 		CLIHelpModels: `Uso:
   qg models list [flags]
 
@@ -696,7 +715,12 @@ Opções:
   qg roles unset <role> [--json]
 
 Roles disponíveis:
-  task   Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
+  task       Modelo dedicado para delegação de tasks e subagentes (Task e swarm).
+  plan       Modelo dedicado para planejamento (qg exec --plan / /plan).
+  compaction Modelo dedicado para sumários de compactação de contexto.
+  spec       Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).
+  btw        Modelo dedicado para conversas paralelas /btw.
+  fast       Modelo leve para tarefas auxiliares (ex.: título automático da sessão).
 
 Exemplos:
   qg roles
@@ -736,6 +760,7 @@ Comandos:
   tools       Gera a estrutura inicial e lista plugin-tools locais do QG
   hooks       Inspeciona a configuração de hooks do QG
   mcp         Gerencia as configurações do backend MCP
+  memory      Gerencia a memória persistente do usuário e do projeto
   auth        Gerencia logins OAuth antigos (status, logout, refresh, reset)
   sandbox     Inspeciona a política do ambiente isolado e permissões salvas
   update      Verifica ou aplica atualizações do QG (exige --check ou --apply)
@@ -909,10 +934,12 @@ Comandos:
   rewind <id>           Restaura arquivos da pasta de trabalho
                         e trunca o log até o ponto de restauração
   compact-plan <id>     Pré-visualiza eventos compactados e preservados
+  rm <id>...            Exclui uma ou mais sessões pelo id
+  prune                 Remove sessões antigas ou excedentes
 
 Opções:
       --json            Imprime a saída em JSON
-      --kind <kind>     Filtra a lista por fork, child, side,
+      --kind <kind>     Filtra lista/prune por fork, child, side,
                         spec-draft, spec-impl
       --sequence <n>    Sequência alvo (rewind-plan, rewind)
       --event <id>      Evento alvo por id (rewind-plan, rewind)
@@ -920,6 +947,10 @@ Opções:
       --preserve-last <n> Mantém eventos recentes no compact-plan
       --max-prompt-chars <n> Limite de caracteres da mensagem
                              de resumo do compact-plan
+      --older-than <d>  Remove sessões mais antigas que a duração
+                        (ex.: 7d, 2w, 24h) — só para prune
+      --keep <n>        Mantém as n sessões mais recentes — só para prune
+      --dry-run         Mostra o que prune removeria, sem excluir
   -h, --help            Mostra esta ajuda
 `,
 		CLIHelpSetup: `Uso:
@@ -1332,6 +1363,9 @@ Options:
                                      prefer --plan / --auto interactively.
                                      For specialist/swarm children.
       --max-turns <number>           Change the agent loop turn cap
+      --timeout <duration>           Stop after a time limit (e.g. 30s, 5m, 1d)
+      --max-budget-usd <amount>      Stop when estimated cost reaches USD limit
+      --max-budget-brl <amount>      Stop when estimated cost reaches BRL limit
       --auto <low|medium|high>       Autonomy (high runs unsandboxed, without
                                      confirming, with full computer access)
       --enabled-tools <tools>        Expose only these tools, comma- or
@@ -1566,6 +1600,21 @@ Options:
       --json    Print MCP tools as JSON
   -h, --help    Show this help
 `,
+		CLIHelpMemory: `Usage:
+  qg memory [list|add|rm|clear|path] [flags]
+
+Commands:
+  list    List user and project memory entries (default)
+  add     Save a new note to project memory (or --user)
+  rm      Remove an entry by 1-based index
+  clear   Clear project memory (or --user)
+  path    Show memory file paths
+
+Options:
+  --user      Target global user memory
+  --project   Target current project memory (default)
+  --json      Print output as JSON
+  -h, --help  Show this help`,
 		CLIHelpModels: `Usage:
   qg models list [flags]
 
@@ -1761,7 +1810,12 @@ Options:
   qg roles unset <role> [--json]
 
 Available roles:
-  task   Dedicated model for task and subagent delegation (Task and swarm).
+  task       Dedicated model for task and subagent delegation (Task and swarm).
+  plan       Dedicated model for planning (qg exec --plan / /plan).
+  compaction Dedicated model for context compaction summaries.
+  spec       Dedicated model for spec drafting (qg exec --use-spec / /spec).
+  btw        Dedicated model for /btw side conversations.
+  fast       Lightweight model for auxiliary tasks (e.g. automatic session titles).
 
 Examples:
   qg roles
@@ -1801,6 +1855,7 @@ Commands:
   tools       Scaffold and list local QG plugin-tools
   hooks       Inspect the QG hooks configuration
   mcp         Manage MCP backend settings
+  memory      Manage persistent user and project memory
   auth        Manage legacy OAuth logins (status, logout, refresh, reset)
   sandbox     Inspect the sandbox policy and saved permissions
   update      Check or apply QG updates (requires --check or --apply)
@@ -1974,10 +2029,12 @@ Commands:
   rewind <id>           Restore working-folder files
                         and truncate the log at the restore point
   compact-plan <id>     Preview compacted and preserved events
+  rm <id>...            Delete one or more sessions by id
+  prune                 Remove old or excess sessions
 
 Options:
       --json            Print the output as JSON
-      --kind <kind>     Filter the list by fork, child, side,
+      --kind <kind>     Filter list/prune by fork, child, side,
                         spec-draft, spec-impl
       --sequence <n>    Target sequence (rewind-plan, rewind)
       --event <id>      Target event by id (rewind-plan, rewind)
@@ -1985,6 +2042,10 @@ Options:
       --preserve-last <n> Keep recent events in compact-plan
       --max-prompt-chars <n> Character limit for the compact-plan
                              summary message
+      --older-than <d>  Remove sessions older than the duration
+                        (e.g. 7d, 2w, 24h) — prune only
+      --keep <n>        Keep the n newest sessions — prune only
+      --dry-run         Show what prune would remove, without deleting
   -h, --help            Show this help
 `,
 		CLIHelpSetup: `Usage:

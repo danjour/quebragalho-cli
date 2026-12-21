@@ -10,7 +10,12 @@ import (
 )
 
 const (
-	RoleTask = "task"
+	RoleTask       = "task"
+	RolePlan       = "plan"
+	RoleCompaction = "compaction"
+	RoleSpec       = "spec"
+	RoleBTW        = "btw"
+	RoleFast       = "fast"
 )
 
 type RoleDefinition struct {
@@ -25,11 +30,40 @@ var knownRoles = []RoleDefinition{
 		Label:       "Task",
 		Description: "Modelo dedicado para delegação de tasks e subagentes (Task e swarm).",
 	},
+	{
+		Name:        RolePlan,
+		Label:       "Plan",
+		Description: "Modelo dedicado para planejamento (qg exec --plan / /plan).",
+	},
+	{
+		Name:        RoleCompaction,
+		Label:       "Compaction",
+		Description: "Modelo dedicado para sumários de compactação de contexto.",
+	},
+	{
+		Name:        RoleSpec,
+		Label:       "Spec",
+		Description: "Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).",
+	},
+	{
+		Name:        RoleBTW,
+		Label:       "BTW",
+		Description: "Modelo dedicado para conversas paralelas /btw.",
+	},
+	{
+		Name:        RoleFast,
+		Label:       "Fast",
+		Description: "Modelo leve para tarefas auxiliares (ex.: título automático da sessão).",
+	},
 }
 
+// DescriptionText returns the localized description for the role. It
+// delegates to RoleDescription so every known role (not just task) gets
+// its translated text, falling back to the definition's own Description
+// for roles without a translation entry.
 func (r RoleDefinition) DescriptionText() string {
-	if r.Name == RoleTask {
-		return i18n.T(i18n.CLIOutputRolesTaskDescription)
+	if text := RoleDescription(r.Name); text != "" {
+		return text
 	}
 	return r.Description
 }
@@ -65,6 +99,28 @@ func LookupRole(name string) (RoleDefinition, bool) {
 func IsValidRole(name string) bool {
 	_, ok := LookupRole(name)
 	return ok
+}
+
+var roleDescriptionKeys = map[string]i18n.Key{
+	RoleTask:       i18n.CLIOutputRolesTaskDescription,
+	RolePlan:       i18n.CLIOutputRolesPlanDescription,
+	RoleCompaction: i18n.CLIOutputRolesCompactionDescription,
+	RoleSpec:       i18n.CLIOutputRolesSpecDescription,
+	RoleBTW:        i18n.CLIOutputRolesBTWDescription,
+	RoleFast:       i18n.CLIOutputRolesFastDescription,
+}
+
+func RoleDescription(name string) string {
+	def, ok := LookupRole(name)
+	if !ok {
+		return ""
+	}
+	if key, ok := roleDescriptionKeys[def.Name]; ok {
+		if text := i18n.T(key); text != string(key) {
+			return text
+		}
+	}
+	return def.Description
 }
 
 func ValidateRoleModelRef(raw string) error {

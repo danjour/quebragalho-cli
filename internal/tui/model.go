@@ -79,6 +79,7 @@ type model struct {
 	userConfigPath                  string
 	doctorUserConfigPath            string
 	projectConfigPath               string
+	memoryConfigDir                 string
 	gitBranch                       string
 	providerName                    string
 	modelName                       string
@@ -348,6 +349,7 @@ type model struct {
 	lastImageOrigins  []string
 	lastDocuments     []pendingDocument
 	lastVideos        []pendingVideoInfo
+	promptHistoryPath string
 	inputHistory      []string
 	historyIdx        int
 	historyDraft      string
@@ -1010,6 +1012,7 @@ func newModel(ctx context.Context, options Options) model {
 		userConfigPath:              options.UserConfigPath,
 		doctorUserConfigPath:        doctorUserConfigPath,
 		projectConfigPath:           options.ProjectConfigPath,
+		memoryConfigDir:             options.MemoryConfigDir,
 		savedProviders:              options.SavedProviders,
 		gitBranch:                   gitBranch(cwd),
 		providerName:                options.ProviderName,
@@ -1100,6 +1103,11 @@ func newModel(ctx context.Context, options Options) model {
 		logout:                      options.Logout,
 		dictation:                   newDictationController(options),
 		snapshotWriter:              snapshotWriter,
+		promptHistoryPath:           strings.TrimSpace(options.PromptHistoryPath),
+	}
+	if m.promptHistoryPath != "" {
+		m.inputHistory = loadPromptHistory(m.promptHistoryPath)
+		m.historyIdx = len(m.inputHistory)
 	}
 	switch m.requestedEffort {
 	case "":
@@ -1919,6 +1927,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.noBlockingModal() {
 				return m, readClipboardImageCmd()
 			}
+		case keyCtrl(msg, 'r'):
+			if m.noBlockingModal() && !m.transcriptDetailed && !m.subchat.active && !m.fileView.active {
+				return m.openPromptHistoryPicker(), nil
+			}
 		case keyCtrl(msg, 'f'):
 			if m.picker != nil && m.picker.kind == pickerModel {
 				if m.modelPickerIsLoading() {
@@ -1931,6 +1943,9 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m.choosePickerAsDefault()
+		case keyCtrl(msg, 'd') && m.picker != nil && m.picker.kind == pickerSession:
+			m.burstCount = 0
+			return m.handleSessionPickerDeleteKey()
 		case keyText(msg) == "?" && !keyAlt(msg) && !keyHasMod(msg, tea.ModCtrl):
 			if m.composerValue() == "" && m.noBlockingModal() && !m.transcriptDetailed && !m.subchat.active && !m.suggestionsActive() {
 				m.helpOverlay = true
@@ -4039,6 +4054,8 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		}
 	case pickerSkill:
 		m, cmd = m.chooseSkillFromPicker(item)
+	case pickerKindHistory:
+		m = m.applyPromptHistorySelection(item.Value)
 	case pickerSTTModel:
 		if next, fetchCmd, opened := m.maybeOpenSTTDownloadPicker(item.Value); opened {
 			return next, fetchCmd
@@ -4464,6 +4481,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchLoopCommand(command)
 	case commandGoal:
 		return m.dispatchGoalCommand(command)
+	case commandMemory:
+		return m.dispatchMemoryCommand(command)
 	case commandExit:
 		return m.dispatchExitCommand(command)
 	case commandTools:
@@ -5044,7 +5063,7 @@ func (m model) recallHistory(direction int) model {
 		entry = m.inputHistory[next]
 		previews = m.historyPastes[entry]
 	}
-	if len(previews) > 0 {
+	if len(previews) > 0 || strings.Contains(entry, "\n") {
 		m = m.restoreComposerText(entry, previews)
 	} else {
 		m.input.SetValue(entry)
@@ -5057,8 +5076,13 @@ func (m model) recallHistory(direction int) model {
 
 func (m *model) rememberInput(value string) {
 	trimmed := strings.TrimSpace(value)
+	added := false
 	if trimmed != "" && (len(m.inputHistory) == 0 || m.inputHistory[len(m.inputHistory)-1] != trimmed) {
 		m.inputHistory = append(m.inputHistory, trimmed)
+		if len(m.inputHistory) > promptHistoryMaxEntries {
+			m.inputHistory = append([]string(nil), m.inputHistory[len(m.inputHistory)-promptHistoryMaxEntries:]...)
+		}
+		added = true
 	}
 	if previews := m.pastePreviewsFor(trimmed); len(previews) > 0 {
 		if m.historyPastes == nil {
@@ -5069,6 +5093,9 @@ func (m *model) rememberInput(value string) {
 	m.historyIdx = len(m.inputHistory)
 	m.historyDraft = ""
 	m.historyDraftPaste = nil
+	if added && m.promptHistoryPath != "" {
+		_ = savePromptHistory(m.promptHistoryPath, m.inputHistory)
+	}
 }
 
 func (m *model) cancelRun(keepQueuedMessages ...bool) {

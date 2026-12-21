@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/memory"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/repomap"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -38,6 +39,8 @@ const maxProjectContextBytes = MaxProjectContextBytes
 const maxProjectContextTotalBytes = 32 << 10 // 32 KiB total
 
 const MaxRepoMapContextBytes = 4 << 10 // 4 KiB
+
+const maxMemoryPromptBytes = memory.DefaultMaxPromptBytes
 
 const (
 	workspaceSeedMaxLines = 12
@@ -91,6 +94,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 		sections = append(sections, projectEnv)
 	}
 	sections = append(sections, projectGuides...)
+	if memBlocks := memoryPromptBlocks(options.Cwd); len(memBlocks) > 0 {
+		sections = append(sections, memBlocks...)
+	}
 	if projectRepoMap != "" {
 		sections = append(sections, projectRepoMap)
 	}
@@ -549,6 +555,18 @@ func userGuidelines() string {
 		"These are the operator's personal preferences, not project policy. " +
 		"Where they conflict with a repository's project guidelines below (AGENTS.md/QG.md), the project guidelines take precedence.\n\n" +
 		content
+}
+
+func memoryPromptBlocks(cwd string) []string {
+	configDir, err := userConfigDirForPrompt()
+	if err != nil {
+		return nil
+	}
+	configDir = strings.TrimSpace(configDir)
+	if configDir == "" {
+		return nil
+	}
+	return memory.Store{ConfigDir: configDir}.PromptBlocks(cwd, maxMemoryPromptBytes)
 }
 
 const truncationMarker = "\n… (truncated)"

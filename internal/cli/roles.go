@@ -203,11 +203,7 @@ func formatRoleSummaries(items []roleSummary) string {
 		if item.Active {
 			status = item.Model
 		}
-		description := item.Description
-		if item.Name == config.RoleTask {
-			description = helpText(i18n.CLIOutputRolesTaskDescription)
-		}
-		fmt.Fprintf(&b, "  %-10s %s — %s\n", item.Name, status, description)
+		fmt.Fprintf(&b, "  %-10s %s — %s\n", item.Name, status, item.Description)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

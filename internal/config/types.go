@@ -155,6 +155,13 @@ func (p PreferencesConfig) RoleModel(role string) string {
 	return value
 }
 
+func (p PreferencesConfig) EffectiveCompactionModel() string {
+	if model := p.RoleModel(RoleCompaction); model != "" {
+		return model
+	}
+	return strings.TrimSpace(p.CompactionModel)
+}
+
 type RecentModelEntry struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`

@@ -16,6 +16,10 @@ const (
 	CLIOutputSessionsNoneFound                Key = "cli.output.sessions.noneFound"
 	CLIOutputSessionsListTitle                Key = "cli.output.sessions.listTitle"
 	CLIOutputSessionsTreeTitle                Key = "cli.output.sessions.treeTitle"
+	CLIOutputSessionsRmDeleted                Key = "cli.output.sessions.rmDeleted"
+	CLIOutputSessionsPruneDone                Key = "cli.output.sessions.pruneDone"
+	CLIOutputSessionsPruneDryRun              Key = "cli.output.sessions.pruneDryRun"
+	CLIOutputSessionsPruneSkipped             Key = "cli.output.sessions.pruneSkipped"
 	CLIOutputUsageGateway                     Key = "cli.output.usage.gateway"
 	CLIOutputUsageReportTitle                 Key = "cli.output.usage.reportTitle"
 	CLIOutputUsageHeaderDate                  Key = "cli.output.usage.headerDate"
@@ -204,6 +208,11 @@ const (
 	CLIOutputRolesUnsetDone                   Key = "cli.output.roles.unsetDone"
 	CLIOutputRolesDefaultStatus               Key = "cli.output.roles.defaultStatus"
 	CLIOutputRolesTaskDescription             Key = "cli.output.roles.taskDescription"
+	CLIOutputRolesPlanDescription             Key = "cli.output.roles.planDescription"
+	CLIOutputRolesCompactionDescription       Key = "cli.output.roles.compactionDescription"
+	CLIOutputRolesSpecDescription             Key = "cli.output.roles.specDescription"
+	CLIOutputRolesBTWDescription              Key = "cli.output.roles.btwDescription"
+	CLIOutputRolesFastDescription             Key = "cli.output.roles.fastDescription"
 	CLIOutputSpecialistCreated                Key = "cli.output.specialist.created"
 	CLIOutputSpecialistDeleted                Key = "cli.output.specialist.deleted"
 	CLIOutputSpecialistEdited                 Key = "cli.output.specialist.edited"
@@ -346,6 +355,10 @@ func init() {
 		CLIOutputSessionsNoneFound:                "Nenhuma sessão QG encontrada.",
 		CLIOutputSessionsListTitle:                "Sessões QG (%d):",
 		CLIOutputSessionsTreeTitle:                "Árvore da sessão QG:",
+		CLIOutputSessionsRmDeleted:                "Sessão %s excluída.\n",
+		CLIOutputSessionsPruneDone:                "Limpeza concluída: %d sessões removidas, %d mantidas, %d bloqueadas.\n",
+		CLIOutputSessionsPruneDryRun:              "Simulação: %d sessões seriam removidas, %d mantidas, %d bloqueadas.\n",
+		CLIOutputSessionsPruneSkipped:             "Sessões bloqueadas ignoradas: %s\n",
 		CLIOutputUsageGateway:                     "Uso de tokens (gateway)\nJanela:  %[1]s → %[2]s\nEscopo:  %[3]s\nPedidos: %[4]s\nEntrada: %[5]s (inclui cache: %[6]s)\nSaída:   %[7]s\nTotal:   %[8]s\n",
 		CLIOutputUsageReportTitle:                 "Relatório de uso (custo é uma estimativa reconstruída)\n\n",
 		CLIOutputUsageHeaderDate:                  "data",
@@ -534,6 +547,11 @@ func init() {
 		CLIOutputRolesUnsetDone:                   "Role %q removida (voltará a usar o modelo ativo da sessão).\n",
 		CLIOutputRolesDefaultStatus:               "(padrão da sessão)",
 		CLIOutputRolesTaskDescription:             "Modelo dedicado para delegação de tasks e subagentes (Task e swarm).",
+		CLIOutputRolesPlanDescription:             "Modelo dedicado para planejamento (qg exec --plan / /plan).",
+		CLIOutputRolesCompactionDescription:       "Modelo dedicado para sumários de compactação de contexto.",
+		CLIOutputRolesSpecDescription:             "Modelo dedicado para rascunho de specs (qg exec --use-spec / /spec).",
+		CLIOutputRolesBTWDescription:              "Modelo dedicado para conversas paralelas /btw.",
+		CLIOutputRolesFastDescription:             "Modelo leve para tarefas auxiliares (ex.: título automático da sessão).",
 		CLIOutputSpecialistCreated:                "Especialista %s criado em %s\n",
 		CLIOutputSpecialistDeleted:                "Especialista %s removido de %s\n",
 		CLIOutputSpecialistEdited:                 "Especialista %s editado em %s\n",
@@ -679,6 +697,10 @@ func init() {
 		CLIOutputSessionsNoneFound:                "No QG sessions found.",
 		CLIOutputSessionsListTitle:                "QG sessions (%d):",
 		CLIOutputSessionsTreeTitle:                "QG session tree:",
+		CLIOutputSessionsRmDeleted:                "Session %s deleted.\n",
+		CLIOutputSessionsPruneDone:                "Prune complete: %d sessions removed, %d kept, %d locked-skipped.\n",
+		CLIOutputSessionsPruneDryRun:              "Dry run: %d sessions would be removed, %d kept, %d locked-skipped.\n",
+		CLIOutputSessionsPruneSkipped:             "Locked sessions skipped: %s\n",
 		CLIOutputUsageGateway:                     "Token usage (gateway)\nWindow:  %[1]s → %[2]s\nScope:   %[3]s\nRequests: %[4]s\nInput:   %[5]s (incl. cache: %[6]s)\nOutput:  %[7]s\nTotal:   %[8]s\n",
 		CLIOutputUsageReportTitle:                 "Usage report (cost is a rebuilt estimate)\n\n",
 		CLIOutputUsageHeaderDate:                  "date",
@@ -867,6 +889,11 @@ func init() {
 		CLIOutputRolesUnsetDone:                   "Role %q removed (will use the session's active model again).\n",
 		CLIOutputRolesDefaultStatus:               "(session default)",
 		CLIOutputRolesTaskDescription:             "Dedicated model for delegating tasks and subagents (Task and swarm).",
+		CLIOutputRolesPlanDescription:             "Dedicated model for planning (qg exec --plan / /plan).",
+		CLIOutputRolesCompactionDescription:       "Dedicated model for context compaction summaries.",
+		CLIOutputRolesSpecDescription:             "Dedicated model for spec drafting (qg exec --use-spec / /spec).",
+		CLIOutputRolesBTWDescription:              "Dedicated model for /btw side conversations.",
+		CLIOutputRolesFastDescription:             "Lightweight model for auxiliary tasks (e.g. automatic session titles).",
 		CLIOutputSpecialistCreated:                "Specialist %s created in %s\n",
 		CLIOutputSpecialistDeleted:                "Specialist %s removed from %s\n",
 		CLIOutputSpecialistEdited:                 "Specialist %s edited in %s\n",
