@@ -337,6 +337,58 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.promptParts = append(options.promptParts, strings.TrimSpace(strings.TrimPrefix(arg, "--prompt=")))
 		case strings.HasPrefix(arg, "-p="):
 			options.promptParts = append(options.promptParts, strings.TrimSpace(strings.TrimPrefix(arg, "-p=")))
+		case arg == "--system-prompt":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.systemPrompt = value
+			index = next
+		case strings.HasPrefix(arg, "--system-prompt="):
+			value, err := requiredInlineFlagValue(arg, "--system-prompt")
+			if err != nil {
+				return options, false, err
+			}
+			options.systemPrompt = value
+		case arg == "--system-prompt-file":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.systemPromptFile = value
+			index = next
+		case strings.HasPrefix(arg, "--system-prompt-file="):
+			value, err := requiredInlineFlagValue(arg, "--system-prompt-file")
+			if err != nil {
+				return options, false, err
+			}
+			options.systemPromptFile = value
+		case arg == "--append-system-prompt":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.appendSystemPrompts = append(options.appendSystemPrompts, value)
+			index = next
+		case strings.HasPrefix(arg, "--append-system-prompt="):
+			value, err := requiredInlineFlagValue(arg, "--append-system-prompt")
+			if err != nil {
+				return options, false, err
+			}
+			options.appendSystemPrompts = append(options.appendSystemPrompts, value)
+		case arg == "--append-system-prompt-file":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.appendSystemPromptFiles = append(options.appendSystemPromptFiles, value)
+			index = next
+		case strings.HasPrefix(arg, "--append-system-prompt-file="):
+			value, err := requiredInlineFlagValue(arg, "--append-system-prompt-file")
+			if err != nil {
+				return options, false, err
+			}
+			options.appendSystemPromptFiles = append(options.appendSystemPromptFiles, value)
 		case arg == "--resume":
 			if index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") && strings.TrimSpace(args[index+1]) != "" {
 				options.resume = strings.TrimSpace(args[index+1])
@@ -475,6 +527,9 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 	}
 	if options.jsonSchema != "" && options.jsonSchemaFile != "" {
 		return options, false, execUsageError{"Use either --json-schema or --json-schema-file, not both."}
+	}
+	if options.systemPrompt != "" && options.systemPromptFile != "" {
+		return options, false, execUsageError{"Use either --system-prompt or --system-prompt-file, not both."}
 	}
 	if options.noNotify && options.notifyMode != "" {
 		return options, false, execUsageError{"Use either --notify or --no-notify, not both."}
