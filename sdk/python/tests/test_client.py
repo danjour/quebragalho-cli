@@ -52,6 +52,11 @@ class SyncTests(unittest.TestCase):
         self.assertIn("--plan", seen["argv"])
         self.assertEqual(seen["argv"][seen["argv"].index("--enabled-tools") + 1], "a,b")
 
+    def test_moved_mcp_path_precedes_extra_args(self):
+        client = QG(binary=FAKE, env={"FAKE_MODE": "echo-args", "QG_MCP_SERVERS": "-mcp.json"})
+        argv = json.loads(client.run("x", mcp_config='{"mcpServers": {}}', extra_args=["--"]).text)["argv"]
+        self.assertEqual((argv[:2], argv[-1]), (["exec", "--mcp-config=-mcp.json"], "--"))
+
     def test_images_base64(self):
         r = qg("echo-args").run({"text": "see", "images": [{"mediaType": "image/png", "data": b"\x01\x02\x03"}]})
         self.assertEqual(json.loads(r.text)["prompt"]["images"], [{"mediaType": "image/png", "data": "AQID"}])
@@ -145,12 +150,38 @@ class SyncTests(unittest.TestCase):
         env, extra = mcp_env(inline, {})
         self.assertEqual((env["QG_MCP_SERVERS"], extra), (inline, []))
         env, extra = mcp_env(inline, {"QG_MCP_SERVERS": "/etc/mcp.json"})
-        self.assertEqual((env["QG_MCP_SERVERS"], extra), (inline, ["--mcp-config", "/etc/mcp.json"]))
+        self.assertEqual((env["QG_MCP_SERVERS"], extra), (inline, ["--mcp-config=/etc/mcp.json"]))
         env, _ = mcp_env(inline, {"QG_MCP_SERVERS": '{"mcpServers": {"fs": {}}}'})
         self.assertEqual(set(json.loads(env["QG_MCP_SERVERS"])["mcpServers"]), {"fs", "gh"})
         with self.assertRaises(ValueError):
             mcp_env(inline, {"QG_MCP_SERVERS": '{"mcpServers": {"gh": {}}}'})
         self.assertEqual(mcp_env("mcp.json", {"A": "1"}), ({"A": "1"}, []))
+
+    def test_mcp_env_validates_both_documents_without_leaking(self):
+        ok = '{"mcpServers": {"gh": {}}}'
+        bad = [
+            '{"mcpServers": {"gh": {"headers": {"Authorization": s3cret}}}}',
+            '{"mcpServer": {"docs": {}}}',
+            '{"mcpServers": {}, "extra": 1}',
+            '{"mcpServers": null}',
+            '{"mcpServers": []}',
+            "{}",
+        ]
+        for doc in bad:
+            for config, existing, source in ((doc, ok, "mcp_config"), (ok, doc, "QG_MCP_SERVERS")):
+                with self.subTest(doc=doc, source=source):
+                    with self.assertRaises(ValueError) as caught:
+                        mcp_env(config, {"QG_MCP_SERVERS": existing})
+                    self.assertTrue(str(caught.exception).startswith(source + " "), caught.exception)
+                    self.assertNotIn("s3cret", str(caught.exception))
+                    # JSONDecodeError keeps the whole input in .doc.
+                    self.assertIsNone(caught.exception.__context__)
+
+    def test_inline_json_after_nel_merges(self):
+        inline = '\u0085{"mcpServers": {"gh": {"env": {"T": "s3cret"}}}}\u0085'
+        self.assertNotIn("s3cret", " ".join(build_args(mcp_config=inline)))
+        env, extra = mcp_env('{"mcpServers": {"fs": {}}}', {"QG_MCP_SERVERS": inline})
+        self.assertEqual((set(json.loads(env["QG_MCP_SERVERS"])["mcpServers"]), extra), ({"fs", "gh"}, []))
 
     def test_build_args_omits_falsy_parity_flags(self):
         args = build_args(

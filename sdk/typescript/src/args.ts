@@ -35,8 +35,29 @@ export function buildArgs(opts: RunOptions): string[] {
 
 export const MCP_SERVERS_ENV = "QG_MCP_SERVERS";
 
+// qg (Go) also trims U+0085, which String.trim keeps: without it, inline JSON
+// would pass for a file path and land on argv.
+function trimSpace(value: string): string {
+  return value.replace(/^[\s\u0085]+|[\s\u0085]+$/g, "");
+}
+
 function isInlineJSON(value: string | undefined): value is string {
-  return value !== undefined && value.trim().startsWith("{");
+  return value !== undefined && trimSpace(value).startsWith("{");
+}
+
+// Same shape check as qg. Messages never quote the document: it may hold credentials.
+function parseServers(source: string, text: string): Record<string, unknown> {
+  let doc: any;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    throw new Error(`${source} is not valid JSON`);
+  }
+  const servers = doc.mcpServers;
+  if (Object.keys(doc).join() !== "mcpServers" || servers === null || typeof servers !== "object" || Array.isArray(servers)) {
+    throw new Error(`${source} must be {"mcpServers": {"<name>": {...}}} with no other keys`);
+  }
+  return servers;
 }
 
 /**
@@ -46,13 +67,13 @@ function isInlineJSON(value: string | undefined): value is string {
  */
 export function mcpEnv(mcpConfig: string | undefined, env: NodeJS.ProcessEnv): string[] {
   if (!isInlineJSON(mcpConfig)) return [];
-  const existing = (env[MCP_SERVERS_ENV] ?? "").trim();
+  const existing = trimSpace(env[MCP_SERVERS_ENV] ?? "");
   env[MCP_SERVERS_ENV] = mcpConfig;
   if (!existing) return [];
-  if (!existing.startsWith("{")) return ["--mcp-config", existing];
-  const servers = JSON.parse(existing).mcpServers ?? {};
-  const added = JSON.parse(mcpConfig).mcpServers ?? {};
-  const repeated = Object.keys(added).filter((name) => name in servers).sort();
+  if (!existing.startsWith("{")) return [`--mcp-config=${existing}`]; // one token: the path may start with "-"
+  const servers = parseServers(MCP_SERVERS_ENV, existing);
+  const added = parseServers("mcpConfig", trimSpace(mcpConfig));
+  const repeated = Object.keys(added).filter((name) => Object.hasOwn(servers, name)).sort();
   if (repeated.length) {
     throw new Error(`MCP server(s) defined in both ${MCP_SERVERS_ENV} and mcpConfig: ${repeated.join(", ")}`);
   }

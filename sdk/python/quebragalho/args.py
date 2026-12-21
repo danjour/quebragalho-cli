@@ -91,6 +91,19 @@ def _inline_json(value: Any) -> bool:
     return isinstance(value, str) and value.strip().startswith("{")
 
 
+def _parse_servers(source: str, text: str) -> Dict[str, Any]:
+    """Same shape check as qg. Messages never quote the document: it may hold credentials."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = None  # raise outside: JSONDecodeError carries the whole input in .doc
+    if doc is None:
+        raise ValueError(f"{source} is not valid JSON")
+    if set(doc) != {"mcpServers"} or not isinstance(doc["mcpServers"], dict):
+        raise ValueError(f'{source} must be {{"mcpServers": {{"<name>": {{...}}}}}} with no other keys')
+    return doc["mcpServers"]
+
+
 def mcp_env(mcp_config: Optional[str], env: Mapping[str, str]) -> Tuple[Dict[str, str], List[str]]:
     """Move an inline mcp_config into QG_MCP_SERVERS so credentials never reach argv.
 
@@ -106,9 +119,9 @@ def mcp_env(mcp_config: Optional[str], env: Mapping[str, str]) -> Tuple[Dict[str
     if not existing:
         return out, []
     if not existing.startswith("{"):
-        return out, ["--mcp-config", existing]
-    servers = json.loads(existing).get("mcpServers") or {}
-    added = json.loads(mcp_config).get("mcpServers") or {}
+        return out, [f"--mcp-config={existing}"]  # one token: the path may start with "-"
+    servers = _parse_servers(MCP_SERVERS_ENV, existing)
+    added = _parse_servers("mcp_config", mcp_config.strip())
     repeated = sorted(set(servers) & set(added))
     if repeated:
         raise ValueError(f"MCP server(s) defined in both {MCP_SERVERS_ENV} and mcp_config: {', '.join(repeated)}")
