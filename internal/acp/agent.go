@@ -1165,6 +1165,9 @@ func (a *Agent) resolveModelChoices(ctx context.Context, cwd string) (string, []
 			efforts.models = discovered
 			efforts.attemptedAt = a.now()
 			for _, model := range discovered {
+				if restrictModels && !providermodeldiscovery.LiveModelUsable(descriptor, model) {
+					continue
+				}
 				add(model.ID, model.Description)
 			}
 		} else if discoverErr != nil {
