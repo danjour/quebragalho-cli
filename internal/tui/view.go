@@ -781,7 +781,7 @@ func (m model) pickerOverlay(width int) string {
 		}
 	case pickerConfig:
 		footer = renderConfigPickerFooter(innerWidth)
-	case pickerSession:
+	case pickerSession, pickerKindHistory:
 		position := 0
 		if len(m.picker.items) > 0 {
 			position = clampInt(m.picker.selected, 0, len(m.picker.items)-1) + 1

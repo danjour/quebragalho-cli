@@ -171,6 +171,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.lastImageOrigins = nil
 	side.lastDocuments = nil
 	side.lastVideos = nil
+	side.promptHistoryPath = ""
 	side.inputHistory = nil
 	side.historyIdx = 0
 	side.historyDraft = ""

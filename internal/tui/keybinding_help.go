@@ -62,7 +62,9 @@ func (m model) buildKeybindingGroups() []keybindingGroup {
 			title: i18n.T(i18n.Key("tui.keybindings.group.navigation")),
 			bindings: []keybinding{
 				{"PgUp / PgDn / ↑↓", i18n.T(i18n.Key("tui.keybindings.navigation.pageScroll"))},
-				{"Ctrl+P / Ctrl+N", i18n.T(i18n.Key("tui.keybindings.navigation.prevNext"))},
+				// Ctrl+R (prompt-history search) shares this line with the emacs-style
+				// prev/next keys so the help still fits a 40-row terminal.
+				{"Ctrl+P / Ctrl+N \u00b7 Ctrl+R", i18n.T(i18n.Key("tui.keybindings.chat.history")) + " \u00b7 " + i18n.T(i18n.Key("tui.keybindings.navigation.prevNext"))},
 				{labelOr(m.keyBindings.toggleDetailed, "Ctrl+O"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleDetailed"))},
 				{labelOr(m.keyBindings.toggleSidebar, "Ctrl+B"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleSidebar"))},
 				{labelOr(m.keyBindings.toggleMouse, "Ctrl+E"), i18n.T(i18n.Key("tui.keybindings.navigation.toggleMouse"))},

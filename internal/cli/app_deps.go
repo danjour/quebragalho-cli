@@ -145,6 +145,9 @@ func fillSessionExtensionDeps(deps *appDeps, defaults appDeps) {
 	if deps.newSessionStore == nil {
 		deps.newSessionStore = defaults.newSessionStore
 	}
+	if deps.memoryStore == nil {
+		deps.memoryStore = defaults.memoryStore
+	}
 	if deps.loadPlugins == nil {
 		deps.loadPlugins = defaults.loadPlugins
 	}

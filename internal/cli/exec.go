@@ -57,54 +57,58 @@ const (
 )
 
 type execOptions struct {
-	promptParts           []string
-	file                  string
-	imagePaths            []string
-	mode                  string
-	model                 string
-	apiKey                string
-	apiKeyStdin           bool
-	apiKeyFromArgv        bool
-	modelProfile          string
-	reasoningEffort       string
-	useSpec               bool
-	specModel             string
-	specReasoningEffort   string
-	plan                  bool
-	maxTurns              int
-	cwd                   string
-	inputFormat           execInputFormat
-	outputFormat          execOutputFormat
-	autonomy              string
-	enabledTools          []string
-	disabledTools         []string
-	listTools             bool
-	resume                string
-	resumeLatest          bool
-	fork                  string
-	callingSessionID      string
-	callingToolUseID      string
-	tag                   string
-	depth                 int
-	sessionTitle          string
-	initSessionID         string
-	worktree              bool
-	worktreeName          string
-	worktreeDir           string
-	skipPermissionsUnsafe bool
-	permissionMode        string
-	permissionJudge       bool
-	subagentAutoApprove   bool
-	allowEscalation       bool
-	selfCorrect           bool
-	megaBrain             bool
-	notifyMode            string
-	noNotify              bool
-	noCompletionGate      bool
-	addDirs               []string
-	mcpConfigs            []string
-	mcpServers            map[string]config.MCPServerConfig
-	tracePath             string
+	promptParts             []string
+	file                    string
+	imagePaths              []string
+	mode                    string
+	model                   string
+	apiKey                  string
+	apiKeyStdin             bool
+	apiKeyFromArgv          bool
+	modelProfile            string
+	reasoningEffort         string
+	useSpec                 bool
+	specModel               string
+	specReasoningEffort     string
+	plan                    bool
+	maxTurns                int
+	cwd                     string
+	inputFormat             execInputFormat
+	outputFormat            execOutputFormat
+	autonomy                string
+	enabledTools            []string
+	disabledTools           []string
+	listTools               bool
+	resume                  string
+	resumeLatest            bool
+	fork                    string
+	callingSessionID        string
+	callingToolUseID        string
+	tag                     string
+	depth                   int
+	sessionTitle            string
+	initSessionID           string
+	worktree                bool
+	worktreeName            string
+	worktreeDir             string
+	skipPermissionsUnsafe   bool
+	permissionMode          string
+	permissionJudge         bool
+	subagentAutoApprove     bool
+	allowEscalation         bool
+	selfCorrect             bool
+	megaBrain               bool
+	notifyMode              string
+	noNotify                bool
+	noCompletionGate        bool
+	addDirs                 []string
+	mcpConfigs              []string
+	mcpServers              map[string]config.MCPServerConfig
+	tracePath               string
+	systemPrompt            string
+	systemPromptFile        string
+	appendSystemPrompts     []string
+	appendSystemPromptFiles []string
 }
 
 type execUsageError struct {
@@ -184,6 +188,10 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	}
 	workspaceRoot := bundle.workspaceRoot
 	trustRoot := bundle.trustRoot
+	systemPrompt, appendSystemPrompt, err := resolveExecSystemPrompts(options, workspaceRoot)
+	if err != nil {
+		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
 	bundle.buildRegistry(&options)
 	if err := bundle.resolvePermissionMode(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
@@ -444,6 +452,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			provider:           provider,
 			sandboxEngine:      sandboxEngine,
 			prompt:             prompt,
+			systemPrompt:       systemPrompt,
+			appendSystemPrompt: appendSystemPrompt,
 			sessionTitle:       sessionTitle,
 			images:             images,
 			reasoningEffort:    forwardEffort,
@@ -607,6 +617,8 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		ReasoningEffort:         forwardEffort,
 		Trace:                   traceRecorder,
 		Cwd:                     workspaceRoot,
+		SystemPrompt:            systemPrompt,
+		AppendSystemPrompt:      appendSystemPrompt,
 		Images:                  images,
 		Registry:                registry,
 		PermissionMode:          permissionMode,
@@ -1233,6 +1245,81 @@ func resolveExecPrompt(options execOptions, workspaceRoot string, stdin io.Reade
 		return "", nil, execUsageError{"Prompt required. Use `qg exec \"prompt\"` or `qg exec --file prompt.txt`."}
 	}
 	return prompt, nil, nil
+}
+
+const maxExecSystemPromptFileBytes = 256 << 10
+
+func resolveExecSystemPrompts(options execOptions, workspaceRoot string) (string, string, error) {
+	if strings.TrimSpace(options.systemPrompt) != "" && strings.TrimSpace(options.systemPromptFile) != "" {
+		return "", "", execUsageError{"Use either --system-prompt or --system-prompt-file, not both."}
+	}
+
+	systemPrompt := ""
+	if options.systemPrompt != "" {
+		systemPrompt = strings.TrimSpace(options.systemPrompt)
+		if systemPrompt == "" {
+			return "", "", execUsageError{"--system-prompt requires a value"}
+		}
+	} else if options.systemPromptFile != "" {
+		content, err := readExecSystemPromptFile("--system-prompt-file", options.systemPromptFile, workspaceRoot)
+		if err != nil {
+			return "", "", err
+		}
+		systemPrompt = content
+	}
+
+	appendParts := make([]string, 0, len(options.appendSystemPrompts)+len(options.appendSystemPromptFiles))
+	for _, raw := range options.appendSystemPrompts {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return "", "", execUsageError{"--append-system-prompt requires a value"}
+		}
+		appendParts = append(appendParts, trimmed)
+	}
+	for _, rawPath := range options.appendSystemPromptFiles {
+		content, err := readExecSystemPromptFile("--append-system-prompt-file", rawPath, workspaceRoot)
+		if err != nil {
+			return "", "", err
+		}
+		appendParts = append(appendParts, content)
+	}
+
+	return systemPrompt, strings.Join(appendParts, "\n\n"), nil
+}
+
+func readExecSystemPromptFile(flag string, rawPath string, workspaceRoot string) (string, error) {
+	promptPath := strings.TrimSpace(rawPath)
+	if promptPath == "" {
+		return "", execUsageError{fmt.Sprintf("%s requires a value", flag)}
+	}
+	if !filepath.IsAbs(promptPath) {
+		promptPath = filepath.Join(workspaceRoot, promptPath)
+	}
+	info, err := os.Stat(promptPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", execUsageError{fmt.Sprintf("%s file not found: %s", flag, promptPath)}
+		}
+		return "", execUsageError{fmt.Sprintf("failed to read %s file %s: %v", flag, promptPath, err)}
+	}
+	if info.IsDir() {
+		return "", execUsageError{fmt.Sprintf("%s path is a directory: %s", flag, promptPath)}
+	}
+	if info.Size() > maxExecSystemPromptFileBytes {
+		return "", execUsageError{fmt.Sprintf("%s file exceeds %d KiB limit: %s", flag, maxExecSystemPromptFileBytes>>10, promptPath)}
+	}
+	data, err := os.ReadFile(promptPath)
+	if err != nil {
+		return "", execUsageError{fmt.Sprintf("failed to read %s file %s: %v", flag, promptPath, err)}
+	}
+	if len(data) > maxExecSystemPromptFileBytes {
+		return "", execUsageError{fmt.Sprintf("%s file exceeds %d KiB limit: %s", flag, maxExecSystemPromptFileBytes>>10, promptPath)}
+	}
+	content := strings.TrimSpace(string(data))
+	if content == "" {
+		return "", execUsageError{fmt.Sprintf("%s file is empty: %s", flag, promptPath)}
+	}
+	return content, nil
 }
 
 func resolveExecImages(paths []string, workspaceRoot string) ([]qgruntime.ImageBlock, error) {

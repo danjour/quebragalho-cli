@@ -37,6 +37,8 @@ type execSpecDraftRun struct {
 	provider           qgruntime.Provider
 	sandboxEngine      *sandbox.Engine
 	prompt             string
+	systemPrompt       string
+	appendSystemPrompt string
 	sessionTitle       string
 	images             []qgruntime.ImageBlock
 	reasoningEffort    string
@@ -108,28 +110,33 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 	defer stopSignals()
 	hookDispatcher, hookSkip := newHookDispatcher(run.workspaceRoot, run.trustRoot, execution.NewRunner(run.sandboxEngine))
 	emitTrustNotice(run.stderr, hookSkip, run.mcpSkip)
+	specSystemPrompt := specmode.DraftSystemPrompt
+	if run.systemPrompt != "" {
+		specSystemPrompt = run.systemPrompt
+	}
 	result, err := agent.Run(runCtx, run.prompt, run.provider, agent.Options{
-		MaxTurns:         run.resolved.MaxTurns,
-		BetweenTurns:     mcpBetweenTurns(run.mcpRuntime),
-		ContextWindow:    resolveAgentContextWindow(runCtx, run.modelRegistry, run.resolved.Provider, run.modelDiscovery),
-		AutoCompactLimit: run.resolved.Preferences.AutoCompactLimit,
-		SessionID:        draftSession.SessionID,
-		SessionTitle:     run.sessionTitle,
-		ProviderName:     run.resolved.Provider.Name,
-		Model:            run.resolved.Provider.Model,
-		ReasoningEffort:  run.reasoningEffort,
-		Cwd:              run.workspaceRoot,
-		SystemPrompt:     specmode.DraftSystemPrompt,
-		Images:           run.images,
-		Registry:         run.registry,
-		PermissionMode:   agent.PermissionModeSpecDraft,
-		Autonomy:         "low",
-		Sandbox:          run.sandboxEngine,
-		FileTracker:      tools.NewFileTracker(),
-		Hooks:            hookDispatcher,
-		EnabledTools:     run.options.enabledTools,
-		DisabledTools:    run.options.disabledTools,
-		OnText:           writer.text,
+		MaxTurns:           run.resolved.MaxTurns,
+		BetweenTurns:       mcpBetweenTurns(run.mcpRuntime),
+		ContextWindow:      resolveAgentContextWindow(runCtx, run.modelRegistry, run.resolved.Provider, run.modelDiscovery),
+		AutoCompactLimit:   run.resolved.Preferences.AutoCompactLimit,
+		SessionID:          draftSession.SessionID,
+		SessionTitle:       run.sessionTitle,
+		ProviderName:       run.resolved.Provider.Name,
+		Model:              run.resolved.Provider.Model,
+		ReasoningEffort:    run.reasoningEffort,
+		Cwd:                run.workspaceRoot,
+		SystemPrompt:       specSystemPrompt,
+		AppendSystemPrompt: run.appendSystemPrompt,
+		Images:             run.images,
+		Registry:           run.registry,
+		PermissionMode:     agent.PermissionModeSpecDraft,
+		Autonomy:           "low",
+		Sandbox:            run.sandboxEngine,
+		FileTracker:        tools.NewFileTracker(),
+		Hooks:              hookDispatcher,
+		EnabledTools:       run.options.enabledTools,
+		DisabledTools:      run.options.disabledTools,
+		OnText:             writer.text,
 		OnToolCall: func(call agent.ToolCall) {
 			writer.toolCall(call, run.registry)
 			sessionRecorder.append(sessions.EventToolCall, sessions.ToolCallPayload(call.ID, call.Name, call.Arguments))

@@ -1,0 +1,232 @@
+package tui
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/privatedir"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
+)
+
+const (
+	promptHistoryMaxEntries      = 500
+	promptHistoryPreviewMaxWidth = 80
+)
+
+type promptHistoryRecord struct {
+	Text string `json:"text"`
+}
+
+func DefaultPromptHistoryPath(workspaceRoot string) string {
+	canonical := canonicalPromptHistoryWorkspace(workspaceRoot)
+	if canonical == "" {
+		return ""
+	}
+	stateHome, err := userdirs.StateHome(userdirs.MapEnvironment(nil), userdirs.StateModeMCPApprovals)
+	if err != nil || strings.TrimSpace(stateHome) == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(canonical))
+	return filepath.Join(stateHome, "qg", "history", hex.EncodeToString(sum[:8])+".jsonl")
+}
+
+func canonicalPromptHistoryWorkspace(workspaceRoot string) string {
+	trimmed := strings.TrimSpace(workspaceRoot)
+	if trimmed == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		abs = filepath.Clean(trimmed)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	clean := filepath.Clean(abs)
+	if runtime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	return clean
+}
+
+func sanitizePromptHistoryEntry(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	lower := strings.ToLower(trimmed)
+	if lower == "/logout" || strings.HasPrefix(lower, "/logout ") || strings.HasPrefix(lower, "/logout\t") || strings.HasPrefix(lower, "/logout\n") {
+		return "", false
+	}
+	redacted := strings.TrimSpace(redaction.RedactString(trimmed, redaction.Options{}))
+	if redacted == "" {
+		return "", false
+	}
+	return redacted, true
+}
+
+func normalizePromptHistory(entries []string) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]string, 0, minInt(len(entries), promptHistoryMaxEntries))
+	for _, raw := range entries {
+		entry, ok := sanitizePromptHistoryEntry(raw)
+		if !ok {
+			continue
+		}
+		if len(out) > 0 && out[len(out)-1] == entry {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if len(out) > promptHistoryMaxEntries {
+		out = out[len(out)-promptHistoryMaxEntries:]
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return append([]string(nil), out...)
+}
+
+func loadPromptHistory(path string) []string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	lines := bytes.Split(data, []byte("\n"))
+	raw := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var rec promptHistoryRecord
+		if err := json.Unmarshal(line, &rec); err != nil {
+			continue
+		}
+		raw = append(raw, rec.Text)
+	}
+	return normalizePromptHistory(raw)
+}
+
+func savePromptHistory(path string, entries []string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	normalized := normalizePromptHistory(entries)
+	if err := privatedir.Ensure(filepath.Dir(path)); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	for _, entry := range normalized {
+		encoded, err := json.Marshal(promptHistoryRecord{Text: entry})
+		if err != nil {
+			continue
+		}
+		buf.Write(encoded)
+		buf.WriteByte('\n')
+	}
+	return fsutil.WriteFileAtomically(path, buf.Bytes(), 0o600)
+}
+
+func formatPromptHistoryPreview(text string, maxWidth int) string {
+	normalized := strings.ReplaceAll(text, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	normalized = strings.ReplaceAll(normalized, "\n", " ↵ ")
+	normalized = strings.TrimSpace(normalized)
+	if maxWidth <= 0 {
+		maxWidth = promptHistoryPreviewMaxWidth
+	}
+	return truncateDisplayWidth(normalized, maxWidth)
+}
+
+func (m model) promptHistoryPreviewWidth() int {
+	if m.width <= 0 {
+		return promptHistoryPreviewMaxWidth
+	}
+	overlayWidth := minInt(m.width, pickerOverlayMaxWidth)
+	if overlayWidth < pickerOverlayMinWidth {
+		overlayWidth = m.width
+	}
+	budget := overlayWidth - 6
+	if budget < 16 {
+		budget = 16
+	}
+	if budget > promptHistoryPreviewMaxWidth {
+		budget = promptHistoryPreviewMaxWidth
+	}
+	return budget
+}
+
+func (m model) newPromptHistoryPicker() *commandPicker {
+	if len(m.inputHistory) == 0 {
+		return nil
+	}
+	previewWidth := m.promptHistoryPreviewWidth()
+	seen := make(map[string]struct{}, len(m.inputHistory))
+	items := make([]pickerItem, 0, len(m.inputHistory))
+	for i := len(m.inputHistory) - 1; i >= 0; i-- {
+		entry := strings.TrimSpace(m.inputHistory[i])
+		if entry == "" {
+			continue
+		}
+		if _, dup := seen[entry]; dup {
+			continue
+		}
+		seen[entry] = struct{}{}
+		items = append(items, pickerItem{
+			Label: formatPromptHistoryPreview(entry, previewWidth),
+			Value: entry,
+		})
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return &commandPicker{
+		kind:      pickerKindHistory,
+		title:     i18n.T("tui.history.title"),
+		header:    i18n.T("tui.history.hint"),
+		items:     items,
+		allItems:  append([]pickerItem{}, items...),
+		selected:  0,
+		searching: true,
+	}
+}
+
+func (m model) openPromptHistoryPicker() model {
+	m.clearSuggestions()
+	picker := m.newPromptHistoryPicker()
+	if picker == nil {
+		return m.appendSystemNotice(i18n.T("tui.history.empty"))
+	}
+	m.picker = picker
+	return m
+}
+
+func (m model) applyPromptHistorySelection(prompt string) model {
+	if prompt == "" {
+		return m
+	}
+	previews := m.historyPastes[prompt]
+	m = m.restoreComposerText(prompt, previews)
+	m.historyIdx = len(m.inputHistory)
+	m.historyDraft = ""
+	m.historyDraftPaste = nil
+	m.recomputeSuggestions()
+	return m
+}
