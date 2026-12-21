@@ -1,8 +1,11 @@
 package jsonschema
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompileErrors(t *testing.T) {
@@ -461,5 +464,72 @@ func TestExtractJSONAndValidateText(t *testing.T) {
 	}
 	if _, err := s.ValidateText(`{"ok":"yes"}`); err == nil || !strings.Contains(err.Error(), "$.ok: expected boolean, got string") {
 		t.Fatalf("unexpected ValidateText failure: %v", err)
+	}
+}
+
+func TestCompileRejectsUnsupportedAssertionKeywords(t *testing.T) {
+	for _, keyword := range unsupportedKeywords {
+		t.Run(keyword, func(t *testing.T) {
+			_, err := Compile([]byte(`{"properties":{"a":{"` + keyword + `":{}}}}`))
+			if err == nil || !strings.Contains(err.Error(), "#/properties/a/"+keyword+": unsupported keyword") {
+				t.Fatalf("Compile error = %v, want unsupported keyword with its pointer", err)
+			}
+		})
+	}
+	// Annotations, vendor keywords and properties that merely share a name stay accepted.
+	schema := `{"$schema":"x","$id":"y","title":"t","description":"d","default":1,"examples":[1],"format":"email","x-vendor":true,` +
+		`"properties":{"contains":{"type":"string"},"if":{"type":"string"}}}`
+	if _, err := Compile([]byte(schema)); err != nil {
+		t.Fatalf("Compile rejected an accepted schema: %v", err)
+	}
+}
+
+func TestSharedRefsAreEvaluatedOnce(t *testing.T) {
+	const levels = 60 // 2^60 visits without memoization: never finishes
+	var schema strings.Builder
+	schema.WriteString(`{"$ref":"#/$defs/d60","$defs":{"d0":true`)
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&schema, `,"d%d":{"allOf":[{"$ref":"#/$defs/d%d"},{"$ref":"#/$defs/d%d"}]}`, i, i-1, i-1)
+	}
+	schema.WriteString(`}}`)
+	compiled, err := Compile([]byte(schema.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- compiled.ValidateBytes([]byte(`{}`)) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("shared $refs are re-evaluated exponentially")
+	}
+}
+
+func TestAbortedEvaluationIsNotAMismatch(t *testing.T) {
+	deep := strings.Repeat(`{"allOf":[`, maxValidationDepth+10) + `true` + strings.Repeat(`]}`, maxValidationDepth+10)
+	cases := map[string]struct {
+		schema  string
+		aborted bool
+	}{
+		"not depth":          {`{"not":` + deep + `}`, true},
+		"not cycle":          {`{"$defs":{"a":{"$ref":"#/$defs/a"}},"not":{"$ref":"#/$defs/a"}}`, true},
+		"oneOf depth":        {`{"oneOf":[true,` + deep + `]}`, true},
+		"anyOf depth":        {`{"anyOf":[false,` + deep + `]}`, true},
+		"anyOf other branch": {`{"anyOf":[` + deep + `,true]}`, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			compiled, err := Compile([]byte(tc.schema))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = compiled.ValidateBytes([]byte(`{}`))
+			if errors.Is(err, errEvaluationAborted) != tc.aborted || (!tc.aborted && err != nil) {
+				t.Fatalf("err = %v, want aborted=%v", err, tc.aborted)
+			}
+		})
 	}
 }

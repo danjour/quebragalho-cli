@@ -17,6 +17,18 @@ import (
 
 const maxValidationDepth = 256
 
+// unsupportedKeywords are assertions this package does not enforce. Compile
+// refuses them: accepting one would report output that violates it as valid.
+var unsupportedKeywords = []string{
+	"$dynamicRef", "$recursiveRef", "additionalItems", "contains", "dependencies",
+	"dependentRequired", "dependentSchemas", "else", "if", "maxContains", "minContains",
+	"patternProperties", "propertyNames", "then", "unevaluatedItems", "unevaluatedProperties",
+}
+
+// errEvaluationAborted marks a depth or cycle stop: the value was neither
+// accepted nor rejected, so not/oneOf/anyOf must not read it as a mismatch.
+var errEvaluationAborted = errors.New("schema evaluation aborted")
+
 type Schema struct {
 	root *schemaNode
 	defs map[string]*schemaNode
@@ -63,6 +75,13 @@ type schemaNode struct {
 type activeRef struct {
 	node *schemaNode
 	path string
+}
+
+// evaluation is the state of one validation run. A path names exactly one value,
+// so finished $ref results are reused instead of re-walking shared definitions.
+type evaluation struct {
+	active map[activeRef]bool
+	done   map[activeRef]error
 }
 
 type compiler struct {
@@ -168,7 +187,7 @@ func (s *Schema) ValidateBytes(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("$: invalid JSON: %w", err)
 	}
-	return validateNode(s.root, val, "$", map[activeRef]bool{}, 0)
+	return validateNode(s.root, val, "$", &evaluation{active: map[activeRef]bool{}, done: map[activeRef]error{}}, 0)
 }
 
 func (s *Schema) ValidateText(text string) (string, error) {
@@ -224,6 +243,11 @@ func (c *compiler) compileNode(raw any, pointer string) (*schemaNode, error) {
 }
 
 func (c *compiler) compileObjectNode(node *schemaNode, obj map[string]any, pointer string) (*schemaNode, error) {
+	for _, keyword := range unsupportedKeywords {
+		if _, ok := obj[keyword]; ok {
+			return nil, fmt.Errorf("%s/%s: unsupported keyword", pointer, keyword)
+		}
+	}
 	if rawDefs, ok := obj["$defs"]; ok {
 		if err := c.compileDefsMap(rawDefs, pointer+"/$defs"); err != nil {
 			return nil, err
@@ -584,9 +608,9 @@ func parseNumberRat(raw any, pointer string) (*big.Rat, error) {
 	return r, nil
 }
 
-func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool, depth int) error {
+func validateNode(n *schemaNode, val any, path string, eval *evaluation, depth int) error {
 	if depth > maxValidationDepth {
-		return fmt.Errorf("%s: maximum schema validation depth exceeded", path)
+		return fmt.Errorf("%s: maximum schema validation depth exceeded: %w", path, errEvaluationAborted)
 	}
 	if n.boolSchema != nil {
 		if *n.boolSchema {
@@ -596,12 +620,18 @@ func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool
 	}
 	if n.refTarget != nil {
 		key := activeRef{node: n.refTarget, path: path}
-		if active[key] {
-			return fmt.Errorf("%s: cyclic $ref %q", path, n.ref)
+		if eval.active[key] {
+			return fmt.Errorf("%s: cyclic $ref %q: %w", path, n.ref, errEvaluationAborted)
 		}
-		active[key] = true
-		err := validateNode(n.refTarget, val, path, active, depth+1)
-		delete(active, key)
+		err, finished := eval.done[key]
+		if !finished {
+			eval.active[key] = true
+			err = validateNode(n.refTarget, val, path, eval, depth+1)
+			delete(eval.active, key)
+			if !errors.Is(err, errEvaluationAborted) {
+				eval.done[key] = err
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -638,11 +668,11 @@ func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool
 	}
 	switch v := val.(type) {
 	case map[string]any:
-		if err := validateObject(n, v, path, active, depth); err != nil {
+		if err := validateObject(n, v, path, eval, depth); err != nil {
 			return err
 		}
 	case []any:
-		if err := validateArray(n, v, path, active, depth); err != nil {
+		if err := validateArray(n, v, path, eval, depth); err != nil {
 			return err
 		}
 	case string:
@@ -655,22 +685,28 @@ func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool
 		}
 	}
 	for _, sub := range n.allOf {
-		if err := validateNode(sub, val, path, active, depth+1); err != nil {
+		if err := validateNode(sub, val, path, eval, depth+1); err != nil {
 			return err
 		}
 	}
 	if len(n.anyOf) > 0 {
-		var firstErr error
+		var firstErr, aborted error
 		matched := false
 		for _, sub := range n.anyOf {
-			err := validateNode(sub, val, path, active, depth+1)
+			err := validateNode(sub, val, path, eval, depth+1)
 			if err == nil {
 				matched = true
 				break
 			}
+			if errors.Is(err, errEvaluationAborted) {
+				aborted = err
+			}
 			if firstErr == nil {
 				firstErr = err
 			}
+		}
+		if !matched && aborted != nil {
+			return aborted
 		}
 		if !matched {
 			return fmt.Errorf("%s: value did not match anyOf (%v)", path, firstErr)
@@ -679,7 +715,11 @@ func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool
 	if len(n.oneOf) > 0 {
 		matches := 0
 		for _, sub := range n.oneOf {
-			if err := validateNode(sub, val, path, active, depth+1); err == nil {
+			err := validateNode(sub, val, path, eval, depth+1)
+			if errors.Is(err, errEvaluationAborted) {
+				return err
+			}
+			if err == nil {
 				matches++
 			}
 		}
@@ -691,14 +731,18 @@ func validateNode(n *schemaNode, val any, path string, active map[activeRef]bool
 		}
 	}
 	if n.not != nil {
-		if err := validateNode(n.not, val, path, active, depth+1); err == nil {
+		err := validateNode(n.not, val, path, eval, depth+1)
+		if errors.Is(err, errEvaluationAborted) {
+			return err
+		}
+		if err == nil {
 			return fmt.Errorf("%s: value must not match schema in not", path)
 		}
 	}
 	return nil
 }
 
-func validateObject(n *schemaNode, obj map[string]any, path string, active map[activeRef]bool, depth int) error {
+func validateObject(n *schemaNode, obj map[string]any, path string, eval *evaluation, depth int) error {
 	if n.minProperties != nil && len(obj) < *n.minProperties {
 		return fmt.Errorf("%s: expected at least %d properties, got %d", path, *n.minProperties, len(obj))
 	}
@@ -712,7 +756,7 @@ func validateObject(n *schemaNode, obj map[string]any, path string, active map[a
 	}
 	for _, k := range n.propertyOrder {
 		if v, exists := obj[k]; exists {
-			if err := validateNode(n.properties[k], v, formatPropPath(path, k), active, depth+1); err != nil {
+			if err := validateNode(n.properties[k], v, formatPropPath(path, k), eval, depth+1); err != nil {
 				return err
 			}
 		}
@@ -730,7 +774,7 @@ func validateObject(n *schemaNode, obj map[string]any, path string, active map[a
 			if n.additionalProperties.boolSchema != nil && !*n.additionalProperties.boolSchema {
 				return fmt.Errorf("%s: additional property %q is not allowed", propPath, k)
 			}
-			if err := validateNode(n.additionalProperties, obj[k], propPath, active, depth+1); err != nil {
+			if err := validateNode(n.additionalProperties, obj[k], propPath, eval, depth+1); err != nil {
 				return err
 			}
 		}
@@ -738,7 +782,7 @@ func validateObject(n *schemaNode, obj map[string]any, path string, active map[a
 	return nil
 }
 
-func validateArray(n *schemaNode, arr []any, path string, active map[activeRef]bool, depth int) error {
+func validateArray(n *schemaNode, arr []any, path string, eval *evaluation, depth int) error {
 	if n.minItems != nil && len(arr) < *n.minItems {
 		return fmt.Errorf("%s: expected at least %d items, got %d", path, *n.minItems, len(arr))
 	}
@@ -757,14 +801,14 @@ func validateArray(n *schemaNode, arr []any, path string, active map[activeRef]b
 	if len(n.prefixItems) > 0 {
 		for i := 0; i < len(arr) && i < len(n.prefixItems); i++ {
 			itemPath := fmt.Sprintf("%s[%d]", path, i)
-			if err := validateNode(n.prefixItems[i], arr[i], itemPath, active, depth+1); err != nil {
+			if err := validateNode(n.prefixItems[i], arr[i], itemPath, eval, depth+1); err != nil {
 				return err
 			}
 		}
 		if n.itemsSingle != nil {
 			for i := len(n.prefixItems); i < len(arr); i++ {
 				itemPath := fmt.Sprintf("%s[%d]", path, i)
-				if err := validateNode(n.itemsSingle, arr[i], itemPath, active, depth+1); err != nil {
+				if err := validateNode(n.itemsSingle, arr[i], itemPath, eval, depth+1); err != nil {
 					return err
 				}
 			}
@@ -774,7 +818,7 @@ func validateArray(n *schemaNode, arr []any, path string, active map[activeRef]b
 	if len(n.itemsTuple) > 0 {
 		for i := 0; i < len(arr) && i < len(n.itemsTuple); i++ {
 			itemPath := fmt.Sprintf("%s[%d]", path, i)
-			if err := validateNode(n.itemsTuple[i], arr[i], itemPath, active, depth+1); err != nil {
+			if err := validateNode(n.itemsTuple[i], arr[i], itemPath, eval, depth+1); err != nil {
 				return err
 			}
 		}
@@ -783,7 +827,7 @@ func validateArray(n *schemaNode, arr []any, path string, active map[activeRef]b
 	if n.itemsSingle != nil {
 		for i, item := range arr {
 			itemPath := fmt.Sprintf("%s[%d]", path, i)
-			if err := validateNode(n.itemsSingle, item, itemPath, active, depth+1); err != nil {
+			if err := validateNode(n.itemsSingle, item, itemPath, eval, depth+1); err != nil {
 				return err
 			}
 		}

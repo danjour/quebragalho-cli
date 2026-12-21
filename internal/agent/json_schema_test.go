@@ -7,6 +7,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 )
 
 func TestOutputSchemaValidJSONPassesFirstTurn(t *testing.T) {
@@ -151,5 +152,67 @@ func TestOutputSchemaEmptyDoesNotAlterSystemPrompt(t *testing.T) {
 	withSchema := buildSystemPromptParts(Options{Cwd: dir, OutputSchema: `{"type":"object"}`})
 	if !strings.Contains(withSchema.prompt, "<output_schema>") || !strings.Contains(withSchema.prompt, `{"type":"object"}`) {
 		t.Fatalf("expected <output_schema> section when OutputSchema is set")
+	}
+}
+
+func TestOutputSchemaGuardStopsAreIncomplete(t *testing.T) {
+	schema := `{"type":"object"}`
+	registry := tools.NewRegistry()
+	failing := func(id string) []qgruntime.StreamEvent {
+		return toolTurn(id, "missing_tool", `{}`)
+	}
+	cases := map[string][][]qgruntime.StreamEvent{
+		"no output":    {textTurn(""), textTurn(""), textTurn(""), textTurn(""), textTurn("")},
+		"tool failure": {failing("1"), failing("2"), failing("3"), failing("4"), failing("5"), failing("6"), failing("7"), failing("8")},
+	}
+	for name, turns := range cases {
+		t.Run(name, func(t *testing.T) {
+			recorder := trace.NewRecorder("s", "r", "")
+			result, err := Run(context.Background(), "go", &mockProvider{turns: turns}, Options{
+				Registry: registry, MaxTurns: 20, OutputSchema: schema, Trace: recorder,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Turns >= len(turns) {
+				t.Fatalf("guard did not stop the run: %d turns", result.Turns)
+			}
+			if !result.Incomplete || !strings.Contains(result.IncompleteReason, "json schema") {
+				t.Fatalf("prose stop reported as complete: incomplete=%v reason=%q answer=%q", result.Incomplete, result.IncompleteReason, result.FinalAnswer)
+			}
+		})
+	}
+}
+
+func TestOutputSchemaDefersTaskCompletionUntilValidated(t *testing.T) {
+	schema := `{"type":"object","required":["ok"]}`
+	for name, tc := range map[string]struct {
+		turns []string
+		want  taskStatus
+	}{
+		"exhausted": {[]string{`{}`, `{}`, `{}`}, taskStatusIncomplete},
+		"retried":   {[]string{`{}`, `{"ok":1}`}, taskStatusComplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider := &mockProvider{}
+			for _, text := range tc.turns {
+				provider.turns = append(provider.turns, textTurn(text))
+			}
+			recorder := trace.NewRecorder("s", "r", "")
+			if _, err := Run(context.Background(), "go", provider, Options{
+				Registry: tools.NewRegistry(), MaxTurns: 6, OutputSchema: schema, Trace: recorder,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			states := recorder.Finish().TaskStates
+			if len(states) == 0 || states[len(states)-1].Status != string(tc.want) {
+				t.Fatalf("final task state = %#v, want %s", states, tc.want)
+			}
+			for _, state := range states[:len(states)-1] {
+				if tc.want == taskStatusIncomplete && state.Status == string(taskStatusComplete) {
+					t.Fatalf("premature completion event: %#v", states)
+				}
+			}
+		})
 	}
 }
