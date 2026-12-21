@@ -11,6 +11,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodeldiscovery"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 )
 
 func TestRolesCommandSetsPersistsAndClearsTaskRole(t *testing.T) {
@@ -146,8 +147,17 @@ func TestRolesSlashCommandOpensPicker(t *testing.T) {
 	if next.picker == nil || next.picker.kind != pickerRole {
 		t.Fatalf("expected pickerRole, got %+v", next.picker)
 	}
-	if len(next.picker.items) != 1 || next.picker.items[0].Value != config.RoleTask || next.picker.items[0].Meta != "beta/gpt-5-mini" {
+	wantRoles := []string{config.RoleTask, config.RolePlan, config.RoleCompaction, config.RoleSpec, config.RoleBTW, config.RoleFast}
+	if len(next.picker.items) != len(wantRoles) {
 		t.Fatalf("unexpected role picker items: %+v", next.picker.items)
+	}
+	for i, want := range wantRoles {
+		if next.picker.items[i].Value != want {
+			t.Fatalf("picker item %d = %q, want %q (items=%+v)", i, next.picker.items[i].Value, want, next.picker.items)
+		}
+	}
+	if next.picker.items[0].Meta != "beta/gpt-5-mini" {
+		t.Fatalf("task role meta = %q, want beta/gpt-5-mini", next.picker.items[0].Meta)
 	}
 }
 
@@ -233,6 +243,149 @@ func TestRoleModelPickerQualifiesNamedProviderAndSkipsUnnamedDisplayLabel(t *tes
 	}
 	if !foundBareSession {
 		t.Fatalf("expected bare local-model for unnamed profile, got %v", values)
+	}
+}
+
+func TestRolesSetCompactionTakesEffectImmediately(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	m := newModel(context.Background(), Options{
+		ModelName:       "main-model",
+		UserConfigPath:  cfgPath,
+		CompactionModel: "legacy-compact",
+	})
+	if got := m.effectiveCompactionModel(); got != "legacy-compact" {
+		t.Fatalf("effectiveCompactionModel() = %q, want legacy-compact", got)
+	}
+
+	next, _, changed, err := m.handleRolesCommand("set compaction fast/cheap-compact")
+	if !changed || err != nil {
+		t.Fatalf("set compaction changed=%v err=%v", changed, err)
+	}
+	if got := next.effectiveCompactionModel(); got != "fast/cheap-compact" {
+		t.Fatalf("effectiveCompactionModel() after set = %q, want fast/cheap-compact", got)
+	}
+
+	cleared, _, changed, err := next.handleRolesCommand("unset compaction")
+	if !changed || err != nil {
+		t.Fatalf("unset compaction changed=%v err=%v", changed, err)
+	}
+	if got := cleared.effectiveCompactionModel(); got != "legacy-compact" {
+		t.Fatalf("effectiveCompactionModel() after unset = %q, want legacy-compact", got)
+	}
+}
+
+func TestBTWUsesRoleBTWProviderWhenConfigured(t *testing.T) {
+	m := newBTWTestModel(t)
+	m.userConfigPath = filepath.Join(t.TempDir(), "config.json")
+	m.providerProfile = config.ProviderProfile{Name: "main"}
+	m.providerName = "main"
+	m.savedProviders = []config.ProviderProfile{{Name: "fast", Model: "fast-default"}}
+	m.modelRoles = map[string]string{config.RoleBTW: "fast/btw-model"}
+	m.provider = &fakeProvider{}
+	var built []config.ProviderProfile
+	m.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		built = append(built, profile)
+		return &fakeProvider{}, nil
+	}
+
+	side, _ := m.handleBTWCommand("")
+	if !side.btw.active {
+		t.Fatal("expected active BTW state")
+	}
+	if side.modelName != "btw-model" || side.providerName != "fast" {
+		t.Fatalf("side model/provider = %q/%q, want btw-model/fast", side.modelName, side.providerName)
+	}
+	if side.activeSession.ModelID != "btw-model" || side.activeSession.ProviderName != "fast" {
+		t.Fatalf("side session metadata = %#v", side.activeSession)
+	}
+	if !side.btw.ownsProvider {
+		t.Fatal("expected BTW to own its dedicated provider")
+	}
+	if side.btw.parent == nil || side.btw.parent.modelName != "test-model" || side.btw.parent.providerName != "main" || side.btw.parent.provider != m.provider {
+		t.Fatalf("parent session model/provider changed: %#v", side.btw.parent)
+	}
+	if len(built) != 1 || built[0].Name != "fast" || built[0].Model != "btw-model" {
+		t.Fatalf("built provider profiles = %+v, want fast/btw-model", built)
+	}
+
+	returned, _ := side.leaveBTW()
+	if returned.provider != m.provider {
+		t.Fatal("returning from BTW did not restore the parent provider")
+	}
+	if returned.modelName != "test-model" {
+		t.Fatalf("parent model after return = %q, want test-model", returned.modelName)
+	}
+}
+
+func TestBTWFallsBackToParentProviderWhenRoleUnusable(t *testing.T) {
+	m := newBTWTestModel(t)
+	m.userConfigPath = filepath.Join(t.TempDir(), "config.json")
+	m.providerProfile = config.ProviderProfile{Name: "main"}
+	m.providerName = "main"
+	m.modelRoles = map[string]string{config.RoleBTW: "fast/btw-model"}
+	m.provider = &fakeProvider{}
+	m.newProvider = func(config.ProviderProfile) (qgruntime.Provider, error) {
+		return nil, context.DeadlineExceeded
+	}
+
+	side, _ := m.handleBTWCommand("")
+	if !side.btw.active {
+		t.Fatal("expected active BTW state")
+	}
+	if side.btw.ownsProvider || side.provider != m.provider || side.modelName != "test-model" {
+		t.Fatalf("side should keep the parent provider on role failure: provider=%v model=%q owns=%v", side.provider == m.provider, side.modelName, side.btw.ownsProvider)
+	}
+	if !transcriptContains(side.transcript, "role btw") {
+		t.Fatalf("missing role fallback notice: %#v", side.transcript)
+	}
+}
+
+func TestAutoTitleUsesRoleFastProvider(t *testing.T) {
+	store := testSessionStore(t)
+	session := createAutoTitledSession(t, store, "how do I add a fetch call", "Use the fetch tool.")
+	mainProvider := titleProvider("Main Session Title")
+	fastProvider := titleProvider("Fast Role Title")
+	m := newModel(context.Background(), Options{
+		SessionStore: store,
+		Provider:     mainProvider,
+	})
+	m.activeSession = session
+	events, err := store.ReadEvents(session.SessionID)
+	if err != nil {
+		t.Fatalf("read events: %v", err)
+	}
+	m.sessionEvents = events
+	m.userConfigPath = filepath.Join(t.TempDir(), "config.json")
+	m.providerProfile = config.ProviderProfile{Name: "main"}
+	m.providerName = "main"
+	m.savedProviders = []config.ProviderProfile{{Name: "fast", Model: "fast-default"}}
+	m.modelRoles = map[string]string{config.RoleFast: "fast/ft-model"}
+	var built []config.ProviderProfile
+	m.newProvider = func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+		built = append(built, profile)
+		return fastProvider, nil
+	}
+
+	_, cmd := m.maybeAutoTitleActiveSession()
+	if cmd == nil {
+		t.Fatal("expected an auto-title command")
+	}
+	msg := execCmd(cmd)
+	result, ok := msg.(sessionTitleGeneratedMsg)
+	if !ok {
+		t.Fatalf("expected sessionTitleGeneratedMsg, got %#v", msg)
+	}
+	if result.err != nil || result.title != "Fast Role Title" {
+		t.Fatalf("unexpected auto-title result: %#v", result)
+	}
+	if len(mainProvider.requests) != 0 {
+		t.Fatal("the main provider was used for title generation despite the fast role")
+	}
+	if len(fastProvider.requests) != 1 {
+		t.Fatalf("fast provider requests = %d, want 1", len(fastProvider.requests))
+	}
+	if len(built) != 1 || built[0].Name != "fast" || built[0].Model != "ft-model" {
+		t.Fatalf("built provider profiles = %+v, want fast/ft-model", built)
 	}
 }
 

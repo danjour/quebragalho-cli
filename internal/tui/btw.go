@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/usage"
@@ -26,6 +28,7 @@ type btwState struct {
 	parent           *model
 	sideRunIDBase    int
 	parentNeedsInput bool
+	ownsProvider     bool
 }
 
 func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
@@ -49,22 +52,42 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 		return m.appendSystemNotice("BTW conversation unavailable: no session store configured."), nil
 	}
 
+	sideModelID := m.modelName
+	sideProviderLabel := m.providerName
+	sideProviderIdentity := m.providerIdentityName()
+	var sideProfile config.ProviderProfile
+	var sideProvider qgruntime.Provider
+	btwNotice := ""
+	if ref := strings.TrimSpace(m.roleModel(config.RoleBTW)); ref != "" {
+		if profile, modelID, provider, ok := m.providerForModelRef(ref); ok {
+			sideProfile = profile
+			sideProvider = provider
+			sideModelID = modelID
+			sideProviderLabel = displayValue(profile.Name, m.providerName)
+			sideProviderIdentity = firstNonEmptyString(strings.TrimSpace(profile.Name), m.providerIdentityName())
+		} else {
+			btwNotice = i18n.T("tui.final.btw.roleFallback")
+		}
+	}
+
 	fork, err := m.sessionStore.Fork(m.activeSession.SessionID, sessions.ForkInput{
 		SessionKind:      sessions.SessionKindSide,
 		Title:            btwTitle(m.activeSession.Title),
 		Cwd:              m.cwd,
-		ModelID:          m.modelName,
-		Provider:         m.providerName,
-		ProviderName:     m.providerIdentityName(),
+		ModelID:          sideModelID,
+		Provider:         sideProviderLabel,
+		ProviderName:     sideProviderIdentity,
 		ReasoningEffort:  string(m.reasoningEffort),
 		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
 		Tag:              btwSessionTag,
 	})
 	if err != nil {
+		closeModelProvider(sideProvider)
 		return m.appendSystemNotice("Could not open BTW conversation: " + err.Error()), nil
 	}
 	events, err := m.resumeEvents(fork.SessionID)
 	if err != nil {
+		closeModelProvider(sideProvider)
 		return m.appendSystemNotice("Could not load BTW conversation: " + err.Error()), nil
 	}
 
@@ -88,6 +111,15 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.sessionEvents = events
 	side.transcript = initialTranscript()
 	side.transcript = appendRow(side.transcript, rowSystem, "BTW conversation · isolated from the main session · /btw or Ctrl+C to return")
+	if btwNotice != "" {
+		side.transcript = appendRow(side.transcript, rowSystem, btwNotice)
+	}
+	if sideProvider != nil {
+		side.provider = sideProvider
+		side.providerProfile = sideProfile
+		side.providerName = sideProviderLabel
+		side.modelName = sideModelID
+	}
 	if clearedLoops > 0 {
 		side.transcript = appendRow(side.transcript, rowSystem, fmt.Sprintf("Stopped %d main-session loop(s) before opening this conversation.", clearedLoops))
 	}
@@ -169,6 +201,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 		active:        true,
 		parent:        &parent,
 		sideRunIDBase: side.runID,
+		ownsProvider:  sideProvider != nil,
 	}
 
 	if question == "" {
@@ -191,6 +224,9 @@ func (m model) leaveBTW() (model, tea.Cmd) {
 		return m.appendSystemNotice("BTW compaction is still running. Wait for it to finish before returning."), nil
 	}
 	m, _ = m.clearLoopsForSessionSwitch()
+	if m.btw.ownsProvider {
+		closeModelProvider(m.provider)
+	}
 	parent := *m.btw.parent
 	parent.goalContinuationsSuspended = false
 	parent.btwRunIDSeq = maxInt(parent.btwRunIDSeq, m.runID)

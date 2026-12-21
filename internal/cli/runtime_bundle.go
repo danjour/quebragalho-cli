@@ -113,6 +113,22 @@ func (b *runtimeBundle) resolvePermissionMode(options *execOptions) error {
 	return nil
 }
 
+func execRoleModelFallback(options *execOptions, permissionMode agent.PermissionMode, preferences config.PreferencesConfig, model string) string {
+	if strings.TrimSpace(model) != "" {
+		return ""
+	}
+	if options.useSpec {
+		if strings.TrimSpace(options.specModel) != "" {
+			return ""
+		}
+		return preferences.RoleModel(config.RoleSpec)
+	}
+	if permissionMode == agent.PermissionModePlan {
+		return preferences.RoleModel(config.RolePlan)
+	}
+	return ""
+}
+
 func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overrides) error {
 	b.sessionStore = execSessionStoreWithView(b.deps.sessionView())
 	overrides.ProjectTrustRoot = b.trustRoot
@@ -121,6 +137,11 @@ func (b *runtimeBundle) loadConfig(options *execOptions, overrides config.Overri
 		model = options.specModel
 	}
 	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, overrides, model, b.modelRegistry)
+	if err == nil {
+		if roleModel := execRoleModelFallback(options, b.permissionMode, resolved.Preferences, model); strings.TrimSpace(roleModel) != "" {
+			resolved, notice, err = resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, overrides, roleModel, b.modelRegistry)
+		}
+	}
 	emitProjectProviderNotice(b.stderr, resolved.IgnoredProjectProviders)
 	if notice != "" {
 		if _, writeErr := fmt.Fprintln(b.stderr, notice); writeErr != nil {
