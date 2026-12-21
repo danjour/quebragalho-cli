@@ -249,7 +249,8 @@ irm https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/main/scrip
 
 Por padrão instala em `%LOCALAPPDATA%\qg\bin` (ou em `$env:QG_INSTALL_DIR`,
 se definido) e acrescenta esse diretório ao `PATH` do usuário; reabra o
-terminal para usar `qg` de qualquer lugar.
+terminal para usar `qg` de qualquer lugar. Para instalar sem mexer no `PATH`
+permanente (CI, por exemplo), defina `$env:QG_NO_MODIFY_PATH = "1"` antes.
 
 Se o PowerShell bloquear o `qg.ps1` ("não pode ser carregado porque a
 execução de scripts foi desabilitada neste sistema"), use `qg.cmd`

@@ -194,7 +194,7 @@ go build -o qg-seccomp ./cmd/qg-seccomp   # 선택적 호환성 래퍼
 irm https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/main/scripts/install.ps1 | iex
 ```
 
-기본적으로 `%LOCALAPPDATA%\qg\bin`(또는 `$env:QG_INSTALL_DIR`이 설정된 경우 해당 경로)에 설치하고 이 디렉터리를 사용자 `PATH`에 추가합니다; 어디서든 `qg`를 사용하려면 터미널을 다시 여세요.
+기본적으로 `%LOCALAPPDATA%\qg\bin`(또는 `$env:QG_INSTALL_DIR`이 설정된 경우 해당 경로)에 설치하고 이 디렉터리를 사용자 `PATH`에 추가합니다; 어디서든 `qg`를 사용하려면 터미널을 다시 여세요. 영구 `PATH`를 변경하지 않고 설치하려면(예: CI) 먼저 `$env:QG_NO_MODIFY_PATH = "1"`을 설정하세요.
 
 PowerShell이 `qg.ps1`을 차단하는 경우("이 시스템에서 스크립트 실행이 비활성화되어 있어 로드할 수 없습니다"), `qg.cmd`를 사용하거나(또는 `cmd`로 실행) 다음으로 로컬 스크립트를 허용하세요:
 

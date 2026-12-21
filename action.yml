@@ -185,7 +185,9 @@ runs:
             install_dir_win="$(cygpath -w "${install_dir}")"
             install_script_win="$(cygpath -w "${install_script_win}")"
           fi
-          QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir_win}" \
+          # GITHUB_PATH below covers this job; a self-hosted runner's permanent
+          # user PATH must not keep a RUNNER_TEMP directory.
+          QG_REPO="${QG_REPO}" QG_VERSION="${version}" QG_INSTALL_DIR="${install_dir_win}" QG_NO_MODIFY_PATH=1 \
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${install_script_win}"
           echo "${install_dir_win}" >> "${GITHUB_PATH}"
         else
@@ -246,6 +248,13 @@ runs:
         fi
         if [ -n "${QG_INPUT_PROMPT_FILE}" ]; then
           args+=(--file "${QG_INPUT_PROMPT_FILE}")
+        elif [ -n "${QG_INPUT_PROMPT}" ] && [ "${RUNNER_OS}" = "Windows" ]; then
+          # Git Bash rewrites arguments that start with "/" for native programs
+          # ("/review" -> "C:/Program Files/Git/review"). A file keeps the prompt
+          # intact and leaves path conversion on for real paths such as add-dir.
+          prompt_file="${RUNNER_TEMP}/qg-prompt.txt"
+          printf '%s' "${QG_INPUT_PROMPT}" > "${prompt_file}"
+          args+=(--file "${prompt_file}")
         elif [ -n "${QG_INPUT_PROMPT}" ]; then
           args+=(--prompt "${QG_INPUT_PROMPT}")
         else

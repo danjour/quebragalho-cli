@@ -187,7 +187,9 @@ jobs:
 - **Pin the action.** Reference a tag (`quebragalho-dev/quebragalho-cli@v1`) or a commit SHA so a
   workflow run uses a known QG version. `qg-version` lets you pin the
   installed binary independently of the action ref.
-- **Linux, macOS, and Windows runners** are supported.
+- **Linux, macOS, and Windows runners** are supported. On Windows the action
+  installs with `QG_NO_MODIFY_PATH=1`, so it never changes the runner's permanent
+  user `PATH`.
 
 ## Slack / webhook notifier
 

@@ -7,6 +7,7 @@ on:
       - docs/GITHUB_ACTION.md
       - scripts/action-summary.mjs
       - scripts/action-summary.test.mjs
+      - scripts/install.ps1
       - .github/workflows/qg-action-smoke.yml
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - docs/GITHUB_ACTION.md
       - scripts/action-summary.mjs
       - scripts/action-summary.test.mjs
+      - scripts/install.ps1
       - .github/workflows/qg-action-smoke.yml
 
 permissions:
@@ -135,3 +137,74 @@ jobs:
             echo "bash -n ${script}"
             bash -n "${script}"
           done
+
+  windows:
+    name: Run the action on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+
+      # The missing prompt file makes qg stop with a usage error before it needs
+      # a provider key; the steps below prove the install itself worked.
+      - name: Run the action without a provider
+        uses: ./
+        continue-on-error: true
+        with:
+          prompt-file: does-not-exist.txt
+
+      - name: Installed qg runs and the permanent PATH is untouched
+        shell: pwsh
+        run: |
+          $qg = (Get-Command qg).Source
+          if ($qg -notlike "$env:RUNNER_TEMP\qg-bin\*") { throw "qg came from $qg" }
+          qg --version
+          if ($LASTEXITCODE -ne 0) { throw "qg --version exited with $LASTEXITCODE" }
+          $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+          if ($userPath -like "*qg-bin*") { throw "the action changed the permanent user PATH: $userPath" }
+
+      # Only a native .exe triggers the Git Bash argument rewrite, so the real
+      # Run QG script runs against a tiny stand-in that prints what it received.
+      - name: A prompt that starts with a slash reaches qg intact
+        shell: bash
+        run: |
+          set -euo pipefail
+          stub="${RUNNER_TEMP}/stub"
+          mkdir -p "${stub}"
+          cat > "${stub}/main.go" <<'GO'
+          package main
+
+          import (
+              "fmt"
+              "os"
+          )
+
+          func main() {
+              for i, arg := range os.Args {
+                  switch arg {
+                  case "--prompt":
+                      fmt.Println("prompt=" + os.Args[i+1])
+                  case "--file":
+                      data, err := os.ReadFile(os.Args[i+1])
+                      if err != nil {
+                          panic(err)
+                      }
+                      fmt.Println("prompt=" + string(data))
+                  }
+              }
+          }
+          GO
+          go build -o "${stub}/qg.exe" "${stub}/main.go"
+          awk '/^    - name: Run QG/{step=1} step&&/^      run: \|/{body=1;next} body&&/^    - name:/{exit} body{sub(/^        /,"");print}' \
+            action.yml > "${stub}/run.sh"
+          grep -q 'qg "${args\[@\]}"' "${stub}/run.sh"
+          export QG_INPUT_API_KEY="" QG_INPUT_API_KEY_ENV="" QG_INPUT_PROVIDER="" QG_INPUT_PROMPT_FILE="" \
+            QG_INPUT_MODEL="" QG_INPUT_MODE="" QG_INPUT_AUTO=low QG_INPUT_SELF_CORRECT=false QG_INPUT_ADD_DIR="" \
+            QG_INPUT_WORKTREE=false QG_INPUT_REASONING_EFFORT="" QG_INPUT_MAX_TURNS="" \
+            QG_INPUT_PERMISSION_JUDGE=false QG_INPUT_NO_COMPLETION_GATE=false QG_INPUT_OUTPUT_FORMAT=text \
+            QG_INPUT_PROMPT="/review this" ACTION_PATH="${GITHUB_WORKSPACE}"
+          PATH="$(cygpath -u "${stub}"):${PATH}" bash "${stub}/run.sh" | tee "${stub}/out.txt"
+          grep -qxF 'prompt=/review this' "${stub}/out.txt"
