@@ -291,6 +291,10 @@ Opções:
   -o, --output-format text|json|stream-json
                                      Saída em texto, JSON ou JSONL com versão
                                      de schema; "debug" é alias de stream-json
+      --json-schema <json>           Valida a resposta final contra um JSON
+                                     Schema inline
+      --json-schema-file <path>      Valida a resposta final contra um JSON
+                                     Schema lido de arquivo
       --prompt <prompt>              Passa o texto da mensagem como flag
       --resume [id]                  Retoma sessão; sem id usa a mais recente
       --fork <id>                    Faz fork de sessão para sessão nova
@@ -1342,6 +1346,10 @@ Options:
   -o, --output-format text|json|stream-json
                                      Text, JSON, or versioned JSONL output;
                                      "debug" is an alias for stream-json
+      --json-schema <json>           Validate the final reply against an
+                                     inline JSON Schema
+      --json-schema-file <path>      Validate the final reply against a JSON
+                                     Schema loaded from a file
       --prompt <prompt>              Pass the message text as a flag
       --resume [id]                  Resume a session; no id uses the most
                                      recent one

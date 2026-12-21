@@ -320,6 +320,8 @@ type Options struct {
 	FileDiagnostics        func(ctx context.Context, absPath string) string
 
 	RequireCompletionSignal bool
+	OutputSchema            string
+	MaxSchemaRetries        int
 
 	RetrySleep  func(ctx context.Context, d time.Duration) error
 	OnRetryWait func(RetryWaitInfo)

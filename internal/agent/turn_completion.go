@@ -4,17 +4,22 @@ import (
 	"context"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/jsonschema"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 )
 
+const defaultMaxSchemaRetries = 2
+
 type turnCompletionStage struct {
-	options     *Options
-	turn        *turnState
-	guards      *guardState
-	task        *taskState
-	policy      *completionPolicy
-	diagnostics *asyncDiagnostics
+	options       *Options
+	turn          *turnState
+	guards        *guardState
+	task          *taskState
+	policy        *completionPolicy
+	diagnostics   *asyncDiagnostics
+	schema        *jsonschema.Schema
+	schemaRetries int
 }
 
 func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collected qgruntime.CollectedStream, result *Result) bool {
@@ -72,6 +77,31 @@ func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collec
 	if nudge := s.diagnostics.drainFinal(ctx); nudge != "" {
 		s.turn.appendSuffixNote(nudge)
 		return false
+	}
+	if s.schema != nil {
+		normalized, err := s.schema.ValidateText(collected.Text)
+		if err == nil {
+			result.FinalAnswer = normalized
+			result.Messages = s.turn.snapshot()
+			s.turn.emitStep(*s.options)
+			return true
+		}
+		maxRetries := s.options.MaxSchemaRetries
+		if maxRetries <= 0 {
+			maxRetries = defaultMaxSchemaRetries
+		}
+		if s.schemaRetries < maxRetries {
+			s.schemaRetries++
+			s.turn.appendSuffixNote("Your previous response did not match the required JSON Schema (" + err.Error() + "). " +
+				"Reply with ONLY valid JSON matching the schema, with no surrounding prose or markdown fences.")
+			return false
+		}
+		result.Incomplete = true
+		result.IncompleteReason = "output did not match json schema: " + err.Error()
+		result.FinalAnswer = collected.Text
+		result.Messages = s.turn.snapshot()
+		s.turn.emitStep(*s.options)
+		return true
 	}
 	result.FinalAnswer = collected.Text
 	result.Messages = s.turn.snapshot()

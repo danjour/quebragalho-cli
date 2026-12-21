@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/jsonschema"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
@@ -32,6 +34,14 @@ const escalationFailedNoticePrefix = "Note: could not switch to the requested mo
 func Run(ctx context.Context, prompt string, provider Provider, options Options) (result Result, err error) {
 	if provider == nil {
 		return Result{}, errors.New("agent provider is required")
+	}
+	var compiledSchema *jsonschema.Schema
+	if rawSchema := strings.TrimSpace(options.OutputSchema); rawSchema != "" {
+		compiled, schemaErr := jsonschema.Compile([]byte(rawSchema))
+		if schemaErr != nil {
+			return Result{}, fmt.Errorf("invalid output schema: %w", schemaErr)
+		}
+		compiledSchema = compiled
 	}
 
 	if options.Trace != nil {
@@ -163,6 +173,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		task:        task,
 		policy:      newCompletionPolicy(options.SelfCorrect != nil),
 		diagnostics: postEditDiagnostics,
+		schema:      compiledSchema,
 	}
 	interleave := &interleaveStage{options: &options, turn: runTurn}
 	selfCorrection := &selfCorrectionStage{options: &options, turn: runTurn, task: task}
@@ -290,8 +301,16 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		}
 		result.Messages = copyMessages(finalMessages)
 		runTurn.messages = finalMessages
+		if compiledSchema != nil {
+			if normalized, schemaErr := compiledSchema.ValidateText(answer); schemaErr == nil {
+				result.FinalAnswer = normalized
+			} else {
+				result.Incomplete = true
+				result.IncompleteReason = "output did not match json schema: " + schemaErr.Error()
+			}
+		}
 		runTurn.emitStep(options)
-		if options.RequireCompletionSignal {
+		if !result.Incomplete && options.RequireCompletionSignal {
 			result.Incomplete = true
 			result.IncompleteReason = "reached the max-turns limit without completing"
 		}
@@ -305,7 +324,10 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 	result.FinalAnswer = maxTurnsAnswer
 	result.Messages = runTurn.snapshot()
 	runTurn.emitStep(options)
-	if options.RequireCompletionSignal {
+	if compiledSchema != nil {
+		result.Incomplete = true
+		result.IncompleteReason = "output did not match json schema: reached the max-turns limit without a final answer"
+	} else if options.RequireCompletionSignal {
 		result.Incomplete = true
 		result.IncompleteReason = "reached the max-turns limit without a final answer"
 	}
