@@ -77,7 +77,11 @@ func TestNewCommandDoesNotResetDuringRun(t *testing.T) {
 	}
 }
 
-func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
+// lastModelTestModel opens a qg session on muse-spark with "open last model"
+// on, and returns the model, its config path and the profiles NewProvider built.
+func lastModelTestModel(t *testing.T) (model, string, *[]config.ProviderProfile) {
+	t.Helper()
+	isolateSkillTestEnv(t)
 	t.Setenv(config.ActiveProviderEnv, "")
 	stateRoot := t.TempDir()
 	t.Setenv("HOME", stateRoot)
@@ -88,35 +92,37 @@ func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
 	t.Setenv("APPDATA", filepath.Join(stateRoot, "appdata"))
 	t.Setenv("LOCALAPPDATA", filepath.Join(stateRoot, "localappdata"))
 	configPath := filepath.Join(t.TempDir(), "qg.json")
-	if _, err := config.UpsertProvider(configPath, config.ProviderProfile{
+	qg := config.ProviderProfile{
 		Name:         "qg",
 		ProviderKind: config.ProviderKindOpenAICompatible,
 		BaseURL:      config.QGBaseURL,
 		APIKey:       "sk-test",
 		Model:        "muse-spark-1.3-contributor",
-	}, true); err != nil {
+	}
+	if _, err := config.UpsertProvider(configPath, qg, true); err != nil {
 		t.Fatalf("write user config: %v", err)
 	}
-
+	built := &[]config.ProviderProfile{}
+	active := qg
+	active.CatalogID = "qg"
 	m := newModel(context.Background(), Options{
-		UserConfigPath: configPath,
-		ProviderName:   "qg",
-		ModelName:      "muse-spark-1.3-contributor",
-		ProviderProfile: config.ProviderProfile{
-			Name:         "qg",
-			CatalogID:    "qg",
-			ProviderKind: config.ProviderKindOpenAICompatible,
-			BaseURL:      config.QGBaseURL,
-			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
-		},
-		Provider: &fakeProvider{},
-		NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
+		UserConfigPath:  configPath,
+		ProviderName:    "qg",
+		ModelName:       "muse-spark-1.3-contributor",
+		ProviderProfile: active,
+		Provider:        &fakeProvider{},
+		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
+			*built = append(*built, profile)
 			return &fakeProvider{}, nil
 		},
 		OpenLastModel: true,
 		LastModel:     config.LastModelEntry{Provider: "qg", Model: "muse-spark-1.3-contributor"},
 	})
+	return m, configPath, built
+}
+
+func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
+	m, configPath, _ := lastModelTestModel(t)
 	m.input.SetValue("/model qwen3.8-omni-flash")
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	m = updated.(model)
@@ -147,5 +153,94 @@ func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
 	}
 	if afterEntry, _ := after.Preferences.LastModelSelection(); afterEntry.Model != "qwen3.8-omni-flash" {
 		t.Fatalf("lastModel after new session = %#v, want unchanged qwen3.8-omni-flash", afterEntry)
+	}
+}
+
+func TestPanelEffortIsRecordedWithTheLastModel(t *testing.T) {
+	m, configPath, _ := lastModelTestModel(t)
+	m.reasoningEffort = "high"
+	m, _, switched, err := m.applyModelEffortSwitch("", "qwen3.8-omni-flash", "low", false)
+	if !switched || err != nil {
+		t.Fatalf("switch failed: switched=%v err=%v", switched, err)
+	}
+	persisted, err := config.Resolve(config.ResolveOptions{UserConfigPath: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := persisted.Preferences.LastModelSelection()
+	if m.lastModelEffort != "low" || entry.ReasoningEffort != "low" {
+		t.Fatalf("recorded effort = %q, persisted %q; want the picked low", m.lastModelEffort, entry.ReasoningEffort)
+	}
+}
+
+func TestRecordLastModelWarnsWhenSaveFails(t *testing.T) {
+	m, _, _ := lastModelTestModel(t)
+	m.userConfigPath = t.TempDir() // a directory cannot be written as the config file
+	m = m.recordLastModelUse(nil)
+	if !transcriptContains(m.transcript, "Não foi possível salvar o último modelo usado") {
+		t.Fatalf("save failure must be reported, transcript=%q", transcriptText(m.transcript))
+	}
+	if m.lastModelName != "muse-spark-1.3-contributor" {
+		t.Fatalf("in-memory selection = %q, want kept", m.lastModelName)
+	}
+}
+
+func TestLastModelAtStartKeepsExplicitEffortAndRestoresAuto(t *testing.T) {
+	m, _, _ := lastModelTestModel(t)
+	m.lastModelEffort = "high"
+	m.requestedEffort = "low"
+	m.reasoningEffort = "low"
+	if got := m.applyLastModelSelection().reasoningEffort; got != "low" {
+		t.Fatalf("explicit --reasoning-effort low became %q", got)
+	}
+	m.requestedEffort = ""
+	m.reasoningEffort = "high"
+	m.lastModelEffort = ""
+	if got := m.applyLastModelSelection().reasoningEffort; got != "" {
+		t.Fatalf("remembered auto effort became %q at start", got)
+	}
+}
+
+func TestNewSessionRestoresRememberedAutoEffort(t *testing.T) {
+	m, _, _ := lastModelTestModel(t)
+	m.defaultReasoningEffort = "high"
+	m.lastModelEffort = ""
+	if got := m.startNewSession().reasoningEffort; got != "" {
+		t.Fatalf("/new effort = %q, want remembered auto", got)
+	}
+}
+
+func TestNewSessionLeavesDisconnectedActiveProvider(t *testing.T) {
+	m, _, _ := lastModelTestModel(t)
+	m.modelName = "qwen3.8-omni-flash"
+	m.lastModelName = "qwen3.8-omni-flash"
+	m.activeProviderDisconnected = true
+	if got := m.startNewSession().modelName; got != "muse-spark-1.3-contributor" {
+		t.Fatalf("/new kept the disconnected provider's model %q, want default muse-spark-1.3-contributor", got)
+	}
+}
+
+func TestLastModelAtStartRebuildsSavedModelAfterProviderSwitch(t *testing.T) {
+	m, configPath, built := lastModelTestModel(t)
+	beta := config.ProviderProfile{
+		Name:         "beta",
+		ProviderKind: config.ProviderKindOpenAICompatible,
+		BaseURL:      "https://beta.example/v1",
+		APIKey:       "sk-beta",
+		Model:        "qwen3.8-omni-flash",
+	}
+	if _, err := config.UpsertProvider(configPath, beta, false); err != nil {
+		t.Fatal(err)
+	}
+	m.savedProviders = append(m.savedProviders, beta)
+	m.lastModelProvider = "beta"
+	m.lastModelName = m.modelName // same name as the current model
+	*built = nil
+	next := m.applyLastModelSelection()
+	if len(*built) == 0 || (*built)[len(*built)-1].Model != "muse-spark-1.3-contributor" {
+		t.Fatalf("provider built with %#v, want the saved model muse-spark-1.3-contributor last", *built)
+	}
+	if next.providerName != "beta" {
+		t.Fatalf("provider = %q, want beta", next.providerName)
 	}
 }

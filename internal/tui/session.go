@@ -279,7 +279,7 @@ func (m model) restoreSessionMetadataSelection(session *sessions.Metadata, resum
 	}
 	recordedProvider := strings.TrimSpace(firstNonEmptyString(session.ProviderName, session.Provider))
 	if recordedProvider != "" && !strings.EqualFold(recordedProvider, strings.TrimSpace(m.providerName)) && !strings.EqualFold(recordedProvider, m.providerIdentityName()) {
-		restored, warn, ok := m.restoreSnapshotProvider(recordedProvider, "")
+		restored, warn, ok := m.restoreSnapshotProvider(recordedProvider)
 		if !ok {
 			if warn != "" {
 				*resumeWarnings = append(*resumeWarnings, warn)
@@ -319,7 +319,8 @@ func (m model) recordLastModelUse(persistErr error) model {
 			Model:           m.modelName,
 			ReasoningEffort: string(m.reasoningEffort),
 		}); err != nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "last model save error: " + err.Error()})
+			// The switch already happened; only the remembered choice is lost.
+			m = m.appendSystemNotice(i18n.T("tui.lastModel.saveFail", err.Error()))
 		}
 	}
 	return m
@@ -331,32 +332,41 @@ func (m model) applyLastModelSelection() model {
 	if modelName == "" && provider == "" {
 		return m
 	}
+	providerSwitched := false
 	if provider != "" && !m.isActiveProfileName(provider) {
 		if _, ok := m.savedProviderByName(provider); !ok || m.activeProviderDisconnected {
 			return m
 		}
-		restored, _, ok := m.restoreSnapshotProvider(provider, modelName)
+		restored, _, ok := m.restoreSnapshotProvider(provider)
 		if !ok {
 			return m
 		}
 		m = restored
+		providerSwitched = true
 	}
-	if modelName != "" && !strings.EqualFold(modelName, strings.TrimSpace(m.modelName)) {
+	// restoreSnapshotProvider builds the profile's default model while keeping
+	// the old modelName, so a provider switch always rebuilds the saved model.
+	if modelName != "" && (providerSwitched || !strings.EqualFold(modelName, strings.TrimSpace(m.modelName))) {
 		restored, _, ok := m.restoreSnapshotModel(modelName)
 		if !ok {
 			return m
 		}
 		m = restored
 	}
-	if m.requestedEffort == "" {
-		if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
-			m.reasoningEffort = modelregistry.ReasoningEffort(effort)
-			m.requestedEffort = ""
-		} else if effort == "" && modelName != "" {
-			m.reasoningEffort = ""
+	// An explicit --reasoning-effort wins over the remembered one.
+	if strings.TrimSpace(string(m.requestedEffort)) == "" {
+		if effort, ok := m.rememberedEffort(); ok {
+			m.reasoningEffort = effort
 		}
 	}
 	return m
+}
+
+// rememberedEffort is the effort saved with the last model; "" means auto,
+// which is a choice of its own rather than a missing value.
+func (m model) rememberedEffort() (modelregistry.ReasoningEffort, bool) {
+	effort := modelregistry.ReasoningEffort(strings.TrimSpace(string(m.lastModelEffort)))
+	return effort, effort == "" || modelregistry.ValidReasoningEffort(effort)
 }
 
 func (m model) restoreLastModelSelection() model {
@@ -365,7 +375,8 @@ func (m model) restoreLastModelSelection() model {
 	if modelName == "" && provider == "" {
 		return m.restoreDefaultModelSelection()
 	}
-	if provider != "" && m.activeProviderDisconnected && m.isActiveProfileName(provider) {
+	// A disconnected active provider stays loaded for the old session only.
+	if m.activeProviderDisconnected && (provider == "" || m.isActiveProfileName(provider)) {
 		return m.restoreDefaultModelSelection()
 	}
 	if provider != "" && !m.isActiveProfileName(provider) {
@@ -381,10 +392,8 @@ func (m model) restoreLastModelSelection() model {
 			return m.restoreDefaultModelSelection()
 		}
 	}
-	if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
-		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
-	} else if effort == "" && modelName != "" {
-		m.reasoningEffort = ""
+	if effort, ok := m.rememberedEffort(); ok {
+		m.reasoningEffort = effort
 	} else {
 		m.reasoningEffort = m.defaultReasoningEffort
 	}
@@ -689,7 +698,7 @@ func (m model) loadExactSnapshot(session *sessions.Metadata, snap *sessions.Cont
 		*resumeWarnings = append(*resumeWarnings, i18n.T(i18n.KeyTUISessionSnapshotModelWarning, effectiveModel, recorded))
 	}
 	if recorded := strings.TrimSpace(snap.Provider); !keepModel && recorded != "" && !strings.EqualFold(recorded, strings.TrimSpace(m.providerName)) {
-		restored, warn, ok := m.restoreSnapshotProvider(recorded, "")
+		restored, warn, ok := m.restoreSnapshotProvider(recorded)
 		if !ok {
 			*resumeWarnings = append(*resumeWarnings, warn)
 		} else {
@@ -771,7 +780,7 @@ func (m model) restoreSnapshotModel(targetModelID string) (model, string, bool) 
 	return m, "", true
 }
 
-func (m model) restoreSnapshotProvider(recorded string, modelID string) (model, string, bool) {
+func (m model) restoreSnapshotProvider(recorded string) (model, string, bool) {
 	recorded = strings.TrimSpace(recorded)
 	current := strings.TrimSpace(m.providerName)
 	if current == "" {
@@ -822,9 +831,6 @@ func (m model) restoreSnapshotProvider(recorded string, modelID string) (model, 
 			profile.APIKeyEnv = descriptor.AuthEnvVars[0]
 		}
 	}
-	if strings.TrimSpace(modelID) != "" {
-		profile.Model = strings.TrimSpace(modelID)
-	}
 	profile = m.profileWithCredential(profile)
 	if m.newProvider == nil {
 		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildInSession))
@@ -837,7 +843,7 @@ func (m model) restoreSnapshotProvider(recorded string, modelID string) (model, 
 	if err != nil {
 		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildFailed, err.Error()))
 	}
-	m, err = m.applySwitchedProvider(profile, metadata, nextProvider, firstNonEmptyString(strings.TrimSpace(modelID), m.modelName))
+	m, err = m.applySwitchedProvider(profile, metadata, nextProvider, m.modelName)
 	if err != nil {
 		return fail(i18n.T(i18n.KeyTUISessionProviderRebuildFailed, err.Error()))
 	}

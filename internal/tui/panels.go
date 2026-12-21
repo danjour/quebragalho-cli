@@ -439,6 +439,10 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 			return m.showTransientNoticeInline(i18n.T("tui.final.panel.levelUnavailable"), transientNoticeWarning), nil
 		}
 		var switched bool
+		// Record the last model once the picked effort is applied, not before.
+		// Restore the previous flag instead of clearing it: only a direct /model
+		// choice records, so an outer suppression (automatic account switches
+		// must not rewrite the last model) survives this call.
 		previousSuppressLastModelRecord := m.suppressLastModelRecord
 		m.suppressLastModelRecord = true
 		m, detail, switched, err = m.switchPickerModel(owner, item.Value, persist)
@@ -528,6 +532,8 @@ func (m model) switchPickerModel(owner, modelID string, persist bool) (model, st
 }
 
 func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool) (model, string, bool, error) {
+	// As in applyPanelChoice: record only after the picked effort is applied,
+	// and only when the caller did not suppress recording.
 	previousSuppressLastModelRecord := m.suppressLastModelRecord
 	m.suppressLastModelRecord = true
 	m, detail, switched, err := m.switchPickerModel(owner, target, persist)

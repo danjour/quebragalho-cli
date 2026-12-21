@@ -1034,6 +1034,7 @@ func init() {
 		"tui.config.notice.recapsFail":                    "返回时回顾：保存失败：%s",
 		"tui.config.notice.openLastModel":                 "打开时使用上次使用的模型已%s。",
 		"tui.config.notice.openLastModelFail":             "打开时使用上次使用的模型：保存失败：%s",
+		"tui.lastModel.saveFail":                          "无法保存上次使用的模型：%s",
 		"tui.config.off":                                  "关闭",
 		"tui.config.on":                                   "开启",
 		"tui.config.openLastModel":                        "打开时使用上次使用的模型",
