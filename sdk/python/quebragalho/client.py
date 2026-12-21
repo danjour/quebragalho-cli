@@ -9,7 +9,7 @@ import threading
 from typing import Any, AsyncIterator, Dict, Iterator, List, Mapping, Optional, Sequence, Union
 
 from ._acc import Accumulator
-from .args import build_args
+from .args import build_args, mcp_env
 from .errors import QGAbortError, QGBinaryNotFoundError, QGProtocolError, QGRunError
 from .types import SCHEMA_VERSION, Event, RunResult
 
@@ -240,7 +240,8 @@ class QG:
         env = {**os.environ, **self._env}
         if self._api_key:
             env["QG_API_KEY"] = self._api_key
-        return [self._binary, *build_args(**merged)], merged.get("cwd"), env
+        env, mcp_args = mcp_env(merged.get("mcp_config"), env)
+        return [self._binary, *build_args(**merged), *mcp_args], merged.get("cwd"), env
 
     def stream(self, prompt: Prompt, **options: Any) -> Run:
         argv, cwd, env = self._prepare(options)

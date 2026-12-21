@@ -29,6 +29,7 @@ const done = await run.result(); // { text, status, usage, changedFiles, session
 - `qg.stream(prompt, options?)` → `Run`: async-iterable of typed `QGEvent`s, plus `result()`, `abort()` and `pid`.
 - `prompt` is a string or `{ text, images: [{ mediaType, data }] }`.
 - Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permissionMode`, `maxTurns`, `reasoningEffort`, `mcpConfig`, `permissionJudge`, `selfCorrect`, `allowEscalation`, `noCompletionGate`, `enabledTools`, `disabledTools`, `addDirs`, `resume` (id or `true`), `fork`, `sessionTitle`, `worktree`, `dangerouslySkipPermissions`, `extraArgs`, `signal` (`AbortSignal`).
+- `mcpConfig` takes a file path or inline JSON. Inline JSON goes to `qg` in `QG_MCP_SERVERS`, never on the command line, so credentials in it stay out of the process list; an existing `QG_MCP_SERVERS` is kept (a path moves to `--mcp-config`, JSON is merged).
 - Continue a conversation with `resume: result.sessionId`.
 
 Errors: `QGRunError` (has `exitCode`, `code`, `result`, `stderr`), `QGProtocolError`, `QGAbortError`, `QGBinaryNotFoundError`, all extending `QGError`.

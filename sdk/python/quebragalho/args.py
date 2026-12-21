@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, List, Optional, Sequence, Union
+import json
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+
+MCP_SERVERS_ENV = "QG_MCP_SERVERS"
 
 _SCALAR = {
     "model": "--model",
@@ -38,6 +41,8 @@ def build_args(**opts: Any) -> List[str]:
     args = ["exec", "--input-format", "stream-json", "--output-format", "stream-json"]
     for key, flag in _SCALAR.items():
         value = opts.get(key)
+        if key == "mcp_config" and _inline_json(value):
+            continue  # travels in QG_MCP_SERVERS: see mcp_env
         if value is not None and value != "":
             args += [flag, str(value)]
     if opts.get("plan"):
@@ -70,3 +75,31 @@ def build_args(**opts: Any) -> List[str]:
         args.append("--dangerously-skip-permissions")
     args += list(opts.get("extra_args") or [])
     return args
+
+
+def _inline_json(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().startswith("{")
+
+
+def mcp_env(mcp_config: Any, env: Mapping[str, str]) -> Tuple[Dict[str, str], List[str]]:
+    """Move an inline mcp_config into QG_MCP_SERVERS so credentials never reach argv.
+
+    Returns the child env and the extra flags to add. An existing QG_MCP_SERVERS is kept:
+    a file path moves to --mcp-config, inline JSON is merged (a repeated server name is refused).
+    """
+    out = dict(env)
+    if not _inline_json(mcp_config):
+        return out, []
+    existing = out.get(MCP_SERVERS_ENV, "").strip()
+    out[MCP_SERVERS_ENV] = mcp_config
+    if not existing:
+        return out, []
+    if not existing.startswith("{"):
+        return out, ["--mcp-config", existing]
+    servers = json.loads(existing).get("mcpServers") or {}
+    added = json.loads(mcp_config).get("mcpServers") or {}
+    repeated = sorted(set(servers) & set(added))
+    if repeated:
+        raise ValueError(f"MCP server(s) defined in both {MCP_SERVERS_ENV} and mcp_config: {', '.join(repeated)}")
+    out[MCP_SERVERS_ENV] = json.dumps({"mcpServers": {**servers, **added}})
+    return out, []
