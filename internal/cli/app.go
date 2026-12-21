@@ -328,6 +328,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 
 	noBrowser := root.noBrowser || envbool.Parse(os.Getenv("QG_NO_BROWSER"), false)
 	if len(args) == 0 {
+		if root.worktreeDir != "" && !root.worktree {
+			return writeUsageError(stderr, helpText(i18n.CLIErrorWorktreeDirRequiresWorktree))
+		}
 		if noBrowser {
 			deps.openBrowser = nil
 		}
@@ -336,9 +339,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			if err != nil {
 				return writeAppError(stderr, err.Error(), 1)
 			}
-			return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, sessionID, picker)
+			return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, sessionID, picker, root.worktree, root.worktreeName, root.worktreeDir)
 		}
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, "", false)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, modelFlag, root.reasoningEffort, allowEscalation, "", false, root.worktree, root.worktreeName, root.worktreeDir)
 	}
 
 	unsafeTUI := isUnsafePermissionsFlag(args[0])
@@ -361,6 +364,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	if (root.continueSet || root.resumeSet) && !unsafeTUI {
 		return writeAppError(stderr, helpText(i18n.CLIErrorContinueResumeInteractiveOnly), 1)
 	}
+	if (root.worktree || root.worktreeDir != "") && !acceptsRootModelFlag(args[0]) {
+		return writeAppError(stderr, helpText(i18n.CLIErrorWorktreeRootInteractiveOnly), 1)
+	}
 
 	if unsafeTUI {
 		more, rest, err := splitLeadingRootFlags(args[1:])
@@ -380,6 +386,18 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		skipEffort := root.reasoningEffort
 		if more.reasoningEffort != "" {
 			skipEffort = more.reasoningEffort
+		}
+		skipWorktree := root.worktree || more.worktree
+		skipWorktreeName := root.worktreeName
+		if more.worktreeName != "" {
+			skipWorktreeName = more.worktreeName
+		}
+		skipWorktreeDir := root.worktreeDir
+		if more.worktreeDir != "" {
+			skipWorktreeDir = more.worktreeDir
+		}
+		if skipWorktreeDir != "" && !skipWorktree {
+			return writeUsageError(stderr, helpText(i18n.CLIErrorWorktreeDirRequiresWorktree))
 		}
 		if noBrowser || more.noBrowser {
 			deps.openBrowser = nil
@@ -423,9 +441,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			if err != nil {
 				return writeAppError(stderr, err.Error(), 1)
 			}
-			return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, sessionID, picker)
+			return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, sessionID, picker, skipWorktree, skipWorktreeName, skipWorktreeDir)
 		}
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, "", false)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, skipModel, skipEffort, allowEscalation || skipAllowEscalation, "", false, skipWorktree, skipWorktreeName, skipWorktreeDir)
 	}
 
 	switch args[0] {
@@ -568,8 +586,8 @@ func fillAppDeps(deps appDeps) appDeps {
 	return deps
 }
 
-func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
-	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, model, effort, allowEscalation, resumeSessionID, resumePicker)
+func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool, worktree bool, worktreeName string, worktreeDir string) int {
+	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, model, effort, allowEscalation, resumeSessionID, resumePicker, worktree, worktreeName, worktreeDir)
 }
 
 func resolveRootResume(root rootFlags, deps appDeps) (string, bool, error) {
@@ -611,8 +629,8 @@ func validateResumableID(store *sessions.Store, id string) (string, bool, error)
 	return trimmed, false, nil
 }
 
-func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool) int {
-	bundle := newTUIRuntimeBundle(deps, stderr, addDirs, theme, model, effort, allowEscalation, permissionMode, resumeSessionID, resumePicker)
+func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, model string, effort string, allowEscalation bool, resumeSessionID string, resumePicker bool, worktree bool, worktreeName string, worktreeDir string) int {
+	bundle := newTUIRuntimeBundle(deps, stderr, addDirs, theme, model, effort, allowEscalation, permissionMode, resumeSessionID, resumePicker, worktree, worktreeName, worktreeDir)
 	defer bundle.shutdown()
 	if err := bundle.resolveWorkspace(); err != nil {
 		return writeAppError(stderr, "failed to resolve workspace: "+err.Error(), 1)
@@ -964,6 +982,9 @@ type rootFlags struct {
 	continueID      string
 	resumeSet       bool
 	resumeID        string
+	worktree        bool
+	worktreeName    string
+	worktreeDir     string
 }
 
 func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
@@ -1000,6 +1021,19 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 		}
 		if effort != "" {
 			flags.reasoningEffort = effort
+		}
+		wt, rest, err := splitLeadingWorktreeFlags(rest)
+		if err != nil {
+			return rootFlags{}, nil, err
+		}
+		if wt.worktree {
+			flags.worktree = true
+			if wt.worktreeName != "" {
+				flags.worktreeName = wt.worktreeName
+			}
+		}
+		if wt.worktreeDir != "" {
+			flags.worktreeDir = wt.worktreeDir
 		}
 		resume, rest, err := splitLeadingResumeFlags(rest)
 		if err != nil {
@@ -1052,6 +1086,52 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 			return flags, args, nil
 		}
 	}
+}
+
+func splitLeadingWorktreeFlags(args []string) (rootFlags, []string, error) {
+	var flags rootFlags
+	for len(args) > 0 {
+		switch {
+		case args[0] == "-w" || args[0] == "--worktree":
+			flags.worktree = true
+			args = args[1:]
+			if len(args) > 0 && !strings.HasPrefix(args[0], "-") && !isRootSubcommand(args[0]) {
+				trimmed := strings.TrimSpace(args[0])
+				if trimmed != "" {
+					flags.worktreeName = trimmed
+					args = args[1:]
+				}
+			}
+		case strings.HasPrefix(args[0], "--worktree="):
+			value := strings.TrimSpace(strings.TrimPrefix(args[0], "--worktree="))
+			if value == "" || flagValueLooksLikeOption(value) {
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppWorktreeEmptyName))
+			}
+			flags.worktree = true
+			flags.worktreeName = value
+			args = args[1:]
+		case args[0] == "--worktree-dir":
+			if len(args) < 2 {
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppWorktreeDirNeedsPath))
+			}
+			value := strings.TrimSpace(args[1])
+			if value == "" || flagValueLooksLikeOption(value) {
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppWorktreeDirNeedsPath))
+			}
+			flags.worktreeDir = value
+			args = args[2:]
+		case strings.HasPrefix(args[0], "--worktree-dir="):
+			value := strings.TrimSpace(strings.TrimPrefix(args[0], "--worktree-dir="))
+			if value == "" || flagValueLooksLikeOption(value) {
+				return rootFlags{}, nil, errors.New(helpText(i18n.CLIErrorAppWorktreeDirNeedsPath))
+			}
+			flags.worktreeDir = value
+			args = args[1:]
+		default:
+			return flags, args, nil
+		}
+	}
+	return flags, args, nil
 }
 
 func splitLeadingResumeFlags(args []string) (rootFlags, []string, error) {

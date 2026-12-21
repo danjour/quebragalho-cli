@@ -32,6 +32,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tui"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/update"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/worktrees"
 )
 
 type tuiRuntimeBundle struct {
@@ -45,6 +46,11 @@ type tuiRuntimeBundle struct {
 	permissionMode  agent.PermissionMode
 	resumeSessionID string
 	resumePicker    bool
+	worktree        bool
+	worktreeName    string
+	worktreeDir     string
+	worktreePath    string
+	worktreeLock    bool
 	workspaceRoot   string
 	trustRoot       string
 	resolved        config.ResolvedConfig
@@ -83,7 +89,7 @@ type tuiRuntimeBundle struct {
 	scratchBaseline scratchFileBaseline
 }
 
-func newTUIRuntimeBundle(deps appDeps, stderr io.Writer, addDirs []string, theme string, model string, effort string, allowEscalation bool, permissionMode agent.PermissionMode, resumeSessionID string, resumePicker bool) *tuiRuntimeBundle {
+func newTUIRuntimeBundle(deps appDeps, stderr io.Writer, addDirs []string, theme string, model string, effort string, allowEscalation bool, permissionMode agent.PermissionMode, resumeSessionID string, resumePicker bool, worktree bool, worktreeName string, worktreeDir string) *tuiRuntimeBundle {
 	return &tuiRuntimeBundle{
 		deps:            deps,
 		stderr:          stderr,
@@ -95,6 +101,9 @@ func newTUIRuntimeBundle(deps appDeps, stderr io.Writer, addDirs []string, theme
 		permissionMode:  permissionMode,
 		resumeSessionID: resumeSessionID,
 		resumePicker:    resumePicker,
+		worktree:        worktree,
+		worktreeName:    worktreeName,
+		worktreeDir:     worktreeDir,
 	}
 }
 
@@ -120,12 +129,31 @@ func (b *tuiRuntimeBundle) resolveWorkspace() error {
 	}
 	b.workspaceRoot = workspaceRoot
 	b.trustRoot = workspaceRoot
+	if !b.worktree {
+		return nil
+	}
+	worktree := b.deps.worktreeView()
+	prepared, err := worktree.prepareWorktree(context.Background(), worktrees.Options{
+		Cwd:      workspaceRoot,
+		Name:     b.worktreeName,
+		BaseDir:  b.worktreeDir,
+		Now:      worktree.now,
+		LeasePID: os.Getpid(),
+	})
+	if err != nil {
+		return err
+	}
+	b.workspaceRoot = prepared.Path
+	b.worktreePath = prepared.Path
+	if prepared.LockAcquired {
+		b.worktreeLock = true
+	}
 	return nil
 }
 
 func (b *tuiRuntimeBundle) loadConfig() error {
 	modelRegistry, _ := modelregistry.DefaultRegistry()
-	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, config.Overrides{}, b.modelFlag, modelRegistry)
+	resolved, notice, err := resolveConfigWithModel(b.deps.configView(), b.workspaceRoot, config.Overrides{ProjectTrustRoot: b.trustRoot}, b.modelFlag, modelRegistry)
 	if b.modelFlag != "" {
 		selected := resolved.Provider.Model
 		if selected == "" {
@@ -277,7 +305,7 @@ func (b *tuiRuntimeBundle) registerSpecialists() error {
 
 func (b *tuiRuntimeBundle) registerConfiguredMCP() error {
 	mcpDeps := b.deps.mcpView()
-	mcpExcludeProject, mcpTrustErrored := resolveTrust(b.workspaceRoot)
+	mcpExcludeProject, mcpTrustErrored := resolveTrust(b.trustRoot)
 	b.mcpExclude = mcpExcludeProject
 	b.mcpSkip = trustSkip{
 		excludedProjectConfig: mcpExcludeProject && projectMCPConfigExists(b.workspaceRoot),
@@ -405,6 +433,15 @@ func (b *tuiRuntimeBundle) shutdown() {
 	}
 	if b.provider != nil {
 		closeProvider(b.stderr, b.provider)
+	}
+	if b.worktreeLock && b.worktreePath != "" {
+		worktree := b.deps.worktreeView()
+		if releaseErr := worktree.releaseWorktree(context.Background(), worktrees.Options{Cwd: b.trustRoot, BaseDir: b.worktreeDir}, b.worktreePath); releaseErr != nil {
+			_, _ = fmt.Fprintf(b.stderr, "qg: failed to release worktree lock on %s: %s\n", redactCLIString(b.worktreePath), redactCLIString(releaseErr.Error()))
+		}
+	}
+	if b.worktree && b.worktreePath != "" {
+		_, _ = fmt.Fprintln(b.stderr, helpText(i18n.CLIOutputWorktreeExitNotice, b.worktreePath))
 	}
 }
 
