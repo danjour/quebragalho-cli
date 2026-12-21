@@ -36,6 +36,7 @@ const (
 	commandSearch
 	commandResume
 	commandRename
+	commandFork
 	commandSpec
 	commandInit
 	commandCompact
@@ -282,6 +283,13 @@ var commandDefinitions = []commandDefinition{
 		group:          commandGroupSession,
 		descriptionKey: i18n.Key("tui.commands.rename.description"),
 		kind:           commandRename,
+	},
+	{
+		name:           "/fork",
+		usage:          "/fork [title]",
+		group:          commandGroupSession,
+		descriptionKey: i18n.Key("tui.commands.fork.description"),
+		kind:           commandFork,
 	},
 	{
 		name:           "/spec",
