@@ -72,7 +72,7 @@ func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, p
 		if liveErr == nil {
 			usable := make([]Model, 0, len(liveModels))
 			for _, model := range liveModels {
-				if liveModelUsable(provider, model) {
+				if LiveModelUsable(provider, model) {
 					usable = append(usable, model)
 				}
 			}
@@ -90,7 +90,8 @@ func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, p
 	return nil, fmt.Errorf("no provider models discovered")
 }
 
-func liveModelUsable(provider providercatalog.Descriptor, model Model) bool {
+// LiveModelUsable reports whether a discovered model belongs in the provider's conversation picker.
+func LiveModelUsable(provider providercatalog.Descriptor, model Model) bool {
 	if model.ID == "" || providermodelcatalog.IsKnownNonCodingModelID(model.ID) {
 		return false
 	}
