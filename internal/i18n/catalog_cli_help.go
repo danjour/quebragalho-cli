@@ -755,6 +755,8 @@ Opções:
       --reasoning-effort <nível> Abre o TUI com este nível de raciocínio
                                  (auto omite reasoning_effort)
       --add-dir <path>           Permite escrita em pasta extra (repetível)
+  -w, --worktree [name]          Abre o TUI em uma worktree git isolada
+      --worktree-dir <path>      Pasta base das worktrees criadas
       --allow-escalation         Permite escalar para um modelo
                                  mais forte (escalate_model)
       --no-browser               Mostra o link de login inicial sem abrir
@@ -1807,6 +1809,8 @@ Options:
       --reasoning-effort <level> Open the TUI at this reasoning level
                                  (auto omits reasoning_effort)
       --add-dir <path>           Allow writes to an extra folder (repeatable)
+  -w, --worktree [name]          Open the TUI in an isolated git worktree
+      --worktree-dir <path>      Base folder for created worktrees
       --allow-escalation         Allow escalation to a stronger model
                                  (escalate_model)
       --no-browser               Show the initial login link without opening
