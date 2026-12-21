@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,9 +13,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/fsutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/privatedir"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
@@ -23,6 +26,9 @@ import (
 const (
 	promptHistoryMaxEntries      = 500
 	promptHistoryPreviewMaxWidth = 80
+	// promptHistoryLockWait bounds how long a save waits for another session to release the history lock.
+	promptHistoryLockWait = 250 * time.Millisecond
+	promptHistoryLockPoll = 10 * time.Millisecond
 )
 
 type promptHistoryRecord struct {
@@ -146,22 +152,37 @@ func loadPromptHistory(path string) ([]string, error) {
 	return normalizePromptHistory(raw), nil
 }
 
-// appendPromptHistory adds entries to the history file. It re-reads the file
-// first so entries from other sessions survive, and it returns an error without
-// writing when the file cannot be read, so an unreadable history is never replaced.
+// appendPromptHistory adds entries to the history file under an inter-process
+// lock. Inside the lock it re-reads the file, so entries from other sessions
+// survive. It writes nothing when the file cannot be read, and it gives up
+// after promptHistoryLockWait so the UI never stalls on another session.
 func appendPromptHistory(path string, entries []string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return nil
 	}
+	if err := privatedir.Ensure(filepath.Dir(path)); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), promptHistoryLockWait)
+	defer cancel()
+	lock, err := lockutil.AcquireFileLockWithRetry(ctx, promptHistoryLockPoll, path+".lock")
+	if err != nil {
+		return fmt.Errorf("lock prompt history: %w", err)
+	}
+	err = rewritePromptHistory(path, entries)
+	if releaseErr := lock.Release(); err == nil && releaseErr != nil {
+		err = fmt.Errorf("unlock prompt history: %w", releaseErr)
+	}
+	return err
+}
+
+func rewritePromptHistory(path string, entries []string) error {
 	current, err := loadPromptHistory(path)
 	if err != nil {
 		return err
 	}
 	normalized := normalizePromptHistory(append(current, entries...))
-	if err := privatedir.Ensure(filepath.Dir(path)); err != nil {
-		return err
-	}
 	var buf bytes.Buffer
 	for _, entry := range normalized {
 		encoded, err := json.Marshal(promptHistoryRecord{Text: entry})

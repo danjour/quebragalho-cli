@@ -9,7 +9,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/lockutil"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 )
 
@@ -495,4 +498,72 @@ func mustLoadPromptHistory(t *testing.T, path string) []string {
 		t.Fatalf("loadPromptHistory: %v", err)
 	}
 	return loaded
+}
+
+func TestPromptHistoryBusyLockDefersWriteWithinBound(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	held, err := lockutil.TryAcquireFileLock(historyPath + ".lock")
+	if err != nil {
+		t.Fatalf("TryAcquireFileLock: %v", err)
+	}
+
+	m := newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+	start := time.Now()
+	m.rememberInput("while locked")
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("rememberInput blocked for %v while another session held the lock", elapsed)
+	}
+	if raw, _ := os.ReadFile(historyPath); strings.Contains(string(raw), "while locked") {
+		t.Fatalf("entry was written while another session held the lock: %s", raw)
+	}
+
+	if err := held.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	m.rememberInput("after unlock")
+	want := []string{"while locked", "after unlock"}
+	if got := mustLoadPromptHistory(t, historyPath); !slices.Equal(got, want) {
+		t.Fatalf("history = %#v, want %#v", got, want)
+	}
+}
+
+func TestPromptHistoryConcurrentSessionsKeepAllEntries(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	const sessions, perSession = 4, 10
+	models := make([]model, sessions)
+	for i := range models {
+		models[i] = newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+	}
+
+	var wg sync.WaitGroup
+	for i := range models {
+		wg.Add(1)
+		go func(s int) {
+			defer wg.Done()
+			for j := 0; j < perSession; j++ {
+				models[s].rememberInput(fmt.Sprintf("session-%d-prompt-%02d", s, j))
+			}
+		}(i)
+	}
+	wg.Wait()
+	// A save that hit a busy lock stays pending; flush once the goroutines are done.
+	for i := range models {
+		models[i].flushPromptHistory()
+	}
+
+	got := mustLoadPromptHistory(t, historyPath)
+	if len(got) != sessions*perSession {
+		t.Fatalf("len(history) = %d, want %d: %#v", len(got), sessions*perSession, got)
+	}
+	seen := make(map[string]bool, len(got))
+	for _, entry := range got {
+		seen[entry] = true
+	}
+	for s := 0; s < sessions; s++ {
+		for j := 0; j < perSession; j++ {
+			if want := fmt.Sprintf("session-%d-prompt-%02d", s, j); !seen[want] {
+				t.Fatalf("lost entry %q; history = %#v", want, got)
+			}
+		}
+	}
 }
