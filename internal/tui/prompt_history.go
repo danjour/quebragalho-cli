@@ -58,13 +58,23 @@ func canonicalPromptHistoryWorkspace(workspaceRoot string) string {
 	return clean
 }
 
+// promptHistoryExcludedCommand reports whether input is /logout or /btw, which
+// must not reach disk. It uses the dispatch parser, so separators and aliases
+// match what the TUI actually runs.
+func promptHistoryExcludedCommand(input string) bool {
+	switch parseCommand(input).kind {
+	case commandLogout, commandBTW:
+		return true
+	}
+	return false
+}
+
 func sanitizePromptHistoryEntry(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", false
 	}
-	lower := strings.ToLower(trimmed)
-	if lower == "/logout" || strings.HasPrefix(lower, "/logout ") || strings.HasPrefix(lower, "/logout\t") || strings.HasPrefix(lower, "/logout\n") {
+	if promptHistoryExcludedCommand(trimmed) {
 		return "", false
 	}
 	redacted := strings.TrimSpace(redaction.RedactString(trimmed, redaction.Options{}))

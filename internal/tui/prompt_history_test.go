@@ -124,6 +124,26 @@ func TestPromptHistoryCorruptJSONLLinesTolerated(t *testing.T) {
 	}
 }
 
+func TestPromptHistoryNeverPersistsLogoutOrBTW(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	first := newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+	// strings.Fields splits on U+00A0, so these reach the command parser as
+	// /logout and /btw; the filter has to agree with it.
+	for _, input := range []string{
+		"/logout\u00a0agora",
+		"/btw what is the answer",
+		"/BTW\u00a0hello",
+		"keep me",
+	} {
+		first.rememberInput(input)
+	}
+
+	second := newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+	if want := []string{"keep me"}; !slices.Equal(second.inputHistory, want) {
+		t.Fatalf("reloaded inputHistory = %#v, want %#v", second.inputHistory, want)
+	}
+}
+
 func TestPromptHistoryEmptyPathNoOp(t *testing.T) {
 	if got := loadPromptHistory(""); got != nil {
 		t.Fatalf("loadPromptHistory empty = %#v, want nil", got)
