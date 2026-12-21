@@ -30,6 +30,7 @@ type runController struct {
 	prompt                  string
 	images                  []qgruntime.ImageBlock
 	runOptions              tuiAgentRunOptions
+	nextMessage             nextMessageStreamFilter
 	callCatalog             map[string]qgaccount.ModelInfo
 	started                 time.Time
 	firstTokenElapsed       time.Duration
@@ -234,6 +235,7 @@ func (c *runController) wireRunIdentity() {
 	c.options.Model = c.model.modelName
 	c.options.ModelRoles = config.CloneModelRoles(c.model.modelRoles)
 	c.options.ResponseStyle = c.model.responseStyle
+	c.options.SuggestNextMessage = c.model.composerPredictionsEnabled && !c.runOptions.specDraft && c.model.activeLoopID == ""
 	c.options.Cwd = c.model.cwd
 	c.options.Images = c.images
 	c.options.Continuation = c.runOptions.continuation
@@ -453,9 +455,13 @@ func (c *runController) wireStreamingTranscriptUsage() {
 		if strings.TrimSpace(c.reasoningText) != "" {
 			c.flushReasoning(now)
 		}
-		c.model.sendAgentText(c.runID, delta)
+		visible := c.nextMessage.write(delta)
+		if visible == "" {
+			return
+		}
+		c.model.sendAgentText(c.runID, visible)
 		if onText != nil {
-			onText(delta)
+			onText(visible)
 		}
 	}
 	c.options.OnToolCallStart = func(id, name string) {
@@ -756,9 +762,10 @@ func (c *runController) finishRun() tea.Msg {
 	}
 	c.flushReasoning(c.model.now())
 	elapsed := c.model.activeTurnElapsed(c.started)
+	answer, nextMessage := agent.SplitNextMessage(result.FinalAnswer)
 	c.rows = append(c.rows, transcriptRow{
 		kind:        rowAssistant,
-		text:        result.FinalAnswer,
+		text:        answer,
 		final:       true,
 		turnTools:   c.toolCalls,
 		turnElapsed: elapsed,
@@ -768,7 +775,7 @@ func (c *runController) finishRun() tea.Msg {
 	}
 	assistantPayload := map[string]any{
 		"role":    "assistant",
-		"content": result.FinalAnswer,
+		"content": answer,
 	}
 	if tools := qgruntime.NormalizeClientToolUses(result.ClientTools); len(tools) > 0 {
 		assistantPayload["clientTools"] = tools
@@ -794,5 +801,5 @@ func (c *runController) finishRun() tea.Msg {
 		postCompactTokens = compactedContextTokens(result.Messages, nil, 0)
 		hasPostCompactTokens = postCompactTokens > 0
 	}
-	return agentResponseMsg{runID: c.runID, rows: c.rows, usageEvents: c.usageEvents, postCompactTokens: postCompactTokens, hasPostCompactTokens: hasPostCompactTokens, usageModelID: c.usageModelID, usageModelIDs: c.usageModelIDs, sessionEvents: c.sessionEvents, goalAware: c.goalAwareRun, turnTools: c.toolCalls, turnElapsed: elapsed, ttft: c.firstTokenElapsed, continuation: continuation, persistErr: c.liveAppendErr, flushedEvents: c.flushedLive}
+	return agentResponseMsg{runID: c.runID, rows: c.rows, usageEvents: c.usageEvents, postCompactTokens: postCompactTokens, hasPostCompactTokens: hasPostCompactTokens, usageModelID: c.usageModelID, usageModelIDs: c.usageModelIDs, sessionEvents: c.sessionEvents, goalAware: c.goalAwareRun, turnTools: c.toolCalls, turnElapsed: elapsed, ttft: c.firstTokenElapsed, continuation: continuation, persistErr: c.liveAppendErr, flushedEvents: c.flushedLive, nextMessage: nextMessage}
 }

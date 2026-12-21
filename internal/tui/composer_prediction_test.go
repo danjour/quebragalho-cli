@@ -2,57 +2,27 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
-	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
-func predictionEvents(t *testing.T, messages ...[2]string) []sessions.Event {
+func predictionModel(t *testing.T) model {
 	t.Helper()
-	events := make([]sessions.Event, 0, len(messages))
-	for _, message := range messages {
-		payload, err := json.Marshal(map[string]any{"role": message[0], "content": message[1]})
-		if err != nil {
-			t.Fatal(err)
-		}
-		events = append(events, sessions.Event{Type: sessions.EventMessage, Payload: payload})
-	}
-	return events
-}
-
-func predictionModel(t *testing.T, reply string) (model, *fakeProvider) {
-	t.Helper()
-	provider := &fakeProvider{events: []qgruntime.StreamEvent{
-		{Type: qgruntime.StreamEventText, Content: reply},
-		{Type: qgruntime.StreamEventDone},
-	}}
-	m := newModel(context.Background(), Options{Provider: provider})
+	m := newModel(context.Background(), Options{Provider: &fakeProvider{}})
 	m.composerPredictionsEnabled = true
 	m.activeSession.SessionID = "s1"
 	m.runID = 3
-	m.sessionEvents = predictionEvents(t,
-		[2]string{"user", "corrige o teste do parser"},
-		[2]string{"assistant", "Corrigi e os testes passaram. Quer que eu abra o PR?"},
-	)
-	return m, provider
+	return m
 }
 
-func showPrediction(t *testing.T, m model) model {
+func showPrediction(t *testing.T, m model, raw string) model {
 	t.Helper()
-	m, cmd := m.maybeRequestComposerPrediction()
-	if cmd == nil {
-		t.Fatal("eligible idle turn should request a prediction")
+	m = m.offerComposerPrediction(raw)
+	if m.composerPrediction.text == "" {
+		t.Fatalf("suggestion %q was not offered", raw)
 	}
-	msg, ok := cmd().(composerPredictionMsg)
-	if !ok {
-		t.Fatalf("command returned %T, want composerPredictionMsg", msg)
-	}
-	m, _ = m.handleComposerPrediction(msg)
 	return m
 }
 
@@ -68,10 +38,10 @@ func TestParseComposerPrediction(t *testing.T) {
 		`"roda os testes"`:     "roda os testes",
 		"“faz o merge”":        "faz o merge",
 		"`git push`":           "git push",
-		"User: manda ver":      "manda ver",
 		`"a" e "b"`:            `"a" e "b"`,
-		"NO_PREDICTION":        "",
-		"`NO_PREDICTION`":      "",
+		"!git push --force":    "",
+		`"!rm -rf ."`:          "",
+		"/clear":               "",
 		"   ":                  "",
 		strings.Repeat("a", composerPredictionMaxRunes+1): "",
 	}
@@ -82,62 +52,27 @@ func TestParseComposerPrediction(t *testing.T) {
 	}
 }
 
-func TestComposerPredictionContextNeedsAnswerAndKeepsItsEnding(t *testing.T) {
-	unanswered := predictionEvents(t, [2]string{"assistant", "oi"}, [2]string{"user", "faz X"})
-	if got := composerPredictionContext(unanswered); got != "" {
-		t.Fatalf("conversation ending in a user message must not be predicted, got %q", got)
+func TestNextMessageStreamFilterHidesTheBlockAtEverySplit(t *testing.T) {
+	stream := "Pronto, use <b>.\n\n<next_message>abre o PR</next_message>"
+	want := "Pronto, use <b>.\n\n"
+	for cut := 0; cut <= len(stream); cut++ {
+		var f nextMessageStreamFilter
+		if got := f.write(stream[:cut]) + f.write(stream[cut:]); got != want {
+			t.Fatalf("split at %d: got %q, want %q", cut, got, want)
+		}
 	}
-
-	answer := strings.Repeat("x", composerPredictionMaxAssistantRunes) + " Quer que eu abra o PR?"
-	got := composerPredictionContext(predictionEvents(t, [2]string{"user", "faz X"}, [2]string{"assistant", answer}))
-	if !strings.HasPrefix(got, "User: faz X\n\nAssistant: …") || !strings.HasSuffix(got, "Quer que eu abra o PR?") {
-		t.Fatalf("long answers must keep their closing question:\n%.120q", got)
+	var f nextMessageStreamFilter
+	var got strings.Builder
+	for _, r := range stream {
+		got.WriteString(f.write(string(r)))
 	}
-}
-
-func TestComposerPredictionRequestRunsOnlyWhenIdleAndEnabled(t *testing.T) {
-	cases := []struct {
-		name string
-		edit func(*model)
-	}{
-		{name: "disabled", edit: func(m *model) { m.composerPredictionsEnabled = false }},
-		{name: "draft", edit: func(m *model) { m.input.SetValue("já estou escrevendo") }},
-		{name: "run started", edit: func(m *model) { m.pending = true }},
-		{name: "ask_user", edit: func(m *model) { m.pendingAskUser = &pendingAskUserPrompt{} }},
-		{name: "no answer", edit: func(m *model) { m.sessionEvents = predictionEvents(t, [2]string{"user", "oi"}) }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			m, provider := predictionModel(t, "pode")
-			tc.edit(&m)
-			if _, cmd := m.maybeRequestComposerPrediction(); cmd != nil {
-				t.Fatal("ineligible state started a prediction request")
-			}
-			if len(provider.requests) != 0 {
-				t.Fatal("provider must not be called")
-			}
-		})
-	}
-
-	m, provider := predictionModel(t, "pode")
-	m, cmd := m.maybeRequestComposerPrediction()
-	if cmd == nil || m.composerPredictionCancel == nil {
-		t.Fatal("eligible state should start a cancellable request")
-	}
-	if len(provider.requests) != 0 {
-		t.Fatal("provider work must stay inside the returned command")
-	}
-	cmd()
-	request := provider.requests[0]
-	if len(request.Messages) != 2 || len(request.Tools) != 0 ||
-		!strings.Contains(request.Messages[0].Content, composerPredictionSkipReply) ||
-		!strings.Contains(request.Messages[1].Content, "Assistant: Corrigi e os testes passaram. Quer que eu abra o PR?") {
-		t.Fatalf("unexpected prediction request: %#v", request)
+	if got.String() != want {
+		t.Fatalf("rune by rune: got %q, want %q", got.String(), want)
 	}
 }
 
-func TestSuccessfulTurnRequestsPredictionAndErrorDoesNot(t *testing.T) {
-	done := agentResponseMsg{runID: 3, rows: []transcriptRow{{kind: rowAssistant, text: "pronto", final: true}}}
+func TestFinishedTurnOffersTheAgentSuggestionOnlyWhenIdle(t *testing.T) {
+	done := agentResponseMsg{runID: 3, rows: []transcriptRow{{kind: rowAssistant, text: "pronto", final: true}}, nextMessage: "pode abrir o PR"}
 	for _, tc := range []struct {
 		name string
 		msg  agentResponseMsg
@@ -145,28 +80,39 @@ func TestSuccessfulTurnRequestsPredictionAndErrorDoesNot(t *testing.T) {
 		want bool
 	}{
 		{name: "success", msg: done, want: true},
-		{name: "error", msg: agentResponseMsg{runID: 3, err: context.DeadlineExceeded}, want: false},
+		{name: "error", msg: agentResponseMsg{runID: 3, err: context.DeadlineExceeded, nextMessage: "pode"}, want: false},
+		{name: "no suggestion", msg: agentResponseMsg{runID: 3}, want: false},
+		{name: "shell command", msg: agentResponseMsg{runID: 3, nextMessage: "!git push --force"}, want: false},
+		{name: "disabled", msg: done, edit: func(m *model) { m.composerPredictionsEnabled = false }, want: false},
+		{name: "draft", msg: done, edit: func(m *model) { m.input.SetValue("já estou escrevendo") }, want: false},
+		{name: "spec review", msg: done, edit: func(m *model) { m.pendingSpecReview = &pendingSpecReviewPrompt{} }, want: false},
+		{name: "account switch", msg: done, edit: func(m *model) { m.accountAutoSwitchResumePending = true }, want: false},
 		{name: "loop iteration", msg: done, edit: func(m *model) { m.activeLoopID = "loop-1" }, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, _ := predictionModel(t, "pode")
+			m := predictionModel(t)
 			m.pending = true
 			m.activeRunID = 3
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
 			updated, _ := m.Update(tc.msg)
-			if got := updated.(model).composerPredictionCancel != nil; got != tc.want {
-				t.Fatalf("prediction requested = %v, want %v", got, tc.want)
+			if got := updated.(model).composerPrediction.text != ""; got != tc.want {
+				t.Fatalf("suggestion offered = %v, want %v", got, tc.want)
 			}
 		})
+	}
+
+	waiting := predictionModel(t)
+	waiting.pendingAskUser = &pendingAskUserPrompt{}
+	if waiting.offerComposerPrediction("pode").composerPrediction.text != "" {
+		t.Fatal("a pending ask_user prompt owns the composer")
 	}
 }
 
 func TestComposerPredictionGhostAcceptsWithTabOrRightWithoutSending(t *testing.T) {
 	acceptCacheTrueColor(t)
-	m, provider := predictionModel(t, `"pode abrir o PR"`)
-	m = showPrediction(t, m)
+	m := showPrediction(t, predictionModel(t), `"pode abrir o PR"`)
 	if got := plainRender(t, m.composerLine(80)); !strings.Contains(got, "pode abrir o PR") {
 		t.Fatalf("ghost text missing from composer: %q", got)
 	}
@@ -182,8 +128,8 @@ func TestComposerPredictionGhostAcceptsWithTabOrRightWithoutSending(t *testing.T
 	}
 	for _, key := range []rune{tea.KeyTab, tea.KeyRight} {
 		next := pressPredictionKey(t, typed, key)
-		if next.composerValue() != "pode abrir o PR" || next.pending || len(provider.requests) != 1 {
-			t.Fatalf("key %v: composer=%q pending=%v requests=%d", key, next.composerValue(), next.pending, len(provider.requests))
+		if next.composerValue() != "pode abrir o PR" || next.pending {
+			t.Fatalf("key %v: composer=%q pending=%v", key, next.composerValue(), next.pending)
 		}
 	}
 
@@ -196,62 +142,42 @@ func TestComposerPredictionGhostAcceptsWithTabOrRightWithoutSending(t *testing.T
 	}
 }
 
-func TestComposerPredictionDroppedWhenStale(t *testing.T) {
-	m, _ := predictionModel(t, "pode")
-	m, cmd := m.maybeRequestComposerPrediction()
-	msg := cmd().(composerPredictionMsg)
-
-	if next, _ := m.cancelComposerPrediction().handleComposerPrediction(msg); next.composerPrediction.text != "" {
-		t.Fatal("a cancelled request must not publish its prediction")
+func TestComposerSelectionKeepsHiddenPredictionFromBeingInserted(t *testing.T) {
+	m := typeRunes(t, showPrediction(t, predictionModel(t), "pode abrir o PR"), "pode")
+	m.composerSelection = composerSelectionState{active: true, anchor: 0, cursor: 4}
+	if _, ok := m.visibleComposerPrediction(); ok {
+		t.Fatal("selection must hide the ghost")
 	}
-	newRun := m
-	newRun.runID++
-	if next, _ := newRun.handleComposerPrediction(msg); next.composerPrediction.text != "" {
-		t.Fatal("a prediction from an older run must be dropped")
+	for _, key := range []rune{tea.KeyTab, tea.KeyRight} {
+		if got := pressPredictionKey(t, m, key).composerValue(); got != "pode" {
+			t.Fatalf("key %v inserted the hidden prediction: %q", key, got)
+		}
 	}
+}
 
-	shown, _ := m.handleComposerPrediction(msg)
-	shown.activeSession.SessionID = "s2"
-	if _, ok := shown.visibleComposerPrediction(); ok {
+func TestComposerPredictionScopedToSessionAndRun(t *testing.T) {
+	m := showPrediction(t, predictionModel(t), "pode")
+	other := m
+	other.activeSession.SessionID = "s2"
+	if _, ok := other.visibleComposerPrediction(); ok {
 		t.Fatal("a prediction must not leak into another session")
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	running := m
-	running.composerPredictionCancel = cancel
-	running = running.beginRun(func() {})
-	if ctx.Err() == nil || running.composerPredictionCancel != nil || running.composerPrediction.text != "" {
-		t.Fatal("starting a run must cancel the in-flight prediction")
+	if running := m.beginRun(func() {}); running.composerPrediction.text != "" {
+		t.Fatal("starting a run must drop the prediction")
 	}
 }
 
-func TestBTWRoutesParentPredictionToHiddenParent(t *testing.T) {
+func TestLeavingBTWCarriesPredictionPreferenceToParent(t *testing.T) {
 	m := newBTWTestModel(t)
-	m.runID = 7
 	m.composerPredictionsEnabled = true
+	m.composerPrediction = composerPrediction{sessionID: m.activeSession.SessionID, runID: m.runID, text: "pode abrir o PR"}
 	side, _ := m.handleBTWCommand("")
-
-	msg := composerPredictionMsg{seq: side.btw.parent.composerPredictionSeq, sessionID: m.activeSession.SessionID, runID: 7, text: "pode abrir o PR"}
-	routed, _, ok := side.routeBTWParentMessage(msg)
-	if !ok {
-		t.Fatal("parent prediction was not routed to the hidden parent")
+	if _, ok := side.visibleComposerPrediction(); ok {
+		t.Fatal("the BTW conversation must not show the parent's prediction")
 	}
-	if routed.composerPrediction.text != "" || routed.btw.parent.composerPrediction.text != "pode abrir o PR" {
-		t.Fatalf("prediction landed on the wrong session: side=%q parent=%q", routed.composerPrediction.text, routed.btw.parent.composerPrediction.text)
-	}
-}
-
-func TestComposerPredictionUsageCountsWithoutReplacingContextMeter(t *testing.T) {
-	m := batchThreeLiveModel(t)
-	m, _ = m.recordUsageEvent(m.modelName, qgruntime.Usage{InputTokens: 12}, transcriptRow{})
-	before := m.usageTracker.Summary().RecordCount
-
-	stale := composerPredictionMsg{seq: m.composerPredictionSeq + 1, modelID: m.modelName, usage: qgruntime.Usage{InputTokens: 300, OutputTokens: 5}, usageSeen: true}
-	m, _ = m.handleComposerPrediction(stale)
-	if got := m.usageTracker.Summary().RecordCount; got != before+1 {
-		t.Fatalf("prediction usage must be recorded even when stale: records %d -> %d", before, got)
-	}
-	if m.lastUsage.TotalTokens != 12 {
-		t.Fatalf("prediction usage replaced the context meter: %+v", m.lastUsage)
+	side.composerPredictionsEnabled = false
+	parent, _ := side.leaveBTW()
+	if parent.composerPredictionsEnabled || parent.composerPrediction.text != "" {
+		t.Fatalf("disabling inside /btw must reach the parent: enabled=%v prediction=%q", parent.composerPredictionsEnabled, parent.composerPrediction.text)
 	}
 }

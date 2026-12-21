@@ -426,8 +426,6 @@ type model struct {
 	idleRecap                    string
 	composerPredictionsEnabled   bool
 	composerPrediction           composerPrediction
-	composerPredictionSeq        int
-	composerPredictionCancel     context.CancelFunc
 	modelRoles                   map[string]string
 	pendingRoleName              string
 	compactionModel              string
@@ -540,6 +538,8 @@ type agentResponseMsg struct {
 	turnTools            int
 	turnElapsed          time.Duration
 	ttft                 time.Duration
+	// nextMessage is the suggestion the agent appended to its final answer.
+	nextMessage string
 }
 
 func (msg agentResponseMsg) usageModelIDAt(index int) string {
@@ -1629,6 +1629,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleStatuslinePendingKey(msg)
 		}
 		m.transcriptSelection = transcriptSelectionState{}
+		if _, _, selected := m.composerSelection.rangeFor(normalizeComposerState(m.currentComposerState())); selected {
+			// The selection hid the prediction; → or Tab must not insert it now.
+			m = m.clearComposerPrediction()
+		}
 		m.composerSelection = composerSelectionState{}
 		m.clearMouseSelection()
 		if !keyCtrl(msg, 'c') {
@@ -2283,8 +2287,6 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleRecapIdle(msg)
 	case recapGeneratedMsg:
 		return m.handleRecapGenerated(msg)
-	case composerPredictionMsg:
-		return m.handleComposerPrediction(msg)
 	case compactResultMsg:
 		return m.handleCompactResult(msg)
 	case planUpdateMsg:
@@ -4831,7 +4833,7 @@ func (m *model) clearTurnTransient() {
 
 func (m model) beginRun(cancel context.CancelFunc) model {
 	m = m.cancelIdleRecap()
-	m = m.cancelComposerPrediction()
+	m = m.clearComposerPrediction()
 	if m.prepareRunCompletionWarning != nil {
 		m.prepareRunCompletionWarning()
 	}

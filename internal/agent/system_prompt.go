@@ -113,6 +113,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if style := responseStyleContext(options); style != "" {
 		sections = append(sections, style)
 	}
+	if options.SuggestNextMessage {
+		sections = append(sections, nextMessageContext)
+	}
 	policy := strings.TrimSpace(confirmationPolicy)
 	if policy != "" {
 		sections = append(sections, policy)
@@ -223,6 +226,29 @@ func approvedPrefixDelta(section, frozen string) string {
 		return ""
 	}
 	return "New approved command prefixes (already approved, no prompt needed):\n" + strings.Join(fresh, "\n")
+}
+
+const (
+	NextMessageOpen  = "<next_message>"
+	NextMessageClose = "</next_message>"
+)
+
+const nextMessageContext = "Next message suggestion: when you finish your final answer (not while calling tools), end it with one line " +
+	NextMessageOpen + "…" + NextMessageClose + " holding the message the user will most likely send next, written as they would type it: " +
+	"same language, tone and length as their earlier messages, usually a short approval, correction or next request. " +
+	"Never suggest a shell command or a slash command. Omit the line when there is no likely next message. " +
+	"The user does not see this line; it is shown as a suggestion in their input box."
+
+// SplitNextMessage removes the next-message block from an answer and returns
+// the cleaned answer and the suggestion inside it.
+func SplitNextMessage(answer string) (string, string) {
+	start := strings.LastIndex(answer, NextMessageOpen)
+	if start < 0 {
+		return answer, ""
+	}
+	rest := answer[start+len(NextMessageOpen):]
+	suggestion, after, _ := strings.Cut(rest, NextMessageClose)
+	return strings.TrimRight(strings.TrimRight(answer[:start], " \t\r\n")+after, " \t\r\n"), strings.TrimSpace(suggestion)
 }
 
 func responseStyleContext(options Options) string {

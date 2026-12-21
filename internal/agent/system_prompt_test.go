@@ -417,3 +417,22 @@ func TestFindProjectGitRootIgnoresEmptyGitDirectory(t *testing.T) {
 		t.Fatalf("FindProjectGitRoot = %q, want empty for invalid .git directory", got)
 	}
 }
+
+func TestNextMessageSuggestionIsAskedOnlyWhenEnabledAndSplitsOff(t *testing.T) {
+	if strings.Contains(buildSystemPrompt(Options{}), NextMessageOpen) {
+		t.Fatal("next-message instruction must stay out unless requested")
+	}
+	if !strings.Contains(buildSystemPrompt(Options{SuggestNextMessage: true}), NextMessageOpen) {
+		t.Fatal("next-message instruction missing when requested")
+	}
+	for _, tc := range []struct{ in, answer, next string }{
+		{"Pronto.", "Pronto.", ""},
+		{"Pronto.\n\n<next_message> abre o PR </next_message>\n", "Pronto.", "abre o PR"},
+		{"Pronto.\n<next_message>abre o PR", "Pronto.", "abre o PR"},
+	} {
+		answer, next := SplitNextMessage(tc.in)
+		if answer != tc.answer || next != tc.next {
+			t.Errorf("SplitNextMessage(%q) = %q, %q; want %q, %q", tc.in, answer, next, tc.answer, tc.next)
+		}
+	}
+}

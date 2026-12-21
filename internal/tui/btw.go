@@ -194,6 +194,11 @@ func (m model) leaveBTW() (model, tea.Cmd) {
 	parent.goalContinuationsSuspended = false
 	parent.btwRunIDSeq = maxInt(parent.btwRunIDSeq, m.runID)
 	parent.btw = btwState{}
+	// /config inside /btw writes the preference; the hidden parent follows it.
+	parent.composerPredictionsEnabled = m.composerPredictionsEnabled
+	if !parent.composerPredictionsEnabled {
+		parent = parent.clearComposerPrediction()
+	}
 	parent.gitSweepInFlight = false
 	var sweepCmd tea.Cmd
 	parent, sweepCmd = parent.maybeGitSweep()
@@ -341,8 +346,6 @@ func btwMessageRunID(msg tea.Msg) (int, bool) {
 	case askUserRequestMsg:
 		return typed.runID, true
 	case recapGeneratedMsg:
-		return typed.runID, true
-	case composerPredictionMsg:
 		return typed.runID, true
 	default:
 		return 0, false

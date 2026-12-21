@@ -3,12 +3,6 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
-## Não lançado
-
-### Novidades
-
-- Sugestão da próxima mensagem: ligue "Sugerir próxima mensagem" em `/config` e, quando o modelo termina de responder com o composer vazio, o qg pede ao mesmo modelo um palpite do que você vai escrever, no seu estilo, e mostra o texto em cinza no composer. `Tab` ou `→` coloca a sugestão no composer sem enviar; ela continua aparecendo enquanto o que você digita for o começo dela. Vem desligada porque cada resposta concluída faz um pedido extra ao modelo, contado em `/usage`. A preferência fica em `preferences.composerPredictions` no `config.json`.
-
 ## 0.0.31 — 2026-12-17
 
 ### Novidades

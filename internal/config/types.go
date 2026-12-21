@@ -123,7 +123,7 @@ type PreferencesConfig struct {
 	Language          string             `json:"language,omitempty"`
 	ResponseStyle     string             `json:"responseStyle,omitempty"`
 	Recaps            *bool              `json:"recaps,omitempty"`
-	// ComposerPredictions is opt-in: each completed turn sends one extra billed request.
+	// ComposerPredictions defaults on: the agent ends its answer with a suggested next message.
 	ComposerPredictions *bool             `json:"composerPredictions,omitempty"`
 	CompactionModel     string            `json:"compactionModel,omitempty"`
 	AutoCompactLimit    int               `json:"autoCompactLimit,omitempty"`
@@ -165,7 +165,7 @@ func (p PreferencesConfig) RecapsEnabled() bool {
 }
 
 func (p PreferencesConfig) ComposerPredictionsEnabled() bool {
-	return p.ComposerPredictions != nil && *p.ComposerPredictions
+	return p.ComposerPredictions == nil || *p.ComposerPredictions
 }
 
 func NormalizeAccountAutoSwitch(value string) string {

@@ -254,25 +254,28 @@ type PermissionJudge interface {
 }
 
 type Options struct {
-	MaxTurns               int
-	DeferThreshold         int
-	Specialists            []SpecialistInfo
-	Skills                 []SkillInfo
-	SessionID              string
-	CallingSessionID       string
-	CallingToolUseID       string
-	Tag                    string
-	Depth                  int
-	SessionTitle           string
-	ProviderName           string
-	ProviderLabel          string // Display only; never used to route a child.
-	Model                  string
-	ModelRoles             map[string]string
-	ReasoningEffort        string
-	Cwd                    string
-	SystemPrompt           string
-	TransientSystemPrompt  string
-	ResponseStyle          string
+	MaxTurns              int
+	DeferThreshold        int
+	Specialists           []SpecialistInfo
+	Skills                []SkillInfo
+	SessionID             string
+	CallingSessionID      string
+	CallingToolUseID      string
+	Tag                   string
+	Depth                 int
+	SessionTitle          string
+	ProviderName          string
+	ProviderLabel         string // Display only; never used to route a child.
+	Model                 string
+	ModelRoles            map[string]string
+	ReasoningEffort       string
+	Cwd                   string
+	SystemPrompt          string
+	TransientSystemPrompt string
+	ResponseStyle         string
+	// SuggestNextMessage asks the model to end its final answer with a
+	// NextMessageOpen…NextMessageClose block the caller strips and shows.
+	SuggestNextMessage     bool
 	Images                 []qgruntime.ImageBlock
 	Continuation           []Message
 	LoadedDeferredTools    []string

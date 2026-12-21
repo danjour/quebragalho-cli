@@ -165,7 +165,7 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 	case configRowPredictions:
 		m.composerPredictionsEnabled = !m.composerPredictionsEnabled
 		if !m.composerPredictionsEnabled {
-			m = m.cancelComposerPrediction()
+			m = m.clearComposerPrediction()
 		}
 		if err := m.persistComposerPredictionsEnabled(); err != nil {
 			m = m.appendSystemNotice(i18n.T("tui.config.notice.predictionsFail", err.Error()))

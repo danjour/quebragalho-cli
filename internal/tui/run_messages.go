@@ -415,12 +415,11 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	if msg.goalAware && !holdForResume && !hadQueuedMessage && peerCmd == nil && next.pendingPermission == nil && msg.specReview == nil {
 		next, goalCmd = next.launchGoalContinuationIfReady()
 	}
-	var predictionCmd tea.Cmd
-	if msg.err == nil && !loopIteration {
-		next, predictionCmd = next.maybeRequestComposerPrediction()
+	if msg.err == nil && !loopIteration && !holdForResume && autoSwitchCmd == nil {
+		next = next.offerComposerPrediction(msg.nextMessage)
 	}
 	prRefreshCmd := next.prRefreshCmd()
-	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd, autoSwitchCmd, predictionCmd)
+	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd, autoSwitchCmd)
 }
 
 func (m model) handlePlanUpdate(msg planUpdateMsg) (tea.Model, tea.Cmd) {
