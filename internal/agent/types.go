@@ -271,6 +271,7 @@ type Options struct {
 	ReasoningEffort        string
 	Cwd                    string
 	SystemPrompt           string
+	AppendSystemPrompt     string
 	TransientSystemPrompt  string
 	ResponseStyle          string
 	Images                 []qgruntime.ImageBlock

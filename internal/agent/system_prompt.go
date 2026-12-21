@@ -113,6 +113,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if style := responseStyleContext(options); style != "" {
 		sections = append(sections, style)
 	}
+	if extra := strings.TrimSpace(options.AppendSystemPrompt); extra != "" {
+		sections = append(sections, extra)
+	}
 	policy := strings.TrimSpace(confirmationPolicy)
 	if policy != "" {
 		sections = append(sections, policy)
