@@ -30,6 +30,7 @@ const (
 	configRowStatusline        = "statusline"
 	configRowStyle             = "estilo"
 	configRowRecaps            = "recaps"
+	configRowPredictions       = "previsao"
 	configRowMCP               = "mcp"
 	configRowAPIKey            = "chave-api"
 )
@@ -61,6 +62,7 @@ func (m model) newConfigPicker() *commandPicker {
 		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.statusline"), Value: configRowStatusline, Meta: m.configStatuslineValue()},
 		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.style"), Value: configRowStyle, Meta: responseStyleLabel(displayValue(m.responseStyle, defaultResponseStyle))},
 		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.recaps"), Value: configRowRecaps, Meta: ligadoDesligado(m.recapsEnabled)},
+		{Group: i18n.T("tui.config.group.appearance"), Label: i18n.T("tui.config.predictions"), Value: configRowPredictions, Meta: ligadoDesligado(m.composerPredictionsEnabled)},
 		{Group: i18n.T("tui.config.group.connections"), Label: i18n.T("tui.config.mcp"), Value: configRowMCP, Meta: m.configMCPValue()},
 		{Group: i18n.T("tui.config.group.connections"), Label: i18n.T("tui.config.apiKey"), Value: configRowAPIKey, Meta: m.configAPIKeyValue()},
 	}
@@ -158,6 +160,17 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 			m = m.appendSystemNotice(i18n.T("tui.config.notice.recapsFail", err.Error()))
 		} else {
 			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.recaps", ligadoDesligado(m.recapsEnabled)), transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
+	case configRowPredictions:
+		m.composerPredictionsEnabled = !m.composerPredictionsEnabled
+		if !m.composerPredictionsEnabled {
+			m = m.cancelComposerPrediction()
+		}
+		if err := m.persistComposerPredictionsEnabled(); err != nil {
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.predictionsFail", err.Error()))
+		} else {
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.predictions", ligadoDesligado(m.composerPredictionsEnabled)), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowAccountAutoSwitch:

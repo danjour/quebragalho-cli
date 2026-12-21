@@ -385,6 +385,7 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	var sweepCmd tea.Cmd
 	m, sweepCmd = m.maybeGitSweep()
 	var loopTickCmd tea.Cmd
+	loopIteration := m.activeLoopID != ""
 	if loopID := m.activeLoopID; loopID != "" {
 		m.activeLoopID = ""
 		loopFinalAnswer := ""
@@ -414,8 +415,12 @@ func (m model) handleAgentResponse(msg agentResponseMsg) (tea.Model, tea.Cmd) {
 	if msg.goalAware && !holdForResume && !hadQueuedMessage && peerCmd == nil && next.pendingPermission == nil && msg.specReview == nil {
 		next, goalCmd = next.launchGoalContinuationIfReady()
 	}
+	var predictionCmd tea.Cmd
+	if msg.err == nil && !loopIteration {
+		next, predictionCmd = next.maybeRequestComposerPrediction()
+	}
 	prRefreshCmd := next.prRefreshCmd()
-	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd, autoSwitchCmd)
+	return next, tea.Batch(pendingClearCmd, titleCmd, recapCmd, sweepCmd, queuedCmd, peerCmd, peerApprovalCmd, loopTickCmd, goalCmd, prRefreshCmd, autoSwitchCmd, predictionCmd)
 }
 
 func (m model) handlePlanUpdate(msg planUpdateMsg) (tea.Model, tea.Cmd) {

@@ -46,6 +46,7 @@ type Options struct {
 	FavoriteModels              []string
 	RecentModels                []config.RecentModelEntry
 	RecapsEnabled               bool
+	ComposerPredictionsEnabled  bool
 	LocalControl                config.LocalControlConfig
 	ModelRoles                  map[string]string
 	CompactionModel             string

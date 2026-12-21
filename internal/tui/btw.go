@@ -342,6 +342,8 @@ func btwMessageRunID(msg tea.Msg) (int, bool) {
 		return typed.runID, true
 	case recapGeneratedMsg:
 		return typed.runID, true
+	case composerPredictionMsg:
+		return typed.runID, true
 	default:
 		return 0, false
 	}

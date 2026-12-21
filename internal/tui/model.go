@@ -424,6 +424,10 @@ type model struct {
 	recapIdleArmed               bool
 	recapIdleRunID               int
 	idleRecap                    string
+	composerPredictionsEnabled   bool
+	composerPrediction           composerPrediction
+	composerPredictionSeq        int
+	composerPredictionCancel     context.CancelFunc
 	modelRoles                   map[string]string
 	pendingRoleName              string
 	compactionModel              string
@@ -1007,6 +1011,7 @@ func newModel(ctx context.Context, options Options) model {
 		pasteCollapse:               options.PasteCollapse,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
+		composerPredictionsEnabled:  options.ComposerPredictionsEnabled,
 		permissionJudgeModel:        strings.TrimSpace(options.PermissionJudgeModel),
 		newPermissionJudge:          options.NewPermissionJudge,
 		localControl:                options.LocalControl,
@@ -1957,6 +1962,10 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.moveSuggestion(1)
 				return m, nil
 			}
+			if next, ok := m.acceptComposerPrediction(); ok {
+				next.recomputeSuggestions()
+				return next, nil
+			}
 		case keyIs(msg, tea.KeyPgUp):
 			m = m.clearHover()
 			return m.scrollChat(m.chatPageScrollLines()), nil
@@ -2274,6 +2283,8 @@ func (m model) updateModel(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleRecapIdle(msg)
 	case recapGeneratedMsg:
 		return m.handleRecapGenerated(msg)
+	case composerPredictionMsg:
+		return m.handleComposerPrediction(msg)
 	case compactResultMsg:
 		return m.handleCompactResult(msg)
 	case planUpdateMsg:
@@ -2614,6 +2625,9 @@ func (m model) composerIdleHint() string {
 		}
 		parts = append(parts, detailKey+" detail", mouseKey+" copy", "Shift+Tab mode")
 		hint = strings.Join(parts, " · ")
+	}
+	if _, ok := m.visibleComposerPrediction(); ok {
+		hint = i18n.T("tui.prediction.hint") + " · " + hint
 	}
 	return qgTheme.faint.Render(hint)
 }
@@ -3397,6 +3411,12 @@ func (m model) composerLine(width int) string {
 	if argumentHint != "" {
 		input.SetWidth(0)
 		return fitStyledLine(commandArgumentHintComposerLine(input, argumentHint, m.composerCursorVisible), width)
+	}
+	if prediction, ok := m.visibleComposerPrediction(); ok {
+		typed := len([]rune(state.text))
+		ghost := composerState{text: prediction, cursor: typed}
+		dim := composerDimRange{active: true, start: typed, end: len([]rune(prediction))}
+		return renderComposerInput(input, ghost, width, m.composerCursorVisible, composerSelectionState{}, scanSkillTokens(state.text, m.installedSkills()), dim)
 	}
 	previews := validComposerPastePreviews(state, m.composerPastePreviews)
 	displayState := composerDisplayStateForPastePreviews(state, previews)
@@ -4811,6 +4831,7 @@ func (m *model) clearTurnTransient() {
 
 func (m model) beginRun(cancel context.CancelFunc) model {
 	m = m.cancelIdleRecap()
+	m = m.cancelComposerPrediction()
 	if m.prepareRunCompletionWarning != nil {
 		m.prepareRunCompletionWarning()
 	}
