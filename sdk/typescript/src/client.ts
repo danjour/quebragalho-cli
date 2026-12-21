@@ -20,7 +20,9 @@ export class QG {
     if (this.#options.apiKey) env.QG_API_KEY = this.#options.apiKey;
     const mcpArgs = mcpEnv(merged.mcpConfig, env);
 
-    const child = spawn(binary, [...buildArgs(merged), ...mcpArgs], {
+    // Right after "exec": a "--" in extraArgs would turn a trailing flag into prompt text.
+    const [command, ...rest] = buildArgs(merged);
+    const child = spawn(binary, [command!, ...mcpArgs, ...rest], {
       cwd: merged.cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],

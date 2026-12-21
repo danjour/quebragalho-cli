@@ -241,7 +241,9 @@ class QG:
         if self._api_key:
             env["QG_API_KEY"] = self._api_key
         env, mcp_args = mcp_env(merged.get("mcp_config"), env)
-        return [self._binary, *build_args(**merged), *mcp_args], merged.get("cwd"), env
+        # Right after "exec": a "--" in extra_args would turn a trailing flag into prompt text.
+        command, *rest = build_args(**merged)
+        return [self._binary, command, *mcp_args, *rest], merged.get("cwd"), env
 
     def stream(self, prompt: Prompt, **options: Any) -> Run:
         argv, cwd, env = self._prepare(options)

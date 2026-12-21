@@ -74,6 +74,12 @@ test("prompt goes on stdin, key in env, flags on argv", async () => {
   const keyed = await new QG({ binary: fake, apiKey: "qg-sk-test", env: { FAKE_MODE: "echo-args" } }).run("x");
   assert.equal(JSON.parse(keyed.text).key, "qg-sk-test");
   assert.ok(!JSON.parse(keyed.text).argv.includes("qg-sk-test"));
+
+  const env = { FAKE_MODE: "echo-args", QG_MCP_SERVERS: "-mcp.json" };
+  const mcp = await new QG({ binary: fake, env }).run("x", { mcpConfig: '{"mcpServers": {}}', extraArgs: ["--"] });
+  const argv = JSON.parse(mcp.text).argv;
+  assert.deepEqual(argv.slice(0, 2), ["exec", "--mcp-config=-mcp.json"]);
+  assert.equal(argv.at(-1), "--");
 });
 
 test("images are base64-encoded", async () => {
@@ -204,7 +210,7 @@ test("inline mcpConfig travels in QG_MCP_SERVERS, never argv", () => {
   assert.deepEqual(mcpEnv(inline, env), []);
   assert.equal(env.QG_MCP_SERVERS, inline);
   env = { QG_MCP_SERVERS: "/etc/mcp.json" };
-  assert.deepEqual(mcpEnv(inline, env), ["--mcp-config", "/etc/mcp.json"]);
+  assert.deepEqual(mcpEnv(inline, env), ["--mcp-config=/etc/mcp.json"]);
   assert.equal(env.QG_MCP_SERVERS, inline);
   env = { QG_MCP_SERVERS: '{"mcpServers": {"fs": {}}}' };
   mcpEnv(inline, env);
@@ -213,6 +219,42 @@ test("inline mcpConfig travels in QG_MCP_SERVERS, never argv", () => {
   env = { A: "1" };
   assert.deepEqual(mcpEnv("mcp.json", env), []);
   assert.deepEqual(env, { A: "1" });
+});
+
+test("mcpEnv validates both documents and never leaks their content", () => {
+  const ok = '{"mcpServers": {"gh": {}}}';
+  const bad = [
+    '{"mcpServers": {"gh": {"headers": {"Authorization": s3cret}}}}',
+    '{"mcpServer": {"docs": {}}}',
+    '{"mcpServers": {}, "extra": 1}',
+    '{"mcpServers": null}',
+    '{"mcpServers": []}',
+    "{}",
+  ];
+  for (const doc of bad) {
+    for (const [config, existing, source] of [[doc, ok, "mcpConfig"], [ok, doc, "QG_MCP_SERVERS"]] as const) {
+      assert.throws(() => mcpEnv(config, { QG_MCP_SERVERS: existing }), (error: Error) => {
+        assert.ok(error.message.startsWith(`${source} `), error.message);
+        assert.ok(!error.message.includes("s3cret"), error.message);
+        assert.equal(error.cause, undefined);
+        return true;
+      }, doc);
+    }
+  }
+});
+
+test("mcpEnv compares own server names only", () => {
+  const env: NodeJS.ProcessEnv = { QG_MCP_SERVERS: '{"mcpServers": {"fs": {}}}' };
+  mcpEnv('{"mcpServers": {"toString": {}, "__proto__": {}}}', env);
+  assert.deepEqual(Object.keys(JSON.parse(env.QG_MCP_SERVERS!).mcpServers).sort(), ["__proto__", "fs", "toString"]);
+});
+
+test("inline JSON after U+0085 stays out of argv and merges", () => {
+  const inline = '\u0085{"mcpServers": {"gh": {"env": {"T": "s3cret"}}}}\u0085';
+  assert.ok(!buildArgs({ mcpConfig: inline }).join(" ").includes("s3cret"));
+  const env: NodeJS.ProcessEnv = { QG_MCP_SERVERS: inline };
+  assert.deepEqual(mcpEnv('{"mcpServers": {"fs": {}}}', env), []);
+  assert.deepEqual(Object.keys(JSON.parse(env.QG_MCP_SERVERS!).mcpServers).sort(), ["fs", "gh"]);
 });
 
 test("buildArgs omits falsy parity exec flags", () => {
