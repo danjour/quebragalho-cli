@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -108,14 +111,24 @@ func normalizePromptHistory(entries []string) []string {
 	return append([]string(nil), out...)
 }
 
-func loadPromptHistory(path string) []string {
+// readPromptHistoryFile is a seam so tests can simulate unreadable history files.
+var readPromptHistoryFile = os.ReadFile
+
+// loadPromptHistory returns no entries and no error when the file does not exist yet.
+func loadPromptHistory(path string) ([]string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return nil
+		return nil, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
-		return nil
+	data, err := readPromptHistoryFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read prompt history: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, nil
 	}
 	lines := bytes.Split(data, []byte("\n"))
 	raw := make([]string, 0, len(lines))
@@ -130,15 +143,22 @@ func loadPromptHistory(path string) []string {
 		}
 		raw = append(raw, rec.Text)
 	}
-	return normalizePromptHistory(raw)
+	return normalizePromptHistory(raw), nil
 }
 
-func savePromptHistory(path string, entries []string) error {
+// appendPromptHistory adds entries to the history file. It re-reads the file
+// first so entries from other sessions survive, and it returns an error without
+// writing when the file cannot be read, so an unreadable history is never replaced.
+func appendPromptHistory(path string, entries []string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return nil
 	}
-	normalized := normalizePromptHistory(entries)
+	current, err := loadPromptHistory(path)
+	if err != nil {
+		return err
+	}
+	normalized := normalizePromptHistory(append(current, entries...))
 	if err := privatedir.Ensure(filepath.Dir(path)); err != nil {
 		return err
 	}

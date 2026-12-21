@@ -2142,6 +2142,7 @@ func init() {
 		"tui.keybindings.chat.enter":                      "メッセージを送信",
 		"tui.keybindings.chat.esc":                        "実行をキャンセル / ポップアップを閉じる / 入力をクリア",
 		"tui.history.empty":                               "プロンプト履歴はまだありません。",
+		"tui.history.loadFailed":                          "プロンプト履歴を読み込めませんでした。読み込めるまで上書きしません。",
 		"tui.history.hint":                                "入力して絞り込み · Enter で入力欄に挿入 · Esc でキャンセル",
 		"tui.history.title":                               "プロンプト履歴",
 		"tui.keybindings.chat.help":                       "このヘルプを表示（入力が空のとき）",

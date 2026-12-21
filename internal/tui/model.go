@@ -350,6 +350,7 @@ type model struct {
 	lastDocuments     []pendingDocument
 	lastVideos        []pendingVideoInfo
 	promptHistoryPath string
+	pendingHistory    []string
 	inputHistory      []string
 	historyIdx        int
 	historyDraft      string
@@ -1106,7 +1107,11 @@ func newModel(ctx context.Context, options Options) model {
 		promptHistoryPath:           strings.TrimSpace(options.PromptHistoryPath),
 	}
 	if m.promptHistoryPath != "" {
-		m.inputHistory = loadPromptHistory(m.promptHistoryPath)
+		history, err := loadPromptHistory(m.promptHistoryPath)
+		if err != nil {
+			m.transcript = appendStartupNoticeRow(m.transcript, i18n.T("tui.history.loadFailed"))
+		}
+		m.inputHistory = history
 		m.historyIdx = len(m.inputHistory)
 	}
 	switch m.requestedEffort {
@@ -5076,13 +5081,12 @@ func (m model) recallHistory(direction int) model {
 
 func (m *model) rememberInput(value string) {
 	trimmed := strings.TrimSpace(value)
-	added := false
 	if trimmed != "" && (len(m.inputHistory) == 0 || m.inputHistory[len(m.inputHistory)-1] != trimmed) {
 		m.inputHistory = append(m.inputHistory, trimmed)
 		if len(m.inputHistory) > promptHistoryMaxEntries {
 			m.inputHistory = append([]string(nil), m.inputHistory[len(m.inputHistory)-promptHistoryMaxEntries:]...)
 		}
-		added = true
+		m.pendingHistory = append(m.pendingHistory, trimmed)
 	}
 	if previews := m.pastePreviewsFor(trimmed); len(previews) > 0 {
 		if m.historyPastes == nil {
@@ -5093,9 +5097,18 @@ func (m *model) rememberInput(value string) {
 	m.historyIdx = len(m.inputHistory)
 	m.historyDraft = ""
 	m.historyDraftPaste = nil
-	if added && m.promptHistoryPath != "" {
-		_ = savePromptHistory(m.promptHistoryPath, m.inputHistory)
+	if m.promptHistoryPath != "" && len(m.pendingHistory) > 0 {
+		m.flushPromptHistory()
 	}
+}
+
+// flushPromptHistory writes the session's pending entries. A failed write keeps
+// them pending, so the next submit retries.
+func (m *model) flushPromptHistory() {
+	if err := appendPromptHistory(m.promptHistoryPath, m.pendingHistory); err != nil {
+		return
+	}
+	m.pendingHistory = nil
 }
 
 func (m *model) cancelRun(keepQueuedMessages ...bool) {

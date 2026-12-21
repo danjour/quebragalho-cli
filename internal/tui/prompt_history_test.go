@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,7 +42,7 @@ func TestPromptHistorySaveLoadRoundTripAndRules(t *testing.T) {
 		"use key " + secretOpenAI + " and token " + secretGitHub,
 	}
 
-	if err := savePromptHistory(path, entries); err != nil {
+	if err := appendPromptHistory(path, entries); err != nil {
 		t.Fatalf("savePromptHistory: %v", err)
 	}
 
@@ -60,7 +61,7 @@ func TestPromptHistorySaveLoadRoundTripAndRules(t *testing.T) {
 		t.Fatalf("expected redacted marker %q in history file: %s", redaction.RedactedSecret, rawContent)
 	}
 
-	loaded := loadPromptHistory(path)
+	loaded := mustLoadPromptHistory(t, path)
 	want := []string{
 		"alpha",
 		multiline,
@@ -82,11 +83,11 @@ func TestPromptHistoryCap500Newest(t *testing.T) {
 		entries = append(entries, fmt.Sprintf("prompt-%04d", i))
 	}
 
-	if err := savePromptHistory(path, entries); err != nil {
+	if err := appendPromptHistory(path, entries); err != nil {
 		t.Fatalf("savePromptHistory: %v", err)
 	}
 
-	loaded := loadPromptHistory(path)
+	loaded := mustLoadPromptHistory(t, path)
 	if len(loaded) != promptHistoryMaxEntries {
 		t.Fatalf("len(loaded) = %d, want %d", len(loaded), promptHistoryMaxEntries)
 	}
@@ -117,7 +118,7 @@ func TestPromptHistoryCorruptJSONLLinesTolerated(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	loaded := loadPromptHistory(path)
+	loaded := mustLoadPromptHistory(t, path)
 	want := []string{"first prompt", "line one\nline two", "third prompt"}
 	if !slices.Equal(loaded, want) {
 		t.Fatalf("loaded = %#v, want %#v", loaded, want)
@@ -144,12 +145,48 @@ func TestPromptHistoryNeverPersistsLogoutOrBTW(t *testing.T) {
 	}
 }
 
+func TestPromptHistoryReadFailureWarnsAndNeverReplacesFile(t *testing.T) {
+	historyPath := filepath.Join(t.TempDir(), "history.jsonl")
+	if err := os.WriteFile(historyPath, []byte(`{"text":"old prompt"}`+"\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	readPromptHistoryFile = func(string) ([]byte, error) { return nil, fs.ErrPermission }
+	t.Cleanup(func() { readPromptHistoryFile = os.ReadFile })
+
+	m := newModel(context.Background(), Options{ModelName: "gpt-4o", PromptHistoryPath: historyPath})
+	if !transcriptHasSystemRow(m, i18n.T("tui.history.loadFailed")) {
+		t.Fatalf("expected load-failure notice in transcript, got %+v", m.transcript)
+	}
+	if len(m.inputHistory) != 0 {
+		t.Fatalf("inputHistory = %#v, want empty when the file is unreadable", m.inputHistory)
+	}
+	m.rememberInput("new prompt")
+
+	readPromptHistoryFile = os.ReadFile
+	raw, err := os.ReadFile(historyPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(raw), "old prompt") {
+		t.Fatalf("unreadable history was replaced; file now: %s", raw)
+	}
+}
+
+func transcriptHasSystemRow(m model, text string) bool {
+	for _, row := range m.transcript {
+		if row.kind == rowSystem && strings.Contains(row.text, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestPromptHistoryEmptyPathNoOp(t *testing.T) {
-	if got := loadPromptHistory(""); got != nil {
+	if got, err := loadPromptHistory(""); err != nil || got != nil {
 		t.Fatalf("loadPromptHistory empty = %#v, want nil", got)
 	}
-	if err := savePromptHistory("", []string{"hello"}); err != nil {
-		t.Fatalf("savePromptHistory empty = %v, want nil", err)
+	if err := appendPromptHistory("", []string{"hello"}); err != nil {
+		t.Fatalf("appendPromptHistory empty = %v, want nil", err)
 	}
 	m := newModel(context.Background(), Options{})
 	if m.promptHistoryPath != "" {
@@ -449,4 +486,13 @@ func TestHelpOverlayIncludesCtrlRHistoryShortcut(t *testing.T) {
 			t.Fatalf("help overlay missing %q:\n%s", want, view)
 		}
 	}
+}
+
+func mustLoadPromptHistory(t *testing.T, path string) []string {
+	t.Helper()
+	loaded, err := loadPromptHistory(path)
+	if err != nil {
+		t.Fatalf("loadPromptHistory: %v", err)
+	}
+	return loaded
 }
