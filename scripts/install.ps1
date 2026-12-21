@@ -9,8 +9,6 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-# No PowerShell 5.1 a barra de progresso faz o download levar minutos em vez de segundos.
-$ProgressPreference = "SilentlyContinue"
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
   $Version = "latest"
@@ -82,6 +80,10 @@ function Invoke-QGSecureWebRequest {
     [hashtable]$Headers = $null,
     [int]$TimeoutSec = 300
   )
+
+  # No PowerShell 5.1 a barra de progresso faz o download levar minutos em vez
+  # de segundos. Vale so nesta funcao: com iex, o escopo do script e a sessao.
+  $ProgressPreference = "SilentlyContinue"
 
   Assert-QGSecureUrl -Url $Uri
   if ($env:QG_ALLOW_INSECURE_DOWNLOAD -eq "1") {
@@ -368,7 +370,9 @@ try {
     throw "Checksum nao confere para $archiveName"
   }
 
-  Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
+  # Expand-Archive leva ~45 s no PowerShell 5.1 por causa da barra de progresso.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDir)
 
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
   # Apaga sobras de instalacoes anteriores que renomearam arquivos em uso.

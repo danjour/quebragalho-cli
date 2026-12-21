@@ -151,10 +151,21 @@ jobs:
       # The missing prompt file makes qg stop with a usage error before it needs
       # a provider key; the steps below prove the install itself worked.
       - name: Run the action without a provider
+        id: action
         uses: ./
         continue-on-error: true
         with:
           prompt-file: does-not-exist.txt
+
+      # An unknown flag also exits 2, so the message has to match too.
+      - name: The run stopped only because the prompt file is missing
+        shell: bash
+        env:
+          QG_EXIT: ${{ steps.action.outputs.exit-code }}
+          QG_OUTPUT: ${{ steps.action.outputs.output-file }}
+        run: |
+          [ "${QG_EXIT}" = "2" ]
+          grep -q 'prompt file not found' "${QG_OUTPUT}"
 
       - name: Installed qg runs and the permanent PATH is untouched
         shell: pwsh
@@ -193,6 +204,8 @@ jobs:
                           panic(err)
                       }
                       fmt.Println("prompt=" + string(data))
+                  case "--add-dir":
+                      fmt.Println("add-dir=" + os.Args[i+1])
                   }
               }
           }
@@ -202,9 +215,11 @@ jobs:
             action.yml > "${stub}/run.sh"
           grep -q 'qg "${args\[@\]}"' "${stub}/run.sh"
           export QG_INPUT_API_KEY="" QG_INPUT_API_KEY_ENV="" QG_INPUT_PROVIDER="" QG_INPUT_PROMPT_FILE="" \
-            QG_INPUT_MODEL="" QG_INPUT_MODE="" QG_INPUT_AUTO=low QG_INPUT_SELF_CORRECT=false QG_INPUT_ADD_DIR="" \
+            QG_INPUT_MODEL="" QG_INPUT_MODE="" QG_INPUT_AUTO=low QG_INPUT_SELF_CORRECT=false QG_INPUT_ADD_DIR="C:/one,C:/two" \
             QG_INPUT_WORKTREE=false QG_INPUT_REASONING_EFFORT="" QG_INPUT_MAX_TURNS="" \
             QG_INPUT_PERMISSION_JUDGE=false QG_INPUT_NO_COMPLETION_GATE=false QG_INPUT_OUTPUT_FORMAT=text \
             QG_INPUT_PROMPT="/review this" ACTION_PATH="${GITHUB_WORKSPACE}"
           PATH="$(cygpath -u "${stub}"):${PATH}" bash "${stub}/run.sh" | tee "${stub}/out.txt"
           grep -qxF 'prompt=/review this' "${stub}/out.txt"
+          grep -qxF 'add-dir=C:/two' "${stub}/out.txt"
+          [ ! -e "${RUNNER_TEMP}/qg-prompt.txt" ]
