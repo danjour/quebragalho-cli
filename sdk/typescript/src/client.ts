@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { buildArgs } from "./args.ts";
+import { buildArgs, mcpEnv } from "./args.ts";
 import { Run } from "./run.ts";
 import type { PromptInput, QGOptions, RunOptions, RunResult } from "./types.ts";
 import { SCHEMA_VERSION } from "./types.ts";
@@ -18,8 +18,9 @@ export class QG {
     const binary = this.#options.binary ?? process.env.QG_BIN ?? "qg";
     const env: NodeJS.ProcessEnv = { ...process.env, ...this.#options.env };
     if (this.#options.apiKey) env.QG_API_KEY = this.#options.apiKey;
+    const mcpArgs = mcpEnv(merged.mcpConfig, env);
 
-    const child = spawn(binary, buildArgs(merged), {
+    const child = spawn(binary, [...buildArgs(merged), ...mcpArgs], {
       cwd: merged.cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],

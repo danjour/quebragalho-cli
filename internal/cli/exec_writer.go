@@ -182,6 +182,18 @@ func humanFinalMessage(message string) (string, bool) {
 			return helpText(i18n.FinalAccountSwitchFailed, name, errText), true
 		}
 	}
+	if rest, ok := strings.CutPrefix(message, "conta "); ok {
+		if disconnected, found := strings.CutSuffix(rest, "; continuando nesta conta."); found {
+			if current, names, cut := strings.Cut(disconnected, " atingiu o limite preventivo e a conta "); cut {
+				if other, found := strings.CutSuffix(names, " não está conectada"); found {
+					return helpText(i18n.FinalAccountPreventiveOffline, current, other), true
+				}
+			}
+			if current, found := strings.CutSuffix(disconnected, " atingiu o limite preventivo e não há outra conta para trocar"); found {
+				return helpText(i18n.FinalAccountPreventiveNoSwitch, current), true
+			}
+		}
+	}
 	if rest, ok := strings.CutPrefix(message, "sem outra conta disponível: "); ok {
 		const resetMarker = " atingiu o limite. Volta "
 		if name, when, found := strings.Cut(rest, resetMarker); found {

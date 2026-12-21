@@ -289,6 +289,10 @@ const (
 	CLIErrorAccountNoQGProvider           Key = "cli.error.account.noQGProvider"
 	CLIErrorDaemonReleaseProcess          Key = "cli.error.daemon.releaseProcess"
 	CLIErrorDaemonReleaseProcessCleanup   Key = "cli.error.daemon.releaseProcessCleanup"
+	CLIErrorDaemonStartTimeout            Key = "cli.error.daemon.startTimeout"
+	CLIErrorDaemonStartTimeoutCleanup     Key = "cli.error.daemon.startTimeoutCleanup"
+	CLIErrorDaemonSeeLog                  Key = "cli.error.daemon.seeLog"
+	CLIErrorUpdateStartupNoWrapper        Key = "cli.error.update.startupNoWrapper"
 	CLIErrorDaemonRemoteUnreachable       Key = "cli.error.daemon.remoteUnreachable"
 	CLIErrorDaemonNotRunningStart         Key = "cli.error.daemon.notRunningStart"
 	CLIErrorChangesCreateBranch           Key = "cli.error.workflows.createBranch"
@@ -602,6 +606,10 @@ func init() {
 		CLIErrorAccountNoQGProvider:           "nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)",
 		CLIErrorDaemonReleaseProcess:          "liberar o processo do daemon: %w",
 		CLIErrorDaemonReleaseProcessCleanup:   "liberar o processo do daemon: %w (falha na limpeza: %v)",
+		CLIErrorDaemonStartTimeout:            "o daemon não subiu dentro do tempo limite",
+		CLIErrorDaemonStartTimeoutCleanup:     "%w; falha na limpeza: %v",
+		CLIErrorDaemonSeeLog:                  "%v; veja %s",
+		CLIErrorUpdateStartupNoWrapper:        "instalação npm indisponível fora do wrapper",
 		CLIErrorDaemonRemoteUnreachable:       "falha ao alcançar o daemon remoto em %s: %s",
 		CLIErrorDaemonNotRunningStart:         "o qg daemon não está em execução (inicie com `qg daemon start`)",
 		CLIErrorChangesCreateBranch:           "falha ao criar a branch: %w",
@@ -915,6 +923,10 @@ func init() {
 		CLIErrorAccountNoQGProvider:           "no Quebra Galho provider configured: run qg login (or qg login --device)",
 		CLIErrorDaemonReleaseProcess:          "release the daemon process: %w",
 		CLIErrorDaemonReleaseProcessCleanup:   "release the daemon process: %w (cleanup failed: %v)",
+		CLIErrorDaemonStartTimeout:            "the daemon didn't come up within the time limit",
+		CLIErrorDaemonStartTimeoutCleanup:     "%w; cleanup failed: %v",
+		CLIErrorDaemonSeeLog:                  "%v; see %s",
+		CLIErrorUpdateStartupNoWrapper:        "npm install unavailable outside the wrapper",
 		CLIErrorDaemonRemoteUnreachable:       "couldn't reach the remote daemon at %s: %s",
 		CLIErrorDaemonNotRunningStart:         "the qg daemon isn't running (start it with `qg daemon start`)",
 		CLIErrorChangesCreateBranch:           "failed to create the branch: %w",

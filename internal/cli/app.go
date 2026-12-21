@@ -258,10 +258,12 @@ func defaultAppDeps() appDeps {
 
 var helpLanguageOnce sync.Once
 
+func applySavedLanguage() {
+	i18n.SetLanguage(i18n.Resolve(helpUserLanguage(), os.Getenv))
+}
+
 func helpText(key i18n.Key, args ...any) string {
-	helpLanguageOnce.Do(func() {
-		i18n.SetLanguage(i18n.Resolve(helpUserLanguage(), os.Getenv))
-	})
+	helpLanguageOnce.Do(applySavedLanguage)
 	return i18n.T(key, args...)
 }
 
@@ -319,6 +321,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	defer observability.Recover(observability.DefaultCrashDir(), "cli", stderr, &exitCode)
 	deps = fillAppDeps(deps)
 	i18n.SetLanguage(i18n.Resolve("", deps.getenv))
+	applySavedLanguage()
 
 	root, args, err := splitLeadingRootFlags(args)
 	if err != nil {

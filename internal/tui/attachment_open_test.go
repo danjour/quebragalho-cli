@@ -32,7 +32,7 @@ func attachmentClickModel(t *testing.T, root string) model {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	stubClipboardContent(t, clipboardStub{})
-	m := newModel(context.Background(), Options{Cwd: root, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: root, ModelName: "muse-ember-1.1"})
 	m.width, m.height = 100, 30
 	m.altScreen = true
 	m.headerPrinted = true
@@ -471,7 +471,7 @@ func TestEditRestoredFileImageOpensItsOriginal(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		Cwd:          root,
 		ProviderName: "openai",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		Registry:     tools.NewRegistry(),
 		SessionStore: testSessionStore(t),

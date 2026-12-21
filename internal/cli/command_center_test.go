@@ -118,11 +118,11 @@ func TestRunConfigRejectsModelOnlyFlags(t *testing.T) {
 
 func TestRunModelsListsRegistryModels(t *testing.T) {
 	qgModels := []string{
-		"muse-spark-1.3-contributor", "muse-wonder", "claude-haiku-5.5",
+		"muse-ember-1.1", "claude-haiku-5.5",
 		"deepseek-v4-pro", "deepseek-v4.1-flash", "gemini-4-argon",
 		"glm-5.2", "glm-5.3", "glm-5.3-flash", "gpt-6-luna",
 		"gpt-6.1-terra", "grok-4.7",
-		"kimi-k3", "kimi-k3.1-pro", "mimo-v2.6-flash",
+		"kimi-k3", "kimi-k3.1-pro",
 		"qwen3.8-omni-flash",
 	}
 	legacy := []string{"claude-sonnet-4.5", "gpt-4.1", "gemini-2.5-pro"}
@@ -163,7 +163,7 @@ func TestRunModelsListsRegistryModels(t *testing.T) {
 	if exitCode != exitSuccess {
 		t.Fatalf("--provider qg should be a valid filter, exit %d: %s", exitCode, stderr.String())
 	}
-	if output := stdout.String(); !strings.Contains(output, "muse-spark-1.3-contributor") || !strings.Contains(output, " [qg] ") {
+	if output := stdout.String(); !strings.Contains(output, "muse-ember-1.1") || !strings.Contains(output, " [qg] ") {
 		t.Fatalf("--provider qg filter should list qg models, got %q", output)
 	}
 }
@@ -240,7 +240,7 @@ func TestRunProvidersCatalogListsDescriptors(t *testing.T) {
 		"id=qg",
 		`name="Quebra Galho"`,
 		"transport=openai-compatible",
-		"defaultModel=muse-spark-1.3-contributor",
+		"defaultModel=muse-ember-1.1",
 		"defaultBaseURL=https://api.quebragalho.dev/v1",
 		"authEnvVars=QUEBRAGALHO_API_KEY",
 		"requiresAuth=true",
@@ -282,7 +282,7 @@ func TestRunProvidersCatalogJSONIncludesDescriptors(t *testing.T) {
 	if qg.Name != "Quebra Galho" ||
 		qg.Transport != "openai-compatible" ||
 		qg.DefaultBaseURL != "https://api.quebragalho.dev/v1" ||
-		qg.DefaultModel != "muse-spark-1.3-contributor" ||
+		qg.DefaultModel != "muse-ember-1.1" ||
 		!qg.RequiresAuth ||
 		qg.Local {
 		t.Fatalf("unexpected qg catalog descriptor: %#v", qg)
@@ -369,7 +369,7 @@ func TestRunProvidersAddWritesCatalogProfile(t *testing.T) {
 		profile.CatalogID != "qg" ||
 		profile.ProviderKind != config.ProviderKindOpenAICompatible ||
 		profile.BaseURL != "https://api.quebragalho.dev/v1" ||
-		profile.Model != "muse-spark-1.3-contributor" ||
+		profile.Model != "muse-ember-1.1" ||
 		profile.APIKeyEnv != "QUEBRAGALHO_API_KEY" {
 		t.Fatalf("unexpected provider profile: %#v", profile)
 	}
@@ -618,7 +618,7 @@ func TestRunProvidersCheckAcceptsAuthHeaderValueCredential(t *testing.T) {
 			APIKeyEnv:       "QUEBRAGALHO_API_KEY",
 			AuthHeader:      "X-API-Key",
 			AuthHeaderValue: "direct-secret",
-			Model:           "muse-spark-1.3-contributor",
+			Model:           "muse-ember-1.1",
 		}
 		return config.ResolvedConfig{ActiveProvider: "qg", Provider: profile, Providers: []config.ProviderProfile{profile}, MaxTurns: 7}, nil
 	}

@@ -117,7 +117,7 @@ var completionRoot = completionNode{
 		{names: []string{"usage"}, children: leafNodes("report")},
 		{names: []string{"cron"}, children: leafNodes("add", "list", "rm", "pause", "resume", "run")},
 		{names: []string{"repo-info", "repoinfo"}},
-		{names: []string{"ffmpeg"}, children: leafNodes("status", "baixar")},
+		{names: []string{"ffmpeg"}, children: leafNodes("status", "baixar", "download")},
 		{names: []string{"serve"}, flags: []string{"--mcp", "--subagents", "--permission-mode", "--depth", "--calling-session-id", "--cwd", "-C", "--add-dir", "--allow-unsafe-tools", "-h", "--help"}},
 		{names: []string{"acp"}},
 		{names: []string{"help"}},

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/qgruntime"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
@@ -77,7 +78,7 @@ func TestNewCommandDoesNotResetDuringRun(t *testing.T) {
 	}
 }
 
-// lastModelTestModel opens a qg session on muse-spark with "open last model"
+// lastModelTestModel opens a qg session on the default QG model (modelregistry.DefaultModelID) with "open last model"
 // on, and returns the model, its config path and the profiles NewProvider built.
 func lastModelTestModel(t *testing.T) (model, string, *[]config.ProviderProfile) {
 	t.Helper()
@@ -97,7 +98,7 @@ func lastModelTestModel(t *testing.T) (model, string, *[]config.ProviderProfile)
 		ProviderKind: config.ProviderKindOpenAICompatible,
 		BaseURL:      config.QGBaseURL,
 		APIKey:       "sk-test",
-		Model:        "muse-spark-1.3-contributor",
+		Model:        modelregistry.DefaultModelID,
 	}
 	if _, err := config.UpsertProvider(configPath, qg, true); err != nil {
 		t.Fatalf("write user config: %v", err)
@@ -108,7 +109,7 @@ func lastModelTestModel(t *testing.T) (model, string, *[]config.ProviderProfile)
 	m := newModel(context.Background(), Options{
 		UserConfigPath:  configPath,
 		ProviderName:    "qg",
-		ModelName:       "muse-spark-1.3-contributor",
+		ModelName:       modelregistry.DefaultModelID,
 		ProviderProfile: active,
 		Provider:        &fakeProvider{},
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
@@ -116,7 +117,7 @@ func lastModelTestModel(t *testing.T) (model, string, *[]config.ProviderProfile)
 			return &fakeProvider{}, nil
 		},
 		OpenLastModel: true,
-		LastModel:     config.LastModelEntry{Provider: "qg", Model: "muse-spark-1.3-contributor"},
+		LastModel:     config.LastModelEntry{Provider: "qg", Model: modelregistry.DefaultModelID},
 	})
 	return m, configPath, built
 }
@@ -138,7 +139,7 @@ func TestOpenLastModelRecordsSwitchAndNewSessionRestoresIt(t *testing.T) {
 		t.Fatalf("persisted lastModel = %#v ok=%v, want qg/qwen3.8-omni-flash", entry, ok)
 	}
 
-	m.modelName = "muse-spark-1.3-contributor"
+	m.modelName = modelregistry.DefaultModelID
 	m.lastModelEffort = "low"
 	next := m.startNewSession()
 	if next.modelName != "qwen3.8-omni-flash" {
@@ -180,7 +181,7 @@ func TestRecordLastModelWarnsWhenSaveFails(t *testing.T) {
 	if !transcriptContains(m.transcript, "Não foi possível salvar o último modelo usado") {
 		t.Fatalf("save failure must be reported, transcript=%q", transcriptText(m.transcript))
 	}
-	if m.lastModelName != "muse-spark-1.3-contributor" {
+	if m.lastModelName != modelregistry.DefaultModelID {
 		t.Fatalf("in-memory selection = %q, want kept", m.lastModelName)
 	}
 }
@@ -215,8 +216,8 @@ func TestNewSessionLeavesDisconnectedActiveProvider(t *testing.T) {
 	m.modelName = "qwen3.8-omni-flash"
 	m.lastModelName = "qwen3.8-omni-flash"
 	m.activeProviderDisconnected = true
-	if got := m.startNewSession().modelName; got != "muse-spark-1.3-contributor" {
-		t.Fatalf("/new kept the disconnected provider's model %q, want default muse-spark-1.3-contributor", got)
+	if got := m.startNewSession().modelName; got != modelregistry.DefaultModelID {
+		t.Fatalf("/new kept the disconnected provider's model %q, want default %s", got, modelregistry.DefaultModelID)
 	}
 }
 
@@ -237,8 +238,8 @@ func TestLastModelAtStartRebuildsSavedModelAfterProviderSwitch(t *testing.T) {
 	m.lastModelName = m.modelName // same name as the current model
 	*built = nil
 	next := m.applyLastModelSelection()
-	if len(*built) == 0 || (*built)[len(*built)-1].Model != "muse-spark-1.3-contributor" {
-		t.Fatalf("provider built with %#v, want the saved model muse-spark-1.3-contributor last", *built)
+	if len(*built) == 0 || (*built)[len(*built)-1].Model != modelregistry.DefaultModelID {
+		t.Fatalf("provider built with %#v, want the saved model %s last", *built, modelregistry.DefaultModelID)
 	}
 	if next.providerName != "beta" {
 		t.Fatalf("provider = %q, want beta", next.providerName)

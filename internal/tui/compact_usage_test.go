@@ -94,7 +94,7 @@ func TestCompactRecordsSummarizerUsage(t *testing.T) {
 		{Type: qgruntime.StreamEventDone},
 	}}
 	m := newModel(context.Background(), Options{
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		SessionStore: store,
 	})
@@ -127,10 +127,10 @@ func TestCompactRecordsSummarizerUsage(t *testing.T) {
 		t.Fatalf("provider_usage tokens = %v/%v, want %d/%d: %#v",
 			payload["promptTokens"], payload["completionTokens"], inputTokens, outputTokens, payload)
 	}
-	if payload["call_label"] != "muse-spark-1.3-contributor" {
+	if payload["call_label"] != "muse-ember-1.1" {
 		t.Fatalf("provider_usage call_label = %v, want the model id: %#v", payload["call_label"], payload)
 	}
-	if payload["model"] != "muse-spark-1.3-contributor" {
+	if payload["model"] != "muse-ember-1.1" {
 		t.Fatalf("provider_usage model = %v, want the compacting model: %#v", payload["model"], payload)
 	}
 	if payload["summarizer"] != true {
@@ -141,7 +141,7 @@ func TestCompactRecordsSummarizerUsage(t *testing.T) {
 	if len(receipts) != 1 {
 		t.Fatalf("expected 1 live usage receipt, got %d: %#v", len(receipts), next.transcript)
 	}
-	if receipts[0].text != "muse-spark-1.3-contributor" {
+	if receipts[0].text != "muse-ember-1.1" {
 		t.Fatalf("live receipt text = %q, want the model id", receipts[0].text)
 	}
 
@@ -149,7 +149,7 @@ func TestCompactRecordsSummarizerUsage(t *testing.T) {
 	if len(resumed) != 1 {
 		t.Fatalf("expected 1 resumed usage receipt, got %d: %#v", len(resumed), resumed)
 	}
-	if resumed[0].text != "muse-spark-1.3-contributor" {
+	if resumed[0].text != "muse-ember-1.1" {
 		t.Fatalf("resumed receipt text = %q, want the model id", resumed[0].text)
 	}
 	for _, row := range resumed {
@@ -181,7 +181,7 @@ func TestCompactWithoutProviderUsageRecordsNothing(t *testing.T) {
 		{Type: qgruntime.StreamEventDone},
 	}}
 	m := newModel(context.Background(), Options{
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		SessionStore: store,
 	})

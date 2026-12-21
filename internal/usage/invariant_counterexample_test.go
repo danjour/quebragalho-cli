@@ -21,7 +21,7 @@ func TestInvariantUsageSummaryTotalSaturates(t *testing.T) {
 	maxInt := int(^uint(0) >> 1)
 	tracker := NewTracker(TrackerOptions{})
 	for i := 0; i < 2; i++ {
-		if _, err := tracker.Record(RecordInput{ModelID: "muse-spark-1.3-contributor", Usage: qgruntime.Usage{InputTokens: maxInt, OutputTokens: 1}}); err != nil {
+		if _, err := tracker.Record(RecordInput{ModelID: "muse-ember-1.1", Usage: qgruntime.Usage{InputTokens: maxInt, OutputTokens: 1}}); err != nil {
 			t.Fatalf("Record %d: %v", i, err)
 		}
 	}

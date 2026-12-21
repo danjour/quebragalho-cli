@@ -488,6 +488,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		m, resetEffort = m.reconcileEffortForModelSwitch(target.entry != nil)
 	}
 	m = m.persistSessionModelSelection()
+	m = m.persistSessionProviderAccount()
 	if !m.suppressLastModelRecord {
 		m = m.recordLastModelUse(persistErr)
 	}
@@ -595,6 +596,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		m, resetEffort = m.reconcileEffortForModelSwitch(entryKnown)
 	}
 	m = m.persistSessionModelSelection()
+	m = m.persistSessionProviderAccount()
 	if !m.suppressLastModelRecord {
 		m = m.recordLastModelUse(persistErr)
 	}
