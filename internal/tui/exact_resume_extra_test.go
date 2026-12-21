@@ -259,7 +259,7 @@ func TestKillBeforeFirstStepResumesExact(t *testing.T) {
 
 func TestResumeRestoresModelThroughProviderRebuild(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
-	const restored = "muse-spark-1.3-contributor"
+	const restored = "muse-ember-1.1"
 	store := testSessionStore(t)
 	oldProvider := &scriptedProvider{scripts: textScripts("answer on old")}
 	var liveProvider *scriptedProvider
@@ -363,7 +363,7 @@ func TestResumeRejectsForeignGoalKey(t *testing.T) {
 }
 
 func TestExactResumeMultiToolWithImage(t *testing.T) {
-	const visionModel = "muse-spark-1.3-contributor"
+	const visionModel = "muse-ember-1.1"
 	store := testSessionStore(t)
 	registry := tools.NewRegistry()
 	registry.Register(continuationEchoTool{})
@@ -736,8 +736,8 @@ func TestResumeRestoresRecordedProvider(t *testing.T) {
 	store := testSessionStore(t)
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	configJSON := `{"activeProvider":"test","providers":[` +
-		`{"name":"test","catalogID":"qg","model":"muse-spark-1.3-contributor","apiKeyEnv":"TEST_API_KEY"},` +
-		`{"name":"backup-provider","catalogID":"qg","model":"muse-spark-1.3-contributor","apiKeyEnv":"BACKUP_API_KEY"}` +
+		`{"name":"test","catalogID":"qg","model":"muse-ember-1.1","apiKeyEnv":"TEST_API_KEY"},` +
+		`{"name":"backup-provider","catalogID":"qg","model":"muse-ember-1.1","apiKeyEnv":"BACKUP_API_KEY"}` +
 		`]}`
 	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
 		t.Fatal(err)
@@ -759,11 +759,11 @@ func TestResumeRestoresRecordedProvider(t *testing.T) {
 		return newModel(context.Background(), Options{
 			Cwd:             t.TempDir(),
 			ProviderName:    "test",
-			ModelName:       "muse-spark-1.3-contributor",
+			ModelName:       "muse-ember-1.1",
 			Provider:        oldProvider,
 			Registry:        tools.NewRegistry(),
 			SessionStore:    store,
-			ProviderProfile: config.ProviderProfile{Name: "test", CatalogID: "qg", Model: "muse-spark-1.3-contributor", APIKeyEnv: "TEST_API_KEY"},
+			ProviderProfile: config.ProviderProfile{Name: "test", CatalogID: "qg", Model: "muse-ember-1.1", APIKeyEnv: "TEST_API_KEY"},
 			NewProvider:     newProviderStub,
 			UserConfigPath:  configPath,
 		})
@@ -816,7 +816,7 @@ func TestResumeKeepsCurrentProviderWithWarning(t *testing.T) {
 	store := testSessionStore(t)
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	configJSON := `{"activeProvider":"test","providers":[` +
-		`{"name":"test","catalogID":"qg","model":"muse-spark-1.3-contributor","apiKeyEnv":"TEST_API_KEY"}` +
+		`{"name":"test","catalogID":"qg","model":"muse-ember-1.1","apiKeyEnv":"TEST_API_KEY"}` +
 		`]}`
 	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
 		t.Fatal(err)
@@ -831,11 +831,11 @@ func TestResumeKeepsCurrentProviderWithWarning(t *testing.T) {
 		return newModel(context.Background(), Options{
 			Cwd:             t.TempDir(),
 			ProviderName:    "test",
-			ModelName:       "muse-spark-1.3-contributor",
+			ModelName:       "muse-ember-1.1",
 			Provider:        oldProvider,
 			Registry:        tools.NewRegistry(),
 			SessionStore:    store,
-			ProviderProfile: config.ProviderProfile{Name: "test", CatalogID: "qg", Model: "muse-spark-1.3-contributor", APIKeyEnv: "TEST_API_KEY"},
+			ProviderProfile: config.ProviderProfile{Name: "test", CatalogID: "qg", Model: "muse-ember-1.1", APIKeyEnv: "TEST_API_KEY"},
 			NewProvider:     newProviderStub,
 			UserConfigPath:  configPath,
 		})

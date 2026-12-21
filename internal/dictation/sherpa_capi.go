@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func FindSherpaCAPILibrary(binaryHint string) string {
@@ -634,10 +636,7 @@ func (s *localStreamingTranscriber) defaultAcquire() (onlineRecognizer, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, &SetupError{
-			Tool: "modelo de ditado local",
-			Hint: fmt.Sprintf("não reconheci o modelo em %q (rode /stt-model para baixar um modelo suportado)", s.cfg.ModelPath),
-		}
+		return nil, newKeyedSetupError(i18n.DictationSetupLocalModelTool, i18n.DictationSetupUnrecognizedModel, nil, []any{s.cfg.ModelPath})
 	}
 	key := onlineRecCacheKey{
 		libPath:    s.libPath,

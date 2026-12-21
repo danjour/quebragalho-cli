@@ -247,6 +247,8 @@ func characterizeTUIMessage(log *characterizationLog, msg tea.Msg) {
 	switch msg := msg.(type) {
 	case agentTextMsg:
 		log.add("msg agent-text run=%d delta=%s", msg.runID, characterizationCompact(msg.delta))
+	case agentTextFlushMsg:
+		log.add("msg agent-text-flush run=%d", msg.runID)
 	case agentReasoningMsg:
 		log.add("msg agent-reasoning run=%d delta=%s", msg.runID, characterizationCompact(characterizationNormalizeRetryNotice(msg.delta)))
 	case toolCallStreamStartMsg:

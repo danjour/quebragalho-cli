@@ -226,7 +226,7 @@ func TestStyleCommandListsAndSetsSessionPreference(t *testing.T) {
 func TestCompactStatusShowsManualFlowState(t *testing.T) {
 	called := false
 	m := newModel(context.Background(), Options{
-		ModelName: "muse-spark-1.3-contributor",
+		ModelName: "muse-ember-1.1",
 		SessionCompactor: compactSessionFunc(func(context.Context, CompactRequest) (CompactResult, error) {
 			called = true
 			return CompactResult{}, nil
@@ -250,7 +250,7 @@ func TestCompactStatusShowsManualFlowState(t *testing.T) {
 	for _, want := range []string{
 		"Compact",
 		"status: info",
-		"model: muse-spark-1.3-contributor",
+		"model: muse-ember-1.1",
 		"context window: 1M tokens",
 		"estimated transcript:",
 		"compactable: yes",
@@ -717,7 +717,7 @@ func TestUsageEventsUpdateFooterAndContext(t *testing.T) {
 		{Type: qgruntime.StreamEventDone},
 	}}
 	m := newModel(context.Background(), Options{
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		Registry:     tools.NewRegistry(),
 		SessionStore: testSessionStore(t),
@@ -761,7 +761,7 @@ func TestUsageRuntimeMessageUpdatesFooterBeforeFinalResponse(t *testing.T) {
 	}}
 	runtimeMessages := []tea.Msg{}
 	m := newModel(context.Background(), Options{
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     provider,
 		Registry:     tools.NewRegistry(),
 		SessionStore: testSessionStore(t),
@@ -976,13 +976,13 @@ func TestModelSwitchClearsUnsupportedEffortPreference(t *testing.T) {
 		Provider:        &fakeProvider{},
 		ProviderProfile: openAITestProfile("gpt-6-luna"),
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
-			if profile.Model != "muse-spark-1.3-contributor" {
-				t.Fatalf("expected provider rebuild for muse-spark-1.3-contributor, got %#v", profile)
+			if profile.Model != "muse-ember-1.1" {
+				t.Fatalf("expected provider rebuild for muse-ember-1.1, got %#v", profile)
 			}
 			return nextProvider, nil
 		},
 	})
-	m.input.SetValue("/model muse-spark-1.3-contributor")
+	m.input.SetValue("/model muse-ember-1.1")
 
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)

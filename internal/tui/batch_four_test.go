@@ -26,7 +26,7 @@ func TestBatchFourEmptyStateKeepsBrandWithoutPromptExamples(t *testing.T) {
 
 func TestBatchFourTopBorderKeepsModelWhole(t *testing.T) {
 	m := mouseTestModel()
-	m.modelName = "muse-spark-1.3-contributor"
+	m.modelName = "muse-ember-1.1"
 	for _, width := range []int{40, 57, 58, 79, 80, 99, 100, 120} {
 		m.width = width
 		got := plainRender(t, m.composerTopBorder(width))

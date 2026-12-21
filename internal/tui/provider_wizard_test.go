@@ -15,7 +15,7 @@ func TestProviderWizardModelsAreProviderScoped(t *testing.T) {
 	for _, model := range models {
 		got[model.ID] = true
 	}
-	for _, want := range []string{"muse-spark-1.3-contributor", "deepseek-v4-pro", "glm-5.3"} {
+	for _, want := range []string{"muse-ember-1.1", "deepseek-v4-pro", "glm-5.3"} {
 		if !got[want] {
 			t.Fatalf("qg models missing %q; got %#v", want, providerWizardModelIDs(models))
 		}

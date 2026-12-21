@@ -125,7 +125,7 @@ func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writ
 	background.ConfigureChildProcessGroup(cmd)
 	if err := startAndAwaitDaemonProcess(cmd, func() bool { return daemonReachable(paths) }, 5*time.Second, 25*time.Millisecond); err != nil {
 		if errors.Is(err, errDaemonStartTimeout) {
-			return writeAppError(stderr, err.Error()+"; veja "+logPath, exitCrash)
+			return writeAppError(stderr, helpText(i18n.CLIErrorDaemonSeeLog, err, logPath), exitCrash)
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
@@ -133,7 +133,7 @@ func runDaemonStartDetached(paths daemon.Paths, stdout io.Writer, stderr io.Writ
 	return exitSuccess
 }
 
-var errDaemonStartTimeout = errors.New("o daemon não subiu dentro do tempo limite")
+var errDaemonStartTimeout = i18n.LocalizedError{Key: i18n.CLIErrorDaemonStartTimeout}
 
 func startAndAwaitDaemonProcess(cmd *exec.Cmd, reachable func() bool, timeout time.Duration, pollInterval time.Duration) error {
 	if err := cmd.Start(); err != nil {
@@ -150,7 +150,7 @@ func startAndAwaitDaemonProcess(cmd *exec.Cmd, reachable func() bool, timeout ti
 		return nil
 	}
 	if err := terminateAndReapDaemonProcess(cmd); err != nil {
-		return fmt.Errorf("%w; falha na limpeza: %v", errDaemonStartTimeout, err)
+		return fmt.Errorf(helpText(i18n.CLIErrorDaemonStartTimeoutCleanup), errDaemonStartTimeout, err)
 	}
 	return errDaemonStartTimeout
 }

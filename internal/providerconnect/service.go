@@ -23,12 +23,12 @@ import (
 )
 
 var (
-	ErrEmptyKey          = errors.New("a chave de API está vazia")
-	ErrKeyValidation     = errors.New("não foi possível validar a chave de API")
-	ErrBaseURLRequired   = errors.New("este provedor precisa da URL base do endpoint")
-	ErrBaseURLNotAllowed = errors.New("este provedor usa um endereço fixo; para outro endpoint use o provedor custom")
-	ErrModelRequired     = errors.New("informe o modelo do perfil")
-	ErrInvalidName       = errors.New("nome de perfil inválido")
+	ErrEmptyKey          = i18n.LocalizedError{Key: i18n.ProviderconnectErrEmptyKey}
+	ErrKeyValidation     = i18n.LocalizedError{Key: i18n.ProviderconnectErrKeyValidation}
+	ErrBaseURLRequired   = i18n.LocalizedError{Key: i18n.ProviderconnectErrBaseURLRequired}
+	ErrBaseURLNotAllowed = i18n.LocalizedError{Key: i18n.ProviderconnectErrBaseURLNotAllowed}
+	ErrModelRequired     = i18n.LocalizedError{Key: i18n.ProviderconnectErrModelRequired}
+	ErrInvalidName       = i18n.LocalizedError{Key: i18n.ProviderconnectErrInvalidName}
 )
 
 type KeyStore interface {
@@ -128,7 +128,7 @@ func (s *Service) Options() []Option {
 		}
 		options = append(options, Option{
 			CatalogID:      descriptor.ID,
-			Name:           descriptor.Name,
+			Name:           descriptor.DisplayName(),
 			APIKey:         descriptor.APIKey,
 			CustomBaseURL:  descriptor.CustomBaseURL,
 			DefaultBaseURL: descriptor.DefaultBaseURL,
@@ -184,7 +184,7 @@ func (s *Service) ConnectAgent(ctx context.Context, request AgentRequest) (Resul
 		return Result{}, err
 	}
 	if descriptor.Agent == nil {
-		return Result{}, fmt.Errorf("%w: %s", ErrNotAnOfficialClient, descriptor.Name)
+		return Result{}, fmt.Errorf("%w: %s", ErrNotAnOfficialClient, descriptor.DisplayName())
 	}
 	name, err := connectProfileName(request.Name, descriptor)
 	if err != nil {
@@ -271,7 +271,7 @@ func (s *Service) ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Res
 		return Result{}, err
 	}
 	if !descriptor.APIKey {
-		return Result{}, fmt.Errorf("%w: %s", ErrAPIKeyUnavailable, descriptor.Name)
+		return Result{}, fmt.Errorf("%w: %s", ErrAPIKeyUnavailable, descriptor.DisplayName())
 	}
 	name, err := connectProfileName(request.Name, descriptor)
 	if err != nil {
@@ -304,7 +304,7 @@ func (s *Service) ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Res
 			return Result{}, ctxErr
 		}
 		detail := redaction.RedactString(err.Error(), redaction.Options{ExtraSecretValues: []string{key}})
-		return Result{}, fmt.Errorf("%w com %s: %s", ErrKeyValidation, descriptor.Name, detail)
+		return Result{}, fmt.Errorf(i18n.T(i18n.ProviderconnectErrKeyValidationWith), ErrKeyValidation, descriptor.DisplayName(), detail)
 	}
 	model := strings.TrimSpace(request.Model)
 	if model == "" && found && sameConnection(existing, descriptor, config.AuthMethodAPIKey) {
@@ -317,7 +317,7 @@ func (s *Service) ConnectAPIKey(ctx context.Context, request APIKeyRequest) (Res
 		model = models[0]
 	}
 	if model == "" {
-		return Result{}, fmt.Errorf("%w: %s não listou modelos", ErrModelRequired, descriptor.Name)
+		return Result{}, fmt.Errorf(i18n.T(i18n.ProviderconnectErrModelList), ErrModelRequired, descriptor.DisplayName())
 	}
 	previous, hadPrevious, err := store.Get(name)
 	if err != nil {
@@ -464,7 +464,7 @@ func (s *Service) secureKeyStore(dir string) (KeyStore, error) {
 		return nil, fmt.Errorf("%w: %s", ErrSecureStoreRequired, redaction.ErrorMessage(err, redaction.Options{}))
 	}
 	if !store.Encrypted() {
-		return nil, fmt.Errorf("%w: o cofre de credenciais está configurado para texto puro (QG_CRED_STORAGE=file)", ErrSecureStoreRequired)
+		return nil, fmt.Errorf(i18n.T(i18n.ProviderconnectErrSecureStorePlaintext), ErrSecureStoreRequired)
 	}
 	return store, nil
 }
@@ -553,10 +553,10 @@ func connectProfileName(requested string, descriptor providercatalog.Descriptor)
 		name = descriptor.ID
 	}
 	if oauth.ValidateProviderName(name) != nil {
-		return "", fmt.Errorf("%w %q: use letras, números, '.', '_' ou '-' (até 64)", ErrInvalidName, name)
+		return "", fmt.Errorf(i18n.T(i18n.ProviderconnectErrInvalidNameChars), ErrInvalidName, name)
 	}
 	if reserved, ok := providercatalog.Get(name); ok && reserved.ID != descriptor.ID {
-		return "", fmt.Errorf("%w %q: esse nome é de outro provedor do catálogo (%s); escolha outro com --name", ErrInvalidName, name, reserved.Name)
+		return "", fmt.Errorf(i18n.T(i18n.ProviderconnectErrInvalidNameReserved), ErrInvalidName, name, reserved.DisplayName())
 	}
 	return name, nil
 }
@@ -565,12 +565,12 @@ func connectBaseURL(descriptor providercatalog.Descriptor, requested string) (st
 	baseURL := strings.TrimSpace(requested)
 	if !descriptor.CustomBaseURL {
 		if baseURL != "" && !config.SameBaseURL(baseURL, descriptor.DefaultBaseURL) {
-			return "", fmt.Errorf("%w (%s)", ErrBaseURLNotAllowed, descriptor.Name)
+			return "", fmt.Errorf("%w (%s)", ErrBaseURLNotAllowed, descriptor.DisplayName())
 		}
 		return "", nil
 	}
 	if baseURL == "" {
-		return "", fmt.Errorf("%w (%s)", ErrBaseURLRequired, descriptor.Name)
+		return "", fmt.Errorf("%w (%s)", ErrBaseURLRequired, descriptor.DisplayName())
 	}
 	if err := providerurl.Validate(baseURL); err != nil {
 		return "", err
@@ -628,11 +628,11 @@ func readUserConfig(path string) (config.FileConfig, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return config.FileConfig{}, nil
 		}
-		return config.FileConfig{}, fmt.Errorf("ler a config %s: %w", path, err)
+		return config.FileConfig{}, fmt.Errorf(i18n.T(i18n.ProviderconnectReadConfig), path, err)
 	}
 	var cfg config.FileConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return config.FileConfig{}, fmt.Errorf("config inválida em %s: %w", path, err)
+		return config.FileConfig{}, fmt.Errorf(i18n.T(i18n.ProviderconnectInvalidConfig), path, err)
 	}
 	return cfg, nil
 }
