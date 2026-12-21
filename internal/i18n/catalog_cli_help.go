@@ -1375,12 +1375,12 @@ Options:
                                      in exec)
 `,
 		CLIHelpFFmpeg: `Usage:
-  qg ffmpeg [status|baixar] [--root DIR] [--base-url URL]
+  qg ffmpeg [status|download] [--root DIR] [--base-url URL]
 
 Commands:
   status   Show the ffmpeg used to extract video frames
            (system or managed build) and its version
-  baixar   Download the pinned static build (~115–170 MB, once),
+  download Download the pinned static build (~115–170 MB, once),
            with SHA-256 checked: %s from BtbN (LGPL variant)
 
 Options:
