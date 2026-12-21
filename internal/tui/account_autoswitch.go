@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
@@ -121,7 +122,7 @@ func accountAutoProbationFor(msg accountAutoSwitchMsg, runID int) *accountAutoPr
 	return &accountAutoProbation{
 		catalogID: msg.catalogID, candidateID: msg.chosen.ID, candidateName: displayValue(msg.chosen.Name, msg.chosen.ID),
 		prevID: msg.currentID, prevName: msg.currentName,
-		preventive: !msg.fromLimit && msg.threshold == 98 && !(msg.hasHit && msg.hit.HasPct && msg.hit.Percent >= 100),
+		preventive: !msg.fromLimit && accountswitch.PreventiveHit(msg.hit, msg.threshold),
 		limitErr:   msg.limitErr, tried: accountAutoTriedWithChosen(msg), runID: runID,
 	}
 }
@@ -601,8 +602,24 @@ func accountAutoConcatVisible(a, b string) string {
 	return accountswitch.ConcatVisible(a, b)
 }
 
+// stripNextMessageBlock removes a strict final next-message block from an
+// assistant continuation message when one is present (e.g. frozen by an
+// older build, before the turn history started storing stripped text).
+// Saved session events hold the stripped text: merging and looking events
+// up must use the stripped form, or the lookup never matches and a raw
+// block could get saved back.
+func stripNextMessageBlock(content string) string {
+	clean, _ := agent.SplitNextMessage(content)
+	return clean
+}
+
 func normalizeAccountAutoContinueChain(messages []qgruntime.Message) ([]qgruntime.Message, string, bool) {
 	out := append([]qgruntime.Message(nil), messages...)
+	for i := range out {
+		if out[i].Role == qgruntime.MessageRoleAssistant {
+			out[i].Content = stripNextMessageBlock(out[i].Content)
+		}
+	}
 	firstPartial := ""
 	collapsed := false
 	for {
@@ -672,7 +689,7 @@ func (m model) accountAutoMergeContinue(messages []qgruntime.Message, partial st
 	if strings.TrimSpace(merged) == "" {
 		return m, messages
 	}
-	newText := messages[len(messages)-1].Content
+	newText := stripNextMessageBlock(messages[len(messages)-1].Content)
 	if m.sessionStore != nil && m.activeSession.SessionID != "" {
 		findAssistantSeq := func(events []sessions.Event, content string, afterSeq int) int {
 			for _, ev := range events {
@@ -731,6 +748,16 @@ func (m model) accountAutoMergeContinue(messages []qgruntime.Message, partial st
 }
 
 func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
+	if !msg.fromLimit && accountswitch.PreventiveHit(msg.hit, msg.threshold) {
+		name := msg.currentName
+		if strings.TrimSpace(name) == "" {
+			name = accountswitch.DisplayName(msg.catalogID, msg.currentID)
+		}
+		if names := accountswitch.DisconnectedNames(msg.catalogID, msg.currentID, msg.tried); len(names) > 0 {
+			return i18n.T(i18n.FinalAccountPreventiveOffline, name, strings.Join(names, ", "))
+		}
+		return i18n.T(i18n.FinalAccountPreventiveNoSwitch, name)
+	}
 	reset := msg.earliestReset
 	if msg.hasHit && !msg.hit.ResetsAt.IsZero() && (reset.IsZero() || msg.hit.ResetsAt.Before(reset)) {
 		reset = msg.hit.ResetsAt

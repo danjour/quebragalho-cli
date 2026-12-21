@@ -47,6 +47,7 @@ const (
 	CLIOutputWorkflowsLinePath                Key = "cli.output.workflows.linePath"
 	CLIOutputWorkflowsLineRepo                Key = "cli.output.workflows.lineRepo"
 	CLIOutputWorkflowsReleased                Key = "cli.output.workflows.released"
+	CLIOutputWorktreeExitNotice               Key = "cli.output.worktree.exitNotice"
 	CLIOutputWorkflowsVerifyTitle             Key = "cli.output.workflows.verifyTitle"
 	CLIOutputWorkflowsVerifySummary           Key = "cli.output.workflows.verifySummary"
 	CLIOutputWorkflowsVerifyNone              Key = "cli.output.workflows.verifyNone"
@@ -380,6 +381,7 @@ func init() {
 		CLIOutputWorkflowsLinePath:                "caminho: %s",
 		CLIOutputWorkflowsLineRepo:                "repositório: %s",
 		CLIOutputWorkflowsReleased:                "worktree liberada: %s\n",
+		CLIOutputWorktreeExitNotice:               "Worktree: %s",
 		CLIOutputWorkflowsVerifyTitle:             "Verificação QG",
 		CLIOutputWorkflowsVerifySummary:           "resumo: total: %[1]d, aprovados: %[2]d, reprovados: %[3]d, com erro: %[4]d",
 		CLIOutputWorkflowsVerifyNone:              "  (nenhuma verificação encontrada)",
@@ -716,6 +718,7 @@ func init() {
 		CLIOutputWorkflowsLinePath:                "path: %s",
 		CLIOutputWorkflowsLineRepo:                "repository: %s",
 		CLIOutputWorkflowsReleased:                "worktree released: %s\n",
+		CLIOutputWorktreeExitNotice:               "Worktree: %s",
 		CLIOutputWorkflowsVerifyTitle:             "QG verification",
 		CLIOutputWorkflowsVerifySummary:           "summary: total: %[1]d, passed: %[2]d, failed: %[3]d, with errors: %[4]d",
 		CLIOutputWorkflowsVerifyNone:              "  (no checks found)",

@@ -255,6 +255,44 @@ func TestResolveIgnoresProjectOnlyRecentModels(t *testing.T) {
 	}
 }
 
+func TestResolveLoadsOpenLastModelFromUserConfigOnly(t *testing.T) {
+	userPath := writeConfig(t, `{
+		"activeProvider": "user",
+		"providers": [{
+			"name": "user",
+			"provider": "openai",
+			"apiKey": "sk-user",
+			"model": "gpt-user"
+		}],
+		"preferences": {
+			"openLastModel": true,
+			"lastModel": {"provider": " other ", "model": " other-model ", "reasoningEffort": "low"}
+		}
+	}`)
+	projectPath := writeConfig(t, `{
+		"preferences": {
+			"openLastModel": false,
+			"lastModel": {"provider": "project", "model": "project-model"}
+		}
+	}`)
+
+	resolved, err := Resolve(ResolveOptions{
+		UserConfigPath:    userPath,
+		ProjectConfigPath: projectPath,
+		Env:               map[string]string{},
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if !resolved.Preferences.OpenLastModelEnabled() {
+		t.Fatal("OpenLastModelEnabled() = false, want true from user config")
+	}
+	entry, ok := resolved.Preferences.LastModelSelection()
+	if !ok || entry.Provider != "other" || entry.Model != "other-model" || entry.ReasoningEffort != "low" {
+		t.Fatalf("LastModelSelection() = %#v ok=%v, want trimmed other/other-model/low (project must not override)", entry, ok)
+	}
+}
+
 func TestResolveLoadsProviderCatalogSnakeAndCamelJSONFields(t *testing.T) {
 	path := writeConfig(t, `{
 		"activeProvider": "snake",
@@ -1462,8 +1500,8 @@ func TestResolveAppliesProviderCatalogDefaults(t *testing.T) {
 	if resolved.Provider.BaseURL != "https://api.quebragalho.dev/v1" {
 		t.Fatalf("BaseURL = %q, want QG default", resolved.Provider.BaseURL)
 	}
-	if resolved.Provider.Model != "muse-spark-1.3-contributor" {
-		t.Fatalf("Model = %q, want muse-spark-1.3-contributor", resolved.Provider.Model)
+	if resolved.Provider.Model != "muse-ember-1.1" {
+		t.Fatalf("Model = %q, want muse-ember-1.1", resolved.Provider.Model)
 	}
 	if resolved.Provider.APIKeyEnv != "QUEBRAGALHO_API_KEY" {
 		t.Fatalf("APIKeyEnv = %q, want QUEBRAGALHO_API_KEY", resolved.Provider.APIKeyEnv)

@@ -15,7 +15,7 @@ import (
 
 func TestResumeKeepsFlagModelUntilTheNextResume(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
-	const flagModel, recorded = "deepseek-v4.1-flash", "muse-spark-1.3-contributor"
+	const flagModel, recorded = "deepseek-v4.1-flash", "muse-ember-1.1"
 	store := testSessionStore(t)
 	oldProvider := &scriptedProvider{scripts: textScripts("answer on old")}
 	var liveProvider *scriptedProvider
@@ -82,7 +82,7 @@ func TestResumeKeepsFlagModelUntilTheNextResume(t *testing.T) {
 
 func TestResumeKeepsFlagModelOnlyForTheStartupAttempt(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
-	const flagModel, recorded = "deepseek-v4.1-flash", "muse-spark-1.3-contributor"
+	const flagModel, recorded = "deepseek-v4.1-flash", "muse-ember-1.1"
 	cwd := t.TempDir()
 	store := testSessionStore(t)
 	oldProvider := &scriptedProvider{scripts: textScripts("answer on old")}

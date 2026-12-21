@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -19,17 +21,17 @@ const (
 )
 
 func bubblewrapUnusableMessage(detail string) string {
-	message := BubblewrapUnusableMessagePrefix + " neste sistema."
+	message := i18n.T(i18n.SandboxBwrapUnusableLead)
 	if trimmed := strings.TrimSpace(detail); trimmed != "" {
-		message += " Diagnóstico do bwrap: " + trimmed + "."
+		message += i18n.T(i18n.SandboxBwrapDiagnostic, trimmed)
 	}
-	message += " No Ubuntu 24.04 ou superior, o AppArmor bloqueia user namespaces sem privilégios por padrão" +
-		" (kernel.apparmor_restrict_unprivileged_userns=1): libere o bwrap com um perfil do AppArmor" +
-		" que permita user namespaces ou ajuste o sysctl" +
-		" (por exemplo, `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`)." +
-		" Passo a passo: https://github.com/quebragalho-dev/quebragalho-cli/blob/main/docs/INSTALL.md#linux--ubuntu-2404-ambiente-isolado." +
-		" Enquanto isso, os comandos rodam sem o isolamento nativo do Linux."
+	message += i18n.T(i18n.SandboxBwrapGuidance)
 	return message
+}
+
+func IsBubblewrapUnusableMessage(message string) bool {
+	return strings.HasPrefix(message, i18n.TextForLang(i18n.PTBR, i18n.SandboxBwrapUnusableLead)) ||
+		strings.HasPrefix(message, i18n.TextForLang(i18n.EN, i18n.SandboxBwrapUnusableLead))
 }
 
 var linuxBwrapProbe = runLinuxBwrapProbe

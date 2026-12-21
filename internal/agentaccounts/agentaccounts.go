@@ -15,7 +15,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/userdirs"
 )
 
-var ErrNotFound = errors.New("conta não encontrada")
+var ErrNotFound = i18n.LocalizedError{Key: i18n.AgentaccountsErrNotFound}
 
 type Account struct {
 	ID      string `json:"id"`

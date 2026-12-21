@@ -12,7 +12,7 @@ import (
 func newVisionBTWTestModel(t *testing.T) model {
 	t.Helper()
 	m := newBTWTestModel(t)
-	m.modelName = "muse-spark-1.3-contributor"
+	m.modelName = "muse-ember-1.1"
 	return m
 }
 

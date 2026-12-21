@@ -105,7 +105,7 @@ func accountsCatalogID(input string) (providercatalog.Descriptor, error) {
 		if descriptor.ID == "devin-agent" {
 			return descriptor, errors.New(helpText(i18n.CLIErrorDevinMultiAccounts))
 		}
-		return descriptor, errors.New(helpText(i18n.CLIErrorMultiAccounts, descriptor.Name))
+		return descriptor, errors.New(helpText(i18n.CLIErrorMultiAccounts, descriptor.DisplayName()))
 	}
 	return descriptor, nil
 }
@@ -204,7 +204,7 @@ func runProvidersAccountsList(args []string, stdout io.Writer, stderr io.Writer,
 	groups := make([]providersAccountGroup, 0, len(catalogIDs))
 	for _, catalogID := range catalogIDs {
 		descriptor := descriptors[catalogID]
-		group := providersAccountGroup{CatalogID: catalogID, Name: descriptor.Name}
+		group := providersAccountGroup{CatalogID: catalogID, Name: descriptor.DisplayName()}
 		current := currentByCatalog[catalogID]
 		if sistema, err := agentaccounts.DefaultAccount(catalogID); err == nil {
 			signedIn, email := agentaccounts.State(catalogID, sistema)
@@ -287,7 +287,7 @@ func runProvidersAccountsAdd(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsCreated, account.Name, account.ID, descriptor.Name, account.Home)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsCreated, account.Name, account.ID, descriptor.DisplayName(), account.Home)); err != nil {
 		return exitCrash
 	}
 	if parsed.noLogin {
@@ -384,7 +384,7 @@ func runAccountLogin(descriptor providercatalog.Descriptor, account agentaccount
 	if signedIn {
 		state = helpText(i18n.CLIOutputProviderAccountsConnected)
 	}
-	line := helpText(i18n.CLIOutputProviderAccountsLoginState, account.Name, account.ID, descriptor.Name, state)
+	line := helpText(i18n.CLIOutputProviderAccountsLoginState, account.Name, account.ID, descriptor.DisplayName(), state)
 	if email != "" {
 		line += " <" + email + ">"
 	}
@@ -428,7 +428,7 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 	}
 	matched := profilesForCatalog(profiles, descriptor.ID)
 	if len(matched) == 0 {
-		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderAccountsNoProfile, descriptor.Name, descriptor.ID))
+		return writeExecUsageError(stderr, helpText(i18n.CLIErrorProviderAccountsNoProfile, descriptor.DisplayName(), descriptor.ID))
 	}
 	for _, profile := range matched {
 		updated := profile
@@ -438,12 +438,12 @@ func runProvidersAccountsUse(args []string, stdout io.Writer, stderr io.Writer, 
 		}
 	}
 	if accountID == "" {
-		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUseSystem, descriptor.Name, strings.Join(profileNames(matched), ", "))); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUseSystem, descriptor.DisplayName(), strings.Join(profileNames(matched), ", "))); err != nil {
 			return exitCrash
 		}
 		return exitSuccess
 	}
-	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUse, descriptor.Name, accountName, accountID, strings.Join(profileNames(matched), ", "))); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsUse, descriptor.DisplayName(), accountName, accountID, strings.Join(profileNames(matched), ", "))); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -458,6 +458,7 @@ func profileNames(profiles []config.ProviderProfile) []string {
 }
 
 func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
+	applySavedLanguage()
 	parsed, err := parseProvidersAccountsArgs(args)
 	if err != nil {
 		return writeExecUsageError(stderr, err.Error())
@@ -492,7 +493,7 @@ func runProvidersAccountsRename(args []string, stdout io.Writer, stderr io.Write
 		}
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRenamed, account.Name, account.ID, descriptor.Name, renamed.Name)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRenamed, account.Name, account.ID, descriptor.DisplayName(), renamed.Name)); err != nil {
 		return exitCrash
 	}
 	return exitSuccess
@@ -550,7 +551,7 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 	}
 	accountDir := accountDirOf(account)
 	if !parsed.yes {
-		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveDry, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
+		if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoveDry, account.Name, account.ID, descriptor.DisplayName(), accountDir)); err != nil {
 			return exitCrash
 		}
 		if len(using) > 0 {
@@ -572,7 +573,7 @@ func runProvidersAccountsRemove(args []string, stdout io.Writer, stderr io.Write
 			return writeAppError(stderr, err.Error(), exitCrash)
 		}
 	}
-	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoved, account.Name, account.ID, descriptor.Name, accountDir)); err != nil {
+	if _, err := fmt.Fprint(stdout, helpText(i18n.CLIOutputProviderAccountsRemoved, account.Name, account.ID, descriptor.DisplayName(), accountDir)); err != nil {
 		return exitCrash
 	}
 	if len(using) > 0 {

@@ -42,6 +42,7 @@ type execSpecDraftRun struct {
 	reasoningEffort    string
 	specPermissionMode agent.PermissionMode
 	notifier           *notify.Notifier
+	precheckWarnings   []string
 }
 
 type execSpecDraftInfo struct {
@@ -80,6 +81,12 @@ func runExecSpecDraft(run execSpecDraftRun) int {
 		streamedText: &strings.Builder{},
 	}
 	writer.runStart(run.workspaceRoot, run.runMetadata, run.specPermissionMode)
+	if writer.err != nil {
+		return exitCrash
+	}
+	for _, warning := range run.precheckWarnings {
+		writer.warning(warning)
+	}
 	if writer.err != nil {
 		return exitCrash
 	}

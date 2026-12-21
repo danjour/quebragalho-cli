@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/accountswitch"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agentaccounts"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
@@ -181,37 +182,11 @@ func (m model) accountInUseName(catalogID string) (string, bool) {
 }
 
 func accountEntries(catalogID string) ([]agentaccounts.Account, error) {
-	entries := []agentaccounts.Account{}
-	if sistema, err := agentaccounts.DefaultAccount(catalogID); err == nil {
-		entries = append(entries, sistema)
-	}
-	stored, err := agentaccounts.List(catalogID)
-	if err != nil {
-		return nil, err
-	}
-	return append(entries, stored...), nil
+	return accountswitch.Entries(catalogID)
 }
 
 func resolveAccountArg(catalogID string, arg string) (agentaccounts.Account, bool) {
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return agentaccounts.Account{}, false
-	}
-	if agentaccounts.IsSistema(arg) {
-		account, err := agentaccounts.DefaultAccount(catalogID)
-		return account, err == nil
-	}
-	entries, err := accountEntries(catalogID)
-	if err != nil {
-		return agentaccounts.Account{}, false
-	}
-	slug := agentaccounts.Slug(arg)
-	for _, account := range entries {
-		if strings.EqualFold(account.ID, arg) || strings.EqualFold(account.Name, arg) || (slug != "" && strings.EqualFold(account.ID, slug)) {
-			return account, true
-		}
-	}
-	return agentaccounts.Account{}, false
+	return accountswitch.Resolve(catalogID, arg)
 }
 
 func availableAccountNames(catalogID string) string {
