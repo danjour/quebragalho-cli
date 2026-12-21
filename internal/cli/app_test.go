@@ -1316,7 +1316,7 @@ func TestRunSetupProviderWritesActiveConfig(t *testing.T) {
 	if cfg.ActiveProvider != "qg" {
 		t.Fatalf("ActiveProvider = %q, want qg", cfg.ActiveProvider)
 	}
-	if len(cfg.Providers) != 1 || cfg.Providers[0].CatalogID != "qg" || cfg.Providers[0].Model != "muse-spark-1.3-contributor" {
+	if len(cfg.Providers) != 1 || cfg.Providers[0].CatalogID != "qg" || cfg.Providers[0].Model != "muse-ember-1.1" {
 		t.Fatalf("Providers = %#v, want the qg provider with its default model", cfg.Providers)
 	}
 	if !strings.Contains(stdout.String(), "QG setup complete") || !strings.Contains(stdout.String(), "next: qg") {

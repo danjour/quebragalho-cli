@@ -122,7 +122,7 @@ func TestAutoCompactSummaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spark := model{modelName: "muse-spark-1.3-contributor", modelCatalog: catalog}
+	spark := model{modelName: "muse-ember-1.1", modelCatalog: catalog}
 	unknown := model{modelName: "autocompact-test-unknown", modelCatalog: catalog}
 
 	spark.autoCompactLimit = 0

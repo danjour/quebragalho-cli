@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-const DefaultModelID = "muse-spark-1.3-contributor"
+const DefaultModelID = "muse-ember-1.1"
 
 const FallbackContextWindow = 200_000
 
@@ -40,7 +40,7 @@ func DefaultRegistry() (Registry, error) {
 
 func DefaultModelEntries() []ModelEntry {
 	entries := []ModelEntry{
-		qgModel("muse-spark-1.3-contributor", "Muse Spark", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.09, OutputPerMillion: 0.18, CachedInputPerMillion: 0.0018}, []string{"muse-spark"}),
+		qgModel("muse-ember-1.1", "Muse Ember 1.1", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.09, OutputPerMillion: 0.18, CachedInputPerMillion: 0.0018}, []string{"muse-ember"}),
 		qgModel("claude-haiku-5.5", "Claude Haiku 5.5", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.25, OutputPerMillion: 1.25, CachedInputPerMillion: 0.025}, nil),
 		qgModel("deepseek-v4-pro", "DeepSeek V4 Pro", 1_000_000, []ModelCapability{ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.32, OutputPerMillion: 0.97, CachedInputPerMillion: 0.033}, nil),
 		qgModel("deepseek-v4.1-flash", "DeepSeek V4.1 Flash", 1_000_000, []ModelCapability{ModelCapabilityVision, ModelCapabilityReasoning}, ModelCost{InputPerMillion: 0.14, OutputPerMillion: 0.56, CachedInputPerMillion: 0.0028}, nil),
@@ -70,8 +70,8 @@ func decorateModelDepth(entries []ModelEntry) {
 		upgradeTarget string
 		efforts       []ReasoningEffort
 	}{
-		"muse-spark-1.3-contributor": {
-			patterns: []string{`(?i)^muse[^a-z0-9]*spark$`},
+		"muse-ember-1.1": {
+			patterns: []string{`(?i)^muse[^a-z0-9]*ember$`},
 		},
 		"deepseek-v4.1-flash": {upgradeTarget: "deepseek-v4-pro"},
 		"glm-5.2": {

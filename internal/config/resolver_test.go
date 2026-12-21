@@ -1462,8 +1462,8 @@ func TestResolveAppliesProviderCatalogDefaults(t *testing.T) {
 	if resolved.Provider.BaseURL != "https://api.quebragalho.dev/v1" {
 		t.Fatalf("BaseURL = %q, want QG default", resolved.Provider.BaseURL)
 	}
-	if resolved.Provider.Model != "muse-spark-1.3-contributor" {
-		t.Fatalf("Model = %q, want muse-spark-1.3-contributor", resolved.Provider.Model)
+	if resolved.Provider.Model != "muse-ember-1.1" {
+		t.Fatalf("Model = %q, want muse-ember-1.1", resolved.Provider.Model)
 	}
 	if resolved.Provider.APIKeyEnv != "QUEBRAGALHO_API_KEY" {
 		t.Fatalf("APIKeyEnv = %q, want QUEBRAGALHO_API_KEY", resolved.Provider.APIKeyEnv)

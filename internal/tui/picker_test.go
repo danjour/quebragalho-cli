@@ -26,13 +26,13 @@ func TestModelPickerRefreshesLiveModelsForActiveProvider(t *testing.T) {
 	var captured config.ProviderProfile
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		DiscoverProviderModels: func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 			captured = profile
@@ -67,13 +67,13 @@ func TestModelPickerRefreshesLiveModelsForActiveProvider(t *testing.T) {
 func TestModelPickerShowsLoadingUntilDiscoveryCompletes(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		DiscoverProviderModels: func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 			return []providermodeldiscovery.Model{
@@ -107,13 +107,13 @@ func TestModelPickerShowsLoadingUntilDiscoveryCompletes(t *testing.T) {
 func TestModelPickerMetadataOmitsCredentialEnv(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKeyEnv:    "QUEBRAGALHO_API_KEY",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{
@@ -149,13 +149,13 @@ func TestModelPickerMetadataOmitsCredentialEnv(t *testing.T) {
 func TestModelPickerKeepsUnknownWhenDiscoveryFails(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		DiscoverProviderModels: func(ctx context.Context, profile config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
 			return nil, errors.New("offline")
@@ -181,14 +181,14 @@ func TestModelPickerAppliesLiveDiscoveredModelID(t *testing.T) {
 	var captured config.ProviderProfile
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			captured = profile
@@ -212,13 +212,13 @@ func TestModelPickerAppliesLiveDiscoveredModelID(t *testing.T) {
 func TestModelPickerSearchFiltersModels(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKeyEnv:    "QUEBRAGALHO_API_KEY",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.picker = m.newModelPicker()
@@ -237,13 +237,13 @@ func TestModelPickerSearchFiltersModels(t *testing.T) {
 func TestModelPickerSearchShowsNoRecentesGroup(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKeyEnv:    "QUEBRAGALHO_API_KEY",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.picker = m.newModelPicker()
@@ -264,13 +264,13 @@ func TestModelPickerFavoriteShortcutTogglesSelectedModel(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		UserConfigPath: configPath,
 		ProviderName:   "qg",
-		ModelName:      "muse-spark-1.3-contributor",
+		ModelName:      "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKeyEnv:    "QUEBRAGALHO_API_KEY",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.picker = m.newModelPicker()
@@ -313,9 +313,9 @@ func TestModelPickerFavoriteShortcutTogglesSelectedModel(t *testing.T) {
 func TestModelPickerLoadsFavoriteModelsFromOptions(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName:    "qg",
-		ModelName:       "muse-spark-1.3-contributor",
+		ModelName:       "muse-ember-1.1",
 		FavoriteModels:  []string{"glm-5.3"},
-		ProviderProfile: config.ProviderProfile{Name: "qg", CatalogID: "qg", Model: "muse-spark-1.3-contributor"},
+		ProviderProfile: config.ProviderProfile{Name: "qg", CatalogID: "qg", Model: "muse-ember-1.1"},
 	})
 	picker := m.newModelPicker()
 	if picker == nil {
@@ -329,11 +329,11 @@ func TestModelPickerLoadsFavoriteModelsFromOptions(t *testing.T) {
 func TestModelPickerShowsActiveProviderCatalogWithCurrentSelected(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:      "qg",
 			CatalogID: "qg",
-			Model:     "muse-spark-1.3-contributor",
+			Model:     "muse-ember-1.1",
 			APIKeyEnv: "QUEBRAGALHO_API_KEY",
 			Provider:  string(config.ProviderKindOpenAICompatible),
 		},
@@ -347,7 +347,7 @@ func TestModelPickerShowsActiveProviderCatalogWithCurrentSelected(t *testing.T) 
 		t.Fatalf("first picker group = %q, want Quebra Galho", picker.items[0].Group)
 	}
 	selected, ok := picker.current()
-	if !ok || selected.Value != "muse-spark-1.3-contributor" {
+	if !ok || selected.Value != "muse-ember-1.1" {
 		t.Fatalf("selected picker item = %#v, want active model", selected)
 	}
 	if selected.Group != "Quebra Galho" {
@@ -367,13 +367,13 @@ func TestModelPickerAppliesActiveProviderCatalogModelID(t *testing.T) {
 	var captured config.ProviderProfile
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 			APIKeyEnv:    "QUEBRAGALHO_API_KEY",
 		},
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
@@ -529,7 +529,7 @@ func TestNewModelPickerFallbackSkipsDecisionModels(t *testing.T) {
 			t.Fatalf("registry fallback must not offer decision model %q", id)
 		}
 	}
-	if !seen["muse-spark-1.3-contributor"] {
+	if !seen["muse-ember-1.1"] {
 		t.Fatalf("registry fallback must offer chat models, got %#v", pickerValues(picker.items))
 	}
 	if len(picker.items) != 14 {
@@ -538,12 +538,12 @@ func TestNewModelPickerFallbackSkipsDecisionModels(t *testing.T) {
 }
 
 func TestModelCommandRefusesDecisionModel(t *testing.T) {
-	m := model{modelName: "muse-spark-1.3-contributor"}
+	m := model{modelName: "muse-ember-1.1"}
 	next, text, err := m.handleModelCommand("jev-1.14")
 	if err != nil {
 		t.Fatalf("handleModelCommand error = %v", err)
 	}
-	if next.modelName != "muse-spark-1.3-contributor" {
+	if next.modelName != "muse-ember-1.1" {
 		t.Fatalf("modelName = %q, want the switch refused", next.modelName)
 	}
 	want := "jev-1.14 não é um modelo de conversa (tipo decisão); escolha um modelo da lista do /model"
@@ -553,15 +553,15 @@ func TestModelCommandRefusesDecisionModel(t *testing.T) {
 }
 
 func TestRestoreSnapshotModelRefusesDecisionModel(t *testing.T) {
-	m := model{modelName: "muse-spark-1.3-contributor"}
+	m := model{modelName: "muse-ember-1.1"}
 	restored, warn, ok := m.restoreSnapshotModel("jev-1.14")
 	if ok {
 		t.Fatal("restoreSnapshotModel must refuse the decision model")
 	}
-	if restored.modelName != "muse-spark-1.3-contributor" {
+	if restored.modelName != "muse-ember-1.1" {
 		t.Fatalf("modelName = %q, want the current model kept", restored.modelName)
 	}
-	want := "jev-1.14 não é um modelo de conversa (tipo decisão), mantido muse-spark-1.3-contributor"
+	want := "jev-1.14 não é um modelo de conversa (tipo decisão), mantido muse-ember-1.1"
 	if warn != want {
 		t.Fatalf("warn = %q, want %q", warn, want)
 	}
@@ -610,12 +610,12 @@ func TestModelCommandRecordsAndPersistsRecentHistory(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		UserConfigPath: configPath,
 		ProviderName:   "qg",
-		ModelName:      "muse-spark-1.3-contributor",
+		ModelName:      "muse-ember-1.1",
 		Provider:       &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:      "qg",
 			CatalogID: "qg",
-			Model:     "muse-spark-1.3-contributor",
+			Model:     "muse-ember-1.1",
 			APIKeyEnv: "QUEBRAGALHO_API_KEY",
 			Provider:  string(config.ProviderKindOpenAICompatible),
 		},
@@ -638,7 +638,7 @@ func TestModelCommandRecordsAndPersistsRecentHistory(t *testing.T) {
 	want := []config.RecentModelEntry{
 		{Provider: "qg", Model: "kimi-k3"},
 		{Provider: "qg", Model: "glm-5.3"},
-		{Provider: "qg", Model: "muse-spark-1.3-contributor"},
+		{Provider: "qg", Model: "muse-ember-1.1"},
 	}
 	if !reflect.DeepEqual(m.recentModels, want) {
 		t.Fatalf("recentModels = %#v, want %#v", m.recentModels, want)
@@ -648,11 +648,11 @@ func TestModelCommandRecordsAndPersistsRecentHistory(t *testing.T) {
 		t.Fatalf("persisted RecentModels = %#v, want %#v", persisted.Preferences.RecentModels, want)
 	}
 
-	m.input.SetValue("/model muse-spark-1.3-contributor")
+	m.input.SetValue("/model muse-ember-1.1")
 	updated, _ = m.Update(testKey(tea.KeyEnter))
 	m = updated.(model)
 	want = []config.RecentModelEntry{
-		{Provider: "qg", Model: "muse-spark-1.3-contributor"},
+		{Provider: "qg", Model: "muse-ember-1.1"},
 		{Provider: "qg", Model: "kimi-k3"},
 		{Provider: "qg", Model: "glm-5.3"},
 	}
@@ -669,7 +669,7 @@ func TestActiveProviderPickerShowsPersistenceFailure(t *testing.T) {
 	t.Setenv(config.ActiveProviderEnv, "")
 	configPath := filepath.Join(t.TempDir(), "qg", "config.json")
 	if _, err := config.UpsertProvider(configPath, config.ProviderProfile{
-		Name: "qg", CatalogID: "qg", Model: "muse-spark-1.3-contributor",
+		Name: "qg", CatalogID: "qg", Model: "muse-ember-1.1",
 	}, true); err != nil {
 		t.Fatalf("seed qg provider: %v", err)
 	}
@@ -690,12 +690,12 @@ func TestActiveProviderPickerShowsPersistenceFailure(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		UserConfigPath: configPath,
 		ProviderName:   "qg",
-		ModelName:      "muse-spark-1.3-contributor",
+		ModelName:      "muse-ember-1.1",
 		Provider:       &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:      "qg",
 			CatalogID: "qg",
-			Model:     "muse-spark-1.3-contributor",
+			Model:     "muse-ember-1.1",
 			APIKeyEnv: "QUEBRAGALHO_API_KEY",
 			Provider:  string(config.ProviderKindOpenAICompatible),
 		},
@@ -745,12 +745,12 @@ func TestTypedModelCommandIsSessionScopedDespiteUnwritableConfig(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		UserConfigPath: filepath.Join(blockedParent, "config.json"),
 		ProviderName:   "qg",
-		ModelName:      "muse-spark-1.3-contributor",
+		ModelName:      "muse-ember-1.1",
 		Provider:       &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:      "qg",
 			CatalogID: "qg",
-			Model:     "muse-spark-1.3-contributor",
+			Model:     "muse-ember-1.1",
 			APIKeyEnv: "QUEBRAGALHO_API_KEY",
 			Provider:  string(config.ProviderKindOpenAICompatible),
 		},
@@ -799,14 +799,14 @@ func TestModelPickerNavigatesAndChoosesAppliesHandler(t *testing.T) {
 	next := &fakeProvider{}
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     &fakeProvider{},
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
 			return next, nil
@@ -1069,11 +1069,11 @@ func TestModelContextWindowResolution(t *testing.T) {
 		t.Fatalf("load default registry: %v", err)
 	}
 	m := model{modelCatalog: registry}
-	entry, ok := registry.Resolve("muse-spark-1.3-contributor")
+	entry, ok := registry.Resolve("muse-ember-1.1")
 	if !ok || entry.ContextLimits.ContextWindow <= 0 {
-		t.Fatalf("muse-spark-1.3-contributor should resolve a positive window in the registry")
+		t.Fatalf("muse-ember-1.1 should resolve a positive window in the registry")
 	}
-	if got := m.modelContextWindow("muse-spark-1.3-contributor"); got != entry.ContextLimits.ContextWindow {
+	if got := m.modelContextWindow("muse-ember-1.1"); got != entry.ContextLimits.ContextWindow {
 		t.Fatalf("registered model window = %d, want %d", got, entry.ContextLimits.ContextWindow)
 	}
 	if got := m.modelContextWindow("totally-unknown-proxy-model"); got != 0 {

@@ -15,15 +15,15 @@ func TestQGModelsFixedFallback(t *testing.T) {
 	if len(models) == 0 {
 		t.Fatal("Models(qg) returned no models")
 	}
-	if models[0].ID != "muse-spark-1.3-contributor" {
-		t.Fatalf("Models(qg)[0].ID = %q, want muse-spark-1.3-contributor", models[0].ID)
+	if models[0].ID != "muse-ember-1.1" {
+		t.Fatalf("Models(qg)[0].ID = %q, want muse-ember-1.1", models[0].ID)
 	}
 	ids := map[string]bool{}
 	for _, m := range models {
 		ids[m.ID] = true
 	}
 	for _, want := range []string{
-		"muse-spark-1.3-contributor",
+		"muse-ember-1.1",
 		"deepseek-v4-pro",
 		"deepseek-v4.1-flash",
 		"gemini-4-argon",

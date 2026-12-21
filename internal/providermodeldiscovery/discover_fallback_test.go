@@ -32,7 +32,7 @@ func TestDiscoverCatalogFallsBackWhenLiveIDsUnusable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverCatalog returned error: %v", err)
 	}
-	if len(models) != 14 || models[0].ID != "muse-spark-1.3-contributor" {
+	if len(models) != 14 || models[0].ID != "muse-ember-1.1" {
 		t.Fatalf("models = %#v, want the 14-id fixed catalog fallback", modelIDs(models))
 	}
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func TestClipboardImageMsgAttachesImage(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{ModelName: "muse-ember-1.1"})
 	pngData := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a} // PNG header
 	updated, _ := m.attachClipboardImage(pngData, "image/png")
 	m2 := updated
@@ -63,7 +63,7 @@ func TestClipboardImageVisionGateRefuses(t *testing.T) {
 }
 
 func TestClipboardImageTooLargeRefuses(t *testing.T) {
-	m := newModel(context.Background(), Options{ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{ModelName: "muse-ember-1.1"})
 	largeData := make([]byte, 11*1024*1024) // 11 MiB > 10 MiB cap
 	updated, _ := m.attachClipboardImage(largeData, "image/png")
 	m2 := updated
