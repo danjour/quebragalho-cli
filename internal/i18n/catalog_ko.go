@@ -1034,6 +1034,7 @@ func init() {
 		"tui.config.notice.recapsFail":                    "복귀 시 요약: 저장 실패: %s",
 		"tui.config.notice.openLastModel":                 "마지막으로 사용한 모델로 열기 %s.",
 		"tui.config.notice.openLastModelFail":             "마지막으로 사용한 모델로 열기: 저장 실패: %s",
+		"tui.lastModel.saveFail":                          "마지막으로 사용한 모델을 저장하지 못했습니다: %s",
 		"tui.config.off":                                  "꺼짐",
 		"tui.config.on":                                   "켜짐",
 		"tui.config.openLastModel":                        "마지막으로 사용한 모델로 열기",

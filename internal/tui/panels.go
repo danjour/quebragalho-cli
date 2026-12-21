@@ -439,7 +439,10 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 			return m.showTransientNoticeInline(i18n.T("tui.final.panel.levelUnavailable"), transientNoticeWarning), nil
 		}
 		var switched bool
+		// Record the last model once the picked effort is applied, not before.
+		m.suppressLastModelRecord = true
 		m, detail, switched, err = m.switchPickerModel(owner, item.Value, persist)
+		m.suppressLastModelRecord = false
 		if !switched {
 			return m.showTransientNoticeInline(detail, transientNoticeWarning), nil
 		}
@@ -454,6 +457,7 @@ func (m model) applyPanelChoice(persist bool) (model, tea.Cmd) {
 		} else {
 			m = m.announceEffortSubstitution()
 		}
+		m = m.recordLastModelUse(err)
 	} else if target := strings.TrimSpace(p.effortModel); target != "" && (!strings.EqualFold(target, strings.TrimSpace(m.modelName)) || (p.effortOwner != "" && !m.isActiveProfileName(p.effortOwner))) {
 		var switched bool
 		crossProfile := p.effortOwner != "" && !m.isActiveProfileName(p.effortOwner)
@@ -519,7 +523,9 @@ func (m model) switchPickerModel(owner, modelID string, persist bool) (model, st
 }
 
 func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool) (model, string, bool, error) {
+	m.suppressLastModelRecord = true
 	m, detail, switched, err := m.switchPickerModel(owner, target, persist)
+	m.suppressLastModelRecord = false
 	if !switched {
 		return m, detail, false, err
 	}
@@ -528,6 +534,7 @@ func (m model) applyModelEffortSwitch(owner, target, effort string, persist bool
 	} else {
 		m = m.announceEffortSubstitution()
 	}
+	m = m.recordLastModelUse(err)
 	if persist && m.userConfigPath != "" && err == nil {
 		saved, checkErr := config.ProviderPersisted(m.userConfigPath, m.providerProfile.Name)
 		if checkErr != nil {

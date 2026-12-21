@@ -314,11 +314,14 @@ func (m model) recordLastModelUse(persistErr error) model {
 		return m
 	}
 	if path := strings.TrimSpace(m.userConfigPath); path != "" && strings.TrimSpace(m.modelName) != "" {
-		_, _ = config.SetLastModel(path, config.LastModelEntry{
+		if _, err := config.SetLastModel(path, config.LastModelEntry{
 			Provider:        provider,
 			Model:           m.modelName,
 			ReasoningEffort: string(m.reasoningEffort),
-		})
+		}); err != nil {
+			// The switch already happened; only the remembered choice is lost.
+			m = m.appendSystemNotice(i18n.T("tui.lastModel.saveFail", err.Error()))
+		}
 	}
 	return m
 }
@@ -329,6 +332,7 @@ func (m model) applyLastModelSelection() model {
 	if modelName == "" && provider == "" {
 		return m
 	}
+	providerSwitched := false
 	if provider != "" && !m.isActiveProfileName(provider) {
 		if _, ok := m.savedProviderByName(provider); !ok || m.activeProviderDisconnected {
 			return m
@@ -338,25 +342,41 @@ func (m model) applyLastModelSelection() model {
 			return m
 		}
 		m = restored
+		providerSwitched = true
 	}
-	if modelName != "" && !strings.EqualFold(modelName, strings.TrimSpace(m.modelName)) {
+	// restoreSnapshotProvider builds the profile's default model while keeping
+	// the old modelName, so a provider switch always rebuilds the saved model.
+	if modelName != "" && (providerSwitched || !strings.EqualFold(modelName, strings.TrimSpace(m.modelName))) {
 		restored, _, ok := m.restoreSnapshotModel(modelName)
 		if !ok {
 			return m
 		}
 		m = restored
 	}
-	if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
-		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
-		m.requestedEffort = ""
+	// An explicit --reasoning-effort wins over the remembered one.
+	if strings.TrimSpace(string(m.requestedEffort)) == "" {
+		if effort, ok := m.rememberedEffort(); ok {
+			m.reasoningEffort = effort
+		}
 	}
 	return m
+}
+
+// rememberedEffort is the effort saved with the last model; "" means auto,
+// which is a choice of its own rather than a missing value.
+func (m model) rememberedEffort() (modelregistry.ReasoningEffort, bool) {
+	effort := modelregistry.ReasoningEffort(strings.TrimSpace(string(m.lastModelEffort)))
+	return effort, effort == "" || modelregistry.ValidReasoningEffort(effort)
 }
 
 func (m model) restoreLastModelSelection() model {
 	provider := strings.TrimSpace(m.lastModelProvider)
 	modelName := strings.TrimSpace(m.lastModelName)
 	if modelName == "" && provider == "" {
+		return m.restoreDefaultModelSelection()
+	}
+	// A disconnected active provider stays loaded for the old session only.
+	if m.activeProviderDisconnected && (provider == "" || m.isActiveProfileName(provider)) {
 		return m.restoreDefaultModelSelection()
 	}
 	if provider != "" && !m.isActiveProfileName(provider) {
@@ -372,8 +392,8 @@ func (m model) restoreLastModelSelection() model {
 			return m.restoreDefaultModelSelection()
 		}
 	}
-	if effort := strings.TrimSpace(string(m.lastModelEffort)); effort != "" && modelregistry.ValidReasoningEffort(modelregistry.ReasoningEffort(effort)) {
-		m.reasoningEffort = modelregistry.ReasoningEffort(effort)
+	if effort, ok := m.rememberedEffort(); ok {
+		m.reasoningEffort = effort
 	} else {
 		m.reasoningEffort = m.defaultReasoningEffort
 	}
