@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelref"
 )
 
@@ -24,6 +25,13 @@ var knownRoles = []RoleDefinition{
 		Label:       "Task",
 		Description: "Modelo dedicado para delegação de tasks e subagentes (Task e swarm).",
 	},
+}
+
+func (r RoleDefinition) DescriptionText() string {
+	if r.Name == RoleTask {
+		return i18n.T(i18n.CLIOutputRolesTaskDescription)
+	}
+	return r.Description
 }
 
 func KnownRoles() []RoleDefinition {

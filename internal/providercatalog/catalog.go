@@ -95,10 +95,11 @@ type Descriptor struct {
 
 	Recommended bool
 
-	APIKey           bool
-	CustomBaseURL    bool
-	OAuth            *OAuthMethod
-	OAuthUnavailable string
+	APIKey              bool
+	CustomBaseURL       bool
+	OAuth               *OAuthMethod
+	OAuthUnavailable    string
+	OAuthUnavailableKey i18n.Key
 	// Agent is set for account login through an official client.
 	Agent *Agent
 }
@@ -126,10 +127,10 @@ const xaiOAuthUnavailable = "O login com a conta do xAI ainda não é suportado.
 var descriptors = []Descriptor{
 	recommended(withAPIKey(openAICompat(QGID, "Quebra Galho", "https://api.quebragalho.dev/v1", "muse-spark-1.3-contributor", []string{"QUEBRAGALHO_API_KEY"}, "quebragalho", "quebra-galho"))),
 	withAPIKey(openAI("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4.1", []string{"OPENAI_API_KEY"})),
-	withOAuthUnavailable(withAPIKey(anthropic("anthropic", "Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", []string{"ANTHROPIC_API_KEY"}, "claude")), anthropicOAuthUnavailable),
+	withOAuthUnavailableKey(withOAuthUnavailable(withAPIKey(anthropic("anthropic", "Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", []string{"ANTHROPIC_API_KEY"}, "claude")), anthropicOAuthUnavailable), i18n.ProvidercatalogOAuthUnavailableAnthropic),
 	withAPIKey(google("google", "Google Gemini", "https://generativelanguage.googleapis.com", "gemini-2.5-pro", []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}, "gemini", "google-gemini")),
 	withAPIKey(openAICompat("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4.1", []string{"OPENROUTER_API_KEY"}, "open-router")),
-	withOAuthUnavailable(withAPIKey(openAICompat("xai", "xAI", "https://api.x.ai/v1", "grok-4", []string{"XAI_API_KEY"}, "grok", "x-ai")), xaiOAuthUnavailable),
+	withOAuthUnavailableKey(withOAuthUnavailable(withAPIKey(openAICompat("xai", "xAI", "https://api.x.ai/v1", "grok-4", []string{"XAI_API_KEY"}, "grok", "x-ai")), xaiOAuthUnavailable), i18n.ProvidercatalogOAuthUnavailableXAI),
 	withAPIKey(openAICompat("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", []string{"GROQ_API_KEY"})),
 	withAPIKey(openAICompat("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", []string{"DEEPSEEK_API_KEY"})),
 	withAPIKey(openAICompat("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", []string{"MISTRAL_API_KEY"}, "mistral-ai")),
@@ -267,6 +268,25 @@ func withAPIKey(descriptor Descriptor) Descriptor {
 func withOAuthUnavailable(descriptor Descriptor, reason string) Descriptor {
 	descriptor.OAuthUnavailable = reason
 	return descriptor
+}
+
+func withOAuthUnavailableKey(descriptor Descriptor, key i18n.Key) Descriptor {
+	descriptor.OAuthUnavailableKey = key
+	return descriptor
+}
+
+func (descriptor Descriptor) OAuthUnavailableText() string {
+	if descriptor.OAuthUnavailableKey != "" {
+		return i18n.T(descriptor.OAuthUnavailableKey)
+	}
+	return descriptor.OAuthUnavailable
+}
+
+func (descriptor Descriptor) DisplayName() string {
+	if descriptor.ID == "custom" {
+		return i18n.T(i18n.ProvidercatalogCustomName)
+	}
+	return descriptor.Name
 }
 
 // officialAgent describes an account login handled entirely by the user's own

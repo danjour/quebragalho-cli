@@ -14,6 +14,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -55,7 +56,7 @@ type Options struct {
 
 func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, profile config.ProviderProfile, options Options) ([]Model, error) {
 	if config.IsLegacyOpenAILogin(profile) {
-		return nil, fmt.Errorf("login antigo desativado; reconecte com uma chave de API")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.ProviderModelDiscoveryLegacyLogin))
 	}
 	if provider.Agent != nil {
 		// The official client chooses the model and exposes no listing here.
@@ -142,7 +143,7 @@ func agentModel(id string) Model {
 	if id == "" {
 		id = providercatalog.AgentDefaultModel
 	}
-	return Model{ID: id, Description: "o modelo é escolhido no cliente oficial", Source: "catalog"}
+	return Model{ID: id, Description: i18n.T(i18n.ProviderModelDiscoveryAgentDesc), Source: "catalog"}
 }
 
 func staticOAuthModels(profile config.ProviderProfile) ([]Model, bool) {

@@ -42,7 +42,7 @@ func (e *PermanentError) Unwrap() error {
 	return e.Err
 }
 
-var ErrJobAlreadyReady = errors.New("mediajobs: vídeo já pronto e sendo baixado")
+var ErrJobAlreadyReady = i18n.LocalizedError{Key: i18n.MediajobsErrAlreadyReady}
 
 type CancelFailure struct {
 	JobID string
