@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -153,7 +154,9 @@ func TestDefaultPromptHistoryPath(t *testing.T) {
 
 	workspace := t.TempDir()
 	p1 := DefaultPromptHistoryPath(workspace)
-	p2 := DefaultPromptHistoryPath(filepath.Join(workspace, "."))
+	// Build the unnormalized spelling by hand: filepath.Join would clean "."
+	// away before the function under test sees it.
+	p2 := DefaultPromptHistoryPath(workspace + string(filepath.Separator) + ".")
 	if p1 == "" {
 		t.Fatal("DefaultPromptHistoryPath returned empty for valid workspace")
 	}
@@ -167,6 +170,31 @@ func TestDefaultPromptHistoryPath(t *testing.T) {
 	base := filepath.Base(p1)
 	if !strings.HasSuffix(base, ".jsonl") || len(strings.TrimSuffix(base, ".jsonl")) != 16 {
 		t.Fatalf("filename = %q, want 16-char hex + .jsonl", base)
+	}
+}
+
+func TestDefaultPromptHistoryPathKeepsTrailingSpaceInWorkspaceName(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateDir)
+	t.Setenv("LOCALAPPDATA", stateDir)
+
+	// Nonexistent directories on purpose, so no symlink resolution applies.
+	base := t.TempDir()
+	plain := DefaultPromptHistoryPath(filepath.Join(base, "proj"))
+	spaced := DefaultPromptHistoryPath(filepath.Join(base, "proj") + " ")
+	if plain == "" || spaced == "" {
+		t.Fatalf("DefaultPromptHistoryPath returned empty: plain=%q spaced=%q", plain, spaced)
+	}
+	if runtime.GOOS == "windows" {
+		// Win32 path normalization drops trailing spaces, so both spellings name
+		// the same directory there and must share a history file.
+		if plain != spaced {
+			t.Fatalf("Windows spellings of one directory got different history files: %q vs %q", plain, spaced)
+		}
+		return
+	}
+	if plain == spaced {
+		t.Fatalf("workspaces %q and %q share history file %q", "proj", "proj ", plain)
 	}
 }
 

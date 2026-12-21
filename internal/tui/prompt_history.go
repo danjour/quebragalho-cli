@@ -40,13 +40,13 @@ func DefaultPromptHistoryPath(workspaceRoot string) string {
 }
 
 func canonicalPromptHistoryWorkspace(workspaceRoot string) string {
-	trimmed := strings.TrimSpace(workspaceRoot)
-	if trimmed == "" {
+	if strings.TrimSpace(workspaceRoot) == "" {
 		return ""
 	}
-	abs, err := filepath.Abs(trimmed)
+	// Trim only to detect empty input: a trailing space can be part of a real directory name.
+	abs, err := filepath.Abs(workspaceRoot)
 	if err != nil {
-		abs = filepath.Clean(trimmed)
+		abs = filepath.Clean(workspaceRoot)
 	}
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = resolved
