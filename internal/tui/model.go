@@ -86,6 +86,11 @@ type model struct {
 	defaultModelName                string
 	defaultProviderProfile          config.ProviderProfile
 	defaultReasoningEffort          modelregistry.ReasoningEffort
+	openLastModel                   bool
+	lastModelProvider               string
+	lastModelName                   string
+	lastModelEffort                 modelregistry.ReasoningEffort
+	suppressLastModelRecord         bool
 	modelCatalog                    modelregistry.Registry
 	providerProfile                 config.ProviderProfile
 	savedProviders                  []config.ProviderProfile
@@ -437,6 +442,8 @@ type model struct {
 	modelPickerLiveByProvider    map[string][]providermodeldiscovery.Model
 	modelPickerDiscoveryAt       map[string]time.Time
 	modelPickerDiscoveryLoading  map[string]bool
+	modelPickerDiscoveryLoadAt   map[string]time.Time
+	modelPickerDiscoveryError    map[string]string
 	agentCurrentModelByProvider  map[string]string
 	devinModelPrices             map[string]acpagent.DevinModelPrice
 	devinPricesLoading           bool
@@ -1016,6 +1023,10 @@ func newModel(ctx context.Context, options Options) model {
 		compactionModel:             options.CompactionModel,
 		autoCompactLimit:            options.AutoCompactLimit,
 		accountAutoSwitch:           config.NormalizeAccountAutoSwitch(options.AccountAutoSwitch),
+		openLastModel:               options.OpenLastModel,
+		lastModelProvider:           strings.TrimSpace(options.LastModel.Provider),
+		lastModelName:               strings.TrimSpace(options.LastModel.Model),
+		lastModelEffort:             modelregistry.ReasoningEffort(strings.TrimSpace(options.LastModel.ReasoningEffort)),
 		pasteCollapse:               options.PasteCollapse,
 		statuslineCfg:               options.StatusLine,
 		recapsEnabled:               options.RecapsEnabled,
@@ -1081,6 +1092,8 @@ func newModel(ctx context.Context, options Options) model {
 		liveUsageCounts:             map[int]int{},
 		modelPickerDiscoveryAt:      map[string]time.Time{},
 		modelPickerDiscoveryLoading: map[string]bool{},
+		modelPickerDiscoveryLoadAt:  map[string]time.Time{},
+		modelPickerDiscoveryError:   map[string]string{},
 		swarmSessionMap:             map[string]string{},
 		setup:                       newSetupState(options.Setup),
 		setupSave:                   options.Setup.Save,
@@ -1099,6 +1112,9 @@ func newModel(ctx context.Context, options Options) model {
 	m.defaultModelName = m.modelName
 	m.defaultProviderProfile = m.providerProfile
 	m.defaultReasoningEffort = m.reasoningEffort
+	if options.ApplyLastModelAtStart {
+		m = m.applyLastModelSelection()
+	}
 	m = m.announceEffortSubstitution()
 	if warning := strings.TrimSpace(options.StatusLineWarning); warning != "" {
 		m.transcript = appendStartupNoticeRow(m.transcript, warning)

@@ -122,7 +122,7 @@ func accountAutoProbationFor(msg accountAutoSwitchMsg, runID int) *accountAutoPr
 	return &accountAutoProbation{
 		catalogID: msg.catalogID, candidateID: msg.chosen.ID, candidateName: displayValue(msg.chosen.Name, msg.chosen.ID),
 		prevID: msg.currentID, prevName: msg.currentName,
-		preventive: !msg.fromLimit && msg.threshold == 98 && !(msg.hasHit && msg.hit.HasPct && msg.hit.Percent >= 100),
+		preventive: !msg.fromLimit && accountswitch.PreventiveHit(msg.hit, msg.threshold),
 		limitErr:   msg.limitErr, tried: accountAutoTriedWithChosen(msg), runID: runID,
 	}
 }
@@ -748,6 +748,16 @@ func (m model) accountAutoMergeContinue(messages []qgruntime.Message, partial st
 }
 
 func (m model) accountAutoSwitchNoAccountText(msg accountAutoSwitchMsg) string {
+	if !msg.fromLimit && accountswitch.PreventiveHit(msg.hit, msg.threshold) {
+		name := msg.currentName
+		if strings.TrimSpace(name) == "" {
+			name = accountswitch.DisplayName(msg.catalogID, msg.currentID)
+		}
+		if names := accountswitch.DisconnectedNames(msg.catalogID, msg.currentID, msg.tried); len(names) > 0 {
+			return i18n.T(i18n.FinalAccountPreventiveOffline, name, strings.Join(names, ", "))
+		}
+		return i18n.T(i18n.FinalAccountPreventiveNoSwitch, name)
+	}
 	reset := msg.earliestReset
 	if msg.hasHit && !msg.hit.ResetsAt.IsZero() && (reset.IsZero() || msg.hit.ResetsAt.Before(reset)) {
 		reset = msg.hit.ResetsAt

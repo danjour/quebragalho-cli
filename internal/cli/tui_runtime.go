@@ -409,6 +409,8 @@ func (b *tuiRuntimeBundle) shutdown() {
 }
 
 func (b *tuiRuntimeBundle) run() int {
+	lastEntry, lastOK := b.resolved.Preferences.LastModelSelection()
+	applyLastAtStart := b.resolved.Preferences.OpenLastModelEnabled() && lastOK && strings.TrimSpace(b.modelFlag) == "" && strings.TrimSpace(b.resumeSessionID) == "" && !b.resumePicker && !b.onboarding
 	updateNotice, updateNoticeState := buildUpdateNoticeOptions(b.deps.getenv)
 	return b.deps.runTUI(context.Background(), tui.Options{
 		Cwd:                        b.workspaceRoot,
@@ -436,6 +438,9 @@ func (b *tuiRuntimeBundle) run() int {
 		CompactionModel:            b.resolved.Preferences.CompactionModel,
 		AutoCompactLimit:           b.resolved.Preferences.AutoCompactLimit,
 		AccountAutoSwitch:          b.resolved.Preferences.AccountAutoSwitch,
+		OpenLastModel:              b.resolved.Preferences.OpenLastModelEnabled(),
+		LastModel:                  lastEntry,
+		ApplyLastModelAtStart:      applyLastAtStart,
 		PasteCollapse:              b.resolved.Preferences.PasteCollapse,
 		StatusLine:                 b.resolved.StatusLine,
 		StatusLineWarning: func() string {

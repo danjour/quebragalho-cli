@@ -19,6 +19,7 @@ const (
 	configRowEffort            = "nivel"
 	configRowAutoCompact       = "autocompact"
 	configRowAccountAutoSwitch = "troca-conta"
+	configRowOpenLastModel     = "ultimo-modelo"
 	configRowPermission        = "permissao"
 	configRowJudge             = "juiz-permissoes"
 	configRowDesktop           = "desktop"
@@ -51,6 +52,7 @@ func (m model) newConfigPicker() *commandPicker {
 		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.effort"), Value: configRowEffort, Meta: effortDisplayLabel(m.effortDisplay())},
 		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.autoCompact"), Value: configRowAutoCompact, Meta: m.configAutoCompactValue()},
 		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.accountAutoSwitch"), Value: configRowAccountAutoSwitch, Meta: m.configAccountAutoSwitchValue()},
+		{Group: i18n.T("tui.config.group.model"), Label: i18n.T("tui.config.openLastModel"), Value: configRowOpenLastModel, Meta: ligadoDesligado(m.openLastModel)},
 		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.permission"), Value: configRowPermission, Meta: permissionLabel, Detail: i18n.T("tui.config.permissionDetail")},
 		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.judge"), Value: configRowJudge, Meta: m.permissionJudgeDisplayValue()},
 		{Group: i18n.T("tui.config.group.execution"), Label: i18n.T("tui.config.desktop"), Value: configRowDesktop, Meta: ligadoDesligado(m.desktopControlEnabled)},
@@ -183,6 +185,14 @@ func (m model) chooseConfigRow(item pickerItem) (tea.Model, tea.Cmd) {
 			m = m.appendSystemNotice(i18n.T("tui.config.notice.accountFail", err.Error()))
 		} else {
 			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.account", m.configAccountAutoSwitchValue()), transientNoticeSuccess)
+		}
+		return m.refreshConfigPicker(), nil
+	case configRowOpenLastModel:
+		m.openLastModel = !m.openLastModel
+		if err := m.persistOpenLastModel(); err != nil {
+			m = m.appendSystemNotice(i18n.T("tui.config.notice.openLastModelFail", err.Error()))
+		} else {
+			m = m.showTransientNoticeInline(i18n.T("tui.config.notice.openLastModel", ligadoDesligado(m.openLastModel)), transientNoticeSuccess)
 		}
 		return m.refreshConfigPicker(), nil
 	case configRowJudge:
@@ -376,6 +386,14 @@ func (m model) configLanguageValue() string {
 	default:
 		return i18n.T("tui.config.language.auto", languageDisplayName(m.detectedLanguage))
 	}
+}
+
+func (m model) persistOpenLastModel() error {
+	if strings.TrimSpace(m.userConfigPath) == "" {
+		return nil
+	}
+	_, err := config.SetOpenLastModel(m.userConfigPath, m.openLastModel)
+	return err
 }
 
 func (m model) persistLanguageSetting(language string) error {

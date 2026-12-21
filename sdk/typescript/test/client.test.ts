@@ -13,6 +13,7 @@ import {
   buildArgs,
   type QGEvent,
 } from "../src/index.ts";
+import { mcpEnv } from "../src/args.ts";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-qg.mjs", import.meta.url));
 const qg = (mode: string, extra: Record<string, string> = {}) =>
@@ -176,4 +177,53 @@ test("buildArgs omits unset options", () => {
   assert.deepEqual(buildArgs({ addDirs: ["/a", "/b"], worktree: "wt", fork: "s9" }).slice(5), [
     "--add-dir", "/a", "--add-dir", "/b", "--fork", "s9", "--worktree", "wt",
   ]);
+});
+
+test("buildArgs maps each parity exec flag on its own", () => {
+  const flags = {
+    permissionJudge: "--permission-judge",
+    selfCorrect: "--self-correct",
+    allowEscalation: "--allow-escalation",
+    noCompletionGate: "--no-completion-gate",
+  } as const;
+  for (const [option, flag] of Object.entries(flags)) {
+    const args = buildArgs({ [option]: true });
+    assert.ok(args.includes(flag), `${option}: missing ${flag}`);
+    for (const other of Object.values(flags)) {
+      if (other !== flag) assert.ok(!args.includes(other), `${option}: unexpected ${other}`);
+    }
+  }
+  const args = buildArgs({ mcpConfig: "mcp.json" });
+  assert.equal(args[args.indexOf("--mcp-config") + 1], "mcp.json");
+});
+
+test("inline mcpConfig travels in QG_MCP_SERVERS, never argv", () => {
+  const inline = '{"mcpServers": {"gh": {"headers": {"Authorization": "Bearer s3cret"}}}}';
+  assert.ok(!buildArgs({ mcpConfig: inline }).join(" ").includes("s3cret"));
+  let env: NodeJS.ProcessEnv = {};
+  assert.deepEqual(mcpEnv(inline, env), []);
+  assert.equal(env.QG_MCP_SERVERS, inline);
+  env = { QG_MCP_SERVERS: "/etc/mcp.json" };
+  assert.deepEqual(mcpEnv(inline, env), ["--mcp-config", "/etc/mcp.json"]);
+  assert.equal(env.QG_MCP_SERVERS, inline);
+  env = { QG_MCP_SERVERS: '{"mcpServers": {"fs": {}}}' };
+  mcpEnv(inline, env);
+  assert.deepEqual(Object.keys(JSON.parse(env.QG_MCP_SERVERS!).mcpServers).sort(), ["fs", "gh"]);
+  assert.throws(() => mcpEnv(inline, { QG_MCP_SERVERS: '{"mcpServers": {"gh": {}}}' }));
+  env = { A: "1" };
+  assert.deepEqual(mcpEnv("mcp.json", env), []);
+  assert.deepEqual(env, { A: "1" });
+});
+
+test("buildArgs omits falsy parity exec flags", () => {
+  const args = buildArgs({
+    permissionJudge: false,
+    selfCorrect: false,
+    allowEscalation: false,
+    noCompletionGate: false,
+    mcpConfig: "",
+  });
+  for (const flag of ["--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config"]) {
+    assert.ok(!args.includes(flag), `unexpected ${flag}`);
+  }
 });

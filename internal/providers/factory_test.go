@@ -304,7 +304,7 @@ func TestNewChecksQGModelOwnershipOnlyOnQGEndpoint(t *testing.T) {
 		Name:         "qg",
 		ProviderKind: config.ProviderKindOpenAI,
 		BaseURL:      config.QGBaseURL,
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "belongs to qg, not openai") {
 		t.Fatalf("error = %v, want model/provider mismatch on the QG endpoint", err)
@@ -313,7 +313,7 @@ func TestNewChecksQGModelOwnershipOnlyOnQGEndpoint(t *testing.T) {
 		Name:         "qg",
 		CatalogID:    "qg",
 		ProviderKind: config.ProviderKindAnthropic,
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "belongs to qg, not anthropic") {
 		t.Fatalf("error = %v, want model/provider mismatch for the QG catalog", err)
@@ -322,18 +322,18 @@ func TestNewChecksQGModelOwnershipOnlyOnQGEndpoint(t *testing.T) {
 	metadata, err := ResolveRuntimeMetadata(config.ProviderProfile{
 		Name:         "openai",
 		ProviderKind: config.ProviderKindOpenAI,
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}, Options{})
 	if err != nil {
 		t.Fatalf("ResolveRuntimeMetadata() error = %v, want other providers to pass QG ids through", err)
 	}
-	if metadata.ProviderKind != config.ProviderKindOpenAI || metadata.APIModel != "muse-spark-1.3-contributor" {
+	if metadata.ProviderKind != config.ProviderKindOpenAI || metadata.APIModel != "muse-ember-1.1" {
 		t.Fatalf("metadata = %#v, want openai with the model id unchanged", metadata)
 	}
 	caps, err := resolveCapabilities(config.ProviderProfile{
 		Name:         "openai",
 		ProviderKind: config.ProviderKindOpenAI,
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}, Options{})
 	if err != nil || caps.ContextWindow != 0 || caps.SupportsVision {
 		t.Fatalf("caps = %#v, err = %v, want no QG registry capabilities outside the QG gateway", caps, err)

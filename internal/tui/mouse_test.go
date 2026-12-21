@@ -1093,9 +1093,14 @@ func TestScrolledConfigPickerLowTerminalDoubleClickHitsClickedRow(t *testing.T) 
 	m.height = 18
 	m.mouseCapture = true
 	m.picker = m.newConfigPicker()
-	for range 7 {
+	for range 15 {
 		u, _ := m.Update(testKey(tea.KeyDown))
 		m = u.(model)
+		width := m.chatColumnWidth()
+		_, start, visible, _, _, _ := m.configPickerPlan(width, pickerShowsDetails(m.picker, width))
+		if start > 0 && len(visible) >= 2 {
+			break
+		}
 	}
 	width := m.chatColumnWidth()
 	_, start, visible, _, _, _ := m.configPickerPlan(width, pickerShowsDetails(m.picker, width))

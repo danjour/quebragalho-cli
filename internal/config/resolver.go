@@ -302,6 +302,13 @@ func mergeConfig(dst *FileConfig, src FileConfig) {
 	if src.Preferences.ComposerPredictions != nil {
 		dst.Preferences.ComposerPredictions = src.Preferences.ComposerPredictions
 	}
+	if src.Preferences.OpenLastModel != nil {
+		v := *src.Preferences.OpenLastModel
+		dst.Preferences.OpenLastModel = &v
+	}
+	if src.Preferences.LastModel != nil {
+		dst.Preferences.LastModel = NormalizeLastModelEntry(*src.Preferences.LastModel)
+	}
 	if strings.TrimSpace(src.Preferences.Theme) != "" {
 		dst.Preferences.Theme = strings.TrimSpace(src.Preferences.Theme)
 	}

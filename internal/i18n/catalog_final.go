@@ -29,6 +29,8 @@ const (
 	FinalAccountSwitchNoProvider      Key = "final.account.switchNoProvider"
 	FinalAccountNoneAvailable         Key = "final.account.noneAvailable"
 	FinalAccountNoneAvailableReset    Key = "final.account.noneAvailableReset"
+	FinalAccountPreventiveNoSwitch    Key = "final.account.preventiveNoSwitch"
+	FinalAccountPreventiveOffline     Key = "final.account.preventiveOffline"
 	FinalAccountCandidateFailed       Key = "final.account.candidateFailed"
 	FinalAccountCandidateFailedBack   Key = "final.account.candidateFailedBack"
 	FinalAccountCandidateSkipped      Key = "final.account.candidateSkipped"
@@ -116,6 +118,9 @@ const (
 	FinalMCPProtocolMissing           Key = "final.mcp.protocolMissing"
 	FinalMCPProtocolUnsupported       Key = "final.mcp.protocolUnsupported"
 	FinalMCPProjectUntrusted          Key = "final.mcp.projectUntrusted"
+	FinalClipboardImageUnreadable     Key = "final.imageinput.clipboardImageUnreadable"
+	FinalClipboardToolMissing         Key = "final.imageinput.clipboardToolMissing"
+	FinalClipboardNativeUnavailable   Key = "final.imageinput.clipboardNativeUnavailable"
 )
 
 func init() {
@@ -147,6 +152,8 @@ func init() {
 	catalogs[PTBR][FinalAccountSwitchNoProvider] = "trocar de conta para %s: provedor não retornado"
 	catalogs[PTBR][FinalAccountNoneAvailable] = "sem outra conta disponível: %s atingiu o limite."
 	catalogs[PTBR][FinalAccountNoneAvailableReset] = "sem outra conta disponível: %s atingiu o limite. Volta %s."
+	catalogs[PTBR][FinalAccountPreventiveNoSwitch] = "conta %s atingiu o limite preventivo e não há outra conta para trocar; continuando nesta conta."
+	catalogs[PTBR][FinalAccountPreventiveOffline] = "conta %s atingiu o limite preventivo e a conta %s não está conectada; continuando nesta conta."
 	catalogs[PTBR][FinalAccountCandidateFailed] = "conta %s falhou antes de responder"
 	catalogs[PTBR][FinalAccountCandidateFailedBack] = "conta %s falhou antes de responder; voltando para a conta %s"
 	catalogs[PTBR][FinalAccountCandidateSkipped] = "conta %s falhou antes de responder; pulando para a conta %s"
@@ -234,6 +241,9 @@ func init() {
 	catalogs[PTBR][FinalMCPProtocolMissing] = "servidor MCP não informou protocolVersion na resposta do initialize (implementadas: %s)"
 	catalogs[PTBR][FinalMCPProtocolUnsupported] = "servidor MCP exige protocolVersion %q, que não é suportada (implementadas: %s)"
 	catalogs[PTBR][FinalMCPProjectUntrusted] = "projeto não confiável"
+	catalogs[PTBR][FinalClipboardImageUnreadable] = "A área de transferência tem uma imagem, mas o qg não conseguiu lê-la."
+	catalogs[PTBR][FinalClipboardToolMissing] = "Para colar imagens no Linux, instale wl-clipboard (Wayland) ou xclip (X11)."
+	catalogs[PTBR][FinalClipboardNativeUnavailable] = "leitura nativa da área de transferência indisponível"
 }
 
 func init() {
@@ -265,6 +275,8 @@ func init() {
 	catalogs[EN][FinalAccountSwitchNoProvider] = "switching account to %s: no provider returned"
 	catalogs[EN][FinalAccountNoneAvailable] = "No other account available: %s reached its limit."
 	catalogs[EN][FinalAccountNoneAvailableReset] = "No other account available: %s reached its limit. Resets %s."
+	catalogs[EN][FinalAccountPreventiveNoSwitch] = "account %s hit the preventive limit and there is no other account to switch to; continuing on this account."
+	catalogs[EN][FinalAccountPreventiveOffline] = "account %s hit the preventive limit and account %s is not signed in; continuing on this account."
 	catalogs[EN][FinalAccountCandidateFailed] = "account %s failed before responding"
 	catalogs[EN][FinalAccountCandidateFailedBack] = "account %s failed before responding; falling back to account %s"
 	catalogs[EN][FinalAccountCandidateSkipped] = "account %s failed before responding; skipping to account %s"
@@ -352,4 +364,7 @@ func init() {
 	catalogs[EN][FinalMCPProtocolMissing] = "MCP server did not report a protocolVersion in the initialize response (supported: %s)"
 	catalogs[EN][FinalMCPProtocolUnsupported] = "MCP server requires protocolVersion %q, which is not supported (supported: %s)"
 	catalogs[EN][FinalMCPProjectUntrusted] = "untrusted project"
+	catalogs[EN][FinalClipboardImageUnreadable] = "The clipboard has an image, but qg couldn't read it."
+	catalogs[EN][FinalClipboardToolMissing] = "To paste images on Linux, install wl-clipboard (Wayland) or xclip (X11)."
+	catalogs[EN][FinalClipboardNativeUnavailable] = "native clipboard reading unavailable"
 }

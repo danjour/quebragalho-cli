@@ -17,8 +17,8 @@ func TestDefaultRegistryMirrorsCuratedQGCatalog(t *testing.T) {
 		t.Fatal("qg descriptor missing from catalog")
 	}
 	curated := providermodelcatalog.Models(descriptor)
-	if len(curated) != 16 {
-		t.Fatalf("curated QG fallback has %d models, want 16", len(curated))
+	if len(curated) != 14 {
+		t.Fatalf("curated QG fallback has %d models, want 14", len(curated))
 	}
 	got := registry.List(ListOptions{IncludeDeprecated: true})
 	conversation := got[:0]

@@ -13,7 +13,7 @@ import (
 func TestTypedPathBurstAttachesImage(t *testing.T) {
 	dir := t.TempDir()
 	img := writeTestPNG(t, dir, "Captura de Tela teste.png")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, img, time.Unix(100, 0))
 	if len(next.pendingImages) != 0 {
@@ -40,7 +40,7 @@ func TestTypedPathBurstAttachesImage(t *testing.T) {
 func TestTypedPathWithHumanPaceStaysText(t *testing.T) {
 	dir := t.TempDir()
 	img := writeTestPNG(t, dir, "Captura de Tela teste.png")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	now := time.Unix(100, 0)
 	m.now = func() time.Time { return now }
@@ -64,7 +64,7 @@ func TestTypedPathWithHumanPaceStaysText(t *testing.T) {
 
 func TestPlainTextBurstStaysText(t *testing.T) {
 	dir := t.TempDir()
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, "corrige o bug do login", time.Unix(100, 0))
 	if check, ok := typedPathCheckOfOK(cmd); ok {
@@ -82,7 +82,7 @@ func TestPlainTextBurstStaysText(t *testing.T) {
 func TestTypedPathBurstWithoutExistingFileStaysText(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "nao existe.png")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, missing, time.Unix(100, 0))
 	if check, ok := typedPathCheckOfOK(cmd); ok {
@@ -100,7 +100,7 @@ func TestTypedPathBurstWithoutExistingFileStaysText(t *testing.T) {
 func TestTypedPathBurstAttachesPDF(t *testing.T) {
 	dir := t.TempDir()
 	doc := writeTestPDF(t, dir, "relatorio.pdf", "conteúdo do relatório")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, doc, time.Unix(100, 0))
 	check := typedPathCheckOf(t, cmd)
@@ -117,7 +117,7 @@ func TestTypedPathBurstAttachesPDF(t *testing.T) {
 func TestTypedPathCheckFiresAfterTheDelay(t *testing.T) {
 	dir := t.TempDir()
 	img := writeTestPNG(t, dir, "print.png")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, img, time.Unix(100, 0))
 	check := typedPathCheckOf(t, cmd)
@@ -138,7 +138,7 @@ func TestTypedPathCheckFiresAfterTheDelay(t *testing.T) {
 func TestTypedPathCheckCancelledByLaterKey(t *testing.T) {
 	dir := t.TempDir()
 	img := writeTestPNG(t, dir, "print.png")
-	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-spark-1.3-contributor"})
+	m := newModel(context.Background(), Options{Cwd: dir, ModelName: "muse-ember-1.1"})
 
 	next, cmd := typeBurst(m, img, time.Unix(100, 0))
 	check := typedPathCheckOf(t, cmd)

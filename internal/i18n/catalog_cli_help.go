@@ -919,7 +919,7 @@ Exemplos:
   qg setup qg
   qg setup qg --api-key-env QG_API_KEY
   qg setup qg --api-key-stdin
-  qg setup qg --model muse-spark-1.3-contributor
+  qg setup qg --model muse-ember-1.1
 
 Opções:
       --name <name>             Nome do perfil de provedor
@@ -1375,12 +1375,12 @@ Options:
                                      in exec)
 `,
 		CLIHelpFFmpeg: `Usage:
-  qg ffmpeg [status|baixar] [--root DIR] [--base-url URL]
+  qg ffmpeg [status|download] [--root DIR] [--base-url URL]
 
 Commands:
   status   Show the ffmpeg used to extract video frames
            (system or managed build) and its version
-  baixar   Download the pinned static build (~115–170 MB, once),
+  download Download the pinned static build (~115–170 MB, once),
            with SHA-256 checked: %s from BtbN (LGPL variant)
 
 Options:
@@ -1971,7 +1971,7 @@ Examples:
   qg setup qg
   qg setup qg --api-key-env QG_API_KEY
   qg setup qg --api-key-stdin
-  qg setup qg --model muse-spark-1.3-contributor
+  qg setup qg --model muse-ember-1.1
 
 Options:
       --name <name>             Provider profile name
