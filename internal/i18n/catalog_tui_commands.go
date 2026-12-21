@@ -220,7 +220,7 @@ func init() {
 		"tui.keybindings.specialists.rightKey":      "Right-click",
 		"tui.keybindings.specialists.right":         "paste from the clipboard",
 		"tui.keybindings.subagents.panel":           "open / collapse the panel (↓ at end of input)",
-		"tui.keybindings.subagents.choose":          "choose · open the conversation · stop (asks y/n)",
+		"tui.keybindings.subagents.choose":          "choose · open the conversation · stop (asks s/n)",
 		"tui.keybindings.subagents.switch":          "switch subagent · collapse the panel",
 	} {
 		catalogs[EN][key] = text

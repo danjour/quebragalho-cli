@@ -2175,7 +2175,7 @@ func init() {
 		"tui.keybindings.specialists.rightKey":            "우클릭",
 		"tui.keybindings.specialists.tool":                "출력 펼치기 / 접기",
 		"tui.keybindings.specialists.toolKey":             "도구 클릭",
-		"tui.keybindings.subagents.choose":                "선택 · 대화 열기 · 중지 (y/n 확인)",
+		"tui.keybindings.subagents.choose":                "선택 · 대화 열기 · 중지 (s/n 확인)",
 		"tui.keybindings.subagents.panel":                 "패널 열기 / 접기 (입력 끝에서 ↓)",
 		"tui.keybindings.subagents.switch":                "서브에이전트 전환 · 패널 접기",
 		"tui.keybindings.title":                           "키보드 단축키",

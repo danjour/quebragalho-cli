@@ -82,10 +82,12 @@ no `PATH`. `/usr/local/bin` já costuma estar; se não estiver:
 
 ```bash
 export PATH="/usr/local/bin:$PATH"
+# se instalou em ~/.local/bin:
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Para persistir, acrescente a linha ao seu `~/.bashrc`, `~/.zshrc` ou
-equivalente. Instalações em `~/.local/bin` também precisam dessa exportação.
+Para persistir, acrescente a linha correspondente ao seu `~/.bashrc`,
+`~/.zshrc` ou equivalente.
 
 O próprio script avisa quando o diretório instalado não está no `PATH`.
 
@@ -145,13 +147,20 @@ Se a instalação copiou os helpers de sandbox (Linux), remova-os também:
 sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
 ```
 
+Se você salvou chaves, remova-as antes: no macOS elas ficam por padrão no
+keyring do sistema, que apagar a pasta de config não remove. `qg logout`
+apaga a chave do Quebra-Galho (o login padrão); `qg providers remove <nome>`
+apaga a de cada provedor salvo — ambos removem a chave do keyring ou do
+arquivo de credenciais.
+
 Sobram apenas arquivos locais, se você já rodou o `qg`:
 
 ```bash
-rm -rf ~/.config/qg         # config, tema e plugins (some com as chaves salvas)
-rm -rf ~/.local/share/qg    # sessões, skills, cron e tarefas (XDG_DATA_HOME)
-rm -rf ~/.local/state/qg    # worktrees locais (XDG_STATE_HOME)
-rm -rf ~/Library/Caches/qg  # cache (Linux: ~/.cache/qg)
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/qg"    # config, tema e plugins
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qg" # sessões, skills, cron e tarefas
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # worktrees locais
+rm -rf ~/Library/Caches/qg                       # cache (macOS)
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # cache (Linux)
 ```
 
 Quem usou o pet pode apagar à mão o que ele deixou: `pets/` dentro da pasta

@@ -2175,7 +2175,7 @@ func init() {
 		"tui.keybindings.specialists.rightKey":            "右键点击",
 		"tui.keybindings.specialists.tool":                "展开 / 折叠其输出",
 		"tui.keybindings.specialists.toolKey":             "点击工具",
-		"tui.keybindings.subagents.choose":                "选择 · 打开对话 · 停止（会提示 y/n）",
+		"tui.keybindings.subagents.choose":                "选择 · 打开对话 · 停止（会提示 s/n）",
 		"tui.keybindings.subagents.panel":                 "展开 / 折叠面板（在输入框末尾按 ↓）",
 		"tui.keybindings.subagents.switch":                "切换子代理 · 折叠面板",
 		"tui.keybindings.title":                           "快捷键",

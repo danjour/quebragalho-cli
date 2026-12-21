@@ -2175,7 +2175,7 @@ func init() {
 		"tui.keybindings.specialists.rightKey":            "右クリック",
 		"tui.keybindings.specialists.tool":                "出力を展開 / 折りたたみ",
 		"tui.keybindings.specialists.toolKey":             "ツールをクリック",
-		"tui.keybindings.subagents.choose":                "選択 · 会話を開く · 停止（y/n で確認）",
+		"tui.keybindings.subagents.choose":                "選択 · 会話を開く · 停止（s/n で確認）",
 		"tui.keybindings.subagents.panel":                 "パネルを開く / 折りたたむ（入力末尾で ↓）",
 		"tui.keybindings.subagents.switch":                "サブエージェントを切り替え · パネルを折りたたむ",
 		"tui.keybindings.title":                           "キーボードショートカット",

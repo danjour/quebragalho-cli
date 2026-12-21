@@ -83,10 +83,12 @@ curl -fsSL https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/mai
 
 ```bash
 export PATH="/usr/local/bin:$PATH"
+# ~/.local/bin にインストールした場合:
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-永続化するには、この行を`~/.bashrc`、`~/.zshrc`または同等のファイルに
-追加してください。`~/.local/bin`へのインストールでもこのエクスポートが必要です。
+永続化するには、該当する行を`~/.bashrc`、`~/.zshrc`または同等のファイルに
+追加してください。
 
 インストール先ディレクトリが`PATH`にない場合、スクリプト自体が警告します。
 
@@ -147,13 +149,20 @@ rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
 sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
 ```
 
+キーを保存した場合は、先に削除してください: macOSではキーはデフォルトで
+OSのキーリングに保存され、設定フォルダを消しても削除されません。
+`qg logout` はQuebra-Galhoのキー(既定のログイン)を、
+`qg providers remove <名前>` は保存した各プロバイダーのキーを削除します
+— どちらもキーリングまたは資格情報ファイルからキーを削除します。
+
 残るのはローカルファイルだけです(`qg`を実行したことがある場合):
 
 ```bash
-rm -rf ~/.config/qg         # 設定、テーマ、プラグイン(保存済みキーも消えます)
-rm -rf ~/.local/share/qg    # セッション、スキル、cron、タスク(XDG_DATA_HOME)
-rm -rf ~/.local/state/qg    # ローカルworktree(XDG_STATE_HOME)
-rm -rf ~/Library/Caches/qg  # キャッシュ(Linux: ~/.cache/qg)
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/qg"    # 設定、テーマ、プラグイン
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qg" # セッション、スキル、cron、タスク
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # ローカルworktree
+rm -rf ~/Library/Caches/qg                       # キャッシュ(macOS)
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # キャッシュ(Linux)
 ```
 
 petを使った人は、残ったものを手動で削除できます:qgの設定フォルダ内の

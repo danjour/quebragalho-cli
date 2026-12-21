@@ -258,8 +258,9 @@ chamada da ferramenta `subagent`; `unsafe` roda em bypass, com o mesmo poder
 do pai.
 
 Recomendação: deixe o sandbox ligado (`sandbox.enabled` na configuração)
-quando usar subagentes. Com ele ligado, escrita e comandos do subagente
-ficam presos à pasta de trabalho. Com o sandbox desligado, um aprovador
+quando usar subagentes. Com ele ligado e o backend disponível (confira com
+`qg doctor`), escrita e comandos do subagente ficam presos à pasta de
+trabalho; sem backend, os comandos rodam sem o isolamento nativo. Com o sandbox desligado, um aprovador
 automático libera escrita dentro da pasta e comandos comuns, e nega
 `sudo`/`su`/`doas`, shell aninhado (`bash -c`, `eval`), escrita ou cópia
 para fora da pasta, rede e comandos destrutivos; mas um programa qualquer
