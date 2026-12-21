@@ -4473,6 +4473,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchResumeCommand(command)
 	case commandRename:
 		return m.dispatchRenameCommand(command)
+	case commandFork:
+		return m.dispatchForkCommand(command)
 	case commandSpec:
 		return m.dispatchSpecCommand(command)
 	case commandInit:

@@ -89,6 +89,12 @@ const (
 	KeyTUISessionResumeRecorded           Key = "tui.session.resume_recorded"
 	KeyTUISessionResumeEventsLine         Key = "tui.session.resume_events_line"
 	KeyTUISessionForkedFrom               Key = "tui.session.forked_from"
+	KeyTUISessionForkBusy                 Key = "tui.session.fork_busy"
+	KeyTUISessionForkCompacting           Key = "tui.session.fork_compacting"
+	KeyTUISessionForkBTW                  Key = "tui.session.fork_btw"
+	KeyTUISessionForkNoSession            Key = "tui.session.fork_no_session"
+	KeyTUISessionForkFailed               Key = "tui.session.fork_failed"
+	KeyTUISessionForkSuccess              Key = "tui.session.fork_success"
 	KeyTUISessionRenameStorageUnavailable Key = "tui.session.rename_storage_unavailable"
 	KeyTUISessionRenameEmptyName          Key = "tui.session.rename_empty_name"
 	KeyTUISessionRenamedTo                Key = "tui.session.renamed_to"
@@ -416,6 +422,12 @@ func init() {
 		KeyTUISessionResumeRecorded:           "  (registrado: %[1]s)",
 		KeyTUISessionResumeEventsLine:         "eventos: %[1]d",
 		KeyTUISessionForkedFrom:               "sessão derivada de: %[1]s",
+		KeyTUISessionForkBusy:                 "Não é possível bifurcar a sessão enquanto uma execução estiver em andamento.",
+		KeyTUISessionForkCompacting:           "Não é possível bifurcar a sessão enquanto a compactação estiver em andamento.",
+		KeyTUISessionForkBTW:                  "Não é possível usar /fork dentro de uma conversa /btw. Volte à sessão principal primeiro.",
+		KeyTUISessionForkNoSession:            "Nenhuma sessão salva ativa para bifurcar ainda.",
+		KeyTUISessionForkFailed:               "Não foi possível bifurcar a sessão: %[1]s",
+		KeyTUISessionForkSuccess:              "Sessão bifurcada para %[1]s (a partir de %[2]s).",
 		KeyTUISessionRenameStorageUnavailable: "armazenamento de sessões indisponível",
 		KeyTUISessionRenameEmptyName:          "o nome da sessão não pode ficar vazio",
 		KeyTUISessionRenamedTo:                "Sessão renomeada para %[1]s.",
@@ -741,6 +753,12 @@ func init() {
 		KeyTUISessionResumeRecorded:           "  (recorded: %[1]s)",
 		KeyTUISessionResumeEventsLine:         "events: %[1]d",
 		KeyTUISessionForkedFrom:               "session forked from: %[1]s",
+		KeyTUISessionForkBusy:                 "Cannot fork the session while a run is in progress.",
+		KeyTUISessionForkCompacting:           "Cannot fork the session while compaction is running.",
+		KeyTUISessionForkBTW:                  "Cannot fork inside a /btw conversation. Return to the main session first.",
+		KeyTUISessionForkNoSession:            "No active saved session to fork yet.",
+		KeyTUISessionForkFailed:               "Could not fork the session: %[1]s",
+		KeyTUISessionForkSuccess:              "Forked session to %[1]s (from %[2]s).",
 		KeyTUISessionRenameStorageUnavailable: "session storage unavailable",
 		KeyTUISessionRenameEmptyName:          "session name can't be empty",
 		KeyTUISessionRenamedTo:                "Session renamed to %[1]s.",
