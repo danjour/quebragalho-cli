@@ -98,6 +98,13 @@ var completionRoot = completionNode{
 			{names: []string{"tools"}, children: leafNodes("list")},
 			{names: []string{"oauth"}, children: leafNodes("login", "logout", "status")},
 		}},
+		{names: []string{"memory", "mem"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}, children: []completionNode{
+			{names: []string{"list", "ls"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"add"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"rm", "remove", "delete"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"clear"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+			{names: []string{"path"}, flags: []string{"--user", "--project", "--json", "-h", "--help"}},
+		}},
 		{names: []string{"auth"}, children: append(leafNodes("logout", "status", "refresh"),
 			completionNode{names: []string{"reset"}, flags: []string{"--confirm", "--json", "--help"}})},
 		{names: []string{"sandbox"}, children: []completionNode{

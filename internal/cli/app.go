@@ -22,6 +22,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/localcontrol"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/mcp"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/memory"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/observability"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/plugins"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providerconnect"
@@ -68,6 +69,7 @@ type appDeps struct {
 	openBrowser                  func(ctx context.Context, url string) error
 	detectLocalRuntimes          func(context.Context, provideronboarding.LocalDetectOptions) []provideronboarding.DetectedLocalRuntime
 	newSessionStore              func() *sessions.Store
+	memoryStore                  func() memory.Store
 	loadPlugins                  func(plugins.LoadOptions) (plugins.LoadResult, error)
 	loadHooks                    func(hooks.LoadOptions) (hooks.LoadResult, error)
 	skillsDir                    func() string
@@ -170,6 +172,9 @@ func defaultAppDeps() appDeps {
 		detectLocalRuntimes: provideronboarding.DetectLocalRuntimes,
 		newSessionStore: func() *sessions.Store {
 			return sessions.NewStore(sessions.StoreOptions{})
+		},
+		memoryStore: func() memory.Store {
+			return memory.Store{}
 		},
 		loadPlugins: plugins.Load,
 		loadHooks:   hooks.LoadConfig,
@@ -510,6 +515,8 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		return runHooks(args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(args[1:], stdout, stderr, deps)
+	case "memory", "mem":
+		return runMemory(args[1:], stdout, stderr, deps)
 	case "auth":
 		return runAuth(args[1:], stdout, stderr, deps)
 	case "sandbox":

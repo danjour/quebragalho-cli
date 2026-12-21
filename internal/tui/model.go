@@ -79,6 +79,7 @@ type model struct {
 	userConfigPath                  string
 	doctorUserConfigPath            string
 	projectConfigPath               string
+	memoryConfigDir                 string
 	gitBranch                       string
 	providerName                    string
 	modelName                       string
@@ -991,6 +992,7 @@ func newModel(ctx context.Context, options Options) model {
 		userConfigPath:              options.UserConfigPath,
 		doctorUserConfigPath:        doctorUserConfigPath,
 		projectConfigPath:           options.ProjectConfigPath,
+		memoryConfigDir:             options.MemoryConfigDir,
 		savedProviders:              options.SavedProviders,
 		gitBranch:                   gitBranch(cwd),
 		providerName:                options.ProviderName,
@@ -4414,6 +4416,8 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.dispatchLoopCommand(command)
 	case commandGoal:
 		return m.dispatchGoalCommand(command)
+	case commandMemory:
+		return m.dispatchMemoryCommand(command)
 	case commandExit:
 		return m.dispatchExitCommand(command)
 	case commandTools:

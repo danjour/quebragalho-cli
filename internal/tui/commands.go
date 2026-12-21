@@ -61,6 +61,7 @@ const (
 	commandSkills
 	commandLoop
 	commandGoal
+	commandMemory
 	commandAgora
 	commandVoice
 	commandSTTModel
@@ -420,6 +421,14 @@ var commandDefinitions = []commandDefinition{
 		group:          commandGroupSession,
 		descriptionKey: i18n.Key("tui.commands.goal.description"),
 		kind:           commandGoal,
+	},
+	{
+		name:           "/memory",
+		aliases:        []string{"/mem"},
+		usage:          "/memory [list|add|rm|clear|path] [--user] ...",
+		group:          commandGroupSession,
+		descriptionKey: i18n.Key("tui.commands.memory.description"),
+		kind:           commandMemory,
 	},
 	{
 		name:           "/help",
