@@ -66,7 +66,7 @@ jobs:
 | `worktree` | no | `false` | Run in an isolated git worktree (`qg exec --worktree`). |
 | `reasoning-effort` | no | `""` | Reasoning level (`qg exec --reasoning-effort`), e.g. `low`, `medium`, `high`, `auto`; resolved against the model's supported levels. |
 | `max-turns` | no | `""` | Agent loop turn cap (`qg exec --max-turns`). |
-| `permission-judge` | no | `false` | Enable the permission judge for the headless run (`qg exec --permission-judge`; requires `sandbox.decisionModel` in the QG config). |
+| `permission-judge` | no | `false` | Enable the permission judge for the headless run (`qg exec --permission-judge`; requires `sandbox.decisionModel` in the QG config). On Windows it never decides shell commands. |
 | `no-completion-gate` | no | `false` | Accept a tool-free reply as final instead of degrading it to INCOMPLETE (`qg exec --no-completion-gate`). |
 | `output-format` | no | `stream-json` | `text`, `json`, or `stream-json`. Captured to a file. |
 | `post-to` | no | `none` | `pr-comment`, `slack`, or `none`. Where to post a summary after the run. |
@@ -189,7 +189,8 @@ jobs:
   installed binary independently of the action ref.
 - **Linux, macOS, and Windows runners** are supported. On Windows the action
   installs with `QG_NO_MODIFY_PATH=1`, so it never changes the runner's permanent
-  user `PATH`.
+  user `PATH`. The native Windows sandbox works only on a runner prepared with
+  `qg sandbox setup`; without it, commands run with reduced isolation.
 
 ## Slack / webhook notifier
 

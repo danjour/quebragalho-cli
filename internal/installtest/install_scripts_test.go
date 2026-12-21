@@ -59,7 +59,7 @@ func TestPowerShellInstallerScriptMatchesWindowsReleaseContracts(t *testing.T) {
 		`$archiveName = "qg-v$releaseVersion-windows-$arch.zip"`,
 		`$checksumName = "$archiveName.sha256"`,
 		`Get-FileHash -Path $archivePath -Algorithm SHA256`,
-		`Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force`,
+		`[System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDir)`,
 		`Find-QGExtractedFile -Root $extractDir -FileName $fileName`,
 		`"qg-windows-command-runner.exe"`,
 		`"qg-windows-sandbox-setup.exe"`,
