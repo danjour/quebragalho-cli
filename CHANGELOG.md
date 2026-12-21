@@ -32,10 +32,12 @@ o CLI. A versão mais nova está no topo.
 - Troca de conta mais segura: se a conta nova falha logo na primeira chamada, o qg volta para a anterior ou tenta a próxima. Contas desconectadas ficam de fora, e o qg não para mais enquanto a conta atual ainda funciona.
 - `qg models list` mostra só os modelos do Quebra Galho que a sua conta oferece, e o `qg acp` não oferece mais modelos de imagem e vídeo para conversar.
 - As ferramentas que os clientes oficiais usam ficam registradas no histórico da sessão.
+- Na Action do GitHub, o último item de `add-dir` não é mais ignorado. Antes, com um item só, a opção não fazia nada.
 
 ### Desempenho
 
 - Conversas longas ficam mais leves em tela cheia: o TUI calcula só a parte visível.
+- O instalador do Windows ficou bem mais rápido no PowerShell 5.1, onde a barra de progresso atrasava o download e a extração.
 
 ### Mudanças
 
