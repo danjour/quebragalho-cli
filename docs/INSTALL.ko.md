@@ -60,9 +60,11 @@ curl -fsSL https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/mai
 
 ```bash
 export PATH="/usr/local/bin:$PATH"
+# ~/.local/bin에 설치한 경우:
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-영구 적용하려면 이 줄을 `~/.bashrc`, `~/.zshrc` 또는 해당 파일에 추가하세요. `~/.local/bin`에 설치한 경우에도 이 export가 필요합니다.
+영구 적용하려면 해당 줄을 `~/.bashrc`, `~/.zshrc` 또는 해당 파일에 추가하세요.
 
 설치 스크립트 자체가 설치된 디렉터리가 `PATH`에 없을 때 알려줍니다.
 
@@ -110,13 +112,20 @@ rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
 sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
 ```
 
+키를 저장했다면 먼저 삭제하세요: macOS에서는 키가 기본적으로 OS 키링에
+저장되며, 설정 디렉터리를 지워도 삭제되지 않습니다. `qg logout`은
+Quebra-Galho 키(기본 로그인)를, `qg providers remove <이름>`은 저장된
+각 프로바이더의 키를 삭제합니다 — 둘 다 키링 또는 자격 증명 파일에서
+키를 삭제합니다.
+
 `qg`를 실행한 적이 있다면 로컬 파일만 남습니다:
 
 ```bash
-rm -rf ~/.config/qg         # 설정, 테마, 플러그인 (저장된 키도 사라짐)
-rm -rf ~/.local/share/qg    # 세션, 스킬, cron 및 작업 (XDG_DATA_HOME)
-rm -rf ~/.local/state/qg    # 로컬 worktree (XDG_STATE_HOME)
-rm -rf ~/Library/Caches/qg  # 캐시 (Linux: ~/.cache/qg)
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/qg"    # 설정, 테마, 플러그인
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qg" # 세션, 스킬, cron 및 작업
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # 로컬 worktree
+rm -rf ~/Library/Caches/qg                       # 캐시 (macOS)
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # 캐시 (Linux)
 ```
 
 펫을 사용한 경우 남긴 것을 수동으로 지울 수 있습니다: qg 설정 폴더 안의 `pets/`와 같은 설정 폴더의 `images/frame-cache`.

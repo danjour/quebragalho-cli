@@ -228,3 +228,36 @@ func TestLeavingBTWCarriesPredictionPreferenceToParent(t *testing.T) {
 		t.Fatalf("disabling inside /btw must reach the parent: enabled=%v prediction=%q", parent.composerPredictionsEnabled, parent.composerPrediction.text)
 	}
 }
+
+func TestComposerPositionAtVisualCellFollowsPredictionViewport(t *testing.T) {
+	m := predictionModel(t)
+	draft := strings.Repeat("a", 32)
+	m.composer = composerState{text: draft, cursor: 32}
+	m.composerActive = true
+	m.composerPrediction = composerPrediction{
+		sessionID: m.activeSession.SessionID,
+		runID:     m.runID,
+		text:      draft + strings.Repeat("b", 8),
+	}
+	if _, ok := m.visibleComposerPrediction(); !ok {
+		t.Fatal("prediction must be visible for this test")
+	}
+	// Ghost text wraps to 5 lines at width 10; the viewport scrolls one line
+	// so the first drawn cell is rune 8 of the draft, not rune 0.
+	pos, ok := m.composerPositionAtVisualCell(2, 0, 10)
+	if !ok {
+		t.Fatal("click on the first visible line must resolve")
+	}
+	if pos != 8 {
+		t.Fatalf("first visible cell = %d, want 8 (the prediction scrolled the viewport one line)", pos)
+	}
+	// The last visible line is ghost-only text: the click must clamp to the
+	// typed draft, never select prediction characters.
+	pos, ok = m.composerPositionAtVisualCell(2, 3, 10)
+	if !ok {
+		t.Fatal("click on the last visible line must resolve")
+	}
+	if pos != 32 {
+		t.Fatalf("click on prediction text = %d, want 32 (clamped to the draft)", pos)
+	}
+}

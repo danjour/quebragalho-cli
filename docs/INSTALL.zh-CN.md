@@ -60,9 +60,11 @@ curl -fsSL https://raw.githubusercontent.com/quebragalho-dev/quebragalho-cli/mai
 
 ```bash
 export PATH="/usr/local/bin:$PATH"
+# 安装到 ~/.local/bin 的情况：
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-要持久化，请将该行添加到你的 `~/.bashrc`、`~/.zshrc` 或对应配置文件中。安装到 `~/.local/bin` 时同样需要这个导出操作。
+要持久化，请将对应行添加到你的 `~/.bashrc`、`~/.zshrc` 或对应配置文件中。
 
 如果安装目录不在 `PATH` 中，脚本本身也会给出提示。
 
@@ -110,13 +112,19 @@ rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
 sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
 ```
 
+如果你保存过密钥，请先删除它们：在 macOS 上，密钥默认保存在系统钥匙串中，
+删除配置目录并不会移除它们。`qg logout` 删除 Quebra-Galho 密钥
+（默认登录），`qg providers remove <名称>` 删除每个已保存提供商的密钥
+—— 两者都会从钥匙串或凭据文件中删除密钥。
+
 剩下的只有本地文件（如果你运行过 `qg` 的话）：
 
 ```bash
-rm -rf ~/.config/qg         # 配置、主题和插件（已保存的密钥也会随之消失）
-rm -rf ~/.local/share/qg    # 会话、skills、cron 和任务（XDG_DATA_HOME）
-rm -rf ~/.local/state/qg    # 本地 worktree（XDG_STATE_HOME）
-rm -rf ~/Library/Caches/qg  # 缓存（Linux：~/.cache/qg）
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/qg"    # 配置、主题和插件
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/qg" # 会话、skills、cron 和任务
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # 本地 worktree
+rm -rf ~/Library/Caches/qg                       # 缓存（macOS）
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # 缓存（Linux）
 ```
 
 使用过 pet 的用户可以手动删除它留下的内容：qg 配置目录下的 `pets/`，以及同一配置目录中的 `images/frame-cache`。

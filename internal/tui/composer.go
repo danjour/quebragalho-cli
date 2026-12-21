@@ -283,11 +283,34 @@ func (m model) composerMouseSelectionBlocked() bool {
 		m.mcpManager != nil || m.picker != nil || m.providerPanel != nil || m.renamePrompt != nil || m.suggestionsActive()
 }
 
+// composerPredictionDisplayState returns the ghost state used to draw the
+// composer while a prediction is visible: the full prediction text with the
+// cursor at the end of the typed draft. Sharing it keeps rendering and
+// hit-testing on the same geometry.
+func (m model) composerPredictionDisplayState(state composerState) (composerState, bool) {
+	prediction, ok := m.visibleComposerPrediction()
+	if !ok {
+		return composerState{}, false
+	}
+	return composerState{text: prediction, cursor: len([]rune(state.text))}, true
+}
+
 func (m model) composerPositionAtVisualCell(x int, y int, width int) (int, bool) {
 	input := m.input
 	state := m.currentComposerState()
 	previews := validComposerPastePreviews(state, m.composerPastePreviews)
 	displayState := composerDisplayStateForPastePreviews(state, previews)
+	displayToOriginal := func(displayCursor int) int {
+		return composerOriginalCursorForPastePreviews(displayCursor, previews)
+	}
+	if ghost, ok := m.composerPredictionDisplayState(state); ok {
+		// The drawing path renders the ghost text and scrolls to the draft's
+		// end; hit-test must use the same geometry or the click lands on the
+		// wrong line. Ghost coordinates already match the draft's for its
+		// prefix, so no preview mapping applies.
+		displayState = ghost
+		displayToOriginal = func(displayCursor int) int { return displayCursor }
+	}
 	segments, _ := composerVisibleVisualLines(input, displayState, width)
 	if len(segments) == 0 {
 		return 0, y == 0
@@ -299,7 +322,7 @@ func (m model) composerPositionAtVisualCell(x int, y int, width int) (int, bool)
 	prefixWidth := lipgloss.Width(composerVisualLinePrefix(input, segment.first))
 	column := maxInt(0, x-prefixWidth)
 	displayCursor := composerCursorForVisualColumn(displayState, segment, column)
-	return clamp(composerOriginalCursorForPastePreviews(displayCursor, previews), 0, len([]rune(state.text))), true
+	return clamp(displayToOriginal(displayCursor), 0, len([]rune(state.text))), true
 }
 
 func (m model) applyComposerKey(msg tea.KeyMsg) (model, bool) {
