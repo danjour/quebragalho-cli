@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providers/providerio"
 )
 
@@ -27,10 +28,7 @@ type openAIRealtimeTranscriber struct {
 
 func NewOpenAIRealtimeTranscriber(cfg OpenAIRealtimeConfig) (Transcriber, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, &SetupError{
-			Tool: "chave de API OpenAI",
-			Hint: "defina OPENAI_API_KEY ou rode `qg auth` para usar o ditado com streaming",
-		}
+		return nil, newKeyedSetupError(i18n.DictationOpenAIKeyTool, i18n.DictationOpenAIKeyHint, nil, nil)
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-4o-transcribe"

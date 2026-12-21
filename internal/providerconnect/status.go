@@ -40,7 +40,7 @@ func (v *credentialView) status(profile config.ProviderProfile, active bool) Pro
 	}
 	if known {
 		row.CatalogID = descriptor.ID
-		row.Label = descriptor.Name
+		row.Label = descriptor.DisplayName()
 	}
 	if known && descriptor.Agent != nil {
 		row.Method = MethodAgent

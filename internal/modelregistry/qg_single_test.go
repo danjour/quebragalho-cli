@@ -2,15 +2,15 @@ package modelregistry
 
 import "testing"
 
-func TestQGDefaultModelIsMuseSpark(t *testing.T) {
-	if DefaultModelID != "muse-spark-1.3-contributor" {
-		t.Fatalf("DefaultModelID = %q, want muse-spark-1.3-contributor", DefaultModelID)
+func TestQGDefaultModelIsMuseEmber(t *testing.T) {
+	if DefaultModelID != "muse-ember-1.1" {
+		t.Fatalf("DefaultModelID = %q, want muse-ember-1.1", DefaultModelID)
 	}
 	registry, err := DefaultRegistry()
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
-	entry, err := registry.Require("muse-spark-1.3-contributor")
+	entry, err := registry.Require("muse-ember-1.1")
 	if err != nil {
 		t.Fatalf("Require(qg default): %v", err)
 	}

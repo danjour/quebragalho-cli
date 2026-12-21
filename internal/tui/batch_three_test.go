@@ -44,7 +44,7 @@ func batchThreeLiveModel(t *testing.T) model {
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA"} {
 		t.Setenv(key, t.TempDir())
 	}
-	m := newModel(context.Background(), Options{Cwd: "/workspace/qg", ProviderName: "qg", ModelName: "muse-spark-1.3-contributor", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
+	m := newModel(context.Background(), Options{Cwd: "/workspace/qg", ProviderName: "qg", ModelName: "muse-ember-1.1", ProviderProfile: config.ProviderProfile{CatalogID: "qg"}})
 	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{"qg": {{ID: m.modelName, Source: "live", APIModel: &qgaccount.ModelInfo{ID: m.modelName, PricingBRL: qgaccount.ModelPricing{Currency: "BRL", Input: "1.648", Output: "4.9955", CachedInput: "0.16995"}}}}}
 	return m
 }

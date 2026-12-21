@@ -3,6 +3,7 @@ package providermodeldiscovery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/envstr"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providercatalog"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/providermodelcatalog"
@@ -53,9 +55,11 @@ type Options struct {
 	OAuthResolver providerio.TokenResolver
 }
 
+var ErrDiscoveryNoCredential = errors.New("no API key configured for model discovery")
+
 func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, profile config.ProviderProfile, options Options) ([]Model, error) {
 	if config.IsLegacyOpenAILogin(profile) {
-		return nil, fmt.Errorf("login antigo desativado; reconecte com uma chave de API")
+		return nil, fmt.Errorf("%s", i18n.T(i18n.ProviderModelDiscoveryLegacyLogin))
 	}
 	if provider.Agent != nil {
 		// The official client chooses the model and exposes no listing here.
@@ -65,8 +69,12 @@ func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, p
 		return modelsFromCatalog(providermodelcatalog.OAuthModels(provider)), nil
 	}
 	var liveErr error
-	if modelDiscoveryAllowed(profile) && (!provider.RequiresAuth ||
-		discoveryHasCredential(profile) || options.OAuthResolver != nil) {
+	liveAttempted := modelDiscoveryAllowed(profile) && (!provider.RequiresAuth ||
+		discoveryHasCredential(profile) || options.OAuthResolver != nil)
+	if !liveAttempted && modelDiscoveryAllowed(profile) && provider.RequiresAuth {
+		liveErr = ErrDiscoveryNoCredential
+	}
+	if liveAttempted {
 		var liveModels []Model
 		liveModels, liveErr = Discover(ctx, profile, options)
 		if liveErr == nil {
@@ -82,7 +90,7 @@ func DiscoverCatalog(ctx context.Context, provider providercatalog.Descriptor, p
 		}
 	}
 	if curated := modelsFromCatalog(providermodelcatalog.Models(provider)); len(curated) > 0 {
-		return curated, nil
+		return curated, liveErr
 	}
 	if liveErr != nil {
 		return nil, liveErr
@@ -143,7 +151,7 @@ func agentModel(id string) Model {
 	if id == "" {
 		id = providercatalog.AgentDefaultModel
 	}
-	return Model{ID: id, Description: "o modelo é escolhido no cliente oficial", Source: "catalog"}
+	return Model{ID: id, Description: i18n.T(i18n.ProviderModelDiscoveryAgentDesc), Source: "catalog"}
 }
 
 func staticOAuthModels(profile config.ProviderProfile) ([]Model, bool) {

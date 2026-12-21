@@ -509,7 +509,7 @@ func TestACPModelDiscoveryFiltersQGConversationChoices(t *testing.T) {
 	a := &Agent{deps: Deps{
 		ResolveConfig: func(string, config.Overrides) (config.ResolvedConfig, error) {
 			return config.ResolvedConfig{Provider: config.ProviderProfile{
-				CatalogID: "qg", Model: "muse-spark-1.3-contributor",
+				CatalogID: "qg", Model: "muse-ember-1.1",
 			}}, nil
 		},
 		DiscoverModels: func(context.Context, config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
@@ -527,7 +527,7 @@ func TestACPModelDiscoveryFiltersQGConversationChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !restricted || len(options) != 3 || !modelChoiceExists(options, "muse-spark-1.3-contributor") ||
+	if !restricted || len(options) != 3 || !modelChoiceExists(options, "muse-ember-1.1") ||
 		!modelChoiceExists(options, "qwen3.8-max") || !modelChoiceExists(options, "deepseek-v4.1-flash") {
 		t.Fatalf("discovered model options = %+v, restricted=%v", options, restricted)
 	}

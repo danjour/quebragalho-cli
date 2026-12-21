@@ -13,7 +13,7 @@ import (
 )
 
 func TestBatchSevenDocumentedContext(t *testing.T) {
-	for _, tc := range []struct{ id, want string }{{"muse-spark-1.3-contributor", "1.000.000"}, {"grok-4.7", "500.000"}} {
+	for _, tc := range []struct{ id, want string }{{"muse-ember-1.1", "1.000.000"}, {"grok-4.7", "500.000"}} {
 		t.Run(tc.id, func(t *testing.T) {
 			m := batchThreeLiveModel(t)
 			m.modelName = tc.id

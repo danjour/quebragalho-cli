@@ -30,7 +30,7 @@ func TestRunExecSendsTheReasoningEffortThePolicyOffers(t *testing.T) {
 		want       string
 		wantNotice string
 	}{
-		{"alias empty live offer", qg, "muse-spark", `{"data":[{"id":"muse-spark-1.3-contributor","reasoning_efforts":[]}]}`, []string{"-r", "high"}, "", "does not support reasoning effort"},
+		{"alias empty live offer", qg, "muse-ember", `{"data":[{"id":"muse-ember-1.1","reasoning_efforts":[]}]}`, []string{"-r", "high"}, "", "does not support reasoning effort"},
 		{"low", qg, "kimi-k3", effortTestModels, []string{"-r", "low"}, "low", ""},
 		{"max with -r", qg, "kimi-k3", effortTestModels, []string{"-r", "max"}, "max", ""},
 		{"max with --reasoning-effort value", qg, "kimi-k3", effortTestModels, []string{"--reasoning-effort", "max"}, "max", ""},

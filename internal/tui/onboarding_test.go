@@ -26,7 +26,7 @@ func TestSetupTakeoverRendersAndCompletes(t *testing.T) {
 			Required:   true,
 			ConfigPath: "/tmp/qg/config.json",
 			Providers: []SetupProviderOption{
-				{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-spark-1.3-contributor", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
+				{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-ember-1.1", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
 			},
 			Save: func(selection SetupSelection) (SetupResult, error) {
 				saved = selection
@@ -76,11 +76,11 @@ func TestSetupTakeoverRendersAndCompletes(t *testing.T) {
 	if m.setup.visible {
 		t.Fatal("setup should hide after save")
 	}
-	if saved.CatalogID != "qg" || saved.Model != "muse-spark-1.3-contributor" {
-		t.Fatalf("saved selection = %#v, want qg + muse-spark-1.3-contributor", saved)
+	if saved.CatalogID != "qg" || saved.Model != "muse-ember-1.1" {
+		t.Fatalf("saved selection = %#v, want qg + muse-ember-1.1", saved)
 	}
-	if m.providerName != "qg" || m.modelName != "muse-spark-1.3-contributor" {
-		t.Fatalf("provider state = %q/%q, want qg/muse-spark-1.3-contributor", m.providerName, m.modelName)
+	if m.providerName != "qg" || m.modelName != "muse-ember-1.1" {
+		t.Fatalf("provider state = %q/%q, want qg/muse-ember-1.1", m.providerName, m.modelName)
 	}
 	if !m.transcriptEmpty() {
 		t.Fatalf("setup completion should open the normal empty chat surface, transcript: %#v", m.transcript)
@@ -571,7 +571,7 @@ func (f *fakeDeviceLogin) options() Options {
 			Visible:  true,
 			Required: true,
 			Providers: []SetupProviderOption{
-				{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-spark-1.3-contributor", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
+				{ID: "qg", Name: "Quebra Galho", DefaultModel: "muse-ember-1.1", EnvVar: "QUEBRAGALHO_API_KEY", RequiresAuth: true},
 			},
 			ValidateAPIKey: func(_ context.Context, key string) error {
 				f.mu.Lock()

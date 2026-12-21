@@ -2,7 +2,8 @@ package dictation
 
 import (
 	"bytes"
-	"fmt"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const (
@@ -45,12 +46,43 @@ func (f AudioFormat) FileName() string {
 }
 
 type SetupError struct {
-	Tool string
-	Hint string
+	Tool     string
+	Hint     string
+	toolKey  i18n.Key
+	toolArgs []any
+	hintKey  i18n.Key
+	hintArgs []any
+}
+
+func newKeyedSetupError(toolKey i18n.Key, hintKey i18n.Key, toolArgs []any, hintArgs []any) *SetupError {
+	return &SetupError{
+		Tool:     i18n.T(toolKey, toolArgs...),
+		Hint:     i18n.T(hintKey, hintArgs...),
+		toolKey:  toolKey,
+		toolArgs: toolArgs,
+		hintKey:  hintKey,
+		hintArgs: hintArgs,
+	}
+}
+
+func newLiteralSetupError(tool string, hintKey i18n.Key, hintArgs []any) *SetupError {
+	return &SetupError{
+		Tool:     tool,
+		Hint:     i18n.T(hintKey, hintArgs...),
+		hintKey:  hintKey,
+		hintArgs: hintArgs,
+	}
 }
 
 func (e *SetupError) Error() string {
-	return fmt.Sprintf("%s não encontrado — %s", e.Tool, e.Hint)
+	tool, hint := e.Tool, e.Hint
+	if e.toolKey != "" {
+		tool = i18n.T(e.toolKey, e.toolArgs...)
+	}
+	if e.hintKey != "" {
+		hint = i18n.T(e.hintKey, e.hintArgs...)
+	}
+	return i18n.T(i18n.DictationSetupNotFound, tool, hint)
 }
 
 type AuthError struct {

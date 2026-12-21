@@ -13,7 +13,7 @@ func TestRegistryEstimatesCostFromNormalizedUsage(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 
-	cost, err := registry.EstimateCost("muse-spark-1.3-contributor", qgruntime.Usage{
+	cost, err := registry.EstimateCost("muse-ember-1.1", qgruntime.Usage{
 		InputTokens:       1_000_000,
 		CachedInputTokens: 100_000,
 		OutputTokens:      500_000,
@@ -22,8 +22,8 @@ func TestRegistryEstimatesCostFromNormalizedUsage(t *testing.T) {
 		t.Fatalf("EstimateCost returned error: %v", err)
 	}
 
-	if cost.ModelID != "muse-spark-1.3-contributor" || cost.Provider != ProviderQG {
-		t.Fatalf("cost identity = %#v, want muse-spark-1.3-contributor/qg", cost)
+	if cost.ModelID != "muse-ember-1.1" || cost.Provider != ProviderQG {
+		t.Fatalf("cost identity = %#v, want muse-ember-1.1/qg", cost)
 	}
 	assertClose(t, cost.InputCost, 0.081)
 	assertClose(t, cost.CachedInputCost, 0.00018)
@@ -37,7 +37,7 @@ func TestRegistryCostSupportsAliasesAndFullyCachedInput(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 
-	cost, err := registry.EstimateCost("muse-spark", qgruntime.Usage{
+	cost, err := registry.EstimateCost("muse-ember", qgruntime.Usage{
 		InputTokens:       1_000_000,
 		CachedInputTokens: 1_000_000,
 	})
@@ -102,7 +102,7 @@ func TestRegistryCostTreatsReasoningAsOutputBreakdown(t *testing.T) {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
 
-	withReasoning, err := registry.EstimateCost("muse-spark-1.3-contributor", qgruntime.Usage{
+	withReasoning, err := registry.EstimateCost("muse-ember-1.1", qgruntime.Usage{
 		InputTokens:     1_000,
 		OutputTokens:    1_000,
 		ReasoningTokens: 400,
@@ -110,7 +110,7 @@ func TestRegistryCostTreatsReasoningAsOutputBreakdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EstimateCost(withReasoning) returned error: %v", err)
 	}
-	plain, err := registry.EstimateCost("muse-spark-1.3-contributor", qgruntime.Usage{
+	plain, err := registry.EstimateCost("muse-ember-1.1", qgruntime.Usage{
 		InputTokens:  1_000,
 		OutputTokens: 1_000,
 	})
@@ -245,7 +245,7 @@ func TestCostFormattingAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultRegistry returned error: %v", err)
 	}
-	_, err = registry.EstimateCost("muse-spark-1.3-contributor", qgruntime.Usage{InputTokens: -1})
+	_, err = registry.EstimateCost("muse-ember-1.1", qgruntime.Usage{InputTokens: -1})
 	if err == nil {
 		t.Fatal("EstimateCost should reject negative usage")
 	}

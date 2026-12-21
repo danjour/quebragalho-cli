@@ -76,7 +76,11 @@ func langFromCode(code string) Lang {
 }
 
 func T(key Key, args ...any) string {
-	text, ok := catalogs[Language()][key]
+	return TextForLang(Language(), key, args...)
+}
+
+func TextForLang(lang Lang, key Key, args ...any) string {
+	text, ok := catalogs[lang][key]
 	if !ok {
 		text, ok = catalogs[PTBR][key]
 	}
@@ -87,6 +91,14 @@ func T(key Key, args ...any) string {
 		return fmt.Sprintf(text, args...)
 	}
 	return text
+}
+
+type LocalizedError struct {
+	Key Key
+}
+
+func (e LocalizedError) Error() string {
+	return T(e.Key)
 }
 
 func Resolve(configured string, getenv func(string) string) Lang {

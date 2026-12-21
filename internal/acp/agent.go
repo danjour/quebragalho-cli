@@ -497,7 +497,10 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountPrecheckFailed, probeErr))
 		} else if reached {
 			chosen, found, earliest := accountswitch.NextExcluding(ctx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(nil, resolved.Provider.Account))
-			if !found {
+			if !found && accountswitch.PreventiveHit(hit, autoThreshold) {
+				autoNotices = append(autoNotices, acpPreventiveNoAccountText(autoCatalogID, resolved.Provider.Account))
+			}
+			if !found && !accountswitch.PreventiveHit(hit, autoThreshold) {
 				reset := hit.ResetsAt
 				if !earliest.IsZero() && (reset.IsZero() || earliest.Before(reset)) {
 					reset = earliest
@@ -506,34 +509,36 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 				(&notifier{conn: a.conn, sessionID: sess.id}).text("\n\n[qg warning] " + text + "\n")
 				return "", RPCError(codeInternalError, text)
 			}
-			oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
-			chosenName := strings.TrimSpace(chosen.Name)
-			if chosenName == "" {
-				chosenName = chosen.ID
+			if found {
+				oldName := accountswitch.DisplayName(autoCatalogID, resolved.Provider.Account)
+				chosenName := strings.TrimSpace(chosen.Name)
+				if chosenName == "" {
+					chosenName = chosen.ID
+				}
+				prevAccount := resolved.Provider.Account
+				if agentaccounts.IsSistema(chosen.ID) {
+					resolved.Provider.Account = ""
+				} else {
+					resolved.Provider.Account = chosen.ID
+				}
+				nextProvider, err := a.providerForTurn(sess, resolved.Provider)
+				if err != nil {
+					return "", RPCError(codeInternalError, i18n.T(i18n.FinalACPProviderSwitchFailed, chosenName, err.Error()))
+				}
+				provider = nextProvider
+				autoProbation = true
+				autoProbationPreventive = accountswitch.PreventiveHit(hit, autoThreshold)
+				autoProbationPrev = prevAccount
+				autoProbationPrevName = oldName
+				autoProbationCandidate = chosen.ID
+				autoProbationCandidateName = chosenName
+				if !autoProbationPreventive {
+					autoProbationLimit = acpAutoNoAccountText(oldName, hit.ResetsAt)
+				}
+				autoPendingAccount = acpAutoAccountValue(chosen.ID)
+				autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
+				autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountSwitched, oldName, chosenName))
 			}
-			prevAccount := resolved.Provider.Account
-			if agentaccounts.IsSistema(chosen.ID) {
-				resolved.Provider.Account = ""
-			} else {
-				resolved.Provider.Account = chosen.ID
-			}
-			nextProvider, err := a.providerForTurn(sess, resolved.Provider)
-			if err != nil {
-				return "", RPCError(codeInternalError, i18n.T(i18n.FinalACPProviderSwitchFailed, chosenName, err.Error()))
-			}
-			provider = nextProvider
-			autoProbation = true
-			autoProbationPreventive = autoThreshold == 98 && !(hit.HasPct && hit.Percent >= 100)
-			autoProbationPrev = prevAccount
-			autoProbationPrevName = oldName
-			autoProbationCandidate = chosen.ID
-			autoProbationCandidateName = chosenName
-			if !autoProbationPreventive {
-				autoProbationLimit = acpAutoNoAccountText(oldName, hit.ResetsAt)
-			}
-			autoPendingAccount = acpAutoAccountValue(chosen.ID)
-			autoTried = accountswitch.MarkTried(nil, chosen.ID, chosen.Name)
-			autoNotices = append(autoNotices, i18n.T(i18n.FinalAccountSwitched, oldName, chosenName))
 		}
 	}
 	mode := sess.currentMode()
@@ -877,6 +882,14 @@ func acpAutoAccountValue(id string) string {
 		return "sistema"
 	}
 	return id
+}
+
+func acpPreventiveNoAccountText(catalogID string, currentID string) string {
+	name := accountswitch.DisplayName(catalogID, currentID)
+	if names := accountswitch.DisconnectedNames(catalogID, currentID, accountswitch.MarkTried(nil, currentID)); len(names) > 0 {
+		return i18n.T(i18n.FinalAccountPreventiveOffline, name, strings.Join(names, ", "))
+	}
+	return i18n.T(i18n.FinalAccountPreventiveNoSwitch, name)
 }
 
 func acpAutoNoAccountText(name string, reset time.Time) string {
