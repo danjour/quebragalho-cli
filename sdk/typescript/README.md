@@ -28,7 +28,7 @@ const done = await run.result(); // { text, status, usage, changedFiles, session
 - `qg.run(prompt, options?)` → `Promise<RunResult>`; rejects with `QGRunError` on a non-success status.
 - `qg.stream(prompt, options?)` → `Run`: async-iterable of typed `QGEvent`s, plus `result()`, `abort()` and `pid`.
 - `prompt` is a string or `{ text, images: [{ mediaType, data }] }`.
-- Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permissionMode`, `maxTurns`, `reasoningEffort`, `execProfile`, `enabledTools`, `disabledTools`, `addDirs`, `resume` (id or `true`), `fork`, `sessionTitle`, `worktree`, `dangerouslySkipPermissions`, `extraArgs`, `signal` (`AbortSignal`).
+- Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permissionMode`, `maxTurns`, `reasoningEffort`, `mcpConfig`, `permissionJudge`, `selfCorrect`, `allowEscalation`, `noCompletionGate`, `enabledTools`, `disabledTools`, `addDirs`, `resume` (id or `true`), `fork`, `sessionTitle`, `worktree`, `dangerouslySkipPermissions`, `extraArgs`, `signal` (`AbortSignal`).
 - Continue a conversation with `resume: result.sessionId`.
 
 Errors: `QGRunError` (has `exitCode`, `code`, `result`, `stderr`), `QGProtocolError`, `QGAbortError`, `QGBinaryNotFoundError`, all extending `QGError`.

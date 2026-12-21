@@ -10,12 +10,16 @@ _SCALAR = {
     "permission_mode": "--permission-mode",
     "max_turns": "--max-turns",
     "reasoning_effort": "--reasoning-effort",
-    "exec_profile": "--exec-profile",
+    "mcp_config": "--mcp-config",
     "fork": "--fork",
     "session_title": "--session-title",
 }
 _KNOWN = set(_SCALAR) | {
     "plan",
+    "permission_judge",
+    "self_correct",
+    "allow_escalation",
+    "no_completion_gate",
     "enabled_tools",
     "disabled_tools",
     "add_dirs",
@@ -38,6 +42,14 @@ def build_args(**opts: Any) -> List[str]:
             args += [flag, str(value)]
     if opts.get("plan"):
         args.append("--plan")
+    for key, flag in (
+        ("permission_judge", "--permission-judge"),
+        ("self_correct", "--self-correct"),
+        ("allow_escalation", "--allow-escalation"),
+        ("no_completion_gate", "--no-completion-gate"),
+    ):
+        if opts.get(key):
+            args.append(flag)
     for key, flag in (("enabled_tools", "--enabled-tools"), ("disabled_tools", "--disabled-tools")):
         tools: Optional[Sequence[str]] = opts.get(key)
         if tools:

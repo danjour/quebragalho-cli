@@ -122,6 +122,34 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             build_args(modle="x")
 
+    def test_build_args_parity_flags(self):
+        args = build_args(
+            permission_judge=True,
+            self_correct=True,
+            allow_escalation=True,
+            no_completion_gate=True,
+            mcp_config="mcp.json",
+        )
+        for flag in ("--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("--mcp-config") + 1], "mcp.json")
+        self.assertNotIn("--exec-profile", args)
+
+    def test_build_args_omits_falsy_parity_flags(self):
+        args = build_args(
+            permission_judge=False,
+            self_correct=False,
+            allow_escalation=False,
+            no_completion_gate=False,
+            mcp_config=None,
+        )
+        for flag in ("--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config", "--exec-profile"):
+            self.assertNotIn(flag, args)
+
+    def test_build_args_rejects_removed_exec_profile(self):
+        with self.assertRaises(TypeError):
+            build_args(exec_profile="fast")
+
 
 class AsyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_arun(self):

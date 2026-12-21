@@ -177,3 +177,31 @@ test("buildArgs omits unset options", () => {
     "--add-dir", "/a", "--add-dir", "/b", "--fork", "s9", "--worktree", "wt",
   ]);
 });
+
+test("buildArgs maps parity exec flags and never emits --exec-profile", () => {
+  const args = buildArgs({
+    permissionJudge: true,
+    selfCorrect: true,
+    allowEscalation: true,
+    noCompletionGate: true,
+    mcpConfig: "mcp.json",
+  });
+  for (const flag of ["--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate"]) {
+    assert.ok(args.includes(flag), `missing ${flag}`);
+  }
+  assert.equal(args[args.indexOf("--mcp-config") + 1], "mcp.json");
+  assert.ok(!args.includes("--exec-profile"));
+});
+
+test("buildArgs omits falsy parity exec flags", () => {
+  const args = buildArgs({
+    permissionJudge: false,
+    selfCorrect: false,
+    allowEscalation: false,
+    noCompletionGate: false,
+    mcpConfig: "",
+  });
+  for (const flag of ["--permission-judge", "--self-correct", "--allow-escalation", "--no-completion-gate", "--mcp-config", "--exec-profile"]) {
+    assert.ok(!args.includes(flag), `unexpected ${flag}`);
+  }
+});

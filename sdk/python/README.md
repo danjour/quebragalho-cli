@@ -32,7 +32,7 @@ async for event in run: ...
 - `qg.run(prompt, **options)` → `RunResult`; raises `QGRunError` on a non-success status. `qg.arun` is the asyncio version.
 - `qg.stream(prompt, **options)` → `Run`: iterable of event dicts (as in the protocol doc), plus `result()`, `abort()`, `close()`. `qg.astream` returns an `AsyncRun`.
 - `prompt` is a string or `{"text": ..., "images": [{"mediaType": ..., "data": bytes}]}`.
-- Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permission_mode`, `max_turns`, `reasoning_effort`, `exec_profile`, `enabled_tools`, `disabled_tools`, `add_dirs`, `resume` (id or `True`), `fork`, `session_title`, `worktree`, `dangerously_skip_permissions`, `extra_args`. Unknown names raise `TypeError`.
+- Options: `model`, `cwd`, `mode`, `plan`, `auto`, `permission_mode`, `max_turns`, `reasoning_effort`, `mcp_config`, `permission_judge`, `self_correct`, `allow_escalation`, `no_completion_gate`, `enabled_tools`, `disabled_tools`, `add_dirs`, `resume` (id or `True`), `fork`, `session_title`, `worktree`, `dangerously_skip_permissions`, `extra_args`. Unknown names raise `TypeError`.
 - Continue a conversation with `resume=result.session_id`.
 
 Errors: `QGRunError` (`exit_code`, `code`, `result`, `stderr`), `QGProtocolError`, `QGAbortError`, `QGBinaryNotFoundError`, all extending `QGError`.

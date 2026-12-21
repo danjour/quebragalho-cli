@@ -14,7 +14,11 @@ export function buildArgs(opts: RunOptions): string[] {
   flag("--permission-mode", opts.permissionMode);
   flag("--max-turns", opts.maxTurns);
   flag("--reasoning-effort", opts.reasoningEffort);
-  flag("--exec-profile", opts.execProfile);
+  flag("--mcp-config", opts.mcpConfig);
+  if (opts.permissionJudge) args.push("--permission-judge");
+  if (opts.selfCorrect) args.push("--self-correct");
+  if (opts.allowEscalation) args.push("--allow-escalation");
+  if (opts.noCompletionGate) args.push("--no-completion-gate");
   if (opts.enabledTools?.length) flag("--enabled-tools", opts.enabledTools.join(","));
   if (opts.disabledTools?.length) flag("--disabled-tools", opts.disabledTools.join(","));
   for (const dir of opts.addDirs ?? []) flag("--add-dir", dir);
