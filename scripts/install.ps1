@@ -9,6 +9,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# No PowerShell 5.1 a barra de progresso faz o download levar minutos em vez de segundos.
+$ProgressPreference = "SilentlyContinue"
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
   $Version = "latest"
