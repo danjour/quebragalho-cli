@@ -269,6 +269,9 @@ Opções:
                                      prefira --plan / --auto no uso interativo.
                                      Para filhos de especialista/swarm.
       --max-turns <number>           Troca o máximo de turnos do loop do agente
+      --timeout <duration>           Limita o tempo total (ex.: 30s, 5m, 1d)
+      --max-budget-usd <amount>      Para a execução ao atingir o limite em USD
+      --max-budget-brl <amount>      Para a execução ao atingir o limite em BRL
       --auto <low|medium|high>       Autonomia (high roda sem isolamento, sem
                                      confirmar e com acesso total ao computador)
       --enabled-tools <tools>        Expõe só estas ferramentas, por vírgula
@@ -1319,6 +1322,9 @@ Options:
                                      prefer --plan / --auto interactively.
                                      For specialist/swarm children.
       --max-turns <number>           Change the agent loop turn cap
+      --timeout <duration>           Stop after a time limit (e.g. 30s, 5m, 1d)
+      --max-budget-usd <amount>      Stop when estimated cost reaches USD limit
+      --max-budget-brl <amount>      Stop when estimated cost reaches BRL limit
       --auto <low|medium|high>       Autonomy (high runs unsandboxed, without
                                      confirming, with full computer access)
       --enabled-tools <tools>        Expose only these tools, comma- or

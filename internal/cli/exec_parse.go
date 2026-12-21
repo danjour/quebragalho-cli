@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
@@ -257,6 +259,57 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 				return options, false, err
 			}
 			options.maxTurns = maxTurns
+		case arg == "--timeout":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			timeout, err := parseExecTimeout(value)
+			if err != nil {
+				return options, false, err
+			}
+			options.timeout = timeout
+			index = next
+		case strings.HasPrefix(arg, "--timeout="):
+			timeout, err := parseExecTimeout(strings.TrimSpace(strings.TrimPrefix(arg, "--timeout=")))
+			if err != nil {
+				return options, false, err
+			}
+			options.timeout = timeout
+		case arg == "--max-budget-usd":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			budget, err := parseExecBudget("--max-budget-usd", value)
+			if err != nil {
+				return options, false, err
+			}
+			options.maxBudgetUSD = budget
+			index = next
+		case strings.HasPrefix(arg, "--max-budget-usd="):
+			budget, err := parseExecBudget("--max-budget-usd", strings.TrimSpace(strings.TrimPrefix(arg, "--max-budget-usd=")))
+			if err != nil {
+				return options, false, err
+			}
+			options.maxBudgetUSD = budget
+		case arg == "--max-budget-brl":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			budget, err := parseExecBudget("--max-budget-brl", value)
+			if err != nil {
+				return options, false, err
+			}
+			options.maxBudgetBRL = budget
+			index = next
+		case strings.HasPrefix(arg, "--max-budget-brl="):
+			budget, err := parseExecBudget("--max-budget-brl", strings.TrimSpace(strings.TrimPrefix(arg, "--max-budget-brl=")))
+			if err != nil {
+				return options, false, err
+			}
+			options.maxBudgetBRL = budget
 		case arg == "-C" || arg == "--cwd":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {
@@ -536,12 +589,70 @@ func parseExecMaxTurns(value string) (int, error) {
 	return maxTurns, nil
 }
 
+func parseExecTimeout(value string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0, execUsageError{"--timeout requires a value"}
+	}
+	duration, err := parseExecDuration(trimmed)
+	if err != nil || duration <= 0 {
+		return 0, execUsageError{fmt.Sprintf("invalid --timeout %q. Expected a positive duration (e.g. 30s, 5m, 1h, 1d).", value)}
+	}
+	return duration, nil
+}
+
+func parseExecDuration(raw string) (time.Duration, error) {
+	if !strings.Contains(raw, "d") {
+		return time.ParseDuration(raw)
+	}
+	dayPart, rest, _ := strings.Cut(raw, "d")
+	if dayPart == "" {
+		return 0, fmt.Errorf("missing day value")
+	}
+	days, err := strconv.ParseFloat(dayPart, 64)
+	if err != nil || math.IsNaN(days) || math.IsInf(days, 0) || days <= 0 {
+		return 0, fmt.Errorf("invalid day value")
+	}
+	const maxDays = 106751
+	if days > maxDays {
+		return 0, fmt.Errorf("duration overflow")
+	}
+	dayDuration := time.Duration(days * float64(24*time.Hour))
+	if rest == "" {
+		return dayDuration, nil
+	}
+	if strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "+") {
+		return 0, fmt.Errorf("invalid duration suffix")
+	}
+	restDuration, err := time.ParseDuration(rest)
+	if err != nil || restDuration < 0 {
+		return 0, fmt.Errorf("invalid duration suffix")
+	}
+	if dayDuration > math.MaxInt64-restDuration {
+		return 0, fmt.Errorf("duration overflow")
+	}
+	return dayDuration + restDuration, nil
+}
+
+func parseExecBudget(flag string, value string) (float64, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0, execUsageError{fmt.Sprintf("%s requires a value", flag)}
+	}
+	amount, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil || math.IsNaN(amount) || math.IsInf(amount, 0) || amount <= 0 {
+		return 0, execUsageError{fmt.Sprintf("invalid %s %q. Expected a positive number.", flag, value)}
+	}
+	return amount, nil
+}
+
 func nextFlagValue(args []string, index int, flag string) (string, int, error) {
 	if index+1 >= len(args) {
 		return "", index, execUsageError{fmt.Sprintf("%s requires a value", flag)}
 	}
 	next := strings.TrimSpace(args[index+1])
-	if next == "" || flagValueLooksLikeOption(next) {
+	looksLikeNegativeDuration := flag == "--timeout" && len(next) > 1 && next[0] == '-' && next[1] >= '0' && next[1] <= '9'
+	if next == "" || (flagValueLooksLikeOption(next) && !looksLikeNegativeDuration) {
 		return "", index, execUsageError{fmt.Sprintf("%s requires a value", flag)}
 	}
 

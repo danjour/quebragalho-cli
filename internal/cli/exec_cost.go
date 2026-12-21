@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
@@ -15,12 +17,97 @@ import (
 )
 
 type execPricing struct {
-	done     chan struct{}
-	models   map[string]qgaccount.ModelInfo
-	registry *modelregistry.Registry
+	done             chan struct{}
+	models           map[string]qgaccount.ModelInfo
+	registry         *modelregistry.Registry
+	allowAllRegistry bool
+}
+
+type budgetExceededError struct {
+	Currency string
+	Spent    float64
+	Limit    float64
+}
+
+func (err budgetExceededError) Error() string {
+	switch err.Currency {
+	case "BRL":
+		return fmt.Sprintf("Execution stopped: budget limit reached (R$%.4f BRL >= R$%.4f BRL)", err.Spent, err.Limit)
+	default:
+		return fmt.Sprintf("Execution stopped: budget limit reached ($%.4f USD >= $%.4f USD)", err.Spent, err.Limit)
+	}
+}
+
+type execBudgetTracker struct {
+	mu       sync.Mutex
+	maxUSD   float64
+	maxBRL   float64
+	spentUSD float64
+	spentBRL float64
+	pricing  *execPricing
+}
+
+func newExecBudgetTracker(maxUSD float64, maxBRL float64, pricing *execPricing) *execBudgetTracker {
+	if maxUSD <= 0 && maxBRL <= 0 {
+		return nil
+	}
+	return &execBudgetTracker{
+		maxUSD:  maxUSD,
+		maxBRL:  maxBRL,
+		pricing: pricing,
+	}
+}
+
+func (tracker *execBudgetTracker) record(modelID string, usage agent.Usage) error {
+	if tracker == nil || tracker.pricing == nil {
+		return nil
+	}
+	brl, usd := tracker.pricing.cost(modelID, usage)
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if usd != nil && *usd > 0 {
+		tracker.spentUSD += *usd
+	}
+	if brl != nil && *brl > 0 {
+		tracker.spentBRL += *brl
+	}
+	if tracker.maxUSD > 0 && tracker.spentUSD >= tracker.maxUSD {
+		return budgetExceededError{Currency: "USD", Spent: tracker.spentUSD, Limit: tracker.maxUSD}
+	}
+	if tracker.maxBRL > 0 && tracker.spentBRL >= tracker.maxBRL {
+		return budgetExceededError{Currency: "BRL", Spent: tracker.spentBRL, Limit: tracker.maxBRL}
+	}
+	return nil
 }
 
 func startExecPricing(ctx context.Context, profile config.ProviderProfile, discovery *execModelDiscovery) *execPricing {
+	return startExecPricingWithMode(ctx, profile, discovery, false)
+}
+
+func startExecBudgetPricing(ctx context.Context, profile config.ProviderProfile, discovery *execModelDiscovery) *execPricing {
+	if strings.TrimSpace(profile.CatalogID) == providercatalog.QGID {
+		if pricing := startExecPricingWithMode(ctx, profile, discovery, true); pricing != nil {
+			return pricing
+		}
+	}
+	return newStaticExecPricing()
+}
+
+func newStaticExecPricing() *execPricing {
+	done := make(chan struct{})
+	close(done)
+	pricing := &execPricing{
+		done:             done,
+		models:           map[string]qgaccount.ModelInfo{},
+		allowAllRegistry: true,
+	}
+	if registry, err := modelregistry.DefaultRegistry(); err == nil {
+		pricing.registry = &registry
+	}
+	return pricing
+}
+
+func startExecPricingWithMode(ctx context.Context, profile config.ProviderProfile, discovery *execModelDiscovery, allowAllRegistry bool) *execPricing {
 	if strings.TrimSpace(profile.CatalogID) != providercatalog.QGID {
 		return nil
 	}
@@ -28,7 +115,11 @@ func startExecPricing(ctx context.Context, profile config.ProviderProfile, disco
 	if !ok {
 		return nil
 	}
-	pricing := &execPricing{done: make(chan struct{}), models: map[string]qgaccount.ModelInfo{}}
+	pricing := &execPricing{
+		done:             make(chan struct{}),
+		models:           map[string]qgaccount.ModelInfo{},
+		allowAllRegistry: allowAllRegistry,
+	}
 	if registry, err := modelregistry.DefaultRegistry(); err == nil {
 		pricing.registry = &registry
 	}
@@ -86,6 +177,9 @@ func (pricing *execPricing) cost(modelID string, usage agent.Usage) (brl *float6
 	if brl == nil && usd == nil {
 		return pricing.staticCost(modelID, usage)
 	}
+	if usd == nil && pricing.allowAllRegistry {
+		_, usd = pricing.staticCost(modelID, usage)
+	}
 	return brl, usd
 }
 
@@ -94,7 +188,7 @@ func (pricing *execPricing) staticCost(modelID string, usage agent.Usage) (brl *
 		return nil, nil
 	}
 	model, ok := pricing.registry.Get(modelID)
-	if !ok || model.Type != modelregistry.ModelTypeDecision {
+	if !ok || (!pricing.allowAllRegistry && model.Type != modelregistry.ModelTypeDecision) {
 		return nil, nil
 	}
 	breakdown, err := modelregistry.CalculateCost(model, usage)
