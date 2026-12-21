@@ -29,7 +29,7 @@ var completionRoot = completionNode{
 			"--max-turns", "--timeout", "--max-budget-usd", "--max-budget-brl",
 			"--auto", "--enabled-tools", "--disabled-tools", "--list-tools", "--mcp-config", "--profile", "-r",
 			"--reasoning-effort", "-C", "--cwd", "-w", "--worktree", "--worktree-dir", "-i",
-			"--input-format", "-o", "--output-format", "--prompt",
+			"--input-format", "-o", "--output-format", "--json-schema", "--json-schema-file", "--prompt",
 			"--system-prompt", "--system-prompt-file", "--append-system-prompt", "--append-system-prompt-file",
 			"--resume", "--fork",
 			"--calling-session-id", "--calling-tool-use-id", "--tag", "--depth", "--session-title",

@@ -295,6 +295,10 @@ Opções:
   -o, --output-format text|json|stream-json
                                      Saída em texto, JSON ou JSONL com versão
                                      de schema; "debug" é alias de stream-json
+      --json-schema <json>           Valida a resposta final contra um JSON
+                                     Schema inline
+      --json-schema-file <path>      Valida a resposta final contra um JSON
+                                     Schema lido de arquivo
       --prompt <prompt>              Passa o texto da mensagem como flag
       --system-prompt <text>         Substitui o prompt de sistema base
       --system-prompt-file <path>    Substitui o prompt de sistema por arquivo
@@ -1385,6 +1389,10 @@ Options:
   -o, --output-format text|json|stream-json
                                      Text, JSON, or versioned JSONL output;
                                      "debug" is an alias for stream-json
+      --json-schema <json>           Validate the final reply against an
+                                     inline JSON Schema
+      --json-schema-file <path>      Validate the final reply against a JSON
+                                     Schema loaded from a file
       --prompt <prompt>              Pass the message text as a flag
       --system-prompt <text>         Replace the core system prompt
       --system-prompt-file <path>    Replace the core system prompt from a file

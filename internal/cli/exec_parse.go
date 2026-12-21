@@ -353,6 +353,32 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 				return options, false, err
 			}
 			options.outputFormat = format
+		case arg == "--json-schema":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.jsonSchema = value
+			index = next
+		case strings.HasPrefix(arg, "--json-schema="):
+			value, err := requiredInlineFlagValue(arg, "--json-schema")
+			if err != nil {
+				return options, false, err
+			}
+			options.jsonSchema = value
+		case arg == "--json-schema-file":
+			value, next, err := nextFlagValue(args, index, arg)
+			if err != nil {
+				return options, false, err
+			}
+			options.jsonSchemaFile = value
+			index = next
+		case strings.HasPrefix(arg, "--json-schema-file="):
+			value, err := requiredInlineFlagValue(arg, "--json-schema-file")
+			if err != nil {
+				return options, false, err
+			}
+			options.jsonSchemaFile = value
 		case arg == "-p" || arg == "--prompt":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {
@@ -551,6 +577,9 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 
 	if options.apiKeyFromArgv && options.apiKeyStdin {
 		return options, false, execUsageError{"Use either --api-key or --api-key-stdin, not both."}
+	}
+	if options.jsonSchema != "" && options.jsonSchemaFile != "" {
+		return options, false, execUsageError{"Use either --json-schema or --json-schema-file, not both."}
 	}
 	if options.systemPrompt != "" && options.systemPromptFile != "" {
 		return options, false, execUsageError{"Use either --system-prompt or --system-prompt-file, not both."}

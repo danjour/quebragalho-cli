@@ -132,6 +132,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if policy != "" {
 		sections = append(sections, policy)
 	}
+	if schemaBlock := outputSchemaContext(options); schemaBlock != "" {
+		sections = append(sections, schemaBlock)
+	}
 	return systemPromptParts{
 		prompt:             strings.Join(sections, "\n\n"),
 		sections:           sections,
@@ -818,4 +821,18 @@ func permissionModeContext(options Options) string {
 	default:
 		return ""
 	}
+}
+
+func outputSchemaContext(options Options) string {
+	schema := strings.TrimSpace(options.OutputSchema)
+	if schema == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<output_schema>\n")
+	b.WriteString("Your final answer MUST be valid JSON conforming strictly to the following JSON Schema. ")
+	b.WriteString("Output ONLY the raw JSON value with no surrounding prose, explanation, or markdown code fences.\n\n")
+	b.WriteString(schema)
+	b.WriteString("\n</output_schema>")
+	return b.String()
 }

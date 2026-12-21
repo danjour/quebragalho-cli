@@ -19,6 +19,7 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/errhint"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/imageinput"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/jsonschema"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
@@ -108,6 +109,8 @@ type execOptions struct {
 	mcpConfigs              []string
 	mcpServers              map[string]config.MCPServerConfig
 	tracePath               string
+	jsonSchema              string
+	jsonSchemaFile          string
 	systemPrompt            string
 	systemPromptFile        string
 	appendSystemPrompts     []string
@@ -181,6 +184,10 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	// to every shell command, hook, stdio server and nested qg exec of the run.
 	_ = os.Unsetenv(execMCPServersEnv)
 	options.mcpServers, err = loadExecMCPServers(options.mcpConfigs, mcpServersEnv, os.ReadFile)
+	if err != nil {
+		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+	}
+	outputSchema, err := resolveExecJSONSchema(options, deps)
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
@@ -644,6 +651,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		SelfCorrect:             selfCorrector,
 		FileDiagnostics:         fileDiagnostics,
 		RequireCompletionSignal: !options.noCompletionGate,
+		OutputSchema:            outputSchema,
 		Sandbox:                 sandboxEngine,
 		PermissionJudge:         execPermissionJudge(options, resolved),
 		FileTracker:             fileTracker,
@@ -653,7 +661,9 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		OnText: func(delta string) {
 			autoAttemptText.WriteString(delta)
 			autoAttemptTextCurrent.WriteString(delta)
-			writer.text(delta)
+			if outputSchema == "" || options.outputFormat != execOutputText {
+				writer.text(delta)
+			}
 		},
 		OnReasoning: func(delta string) {
 			if strings.HasPrefix(delta, "→") {
@@ -1247,6 +1257,37 @@ func completeLineReady(data []byte) bool {
 
 func resolveWorkspaceRoot(cwd string, deps appDeps) (string, error) {
 	return resolveWorkspaceRootWithView(cwd, deps.workspaceView())
+}
+
+func resolveExecJSONSchema(options execOptions, deps appDeps) (string, error) {
+	if options.jsonSchema != "" {
+		if _, err := jsonschema.Compile([]byte(options.jsonSchema)); err != nil {
+			return "", execUsageError{fmt.Sprintf("invalid --json-schema: %v", err)}
+		}
+		return options.jsonSchema, nil
+	}
+	if options.jsonSchemaFile == "" {
+		return "", nil
+	}
+	schemaPath := options.jsonSchemaFile
+	if !filepath.IsAbs(schemaPath) {
+		baseDir, err := resolveWorkspaceRoot(options.cwd, deps)
+		if err != nil {
+			return "", execUsageError{err.Error()}
+		}
+		schemaPath = filepath.Join(baseDir, schemaPath)
+	}
+	data, err := os.ReadFile(schemaPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", execUsageError{fmt.Sprintf("json schema file not found: %s", schemaPath)}
+		}
+		return "", execUsageError{fmt.Sprintf("failed to read json schema file %s: %v", schemaPath, err)}
+	}
+	if _, err := jsonschema.Compile(data); err != nil {
+		return "", execUsageError{fmt.Sprintf("invalid --json-schema-file %s: %v", schemaPath, err)}
+	}
+	return strings.TrimSpace(string(data)), nil
 }
 
 func resolveExecPrompt(options execOptions, workspaceRoot string, stdin io.Reader) (string, []qgruntime.ImageBlock, error) {
