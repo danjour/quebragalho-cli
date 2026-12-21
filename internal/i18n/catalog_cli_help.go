@@ -34,6 +34,7 @@ const (
 	CLIHelpMCPRemove          Key = "cli.help.mcpRemove"
 	CLIHelpMCPToggle          Key = "cli.help.mcpToggle"
 	CLIHelpMCPTools           Key = "cli.help.mcpTools"
+	CLIHelpMemory             Key = "cli.help.memory"
 	CLIHelpModels             Key = "cli.help.models"
 	CLIHelpPluginAdd          Key = "cli.help.pluginAdd"
 	CLIHelpPluginInfo         Key = "cli.help.pluginInfo"
@@ -497,6 +498,21 @@ Opções:
       --json    Imprime ferramentas MCP em JSON
   -h, --help    Mostra esta ajuda
 `,
+		CLIHelpMemory: `Uso:
+  qg memory [list|add|rm|clear|path] [flags]
+
+Comandos:
+  list    Lista entradas de memória do usuário e do projeto (padrão)
+  add     Salva uma nova nota na memória do projeto (ou --user)
+  rm      Remove uma entrada pelo número (1-based)
+  clear   Limpa a memória do projeto (ou --user)
+  path    Mostra os caminhos dos arquivos de memória
+
+Opções:
+  --user      Usa o escopo global do usuário
+  --project   Usa o escopo do projeto atual (padrão)
+  --json      Imprime a saída em JSON
+  -h, --help  Mostra esta ajuda`,
 		CLIHelpModels: `Uso:
   qg models list [flags]
 
@@ -732,6 +748,7 @@ Comandos:
   tools       Gera a estrutura inicial e lista plugin-tools locais do QG
   hooks       Inspeciona a configuração de hooks do QG
   mcp         Gerencia as configurações do backend MCP
+  memory      Gerencia a memória persistente do usuário e do projeto
   auth        Gerencia logins OAuth antigos (status, logout, refresh, reset)
   sandbox     Inspeciona a política do ambiente isolado e permissões salvas
   update      Verifica ou aplica atualizações do QG (exige --check ou --apply)
@@ -1558,6 +1575,21 @@ Options:
       --json    Print MCP tools as JSON
   -h, --help    Show this help
 `,
+		CLIHelpMemory: `Usage:
+  qg memory [list|add|rm|clear|path] [flags]
+
+Commands:
+  list    List user and project memory entries (default)
+  add     Save a new note to project memory (or --user)
+  rm      Remove an entry by 1-based index
+  clear   Clear project memory (or --user)
+  path    Show memory file paths
+
+Options:
+  --user      Target global user memory
+  --project   Target current project memory (default)
+  --json      Print output as JSON
+  -h, --help  Show this help`,
 		CLIHelpModels: `Usage:
   qg models list [flags]
 
@@ -1793,6 +1825,7 @@ Commands:
   tools       Scaffold and list local QG plugin-tools
   hooks       Inspect the QG hooks configuration
   mcp         Manage MCP backend settings
+  memory      Manage persistent user and project memory
   auth        Manage legacy OAuth logins (status, logout, refresh, reset)
   sandbox     Inspect the sandbox policy and saved permissions
   update      Check or apply QG updates (requires --check or --apply)

@@ -39,6 +39,7 @@ type Options struct {
 	UserConfigPath              string
 	DoctorUserConfigPath        string
 	ProjectConfigPath           string
+	MemoryConfigDir             string
 	ProviderName                string
 	ModelName                   string
 	ResumeKeepsFlagModel        bool
