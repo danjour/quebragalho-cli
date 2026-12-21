@@ -26,7 +26,7 @@ var completionRoot = completionNode{
 		{names: []string{"exec"}, flags: []string{
 			"-h", "--help", "-f", "--file", "--image", "--add-dir", "--mode", "-m", "--model", "--api-key-stdin",
 			"--use-spec", "--spec-model", "--spec-reasoning-effort", "--plan", "--permission-mode",
-			"--max-turns",
+			"--max-turns", "--timeout", "--max-budget-usd", "--max-budget-brl",
 			"--auto", "--enabled-tools", "--disabled-tools", "--list-tools", "--mcp-config", "--profile", "-r",
 			"--reasoning-effort", "-C", "--cwd", "-w", "--worktree", "--worktree-dir", "-i",
 			"--input-format", "-o", "--output-format", "--prompt",

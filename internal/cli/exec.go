@@ -72,6 +72,9 @@ type execOptions struct {
 	specReasoningEffort     string
 	plan                    bool
 	maxTurns                int
+	timeout                 time.Duration
+	maxBudgetUSD            float64
+	maxBudgetBRL            float64
 	cwd                     string
 	inputFormat             execInputFormat
 	outputFormat            execOutputFormat
@@ -574,6 +577,21 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 
 	runCtx, stopSignals := signalContext()
 	defer stopSignals()
+	timeoutCtx := runCtx
+	if options.timeout > 0 {
+		var cancelTimeout context.CancelFunc
+		timeoutCtx, cancelTimeout = context.WithTimeout(runCtx, options.timeout)
+		defer cancelTimeout()
+	}
+	execCtx := timeoutCtx
+	var cancelBudget context.CancelCauseFunc
+	var budgetTracker *execBudgetTracker
+	if options.maxBudgetUSD > 0 || options.maxBudgetBRL > 0 {
+		execCtx, cancelBudget = context.WithCancelCause(timeoutCtx)
+		defer cancelBudget(nil)
+		budgetPricing := startExecBudgetPricing(timeoutCtx, resolved.Provider, modelDiscovery)
+		budgetTracker = newExecBudgetTracker(options.maxBudgetUSD, options.maxBudgetBRL, budgetPricing)
+	}
 	selfCorrector, fileDiagnostics, lspShutdown := newExecSelfCorrector(options, workspaceRoot)
 	defer lspShutdown()
 	fileTracker := tools.NewFileTracker()
@@ -593,7 +611,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	agentOptions := agent.Options{
 		MaxTurns:             resolved.MaxTurns,
 		BetweenTurns:         mcpBetweenTurns(mcpRuntime),
-		ContextWindow:        resolveAgentContextWindow(runCtx, modelRegistry, resolved.Provider, modelDiscovery),
+		ContextWindow:        resolveAgentContextWindow(execCtx, modelRegistry, resolved.Provider, modelDiscovery),
 		AutoCompactLimit:     resolved.Preferences.AutoCompactLimit,
 		DeferThreshold:       effectiveDeferThreshold,
 		Specialists:          specialistRuntime.specialistInfos(),
@@ -674,12 +692,17 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			writer.model = currentModel
 			writer.usage(u)
 			payload := sessions.UsagePayload(u)
+			modelForUsage := currentModel
 			if u.PermissionJudge && u.ModelID != "" {
 				payload["model"] = u.ModelID
+				modelForUsage = u.ModelID
 			} else if options.allowEscalation {
 				payload["model"] = currentModel
 			}
 			sessionRecorder.append(sessions.EventUsage, payload)
+			if budgetErr := budgetTracker.record(modelForUsage, u); budgetErr != nil && cancelBudget != nil {
+				cancelBudget(budgetErr)
+			}
 		},
 	}
 	if options.subagentAutoApprove && resolved.Sandbox.Enabled != nil && !*resolved.Sandbox.Enabled {
@@ -741,7 +764,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		autoAttemptTools = 0
 		autoClientTools = 0
 		clientToolsBefore := execClientToolEvents(provider)
-		result, err = agent.Run(runCtx, attemptPrompt, provider, attemptOptions)
+		result, err = agent.Run(execCtx, attemptPrompt, provider, attemptOptions)
 		clientToolsDelta := execClientToolEvents(provider) - clientToolsBefore
 		if clientToolsDelta < 0 {
 			clientToolsDelta = 0
@@ -760,7 +783,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 		attemptTools := autoAttemptTools + clientTools
 		attemptToolText := strings.TrimSpace(autoAttemptToolText.String())
-		if autoProbation && !autoProbationFallbackDone && autoThreshold != 0 && autoProbe != nil && runCtx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !acpagent.IsUsageLimitText(err.Error()) && partialTotal == "" && attemptTools == 0 && attemptToolText == "" {
+		if autoProbation && !autoProbationFallbackDone && autoThreshold != 0 && autoProbe != nil && execCtx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !acpagent.IsUsageLimitText(err.Error()) && partialTotal == "" && attemptTools == 0 && attemptToolText == "" {
 			autoProbation = false
 			autoProbationFallbackDone = true
 			autoTried = accountswitch.MarkTried(autoTried, autoProbationCandidate, autoProbationCandidateName)
@@ -848,7 +871,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 			}
 			continue
 		}
-		if autoThreshold == 0 || autoProbe == nil || runCtx.Err() != nil || !acpagent.IsUsageLimitText(err.Error()) {
+		if autoThreshold == 0 || autoProbe == nil || execCtx.Err() != nil || !acpagent.IsUsageLimitText(err.Error()) {
 			break
 		}
 		chosen, found, earliest := accountswitch.NextExcluding(runCtx, autoCatalogID, resolved.Provider.Account, autoThreshold, autoProbe, accountswitch.MarkTried(autoTried, resolved.Provider.Account))
@@ -959,6 +982,21 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if writer.err != nil {
 		return exitCrash
 	}
+	var budgetErr budgetExceededError
+	if errors.As(context.Cause(execCtx), &budgetErr) {
+		emitScratchWarning()
+		reason := budgetErr.Error()
+		sessionRecorder.append(sessions.EventError, map[string]any{"message": reason})
+		finalizeContinuation()
+		return writeExecIncompleteError(stdout, stderr, &writer, options.outputFormat, "budget_exceeded", reason)
+	}
+	if options.timeout > 0 && errors.Is(timeoutCtx.Err(), context.DeadlineExceeded) && runCtx.Err() == nil {
+		emitScratchWarning()
+		reason := fmt.Sprintf("Execution timed out after %s", options.timeout)
+		sessionRecorder.append(sessions.EventError, map[string]any{"message": reason})
+		finalizeContinuation()
+		return writeExecIncompleteError(stdout, stderr, &writer, options.outputFormat, "timeout", reason)
+	}
 	if err != nil {
 		emitScratchWarning()
 		if errors.Is(err, context.Canceled) || runCtx.Err() != nil {
@@ -1053,6 +1091,37 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		return exitCrash
 	}
 	return exitSuccess
+}
+
+func writeExecIncompleteError(stdout io.Writer, stderr io.Writer, writer *execEventWriter, format execOutputFormat, code string, message string) int {
+	switch format {
+	case execOutputStreamJSON:
+		writer.errorEvent(code, message, false)
+		writer.runEnd("incomplete", exitIncomplete)
+		if writer.err != nil {
+			return exitCrash
+		}
+	case execOutputJSON:
+		if writeErr := writeJSONLine(stdout, map[string]any{
+			"type":    "error",
+			"code":    code,
+			"message": message,
+		}); writeErr != nil {
+			return exitCrash
+		}
+		if writeErr := writeJSONLine(stdout, map[string]any{
+			"type":      "done",
+			"exit_code": exitIncomplete,
+		}); writeErr != nil {
+			return exitCrash
+		}
+	default:
+		if writer != nil && writer.streamedText != nil && writer.streamedText.Len() > 0 && !strings.HasSuffix(writer.streamedText.String(), "\n") {
+			_, _ = io.WriteString(stdout, "\n")
+		}
+		fmt.Fprintln(stderr, message)
+	}
+	return exitIncomplete
 }
 
 func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.SelfCorrector, func(context.Context, string) string, func()) {
