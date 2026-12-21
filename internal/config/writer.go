@@ -422,6 +422,14 @@ func SetRecapsEnabled(path string, enabled bool) (FileConfig, error) {
 	})
 }
 
+func SetComposerPredictionsEnabled(path string, enabled bool) (FileConfig, error) {
+	return updateConfigFile(path, func(cfg *FileConfig) error {
+		v := enabled
+		cfg.Preferences.ComposerPredictions = &v
+		return nil
+	})
+}
+
 func SetOpenLastModel(path string, enabled bool) (FileConfig, error) {
 	return updateConfigFile(path, func(cfg *FileConfig) error {
 		v := enabled

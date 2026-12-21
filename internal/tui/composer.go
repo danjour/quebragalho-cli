@@ -337,6 +337,8 @@ func (m model) applyComposerKey(msg tea.KeyMsg) (model, bool) {
 		}
 		state.cursor--
 		m.setComposerState(state)
+	case keyIs(msg, tea.KeyRight) && m.composerPredictionShown():
+		m, _ = m.acceptComposerPrediction()
 	case keyIs(msg, tea.KeyRight) || keyCtrl(msg, 'f'):
 		if nextState, ok := moveComposerPastePreviewBoundary(state, m.composerPastePreviews, 1); ok {
 			m.setComposerState(nextState)

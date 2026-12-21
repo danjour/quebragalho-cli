@@ -123,13 +123,15 @@ type PreferencesConfig struct {
 	Language          string             `json:"language,omitempty"`
 	ResponseStyle     string             `json:"responseStyle,omitempty"`
 	Recaps            *bool              `json:"recaps,omitempty"`
-	OpenLastModel     *bool              `json:"openLastModel,omitempty"`
-	LastModel         *LastModelEntry    `json:"lastModel,omitempty"`
-	CompactionModel   string             `json:"compactionModel,omitempty"`
-	AutoCompactLimit  int                `json:"autoCompactLimit,omitempty"`
-	AccountAutoSwitch string             `json:"accountAutoSwitch,omitempty"`
-	PasteCollapse     PasteCollapse      `json:"pasteCollapse,omitzero"`
-	Roles             map[string]string  `json:"roles,omitempty"`
+	// ComposerPredictions defaults on: the agent ends its answer with a suggested next message.
+	ComposerPredictions *bool             `json:"composerPredictions,omitempty"`
+	OpenLastModel       *bool             `json:"openLastModel,omitempty"`
+	LastModel           *LastModelEntry   `json:"lastModel,omitempty"`
+	CompactionModel     string            `json:"compactionModel,omitempty"`
+	AutoCompactLimit    int               `json:"autoCompactLimit,omitempty"`
+	AccountAutoSwitch   string            `json:"accountAutoSwitch,omitempty"`
+	PasteCollapse       PasteCollapse     `json:"pasteCollapse,omitzero"`
+	Roles               map[string]string `json:"roles,omitempty"`
 }
 
 func (p PreferencesConfig) RoleModel(role string) string {
@@ -168,6 +170,10 @@ const MaxRecentModels = 5
 
 func (p PreferencesConfig) RecapsEnabled() bool {
 	return p.Recaps == nil || *p.Recaps
+}
+
+func (p PreferencesConfig) ComposerPredictionsEnabled() bool {
+	return p.ComposerPredictions == nil || *p.ComposerPredictions
 }
 
 func (p PreferencesConfig) OpenLastModelEnabled() bool {

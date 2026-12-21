@@ -37,7 +37,9 @@ func (s *turnCompletionStage) finishWithoutToolCalls(ctx context.Context, collec
 		s.turn.emitStep(*s.options)
 		return true
 	}
-	if strings.TrimSpace(collected.Text) == "" {
+	// A response of only the next-message block has no visible output once
+	// the block is stripped, so it takes the same no-output nudge.
+	if strings.TrimSpace(storedAssistantText(collected.Text, s.options.SuggestNextMessage)) == "" {
 		s.turn.appendSuffixNote("Your previous response had no visible output and no tool calls. " +
 			"Continue the task by using a tool or reply with your final answer.")
 		return false

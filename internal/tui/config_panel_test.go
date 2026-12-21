@@ -57,8 +57,8 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 	if title := strings.TrimSpace(m.picker.title); title != "Configurações" {
 		t.Fatalf("panel title wrong: %q", title)
 	}
-	if len(m.picker.items) != 20 {
-		t.Fatalf("expected 20 config rows, got %d", len(m.picker.items))
+	if len(m.picker.items) != 21 {
+		t.Fatalf("expected 21 config rows, got %d", len(m.picker.items))
 	}
 	wantGroups := []string{"MODELO", "EXECUÇÃO", "VOZ", "APARÊNCIA", "CONEXÕES"}
 	seen := map[string]bool{}
@@ -89,6 +89,7 @@ func TestConfigPanelOpensWithRealValues(t *testing.T) {
 		configRowStatusline:  "padrão",
 		configRowStyle:       "conciso",
 		configRowRecaps:      "ligado",
+		configRowPredictions: "desligado",
 		configRowMCP:         "nenhum",
 		configRowAPIKey:      "não definida",
 	}
@@ -130,6 +131,38 @@ func TestConfigPanelSearchFiltersByNameAndValue(t *testing.T) {
 	m.picker.applyQuery()
 	if len(m.picker.items) != 0 {
 		t.Fatalf("unmatched query should empty the panel, got %d rows", len(m.picker.items))
+	}
+}
+
+func TestConfigPanelTogglePredictionsPersistsAndClearsGhost(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	m := configPanelTestModel()
+	m.userConfigPath = path
+	m = openConfigPanel(t, m)
+
+	updated, _ := m.chooseConfigRow(findConfigRow(t, m, configRowPredictions))
+	next := updated.(model)
+	if !next.composerPredictionsEnabled || findConfigRow(t, next, configRowPredictions).Meta != "ligado" {
+		t.Fatal("predictions should be on after Enter on the row")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Preferences map[string]any `json:"preferences"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Preferences["composerPredictions"] != true {
+		t.Fatalf("config file should persist composerPredictions:true, got %s", raw)
+	}
+
+	next.composerPrediction = composerPrediction{sessionID: next.activeSession.SessionID, runID: next.runID, text: "pode abrir o PR"}
+	updated, _ = next.chooseConfigRow(findConfigRow(t, next, configRowPredictions))
+	if off := updated.(model); off.composerPredictionsEnabled || off.composerPrediction.text != "" {
+		t.Fatal("turning predictions off must drop the shown prediction")
 	}
 }
 

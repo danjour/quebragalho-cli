@@ -299,6 +299,9 @@ func mergeConfig(dst *FileConfig, src FileConfig) {
 	if src.Preferences.Recaps != nil {
 		dst.Preferences.Recaps = src.Preferences.Recaps
 	}
+	if src.Preferences.ComposerPredictions != nil {
+		dst.Preferences.ComposerPredictions = src.Preferences.ComposerPredictions
+	}
 	if src.Preferences.OpenLastModel != nil {
 		v := *src.Preferences.OpenLastModel
 		dst.Preferences.OpenLastModel = &v
