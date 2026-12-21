@@ -3,6 +3,49 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## 0.0.32 — 2026-12-21
+
+### Novidades
+
+- O qg agora fala cinco línguas: português, inglês, japonês, coreano e chinês simplificado. Ele segue o idioma do computador; para escolher outro, use "Idioma" no `/config` ou a variável `QG_LANG`. O README e o guia de instalação também foram traduzidos para japonês, coreano e chinês.
+- `/model` mais organizado: os modelos aparecem por provedor, com o Quebra Galho primeiro, e as combinações Fusion do Devin viram uma linha só, que abre a escolha em duas etapas. A lista "Recentes" saiu; os favoritos continuam no topo. Quando a lista ao vivo de um provedor falha, o `/model` diz o motivo e tenta de novo ao ser reaberto.
+- Sugestão da próxima mensagem: quando o agente termina, o qg mostra em texto apagado o que você provavelmente vai pedir em seguida. `Tab` ou `→` coloca a sugestão na caixa de texto, sem enviar. Ela vem junto com a resposta, sem chamada extra ao modelo. Vem ligada; para desligar, use "Sugerir próxima mensagem" no `/config`.
+- "Abrir no último modelo usado", no `/config` (desligado por padrão): sessões novas abrem no provedor e no modelo que você escolheu por último.
+- A troca automática de conta (`accountAutoSwitch`) também funciona no `qg exec` e no `qg acp`, com as mesmas regras do TUI.
+- Histórico de prompts por pasta: `Ctrl+R` busca o que você já pediu naquele projeto, inclusive em sessões anteriores ou abertas ao mesmo tempo. Chaves e tokens reconhecidos são mascarados, e o que você escreve no `/btw` não é guardado.
+- Memória do usuário e do projeto: com `/memory` no TUI ou `qg memory` no terminal, você guarda anotações que o agente recebe em toda conversa nova. Elas ficam só no seu computador, fora do repositório.
+- `/fork [título]` continua a conversa em uma cópia e deixa a sessão original como estava.
+- `/github` verifica se o computador está pronto para trabalhar com o GitHub e mostra o próximo passo. `/github login` e `/github setup-git` usam o `gh`, o programa oficial; o qg não lê nem guarda o seu token.
+- `qg --worktree [nome]` (ou `-w`) abre o TUI em uma worktree git separada, como o `qg exec` já fazia.
+- Limpeza de sessões: `qg sessions rm <id>` apaga sessões, e `qg sessions prune` apaga as antigas (`--older-than 7d`, `--keep 20`; com `--dry-run`, só mostra o que sairia). No `/resume`, `Ctrl+D` duas vezes apaga a sessão selecionada. Uma sessão aberta nunca é apagada.
+- O `/roles` ganhou mais papéis: além de `task`, dá para escolher o modelo de `plan`, `compaction`, `spec`, `btw` e `fast` (usado nos títulos das sessões).
+- `qg exec --json-schema <esquema>` (ou `--json-schema-file`) entrega a resposta final em JSON que segue o seu esquema. Se a resposta não seguir, o qg pede a correção ao modelo; se ainda assim falhar, termina com código 4 e não imprime a resposta. Regras de esquema que o qg não confere são recusadas logo no início.
+- `qg exec` aceita limites: `--timeout` para o tempo, `--max-budget-usd` e `--max-budget-brl` para o gasto. Ao atingir o limite, a execução para com código 4.
+- `qg exec --system-prompt` troca as instruções do modelo e `--append-system-prompt` acrescenta instruções; as duas também aceitam arquivo (`--system-prompt-file` e `--append-system-prompt-file`).
+- A Action do GitHub funciona em máquinas Windows e aceita `reasoning-effort`, `max-turns`, `permission-judge` e `no-completion-gate`.
+- Os SDKs de Python e TypeScript aceitam as opções mais novas do `qg exec`, como config MCP, juiz de permissões e autocorreção. Erros na config MCP não mostram mais o conteúdo dela, que pode ter credenciais.
+
+### Correções
+
+- Subagentes demorados não são mais cortados pelo cliente oficial: depois de 3 minutos, a chamada avisa que o subagente continua rodando, e o modelo busca o resultado depois.
+- Subagentes e sessões retomadas usam a conta daquela sessão, e não a conta padrão.
+- Troca de conta mais segura: se a conta nova falha logo na primeira chamada, o qg volta para a anterior ou tenta a próxima. Contas desconectadas ficam de fora, e o qg não para mais enquanto a conta atual ainda funciona.
+- `qg models list` mostra só os modelos do Quebra Galho que a sua conta oferece, e o `qg acp` não oferece mais modelos de imagem e vídeo para conversar.
+- As ferramentas que os clientes oficiais usam ficam registradas no histórico da sessão.
+- Na Action do GitHub, o último item de `add-dir` não é mais ignorado. Antes, com um item só, a opção não fazia nada.
+
+### Desempenho
+
+- Conversas longas ficam mais leves em tela cheia: o TUI calcula só a parte visível.
+- O instalador do Windows ficou bem mais rápido no PowerShell 5.1, onde a barra de progresso atrasava o download e a extração.
+
+### Mudanças
+
+- Se o seu computador não está em português, o qg passa a abrir em outro idioma (inglês, quando a língua não é uma das cinco). Para manter o português, escolha "Português" em "Idioma", no `/config`, ou defina `QG_LANG=pt`.
+- O modelo padrão do Quebra Galho passa a ser o `muse-ember-1.1`, porque o `muse-spark-1.3-contributor` não é mais oferecido.
+- `qg ffmpeg download` funciona como `qg ffmpeg baixar`.
+- Os SDKs não aceitam mais `execProfile` (`exec_profile` no Python), que o `qg exec` já não reconhecia.
+
 ## 0.0.31 — 2026-12-17
 
 ### Novidades
