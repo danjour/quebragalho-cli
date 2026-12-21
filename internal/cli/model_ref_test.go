@@ -139,3 +139,45 @@ func TestModelRefRunsProviderCommandOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyOpenLastModelContracts(t *testing.T) {
+	isolateCLIUserState(t)
+	on := true
+	base := func() config.ResolvedConfig {
+		return config.ResolvedConfig{
+			ActiveProvider: "alpha",
+			Providers: []config.ProviderProfile{
+				{Name: "alpha", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://alpha.example/v1", APIKey: "sk-alpha", Model: "alpha-default"},
+				{Name: "beta", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://beta.example/v1", APIKey: "sk-beta", Model: "beta-default"},
+			},
+			Provider: config.ProviderProfile{Name: "alpha", ProviderKind: config.ProviderKindOpenAICompatible, BaseURL: "https://alpha.example/v1", APIKey: "sk-alpha", Model: "alpha-default"},
+			Preferences: config.PreferencesConfig{
+				OpenLastModel: &on,
+				LastModel:     &config.LastModelEntry{Provider: "beta", Model: "beta-custom"},
+			},
+		}
+	}
+
+	resolved := base()
+	applyOpenLastModel(&resolved)
+	if resolved.ActiveProvider != "beta" || resolved.Provider.Name != "beta" || resolved.Provider.Model != "beta-custom" {
+		t.Fatalf("enabled: got %s/%s on %s, want beta/beta-custom", resolved.Provider.Name, resolved.Provider.Model, resolved.ActiveProvider)
+	}
+	if resolved.Providers[1].Model != "beta-custom" || resolved.Providers[0].Model != "alpha-default" {
+		t.Fatalf("provider models = %#v, want only beta updated", resolved.Providers)
+	}
+
+	resolved = base()
+	resolved.Preferences.OpenLastModel = nil
+	applyOpenLastModel(&resolved)
+	if resolved.Provider.Model != "alpha-default" {
+		t.Fatalf("disabled: model = %q, want alpha-default", resolved.Provider.Model)
+	}
+
+	resolved = base()
+	resolved.Preferences.LastModel = &config.LastModelEntry{Provider: "gone", Model: "gone-model"}
+	applyOpenLastModel(&resolved)
+	if resolved.ActiveProvider != "alpha" || resolved.Provider.Model != "alpha-default" {
+		t.Fatalf("unknown provider: got %s/%s, want default alpha/alpha-default", resolved.Provider.Name, resolved.Provider.Model)
+	}
+}

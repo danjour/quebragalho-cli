@@ -441,10 +441,7 @@ func EnsureLocalEngine(ctx context.Context, opts DownloadOptions) (EngineCompone
 	}
 	suffix, ok := engineAssetSuffix[key]
 	if !ok {
-		return EngineComponents{}, &SetupError{
-			Tool: "download do sherpa-onnx",
-			Hint: fmt.Sprintf("nenhum motor pronto para %s — instale o sherpa-onnx manualmente ou use um provedor de nuvem (rode /stt-model para ver as opções)", key),
-		}
+		return EngineComponents{}, newKeyedSetupError(i18n.DictationSetupDownloadTool, i18n.DictationSetupNoEngineForPlatform, nil, []any{key})
 	}
 	version := strings.TrimSpace(opts.EngineVersion)
 	if version == "" {
@@ -570,10 +567,7 @@ func resolveAsset(ctx context.Context, client *http.Client, apiBase, tag, namePr
 		digest := strings.TrimPrefix(a.Digest, "sha256:")
 		return resolvedAsset{url: a.DownloadURL, sha256: digest, size: a.Size, name: a.Name}, nil
 	}
-	return resolvedAsset{}, &SetupError{
-		Tool: "download do sherpa-onnx",
-		Hint: fmt.Sprintf("a versão %s não tem asset %s*%s — tente outro stt.engineVersion ou instale manualmente", tag, namePrefix, nameSuffix),
-	}
+	return resolvedAsset{}, newKeyedSetupError(i18n.DictationSetupDownloadTool, i18n.DictationSetupNoAssetForVersion, nil, []any{tag, namePrefix, nameSuffix})
 }
 
 func downloadVerifyExtract(ctx context.Context, client *http.Client, asset resolvedAsset, pinned string, allowUnverified bool, label, destDir string, progress func(string), progressBytes func(string, int64, int64)) error {

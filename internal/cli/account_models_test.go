@@ -197,7 +197,7 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 			Pricing:         qgaccount.ModelPricing{Currency: "USD", Input: "0.25", Output: "1.00"},
 			PricingBRL:      qgaccount.ModelPricing{Currency: "BRL", Input: "1.25", Output: "5.00"},
 		},
-		{ID: "muse-spark-1.3-contributor", DisplayName: strPtr("Muse Spark"), Pricing: qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40"}},
+		{ID: "muse-ember-1.1", DisplayName: strPtr("Muse Ember 1.1"), Pricing: qgaccount.ModelPricing{Currency: "USD", Input: "0.10", Output: "0.40"}},
 	}}
 	deps := accountDeps(t, fake)
 
@@ -220,7 +220,7 @@ func TestRunModelsListJSONAppendsLiveOnlyEntryWithRegistryShape(t *testing.T) {
 	if appended == nil {
 		t.Fatalf("live-only model missing from JSON:\n%s", stdout.String())
 	}
-	known := entries["muse-spark-1.3-contributor"]
+	known := entries["muse-ember-1.1"]
 	if known == nil {
 		t.Fatalf("registry model missing from JSON:\n%s", stdout.String())
 	}

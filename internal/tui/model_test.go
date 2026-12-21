@@ -594,7 +594,7 @@ func TestContextCommandShowsSessionState(t *testing.T) {
 func TestModelCommandShowsActiveModelWithoutRunningAgent(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		ProviderName: "qg",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		Provider:     &fakeProvider{},
 	})
 	m.input.SetValue("/model list")
@@ -605,7 +605,7 @@ func TestModelCommandShowsActiveModelWithoutRunningAgent(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /model to be handled without starting an agent run")
 	}
-	for _, want := range []string{"Modelo ativo: muse-spark-1.3-contributor", "provedor: qg", "Modelos disponíveis", "* muse-spark-1.3-contributor"} {
+	for _, want := range []string{"Modelo ativo: muse-ember-1.1", "provedor: qg", "Modelos disponíveis", "* muse-ember-1.1"} {
 		if !transcriptContains(next.transcript, want) {
 			t.Fatalf("expected model transcript to contain %q, got %#v", want, next.transcript)
 		}
@@ -624,14 +624,14 @@ func TestModelCommandSwitchesSessionModel(t *testing.T) {
 	nextProvider := &fakeProvider{}
 	m := newModel(context.Background(), Options{
 		ProviderName: "openai",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		Provider: &fakeProvider{},
 		NewProvider: func(profile config.ProviderProfile) (qgruntime.Provider, error) {
@@ -690,7 +690,7 @@ func TestModelCommandKeepsSelectedModelSessionScoped(t *testing.T) {
 		ProviderKind: config.ProviderKindOpenAI,
 		BaseURL:      config.OpenAIBaseURL,
 		APIKey:       "sk-test",
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}, true); err != nil {
 		t.Fatalf("write user config: %v", err)
 	}
@@ -698,14 +698,14 @@ func TestModelCommandKeepsSelectedModelSessionScoped(t *testing.T) {
 	m := newModel(context.Background(), Options{
 		UserConfigPath: configPath,
 		ProviderName:   "openai",
-		ModelName:      "muse-spark-1.3-contributor",
+		ModelName:      "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "openai",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
 			APIKey:       "sk-test",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		Provider: &fakeProvider{},
 		NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
@@ -727,7 +727,7 @@ func TestModelCommandKeepsSelectedModelSessionScoped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve persisted config: %v", err)
 	}
-	if got := persisted.Provider.Model; got != "muse-spark-1.3-contributor" {
+	if got := persisted.Provider.Model; got != "muse-ember-1.1" {
 		t.Fatalf("persisted provider model = %q, want the unchanged default", got)
 	}
 	if !strings.Contains(next.transientNotice.text, "qwen3.8-omni-flash") {
@@ -778,7 +778,7 @@ func TestModelCommandRequestsCompactionBeforeDirtyContextSwitch(t *testing.T) {
 	rebuilds := 0
 	m := newModel(context.Background(), Options{
 		ProviderName: "openai",
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
@@ -805,7 +805,7 @@ func TestModelCommandRequestsCompactionBeforeDirtyContextSwitch(t *testing.T) {
 	if rebuilds != 0 {
 		t.Fatalf("provider should not be rebuilt before requested compaction, got %d rebuilds", rebuilds)
 	}
-	if next.modelName != "muse-spark-1.3-contributor" || next.provider != originalProvider {
+	if next.modelName != "muse-ember-1.1" || next.provider != originalProvider {
 		t.Fatalf("expected active model/provider to remain unchanged, got model=%q provider=%#v", next.modelName, next.provider)
 	}
 	if next.compactRequests != 1 {
@@ -815,7 +815,7 @@ func TestModelCommandRequestsCompactionBeforeDirtyContextSwitch(t *testing.T) {
 		t.Fatalf("expected one compaction guard request, got %d", len(guard.requests))
 	}
 	request := guard.requests[0]
-	if request.CurrentModel != "muse-spark-1.3-contributor" || request.TargetModel != "qwen3.8-omni-flash" {
+	if request.CurrentModel != "muse-ember-1.1" || request.TargetModel != "qwen3.8-omni-flash" {
 		t.Fatalf("unexpected guard model transition: %#v", request)
 	}
 	if request.SessionEventCount != 1 {
@@ -833,13 +833,13 @@ func TestModelCommandRequestsCompactionBeforeDirtyContextSwitch(t *testing.T) {
 
 func TestModelCommandRequiresProviderRebuildForSwitch(t *testing.T) {
 	m := newModel(context.Background(), Options{
-		ModelName: "muse-spark-1.3-contributor",
+		ModelName: "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.input.SetValue("/model qwen3.8-omni-flash")
@@ -850,7 +850,7 @@ func TestModelCommandRequiresProviderRebuildForSwitch(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /model to be handled without starting an agent run")
 	}
-	if next.modelName != "muse-spark-1.3-contributor" {
+	if next.modelName != "muse-ember-1.1" {
 		t.Fatalf("expected active model to remain unchanged, got %q", next.modelName)
 	}
 	if !transcriptContains(next.transcript, "Provedor não pode ser reconstruído nesta sessão") {
@@ -860,13 +860,13 @@ func TestModelCommandRequiresProviderRebuildForSwitch(t *testing.T) {
 
 func TestModelCommandRebuildErrorRendersWholeAtNarrowWidths(t *testing.T) {
 	m := newModel(context.Background(), Options{
-		ModelName: "muse-spark-1.3-contributor",
+		ModelName: "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.input.SetValue("/model qwen3.8-omni-flash")
@@ -903,13 +903,13 @@ func TestModelCommandRebuildErrorRendersWholeAtNarrowWidths(t *testing.T) {
 
 func TestModelCommandRejectsSwitchWhilePending(t *testing.T) {
 	m := newModel(context.Background(), Options{
-		ModelName: "muse-spark-1.3-contributor",
+		ModelName: "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 	})
 	m.pending = true
@@ -921,7 +921,7 @@ func TestModelCommandRejectsSwitchWhilePending(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /model to be handled without starting an agent run")
 	}
-	if next.modelName != "muse-spark-1.3-contributor" {
+	if next.modelName != "muse-ember-1.1" {
 		t.Fatalf("expected active model to remain unchanged, got %q", next.modelName)
 	}
 	if !transcriptContains(next.transcript, "Não é possível trocar de modelo com uma execução em andamento") {
@@ -931,13 +931,13 @@ func TestModelCommandRejectsSwitchWhilePending(t *testing.T) {
 
 func TestModelCommandReportsProviderRebuildErrors(t *testing.T) {
 	m := newModel(context.Background(), Options{
-		ModelName: "muse-spark-1.3-contributor",
+		ModelName: "muse-ember-1.1",
 		ProviderProfile: config.ProviderProfile{
 			Name:         "qg",
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 		},
 		NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {
 			return nil, errors.New("rebuild failed")
@@ -948,7 +948,7 @@ func TestModelCommandReportsProviderRebuildErrors(t *testing.T) {
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)
 
-	if next.modelName != "muse-spark-1.3-contributor" {
+	if next.modelName != "muse-ember-1.1" {
 		t.Fatalf("expected active model to remain unchanged, got %q", next.modelName)
 	}
 	if !transcriptContains(next.transcript, "rebuild failed") {
@@ -963,7 +963,7 @@ func TestDoctorCommandUsesCurrentProviderProfile(t *testing.T) {
 			CatalogID:    "qg",
 			ProviderKind: config.ProviderKindOpenAICompatible,
 			BaseURL:      "https://api.quebragalho.dev/v1",
-			Model:        "muse-spark-1.3-contributor",
+			Model:        "muse-ember-1.1",
 			APIKey:       "sk-test",
 		},
 	})
@@ -3255,12 +3255,12 @@ func TestHandleModelCommandScopeEffortLevels(t *testing.T) {
 		ProviderKind: config.ProviderKindOpenAICompatible,
 		BaseURL:      "https://api.quebragalho.dev/v1",
 		APIKey:       "sk-test",
-		Model:        "muse-spark-1.3-contributor",
+		Model:        "muse-ember-1.1",
 	}
 	newBase := func() model {
 		return newModel(context.Background(), Options{
 			ProviderName:    "qg",
-			ModelName:       "muse-spark-1.3-contributor",
+			ModelName:       "muse-ember-1.1",
 			ProviderProfile: baseProfile,
 			Provider:        &fakeProvider{},
 			NewProvider: func(config.ProviderProfile) (qgruntime.Provider, error) {

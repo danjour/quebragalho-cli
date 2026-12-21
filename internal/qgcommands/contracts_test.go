@@ -24,7 +24,7 @@ func TestConfigSnapshotRedactsProviderURLsAndResolvesAPIModels(t *testing.T) {
 			},
 			{
 				Name:  "muse",
-				Model: "muse-spark",
+				Model: "muse-ember",
 			},
 		},
 	}
@@ -47,8 +47,8 @@ func TestConfigSnapshotRedactsProviderURLsAndResolvesAPIModels(t *testing.T) {
 	if !active.APIKeySet {
 		t.Fatalf("expected APIKeySet=true for active provider: %#v", active)
 	}
-	if snapshot.Providers[1].APIModel != "muse-spark-1.3-contributor" || snapshot.Providers[1].ProviderKind != "openai-compatible" {
-		t.Fatalf("expected model metadata resolution for the muse-spark alias, got %#v", snapshot.Providers[1])
+	if snapshot.Providers[1].APIModel != "muse-ember-1.1" || snapshot.Providers[1].ProviderKind != "openai-compatible" {
+		t.Fatalf("expected model metadata resolution for the muse-ember alias, got %#v", snapshot.Providers[1])
 	}
 }
 

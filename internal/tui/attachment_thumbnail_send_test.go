@@ -12,7 +12,7 @@ import (
 func TestAttachmentSendRightAfterPasteKeepsImageBytes(t *testing.T) {
 	provider := &fakeProvider{events: []qgruntime.StreamEvent{{Type: qgruntime.StreamEventDone}}}
 	m := newModel(context.Background(), Options{
-		ModelName:    "muse-spark-1.3-contributor",
+		ModelName:    "muse-ember-1.1",
 		ProviderName: "openai",
 		Provider:     provider,
 		Registry:     tools.NewRegistry(),

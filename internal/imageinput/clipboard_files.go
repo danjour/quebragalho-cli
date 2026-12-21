@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
-var ErrClipboardToolMissing error = clipboardNotice(
-	"Para colar imagens no Linux, instale wl-clipboard (Wayland) ou xclip (X11).")
+var ErrClipboardToolMissing error = i18n.LocalizedError{Key: i18n.FinalClipboardToolMissing}
 
 func ClipboardFileURLToPath(uri string) (string, bool) {
 	uri = strings.TrimSpace(uri)

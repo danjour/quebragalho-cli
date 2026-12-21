@@ -2,9 +2,11 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
 func (m model) dispatchClearCommand(command parsedCommand) (tea.Model, tea.Cmd) {
@@ -68,6 +70,81 @@ func (m model) dispatchRenameCommand(command parsedCommand) (tea.Model, tea.Cmd)
 		return m.renameActiveSession(title), nil
 	}
 	return m.openSessionRenamePrompt(), nil
+}
+
+func (m model) dispatchForkCommand(command parsedCommand) (tea.Model, tea.Cmd) {
+	return m.handleForkCommand(command.text)
+}
+
+func (m model) handleForkCommand(title string) (model, tea.Cmd) {
+	if m.pending {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkBusy),
+		})
+		return m, nil
+	}
+	if m.compactInFlight {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkCompacting),
+		})
+		return m, nil
+	}
+	if m.btw.active {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkBTW),
+		})
+		return m, nil
+	}
+	parentID := strings.TrimSpace(m.activeSession.SessionID)
+	if m.sessionStore == nil || parentID == "" {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkNoSession),
+		})
+		return m, nil
+	}
+	if m.snapshotWriter != nil {
+		m.snapshotWriter.Flush(2 * time.Second)
+	}
+	trimmedTitle := strings.TrimSpace(title)
+	fork, err := m.sessionStore.Fork(parentID, sessions.ForkInput{
+		Title:            trimmedTitle,
+		Cwd:              m.cwd,
+		ModelID:          m.modelName,
+		Provider:         m.providerName,
+		ProviderName:     m.providerIdentityName(),
+		ProviderAccounts: m.sessionProviderAccountsSnapshot(),
+		ReasoningEffort:  string(m.reasoningEffort),
+	})
+	if err != nil {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkFailed, err.Error()),
+		})
+		return m, nil
+	}
+	next, errText := m.handleResumeCommand(fork.SessionID)
+	if errText != "" {
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{
+			kind: actionAppendError,
+			text: i18n.T(i18n.KeyTUISessionForkFailed, errText),
+		})
+		return m, nil
+	}
+	if trimmedTitle != "" {
+		if next.titledSessions == nil {
+			next.titledSessions = map[string]bool{}
+		}
+		next.titledSessions[fork.SessionID] = true
+	}
+	next.transcript = reduceTranscript(next.transcript, transcriptAction{
+		kind: actionAppendSystem,
+		text: i18n.T(i18n.KeyTUISessionForkSuccess, fork.SessionID, parentID),
+	})
+	return next, nil
 }
 
 func (m model) dispatchSpecCommand(command parsedCommand) (tea.Model, tea.Cmd) {

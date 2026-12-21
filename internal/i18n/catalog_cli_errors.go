@@ -13,6 +13,7 @@ const (
 	CLIErrorModelNotForOfficial           Key = "cli.error.provider.modelNotForOfficial"
 	CLIErrorNoBrowserInteractiveOnly      Key = "cli.error.app.noBrowserInteractiveOnly"
 	CLIErrorReasoningRootInteractiveOnly  Key = "cli.error.app.reasoningRootInteractiveOnly"
+	CLIErrorWorktreeRootInteractiveOnly   Key = "cli.error.app.worktreeRootInteractiveOnly"
 	CLIErrorFFmpegRootNeedsDir            Key = "cli.error.ffmpeg.rootNeedsDir"
 	CLIErrorUpdateTargetWithApply         Key = "cli.error.update.targetWithApply"
 	CLIErrorAPIKeyRequired                Key = "cli.error.login.apiKeyRequired"
@@ -281,6 +282,9 @@ const (
 	CLIErrorAppResumeEmptyID              Key = "cli.error.app.resumeEmptyID"
 	CLIErrorAppModelNeedsID               Key = "cli.error.app.modelNeedsID"
 	CLIErrorAppThemeNeedsValue            Key = "cli.error.app.themeNeedsValue"
+	CLIErrorAppWorktreeEmptyName          Key = "cli.error.app.worktreeEmptyName"
+	CLIErrorAppWorktreeDirNeedsPath       Key = "cli.error.app.worktreeDirNeedsPath"
+	CLIErrorWorktreeDirRequiresWorktree   Key = "cli.error.app.worktreeDirRequiresWorktree"
 	CLIErrorProviderCheckNoActive         Key = "cli.error.provider.checkNoActive"
 	CLIErrorProviderAPINeedsKey           Key = "cli.error.provider.apiNeedsKey"
 	CLIErrorProviderAPINeedsKeySet        Key = "cli.error.provider.apiNeedsKeySet"
@@ -289,6 +293,10 @@ const (
 	CLIErrorAccountNoQGProvider           Key = "cli.error.account.noQGProvider"
 	CLIErrorDaemonReleaseProcess          Key = "cli.error.daemon.releaseProcess"
 	CLIErrorDaemonReleaseProcessCleanup   Key = "cli.error.daemon.releaseProcessCleanup"
+	CLIErrorDaemonStartTimeout            Key = "cli.error.daemon.startTimeout"
+	CLIErrorDaemonStartTimeoutCleanup     Key = "cli.error.daemon.startTimeoutCleanup"
+	CLIErrorDaemonSeeLog                  Key = "cli.error.daemon.seeLog"
+	CLIErrorUpdateStartupNoWrapper        Key = "cli.error.update.startupNoWrapper"
 	CLIErrorDaemonRemoteUnreachable       Key = "cli.error.daemon.remoteUnreachable"
 	CLIErrorDaemonNotRunningStart         Key = "cli.error.daemon.notRunningStart"
 	CLIErrorChangesCreateBranch           Key = "cli.error.workflows.createBranch"
@@ -326,6 +334,7 @@ func init() {
 		CLIErrorModelNotForOfficial:           "--model não vale para %s: o modelo é escolhido dentro do cliente oficial",
 		CLIErrorNoBrowserInteractiveOnly:      "--no-browser serve só para o TUI interativo (veja `qg login --help` para a flag de login)",
 		CLIErrorReasoningRootInteractiveOnly:  "--reasoning-effort na raiz serve só para o TUI interativo; para execuções únicas use `qg exec -r <nível>`",
+		CLIErrorWorktreeRootInteractiveOnly:   "--worktree e --worktree-dir na raiz servem só para o TUI interativo; para execuções únicas use `qg exec --worktree`",
 		CLIErrorFFmpegRootNeedsDir:            "--root precisa de um diretório",
 		CLIErrorUpdateTargetWithApply:         "--target não pode ser combinado com --apply; ele só verifica artefatos de release para --check.",
 		CLIErrorAPIKeyRequired:                "Chave de API obrigatória: cole quando for pedido ou use --api-key-stdin",
@@ -594,6 +603,9 @@ func init() {
 		CLIErrorAppResumeEmptyID:              "--resume com = exige um id (sem = abre a lista)",
 		CLIErrorAppModelNeedsID:               "--model exige o id de um modelo (veja qg models)",
 		CLIErrorAppThemeNeedsValue:            "--theme exige um valor (auto ou um nome de tema; tente --theme auto)",
+		CLIErrorAppWorktreeEmptyName:          "--worktree= exige um nome (sem = gera um nome automaticamente)",
+		CLIErrorAppWorktreeDirNeedsPath:       "--worktree-dir exige um caminho de pasta",
+		CLIErrorWorktreeDirRequiresWorktree:   "--worktree-dir exige -w ou --worktree",
 		CLIErrorProviderCheckNoActive:         "nenhum provedor ativo configurado",
 		CLIErrorProviderAPINeedsKey:           "o provedor %s precisa de chave de API",
 		CLIErrorProviderAPINeedsKeySet:        "o provedor %s precisa de chave de API; defina %s",
@@ -602,6 +614,10 @@ func init() {
 		CLIErrorAccountNoQGProvider:           "nenhum provedor Quebra Galho configurado: rode qg login (ou qg login --device)",
 		CLIErrorDaemonReleaseProcess:          "liberar o processo do daemon: %w",
 		CLIErrorDaemonReleaseProcessCleanup:   "liberar o processo do daemon: %w (falha na limpeza: %v)",
+		CLIErrorDaemonStartTimeout:            "o daemon não subiu dentro do tempo limite",
+		CLIErrorDaemonStartTimeoutCleanup:     "%w; falha na limpeza: %v",
+		CLIErrorDaemonSeeLog:                  "%v; veja %s",
+		CLIErrorUpdateStartupNoWrapper:        "instalação npm indisponível fora do wrapper",
 		CLIErrorDaemonRemoteUnreachable:       "falha ao alcançar o daemon remoto em %s: %s",
 		CLIErrorDaemonNotRunningStart:         "o qg daemon não está em execução (inicie com `qg daemon start`)",
 		CLIErrorChangesCreateBranch:           "falha ao criar a branch: %w",
@@ -639,6 +655,7 @@ func init() {
 		CLIErrorModelNotForOfficial:           "--model doesn't apply to %s: the model is chosen inside the official client",
 		CLIErrorNoBrowserInteractiveOnly:      "--no-browser is only for the interactive TUI (see `qg login --help` for the login flag)",
 		CLIErrorReasoningRootInteractiveOnly:  "--reasoning-effort at the root is only for the interactive TUI; for one-shot runs use `qg exec -r <level>`",
+		CLIErrorWorktreeRootInteractiveOnly:   "--worktree and --worktree-dir at the root are only for the interactive TUI; for one-shot runs use `qg exec --worktree`",
 		CLIErrorFFmpegRootNeedsDir:            "--root needs a directory",
 		CLIErrorUpdateTargetWithApply:         "--target can't be combined with --apply; it only checks release artifacts for --check.",
 		CLIErrorAPIKeyRequired:                "API key required: paste it when prompted or use --api-key-stdin",
@@ -907,6 +924,9 @@ func init() {
 		CLIErrorAppResumeEmptyID:              "--resume= needs an id (without =, it opens the session picker)",
 		CLIErrorAppModelNeedsID:               "--model needs a model id (see qg models)",
 		CLIErrorAppThemeNeedsValue:            "--theme needs a value (auto or a theme name; try --theme auto)",
+		CLIErrorAppWorktreeEmptyName:          "--worktree= requires a name (without =, a name is generated automatically)",
+		CLIErrorAppWorktreeDirNeedsPath:       "--worktree-dir requires a directory path",
+		CLIErrorWorktreeDirRequiresWorktree:   "--worktree-dir requires -w or --worktree",
 		CLIErrorProviderCheckNoActive:         "no active provider configured",
 		CLIErrorProviderAPINeedsKey:           "provider %s needs an API key",
 		CLIErrorProviderAPINeedsKeySet:        "provider %s needs an API key; set %s",
@@ -915,6 +935,10 @@ func init() {
 		CLIErrorAccountNoQGProvider:           "no Quebra Galho provider configured: run qg login (or qg login --device)",
 		CLIErrorDaemonReleaseProcess:          "release the daemon process: %w",
 		CLIErrorDaemonReleaseProcessCleanup:   "release the daemon process: %w (cleanup failed: %v)",
+		CLIErrorDaemonStartTimeout:            "the daemon didn't come up within the time limit",
+		CLIErrorDaemonStartTimeoutCleanup:     "%w; cleanup failed: %v",
+		CLIErrorDaemonSeeLog:                  "%v; see %s",
+		CLIErrorUpdateStartupNoWrapper:        "npm install unavailable outside the wrapper",
 		CLIErrorDaemonRemoteUnreachable:       "couldn't reach the remote daemon at %s: %s",
 		CLIErrorDaemonNotRunningStart:         "the qg daemon isn't running (start it with `qg daemon start`)",
 		CLIErrorChangesCreateBranch:           "failed to create the branch: %w",

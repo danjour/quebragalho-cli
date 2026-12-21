@@ -36,6 +36,7 @@ type PrepareExecOptions struct {
 	ModelID          string
 	Provider         string
 	ProviderName     string
+	ProviderAccounts map[string]string
 	ReasoningEffort  string
 	Tag              string
 	Depth            int
@@ -107,13 +108,14 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 			return PreparedExec{}, err
 		}
 		session, err := store.Fork(parent.SessionID, ForkInput{
-			SessionID:       options.SessionID,
-			Title:           envstr.FirstNonEmpty(options.Title, forkTitle(parent.Title)),
-			Cwd:             options.Cwd,
-			ModelID:         options.ModelID,
-			Provider:        options.Provider,
-			ProviderName:    options.ProviderName,
-			ReasoningEffort: options.ReasoningEffort,
+			SessionID:        options.SessionID,
+			Title:            envstr.FirstNonEmpty(options.Title, forkTitle(parent.Title)),
+			Cwd:              options.Cwd,
+			ModelID:          options.ModelID,
+			Provider:         options.Provider,
+			ProviderName:     options.ProviderName,
+			ProviderAccounts: options.ProviderAccounts,
+			ReasoningEffort:  options.ReasoningEffort,
 		})
 		if err != nil {
 			return PreparedExec{}, err
@@ -185,6 +187,7 @@ func PrepareExec(options PrepareExecOptions) (PreparedExec, error) {
 		createInput.ParentSessionID = parent.SessionID
 		createInput.RootSessionID = envstr.FirstNonEmpty(parent.RootSessionID, parent.SessionID)
 		createInput.ProviderName = envstr.FirstNonEmpty(createInput.ProviderName, parent.ProviderName)
+		createInput.ProviderAccounts = cloneProviderAccounts(firstNonEmptyProviderAccounts(options.ProviderAccounts, parent.ProviderAccounts))
 		createInput.ReasoningEffort = envstr.FirstNonEmpty(createInput.ReasoningEffort, parent.ReasoningEffort)
 		createInput.AgentName = strings.TrimSpace(options.AgentName)
 		createInput.TaskID = strings.TrimSpace(envstr.FirstNonEmpty(options.TaskID, options.SessionID))
