@@ -84,7 +84,7 @@ automático, use `QG_NO_UPDATE_CHECK=1`. Detalhes no
 
 O qg segue o idioma do computador: português, inglês, japonês, coreano ou chinês
 simplificado. Para escolher outro, use "Idioma" no `/config` ou defina `QG_LANG`
-(por exemplo, `QG_LANG=pt`).
+(por exemplo, `QG_LANG=pt`). Se os dois estiverem definidos, vale o do `/config`.
 
 Para trocar ou cadastrar a chave depois, use `qg login` (ou `qg login --device`
 para aprovar o acesso no navegador em vez de colar a chave). Se algo não funcionar,
@@ -176,9 +176,11 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg.
   O que ele faz sem pedir, como ler e buscar arquivos, o qg não controla. O que ele pede
   para aprovar segue o seu modo de permissão: no modo aprovação, o pedido aparece para
-  você; no modo plano, é recusado; no modo inseguro, é aceito sem perguntar. O qg também
-  oferece a ele a ferramenta de subagentes. Cada empresa define as regras de uso da
-  própria assinatura; confira as do seu plano.
+  você; no modo plano, é recusado; no modo inseguro, é aceito sem perguntar. A exceção é
+  a ferramenta de subagentes, que o qg oferece a ele: fora do modo aprovação, o uso é
+  aceito sem perguntar, e o subagente segue o mesmo modo de permissão (no modo plano,
+  ele só lê). Cada empresa define as regras de uso da própria assinatura; confira as do
+  seu plano.
 - Várias contas por cliente oficial (`claude-agent`, `codex-agent` e `antigravity-agent`):
   `qg providers accounts add claude-agent Trabalho` cria uma conta nomeada e entra nela com
   o cliente oficial apontado para a pasta dela (`--no-login` só cria a pasta);
