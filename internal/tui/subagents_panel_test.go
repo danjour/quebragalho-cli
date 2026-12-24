@@ -653,6 +653,10 @@ func TestSubagentsCancelRunStopsForegroundRows(t *testing.T) {
 	m.pending = true
 	m.subagents.upsertStart("fg", "explorer", "", false, false, 1, base)
 	m.subagents.upsertStart("bg", "indexer", "", false, true, 1, base)
+	m.specialists.start("explorer", "", "fg", base)
+	m.specialists.start("indexer", "", "bg", base)
+	// A background Task returns at once, so its specialist is already done.
+	m.specialists.complete("bg", specialistCompleted, 0, "", base)
 
 	updated, _ := m.Update(testKeyCtrl('c'))
 	m = updated.(model)
@@ -662,6 +666,17 @@ func TestSubagentsCancelRunStopsForegroundRows(t *testing.T) {
 	}
 	if bg, _ := m.subagents.rowByKey("bg"); bg.state != subagentRunning {
 		t.Fatalf("cancelling the run must keep the background row: %+v", bg)
+	}
+	spec, ok := m.specialists.getBySessionID("fg")
+	if !ok || spec.status != specialistError || spec.errorMsg != "execução cancelada" || !spec.completedAt.Equal(base) {
+		t.Fatalf("cancelling the run must stop the foreground specialist: %+v", spec)
+	}
+	if bg, ok := m.specialists.getBySessionID("bg"); !ok || bg.status != specialistCompleted {
+		t.Fatalf("cancelling the run must keep the background specialist: %+v", bg)
+	}
+	m.now = func() time.Time { return base.Add(2 * sidebarAgentLinger) }
+	if m.sidebarHasAgents() {
+		t.Fatal("sidebar agents must expire after the linger once the run is cancelled")
 	}
 }
 

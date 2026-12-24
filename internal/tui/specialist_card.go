@@ -77,6 +77,20 @@ func (t *specialistTracker) complete(childSessionID string, status specialistSta
 	}
 }
 
+// cancelAll stops running specialists because the cancelled run's completion messages are discarded.
+func (t *specialistTracker) cancelAll(now time.Time) {
+	for index := range t.specialists {
+		info := &t.specialists[index]
+		if info.status != specialistRunning {
+			continue
+		}
+		info.status = specialistError
+		info.errorMsg = "execução cancelada"
+		info.completedAt = now
+		t.revision++
+	}
+}
+
 func (t *specialistTracker) incrementToolCount(childSessionID string) {
 	for index := range t.specialists {
 		if t.specialists[index].childSessionID == childSessionID {
