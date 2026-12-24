@@ -98,24 +98,18 @@ sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
 ## 卸载
 
-从安装目录删除二进制文件和别名：
-
-```bash
-sudo rm -f /usr/local/bin/qg /usr/local/bin/quebragalho
-# 用户目录安装的情况：
-rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
-```
-
-如果安装时复制了沙箱辅助程序（Linux），也一并删除：
-
-```bash
-sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
-```
-
-如果你保存过密钥，请先删除它们：在 macOS 上，密钥默认保存在系统钥匙串中，
+如果你保存过密钥，请在删除 `qg` 之前先移除它们：在 macOS 上，密钥默认保存在系统钥匙串中，
 删除配置目录并不会移除它们。`qg logout` 删除 Quebra-Galho 密钥
 （默认登录），`qg providers remove <名称>` 删除每个已保存提供商的密钥
 —— 两者都会从钥匙串或凭据文件中删除密钥。
+
+在 Linux 和 macOS 上，删除安装脚本复制的内容：二进制文件、别名、`helpers` 目录以及沙箱辅助程序（仅 Linux）。如果你选择了其他目录，请替换为对应路径：
+
+```bash
+sudo rm -rf /usr/local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+# 用户目录安装的情况：
+rm -rf "$HOME"/.local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+```
 
 剩下的只有本地文件（如果你运行过 `qg` 的话）：
 
@@ -126,6 +120,16 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # 本地 worktree
 rm -rf ~/Library/Caches/qg                       # 缓存（macOS）
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # 缓存（Linux）
 ```
+
+在 Windows 上，先关闭 `qg`，再删除以下目录：
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\qg"             # 程序、缓存和本地 worktree
+Remove-Item -Recurse -Force "$env:APPDATA\qg"                  # 配置、主题和插件
+Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\qg" # 会话、skills、cron 和任务
+```
+
+然后，在"编辑账户的环境变量"中将 `%LOCALAPPDATA%\qg\bin` 从用户 `PATH` 中移除。如果你通过 `QG_INSTALL_DIR` 安装到了其他目录，请删除其中的 `qg.exe`、`qg-windows-command-runner.exe`、`qg-windows-sandbox-setup.exe` 和 `helpers`。
 
 使用过 pet 的用户可以手动删除它留下的内容：qg 配置目录下的 `pets/`，以及同一配置目录中的 `images/frame-cache`。
 
@@ -167,6 +171,7 @@ go install github.com/quebragalho-dev/quebragalho-cli/cmd/qg@latest
 会以 `qg` 为名安装到你的 Go 二进制目录（`$GOBIN` 或 `~/go/bin`）。此方法不会创建 `quebragalho` 别名——如需可自行创建：
 
 ```bash
+mkdir -p ~/.local/bin
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 

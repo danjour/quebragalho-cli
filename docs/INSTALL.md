@@ -133,25 +133,21 @@ reinicializações, grave `kernel.apparmor_restrict_unprivileged_userns=0` em
 
 ## Desinstalar
 
-Remova o binário e o alias do diretório de instalação:
+Se você salvou chaves, remova-as antes de apagar o `qg`: no macOS elas ficam
+por padrão no keyring do sistema, que apagar a pasta de config não remove.
+`qg logout` apaga a chave do Quebra-Galho (o login padrão);
+`qg providers remove <nome>` apaga a de cada provedor salvo — ambos removem a
+chave do keyring ou do arquivo de credenciais.
+
+No Linux e no macOS, remova o que o script de instalação copiou: o binário, o
+alias, a pasta `helpers` e os helpers de sandbox (só no Linux). Se você
+escolheu outra pasta, troque o caminho:
 
 ```bash
-sudo rm -f /usr/local/bin/qg /usr/local/bin/quebragalho
+sudo rm -rf /usr/local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
 # instalação em diretório do usuário:
-rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
+rm -rf "$HOME"/.local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
 ```
-
-Se a instalação copiou os helpers de sandbox (Linux), remova-os também:
-
-```bash
-sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
-```
-
-Se você salvou chaves, remova-as antes: no macOS elas ficam por padrão no
-keyring do sistema, que apagar a pasta de config não remove. `qg logout`
-apaga a chave do Quebra-Galho (o login padrão); `qg providers remove <nome>`
-apaga a de cada provedor salvo — ambos removem a chave do keyring ou do
-arquivo de credenciais.
 
 Sobram apenas arquivos locais, se você já rodou o `qg`:
 
@@ -162,6 +158,19 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # worktrees locais
 rm -rf ~/Library/Caches/qg                       # cache (macOS)
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # cache (Linux)
 ```
+
+No Windows, feche o `qg` e apague estas pastas:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\qg"             # programa, cache e worktrees locais
+Remove-Item -Recurse -Force "$env:APPDATA\qg"                  # config, tema e plugins
+Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\qg" # sessões, skills, cron e tarefas
+```
+
+Depois, tire `%LOCALAPPDATA%\qg\bin` do `PATH` do usuário, em "Editar as
+variáveis de ambiente para sua conta". Se você instalou em outra pasta com
+`QG_INSTALL_DIR`, apague nela `qg.exe`, `qg-windows-command-runner.exe`,
+`qg-windows-sandbox-setup.exe` e `helpers`.
 
 Quem usou o pet pode apagar à mão o que ele deixou: `pets/` dentro da pasta
 de config do qg e `images/frame-cache` na mesma pasta de config.
@@ -217,6 +226,7 @@ Instala como `qg` no seu diretório de binários do Go (`$GOBIN` ou
 quiser:
 
 ```bash
+mkdir -p ~/.local/bin
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 

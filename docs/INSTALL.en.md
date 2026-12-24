@@ -132,25 +132,21 @@ This works, but it **reduces protection for the entire system**, not just
 
 ## Uninstalling
 
-Remove the binary and alias from the install directory:
+If you saved API keys, remove them before deleting `qg`: on macOS they are
+stored in the system keyring by default, which deleting the config folder does
+not clear. `qg logout` deletes the Quebra-Galho key (the default login);
+`qg providers remove <name>` deletes the key for each saved provider—both
+remove the key from the keyring or credentials file.
+
+On Linux and macOS, remove what the install script copied: the binary, the
+alias, the `helpers` folder, and the sandbox helpers (Linux only). If you
+chose a different folder, adjust the path:
 
 ```bash
-sudo rm -f /usr/local/bin/qg /usr/local/bin/quebragalho
+sudo rm -rf /usr/local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
 # user-directory install:
-rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
+rm -rf "$HOME"/.local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
 ```
-
-If the installation copied the sandbox helpers (Linux), remove them too:
-
-```bash
-sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
-```
-
-If you saved API keys, remove them first: on macOS they are stored in the system
-keyring by default, which deleting the config folder does not clear. `qg logout`
-deletes the Quebra-Galho key (the default login); `qg providers remove <name>`
-deletes the key for each saved provider—both remove the key from the keyring or
-credentials file.
 
 All that remains are local files, if you have run `qg`:
 
@@ -161,6 +157,19 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # local worktrees
 rm -rf ~/Library/Caches/qg                       # cache (macOS)
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # cache (Linux)
 ```
+
+On Windows, close `qg` and delete these folders:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\qg"             # program, cache, and local worktrees
+Remove-Item -Recurse -Force "$env:APPDATA\qg"                  # config, theme, and plugins
+Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\qg" # sessions, skills, cron, and tasks
+```
+
+Then remove `%LOCALAPPDATA%\qg\bin` from your user `PATH` under "Edit
+environment variables for your account". If you installed into another folder
+with `QG_INSTALL_DIR`, delete `qg.exe`, `qg-windows-command-runner.exe`,
+`qg-windows-sandbox-setup.exe`, and `helpers` from it.
 
 If you used the pet feature, you can manually delete what it left behind:
 `pets/` inside the qg config folder and `images/frame-cache` in the same config
@@ -216,6 +225,7 @@ Installs as `qg` in your Go bin directory (`$GOBIN` or `~/go/bin`). The
 `quebragalho` alias is not created by this method—create it if you want:
 
 ```bash
+mkdir -p ~/.local/bin
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 
