@@ -45,9 +45,9 @@ func TestDetectOrchestratorsIgnoresBarePrefix(t *testing.T) {
 }
 
 func TestDetectOrchestratorsTermProgram(t *testing.T) {
-	skills := []SkillInfo{{Name: "maestri"}}
-	got := DetectOrchestrators(skills, map[string]string{"TERM_PROGRAM": "Maestri"})
-	if len(got) != 1 || got[0].Name != "maestri" {
+	skills := []SkillInfo{{Name: "vortexterm"}}
+	got := DetectOrchestrators(skills, map[string]string{"TERM_PROGRAM": "VortexTerm"})
+	if len(got) != 1 || got[0].Name != "vortexterm" {
 		t.Fatalf("TERM_PROGRAM match expected, got %+v", got)
 	}
 	if got := DetectOrchestrators(skills, map[string]string{"TERM_PROGRAM": "xterm-256color"}); len(got) != 0 {
