@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -2789,9 +2790,12 @@ func testSessionStore(t *testing.T) *sessions.Store {
 	t.Helper()
 
 	now := time.Date(2026, 6, 5, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
 	store := sessions.NewStore(sessions.StoreOptions{
 		RootDir: t.TempDir(),
 		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
 			now = now.Add(time.Minute)
 			return now
 		},
