@@ -39,7 +39,7 @@ func TestHandleAddDirCommand(t *testing.T) {
 		t.Fatalf("expected one additional write root after grant, got %#v", roots)
 	}
 	notice := next.transientNotice.text
-	if !strings.Contains(notice, "Write access added") || !strings.Contains(notice, "session only") {
+	if !strings.Contains(notice, "Acesso de escrita adicionado") || !strings.Contains(notice, "somente nesta sessão") {
 		t.Fatalf("grant notice = %q, want it to mention the grant and its session-only lifetime", notice)
 	}
 

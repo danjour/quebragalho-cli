@@ -3,6 +3,7 @@ package tui
 import (
 	"time"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
 
@@ -21,11 +22,11 @@ type subchatState struct {
 
 func (s *subchatState) enter(store *sessions.Store, childSessionID, title string, parentScrollOffset int) string {
 	if store == nil || childSessionID == "" {
-		return "No session store available."
+		return i18n.T("tui.notice.subchat.noStore")
 	}
 	events, err := store.ReadEvents(childSessionID)
 	if err != nil {
-		return "Could not load subagent session: " + err.Error()
+		return i18n.T("tui.notice.subchat.loadFailed", err.Error())
 	}
 	s.active = true
 	s.childSessionID = childSessionID
@@ -89,7 +90,7 @@ func (s *subchatState) exit() int {
 }
 
 func renderSubchatNavBar(title string, width int) string {
-	nav := "← Back to main chat (ArrowUp/Esc)"
+	nav := i18n.T("tui.notice.subchat.backNav")
 	if title != "" {
 		nav += "  ·  " + truncateRunes(title, width-40)
 	}

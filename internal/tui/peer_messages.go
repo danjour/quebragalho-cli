@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/peermsg"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/sessions"
 )
@@ -45,7 +46,7 @@ func (m model) syncPeerIdentity() model {
 		PermissionClass: peerPermissionClass(m.permissionMode),
 	})
 	if err != nil {
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: "peer messaging: " + err.Error()})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowError, text: i18n.T("tui.notice.peer.identityErr", err.Error())})
 	}
 	return m
 }
@@ -105,9 +106,8 @@ func (m model) openNextPeerApproval() (model, tea.Cmd) {
 		Permission:     "cross_session",
 		PermissionMode: m.permissionMode,
 		SideEffect:     "peer message",
-		Reason: fmt.Sprintf("%s\n\n"+
-			"Message body (this is what will be delivered):\n«%s»", peerHoldReason(message.HoldCause), preview),
-		Scope: peerDisplayName(message.From),
+		Reason:         i18n.T("tui.notice.peer.approvalReason", peerHoldReason(message.HoldCause), preview),
+		Scope:          peerDisplayName(message.From),
 		AvailableDecisions: []agent.PermissionDecisionAction{
 			agent.PermissionDecisionDeny,
 			agent.PermissionDecisionAllow,
@@ -125,11 +125,11 @@ func (m model) openNextPeerApproval() (model, tea.Cmd) {
 func peerHoldReason(cause peermsg.HoldCause) string {
 	switch cause {
 	case peermsg.HoldCauseExplicit:
-		return "This session is configured to hold incoming cross-session messages for review."
+		return i18n.T("tui.notice.peer.holdExplicit")
 	case peermsg.HoldCauseModeUnknown:
-		return "The sending session's permission mode could not be verified, so the message was held for review."
+		return i18n.T("tui.notice.peer.holdModeUnknown")
 	default:
-		return "This message was held because the sending session's permission mode does not match this session."
+		return i18n.T("tui.notice.peer.holdModeMismatch")
 	}
 }
 
@@ -138,7 +138,7 @@ func (m model) handlePeerDecision(message peermsg.InboundMessage, allow bool) (m
 	if !allow {
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 			kind: rowSystem,
-			text: "Declined peer message from " + peerDisplayName(message.From) + ".",
+			text: i18n.T("tui.notice.peer.declined", peerDisplayName(message.From)),
 		})
 		next, cmd := m.openNextPeerApproval()
 		return next, tea.Batch(m.resolvePeerReceiptCmd(message.ID, peermsg.DeliveryDenied), cmd)
@@ -158,7 +158,7 @@ func (m model) handlePeerApprovalExpired(messageID string) (model, tea.Cmd) {
 		_ = m.promptTransition(PromptEvExpirePeer, promptArgs{expireID: messageID})
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 			kind: rowSystem,
-			text: "Held peer message from " + peerDisplayName(message.From) + " expired without approval.",
+			text: i18n.T("tui.notice.peer.heldExpired", peerDisplayName(message.From)),
 		})
 		next, cmd := m.openNextPeerApproval()
 		return next, tea.Batch(m.resolvePeerReceiptCmd(message.ID, peermsg.DeliveryExpired), cmd)
@@ -170,7 +170,7 @@ func (m model) handlePeerApprovalExpired(messageID string) (model, tea.Cmd) {
 		_ = m.promptTransition(PromptEvExpirePeer, promptArgs{expireID: messageID})
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 			kind: rowSystem,
-			text: "Held peer message from " + peerDisplayName(message.From) + " expired without approval.",
+			text: i18n.T("tui.notice.peer.heldExpired", peerDisplayName(message.From)),
 		})
 		return m, m.resolvePeerReceiptCmd(message.ID, peermsg.DeliveryExpired)
 	}
@@ -203,11 +203,11 @@ func (m model) handlePeerStatus(event peermsg.StatusEvent) model {
 	var text string
 	switch event.Status {
 	case peermsg.DeliveryDelivered:
-		text = "Cross-session message released after approval to " + peer + "."
+		text = i18n.T("tui.notice.peer.released", peer)
 	case peermsg.DeliveryDenied:
-		text = "Cross-session message denied by " + peer + "; it was not delivered."
+		text = i18n.T("tui.notice.peer.denied", peer)
 	case peermsg.DeliveryExpired:
-		text = "Cross-session message to " + peer + " expired without approval."
+		text = i18n.T("tui.notice.peer.expiredTo", peer)
 	default:
 		return m
 	}
@@ -220,7 +220,7 @@ func (m model) deliverPeerMessage(message peermsg.InboundMessage) (model, tea.Cm
 		m.peerInbox = append(m.peerInbox, message)
 		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{
 			kind: rowSystem,
-			text: "Queued peer message from " + peerDisplayName(message.From) + ".",
+			text: i18n.T("tui.notice.peer.queued", peerDisplayName(message.From)),
 		})
 		return m, nil
 	}
@@ -255,7 +255,7 @@ func (m model) launchPeerMessage(message peermsg.InboundMessage) (model, tea.Cmd
 }
 
 func (m model) handlePeerAskReply(message peermsg.InboundMessage) model {
-	text := fmt.Sprintf("Reply from %s to ask %s.", peerDisplayName(message.From), message.InReplyTo)
+	text := i18n.T("tui.notice.peer.replyToAsk", peerDisplayName(message.From), message.InReplyTo)
 	m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: "peer-status", text: text})
 	return m
 }
@@ -263,7 +263,7 @@ func (m model) handlePeerAskReply(message peermsg.InboundMessage) model {
 func peerDisplayName(peer peermsg.Peer) string {
 	name := strings.TrimSpace(peer.Name)
 	if name == "" {
-		name = "QG session"
+		name = i18n.T("tui.notice.peer.defaultSessionName")
 	}
 	if runes := []rune(name); len(runes) > peerDisplayNameLimit {
 		name = string(runes[:peerDisplayNameLimit])
@@ -278,7 +278,7 @@ func peerTranscriptRow(from string, body string) transcriptRow {
 	return transcriptRow{
 		kind: rowSystem,
 		tool: "peer",
-		text: fmt.Sprintf("Message from %s\n%s", strings.TrimSpace(from), body),
+		text: i18n.T("tui.notice.peer.messageFrom", strings.TrimSpace(from), body),
 	}
 }
 

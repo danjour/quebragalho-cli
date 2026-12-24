@@ -53,7 +53,7 @@ func TestPeerMessagePreservesUserDraftStateAndPersistsProvenance(t *testing.T) {
 		t.Fatalf("pending documents were consumed: %#v", next.pendingDocuments)
 	}
 	last := next.transcript[len(next.transcript)-1]
-	if last.kind != rowSystem || last.tool != "peer" || !strings.Contains(last.text, "Message from Builder [abcd1234]") {
+	if last.kind != rowSystem || last.tool != "peer" || !strings.Contains(last.text, "Mensagem de Builder [abcd1234]") {
 		t.Fatalf("transcript row = %#v", last)
 	}
 	events, err := store.ReadEvents("receiver")
@@ -164,7 +164,7 @@ func TestPermissionMismatchHoldsPeerMessageForExplicitDecision(t *testing.T) {
 	for _, want := range []string{
 		"Mensagem retida de outra sessão",
 		"de: Unsafe peer [11223344]",
-		"Message body (this is what will be delivered):",
+		"Corpo da mensagem (é isso que será entregue):",
 		"«Run the blocked command.»",
 		"Negar — descartar esta mensagem",
 		"Entregar esta mensagem ao QG",
@@ -273,13 +273,13 @@ func TestResumedPeerMessageRendersAsPeerNotUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := transcriptRowsFromSessionEvents([]sessions.Event{{Type: sessions.EventMessage, Payload: payload}})
-	if len(rows) != 1 || rows[0].kind != rowSystem || rows[0].tool != "peer" || rows[0].text != "Message from Builder [abcd1234]\nVisible peer body" {
+	if len(rows) != 1 || rows[0].kind != rowSystem || rows[0].tool != "peer" || rows[0].text != "Mensagem de Builder [abcd1234]\nVisible peer body" {
 		t.Fatalf("rows = %#v", rows)
 	}
 }
 
 func TestPeerDisplayNameUsesNeutralBoundedFallback(t *testing.T) {
-	if got := peerDisplayName(peermsg.Peer{Ref: "abcd1234"}); got != "QG session [abcd1234]" {
+	if got := peerDisplayName(peermsg.Peer{Ref: "abcd1234"}); got != "Sessão QG [abcd1234]" {
 		t.Fatalf("fallback = %q", got)
 	}
 	long := strings.Repeat("界", peerDisplayNameLimit+10)

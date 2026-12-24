@@ -79,7 +79,7 @@ func TestPeerAskReplyRowShowsConsumedReply(t *testing.T) {
 		t.Fatal("ask reply did not add a transcript row")
 	}
 	last := next.transcript[len(next.transcript)-1]
-	if last.kind != rowSystem || !strings.Contains(last.text, "Reply from Builder [abcd1234]") || !strings.Contains(last.text, message.InReplyTo) {
+	if last.kind != rowSystem || !strings.Contains(last.text, "Resposta de Builder [abcd1234]") || !strings.Contains(last.text, message.InReplyTo) {
 		t.Fatalf("ask reply row = %#v", last)
 	}
 }

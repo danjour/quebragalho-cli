@@ -10,7 +10,7 @@ func (m model) handleDoctorCommandResult(msg doctorCommandResultMsg) (tea.Model,
 	if msg.id == 0 || msg.id == m.doctorCommandSeq {
 		m.doctorInFlight = false
 		m.doctorFrame = 0
-		m = m.setDoctorStatusRow(msg.text)
+		m = m.setDoctorStatusRow(msg.text, "")
 	}
 	return m, nil
 }

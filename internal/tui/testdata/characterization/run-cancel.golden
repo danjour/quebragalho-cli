@@ -4,5 +4,5 @@ msg agent-text run=1 delta="before cancel"
 msg agent-text-flush run=1
 response run=1 err="context canceled" rows=0 usage=0 events=0 flushed=0 final_seen=false final="" continuation=true spec=false
 msg tui.agentResponseMsg
-state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Welcome to QG. Type /help for commands." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=assistant id= tool= status= text="before cancel" detail="" final=false tools=0;kind=error id= tool= status= text="context canceled" detail="" final=true tools=0]
+state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Bem-vindo ao QG. Digite /help para ver os comandos." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=assistant id= tool= status= text="before cancel" detail="" final=false tools=0;kind=error id= tool= status= text="context canceled" detail="" final=true tools=0]
 session-event 0 type=message payload={"content":"characterize","role":"user"}

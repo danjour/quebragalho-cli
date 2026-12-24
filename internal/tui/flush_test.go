@@ -120,13 +120,13 @@ func TestAltScreenDetailedSnapshotKeysTranscriptVersion(t *testing.T) {
 func TestAltScreenSettledCacheRefreshesSpecialistSummary(t *testing.T) {
 	m := altScreenSpecialistSummaryModel(t)
 	before := stripANSI(m.transcriptView())
-	if !strings.Contains(before, "1 running · 0 done") {
+	if !strings.Contains(before, "1 em execução · 0 concluído(s)") {
 		t.Fatalf("precondition: running summary missing from frame:\n%s", before)
 	}
 	m.specialists.complete("child-alpha", specialistCompleted, 0, "", time.Unix(1_790_000_010, 0))
 	m, _ = m.settleTranscript()
 	after := stripANSI(m.transcriptView())
-	if !strings.Contains(after, "0 running · 1 done") {
+	if !strings.Contains(after, "0 em execução · 1 concluído(s)") {
 		t.Fatalf("settled specialist summary did not refresh:\n%s", after)
 	}
 }
@@ -293,13 +293,13 @@ func TestAltScreenSettledCacheRebuildsAfterDoctorStatusUpdate(t *testing.T) {
 	m := newModel(context.Background(), Options{AltScreen: true})
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
 	m = updated.(model)
-	m = m.setDoctorStatusRow("frame 0")
+	m = m.setDoctorStatusRow("frame 0", "")
 	m, _ = m.settleTranscript()
 	if m.altScreenSettledWidth == 0 {
 		t.Fatal("precondition: settled cache should be populated")
 	}
 
-	m = m.setDoctorStatusRow("frame 1")
+	m = m.setDoctorStatusRow("frame 1", "")
 	if m.altScreenSettledWidth != 0 {
 		t.Fatal("expected in-place doctor status update to invalidate the settled cache")
 	}
@@ -480,7 +480,7 @@ func TestEscCancellationLeavesVisibleMarker(t *testing.T) {
 	next := updated.(model)
 	updated, _ = next.Update(testKey(tea.KeyEsc))
 	next = updated.(model)
-	if !transcriptContains(next.transcript, "Run cancelled.") {
+	if !transcriptContains(next.transcript, "Execução cancelada.") {
 		t.Fatalf("expected visible cancellation marker, got %#v", next.transcript)
 	}
 	if !transcriptContains(next.transcript, "half an answer") {

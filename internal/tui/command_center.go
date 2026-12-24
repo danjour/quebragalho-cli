@@ -25,7 +25,13 @@ import (
 	zsearch "github.com/quebragalho-dev/quebragalho-cli/internal/search"
 )
 
-const doctorStatusRowID = "doctor/status"
+const (
+	doctorStatusRowID        = "doctor/status"
+	doctorCardStateRunning   = "doctor-running"
+	compactCardStateRunning  = "compact-running"
+	compactCardStateComplete = "compact-complete"
+	cancelNoticeToolTag      = "run-cancelled"
+)
 
 func (m model) startDoctorCommand(args string) (model, tea.Cmd) {
 	connectivity, fix, help, err := parseDoctorCommandArgs(args)
@@ -34,14 +40,14 @@ func (m model) startDoctorCommand(args string) (model, tea.Cmd) {
 		return m, nil
 	}
 	if help {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: doctorUsageText(commandStatusInfo, "Show local diagnostics for provider, model, sandbox, LSP, and backend setup.")})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: doctorUsageText(commandStatusInfo, i18n.T("tui.notice.doctor.helpDesc"))})
 		return m, nil
 	}
 	if fix {
 		return m.startDoctorFixCommand()
 	}
 	if !connectivity {
-		m = m.setDoctorStatusRow(m.doctorText(false))
+		m = m.setDoctorStatusRow(m.doctorText(false), "")
 		return m, nil
 	}
 
@@ -50,7 +56,7 @@ func (m model) startDoctorCommand(args string) (model, tea.Cmd) {
 	snapshot := m
 	m.doctorInFlight = true
 	m.doctorFrame = 0
-	m = m.setDoctorStatusRow(m.doctorConnectivityRunningText())
+	m = m.setDoctorStatusRow(m.doctorConnectivityRunningText(), doctorCardStateRunning)
 	return m, tea.Batch(func() tea.Msg {
 		return doctorCommandResultMsg{id: id, text: snapshot.doctorText(true)}
 	}, m.spinner.Tick)
@@ -85,11 +91,11 @@ func parseDoctorCommandArgs(args string) (connectivity bool, fix bool, help bool
 		case "-h", "--help", "help":
 			help = true
 		default:
-			return false, false, false, fmt.Errorf("unknown doctor flag %q", field)
+			return false, false, false, errors.New(i18n.T("tui.notice.doctor.unknownFlag", field))
 		}
 	}
 	if connectivity && fix {
-		return false, false, false, fmt.Errorf("choose either %q or %q, not both", "fix", "--connectivity")
+		return false, false, false, errors.New(i18n.T("tui.notice.doctor.mutuallyExclusive", "fix", "--connectivity"))
 	}
 	return connectivity, fix, help, nil
 }
@@ -110,10 +116,10 @@ func doctorReportCanProbeConnectivity(report doctor.Report) bool {
 
 func doctorUsageText(status commandStatus, message string) string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Diagnostics",
+		Title:  i18n.T("tui.notice.doctor.title"),
 		Status: status,
 		Sections: []commandSection{{
-			Title: "Usage",
+			Title: i18n.T("tui.notice.doctor.usageTitle"),
 			Lines: []string{
 				message,
 				"/doctor",
@@ -134,13 +140,13 @@ func (m model) providerSetupGuidance() string {
 
 func doctorFixPlanText(report doctor.Report) string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Diagnostics fix",
+		Title:  i18n.T("tui.notice.doctor.fixTitle"),
 		Status: doctorCommandStatus(report),
 		Sections: []commandSection{{
-			Title: "Next actions",
+			Title: i18n.T("tui.notice.doctor.nextActions"),
 			Lines: doctorFixLines(report),
 		}},
-		Hints: []string{"run /doctor --connectivity to recheck provider health"},
+		Hints: []string{i18n.T("tui.notice.doctor.recheckHint")},
 	})
 }
 
@@ -155,44 +161,45 @@ func doctorFixLines(report doctor.Report) []string {
 		switch check.ID {
 		case "sandbox.backend":
 			if remedy := doctorCheckDetailString(check, "remedy"); remedy != "" {
-				lines = append(lines, "native sandbox: "+remedy)
+				lines = append(lines, i18n.T("tui.notice.doctor.nativeSandboxRemedy", remedy))
 			} else {
-				lines = append(lines, "native sandbox: run qg sandbox policy --effective to inspect backend status")
+				lines = append(lines, i18n.T("tui.notice.doctor.nativeSandboxDefault"))
 			}
 		case "lsp.servers":
-			lines = append(lines, "language servers: install missing LSP binaries on PATH")
+			lines = append(lines, i18n.T("tui.notice.doctor.lspInstall"))
 		case "provider.connectivity":
-			lines = append(lines, "provider connectivity: run /doctor --connectivity")
+			lines = append(lines, i18n.T("tui.notice.doctor.providerConnectivity"))
 		case "config.files", "config.validation":
 			lines = append(lines, i18n.T("tui.final.center.configLoginLine"))
 		}
 	}
 	if len(lines) == 0 {
 		if hasIssue {
-			return []string{"No automatic fixes are available for the detected diagnostics."}
+			return []string{i18n.T("tui.notice.doctor.noAutoFix")}
 		}
-		return []string{"No automatic fixes are available because diagnostics are already clean."}
+		return []string{i18n.T("tui.notice.doctor.alreadyClean")}
 	}
 	return lines
 }
 
 func (m model) doctorConnectivityRunningText() string {
+	unknown := i18n.T("tui.notice.doctor.unknown")
 	return strings.Join([]string{
-		"Checking provider",
-		"QG is probing the active endpoint. Keep typing; messages will queue until the check finishes.",
+		i18n.T("tui.notice.doctor.checkingTitle"),
+		i18n.T("tui.notice.doctor.checkingBody"),
 		m.doctorAnimationLine(),
-		"provider: " + displayValue(m.providerName, displayValue(m.providerProfile.Name, "unknown")),
-		"model: " + displayValue(m.displayModelID(m.modelName), displayValue(m.displayModelID(m.providerProfile.Model), "unknown")),
+		i18n.T("tui.notice.doctor.providerLine", displayValue(m.providerName, displayValue(m.providerProfile.Name, unknown))),
+		i18n.T("tui.notice.doctor.modelLine", displayValue(m.displayModelID(m.modelName), displayValue(m.displayModelID(m.providerProfile.Model), unknown))),
 	}, "\n")
 }
 
 func (m model) doctorAnimationLine() string {
 	frame := compactFrames[m.doctorFrame%len(compactFrames)]
-	return frame + " checking provider connectivity..."
+	return i18n.T("tui.notice.doctor.checkingAnim", frame)
 }
 
-func (m model) setDoctorStatusRow(text string) model {
-	row := transcriptRow{kind: rowSystem, id: doctorStatusRowID, tool: "doctor", text: text}
+func (m model) setDoctorStatusRow(text string, cardState string) model {
+	row := transcriptRow{kind: rowSystem, id: doctorStatusRowID, tool: "doctor", detail: cardState, text: text}
 	for i := len(m.transcript) - 1; i >= 0; i-- {
 		if m.transcript[i].id == doctorStatusRowID {
 			m.transcript[i] = row
@@ -330,7 +337,7 @@ func (defaultModelSwitchCompactionPolicy) BeforeModelSwitch(request modelSwitchC
 	}
 	return modelSwitchCompactionDecision{
 		RequestCompaction: true,
-		Reason:            fmt.Sprintf("estimated context %s tokens is near target context %s tokens", formatContextWindow(request.EstimatedTokens), formatContextWindow(request.TargetContextWindow)),
+		Reason:            i18n.T("tui.notice.modelSwitch.compactionReason", formatContextWindow(request.EstimatedTokens), formatContextWindow(request.TargetContextWindow)),
 	}
 }
 
@@ -453,7 +460,7 @@ func (m model) modelSwitchScope(args string, persist bool, profilePrefix bool) (
 		TargetModel:         target.modelID,
 		TargetProvider:      string(metadata.ProviderKind),
 		TargetContextWindow: modelregistry.AgentContextWindow(m.modelContextWindow(target.modelID)),
-	}, "Modelo"); requested {
+	}, i18n.T("tui.final.model.title")); requested {
 		return guarded, text, false, nil
 	}
 
@@ -561,7 +568,7 @@ func (m model) switchSavedProviderScope(name string, modelID string, persist boo
 		TargetModel:         modelID,
 		TargetProvider:      string(metadata.ProviderKind),
 		TargetContextWindow: modelregistry.AgentContextWindow(window),
-	}, "Modelo"); requested {
+	}, i18n.T("tui.final.model.title")); requested {
 		return guarded, text, false, nil
 	}
 	nextProvider, err := m.newProvider(target)
@@ -833,20 +840,21 @@ func (m model) requestCompactionBeforeModelSwitch(request modelSwitchCompactionR
 	}
 
 	m.compactRequests++
+	none := i18n.T("tui.final.modelView.none")
 	lines := []string{
 		title,
-		"Context compaction requested before switching models.",
-		"The active model/provider is unchanged until compaction can run.",
-		"from model: " + displayValue(request.CurrentModel, "none"),
-		"to model: " + displayValue(request.TargetModel, "none"),
+		i18n.T("tui.notice.modelSwitch.compactionRequired"),
+		i18n.T("tui.notice.modelSwitch.unchanged"),
+		i18n.T("tui.notice.modelSwitch.fromModel", displayValue(request.CurrentModel, none)),
+		i18n.T("tui.notice.modelSwitch.toModel", displayValue(request.TargetModel, none)),
 	}
 	if request.TargetProvider != "" {
-		lines = append(lines, "target provider: "+request.TargetProvider)
+		lines = append(lines, i18n.T("tui.notice.modelSwitch.targetProvider", request.TargetProvider))
 	}
 	if reason := strings.TrimSpace(decision.Reason); reason != "" {
-		lines = append(lines, "reason: "+reason)
+		lines = append(lines, i18n.T("tui.notice.modelSwitch.reasonLine", reason))
 	}
-	lines = append(lines, "compaction: "+m.compactionStatus())
+	lines = append(lines, i18n.T("tui.notice.modelSwitch.compactionLine", contextCompactionStatus(m.compactionStatus())))
 	return m, strings.Join(lines, "\n"), true
 }
 

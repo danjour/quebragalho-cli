@@ -50,7 +50,7 @@ func TestPeerQueuedExpireParityPerPhase(t *testing.T) {
 			t.Fatalf("phase %s: expire must append exactly one transcript row", phase)
 		}
 		last := next.transcript[len(next.transcript)-1]
-		if !strings.Contains(last.text, "expired without approval") {
+		if !strings.Contains(last.text, "expirou sem aprovação") {
 			t.Fatalf("phase %s: transcript=%q", phase, last.text)
 		}
 		if (cmd == nil) != (m.peerService == nil) {

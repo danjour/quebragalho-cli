@@ -18,12 +18,12 @@ func TestTranscriptCommandTogglesDetailedView(t *testing.T) {
 
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)
-	assertContains(t, plainRender(t, next.View()), "Transcript")
+	assertContains(t, plainRender(t, next.View()), "Histórico")
 
 	next.input.SetValue("/transcript")
 	updated, _ = next.Update(testKey(tea.KeyEnter))
 	next = updated.(model)
-	assertNotContains(t, plainRender(t, next.View()), "Transcript")
+	assertNotContains(t, plainRender(t, next.View()), "Histórico")
 }
 
 func TestCtrlOTogglesDetailedTranscriptView(t *testing.T) {
@@ -31,22 +31,22 @@ func TestCtrlOTogglesDetailedTranscriptView(t *testing.T) {
 
 	updated, _ := m.Update(testKeyCtrl('o'))
 	next := updated.(model)
-	assertContains(t, plainRender(t, next.View()), "Transcript")
+	assertContains(t, plainRender(t, next.View()), "Histórico")
 
 	updated, _ = next.Update(testKeyCtrl('o'))
 	next = updated.(model)
-	assertNotContains(t, plainRender(t, next.View()), "Transcript")
+	assertNotContains(t, plainRender(t, next.View()), "Histórico")
 }
 
 func TestEscExitsDetailedTranscriptView(t *testing.T) {
 	m := transcriptViewTestModel()
 	updated, _ := m.Update(testKeyCtrl('o'))
 	next := updated.(model)
-	assertContains(t, plainRender(t, next.View()), "Transcript")
+	assertContains(t, plainRender(t, next.View()), "Histórico")
 
 	updated, _ = next.Update(testKey(tea.KeyEsc))
 	next = updated.(model)
-	assertNotContains(t, plainRender(t, next.View()), "Transcript")
+	assertNotContains(t, plainRender(t, next.View()), "Histórico")
 }
 
 func TestDetailedTranscriptIncludesToolOutputBeyondLiveCap(t *testing.T) {
@@ -82,7 +82,7 @@ func TestDetailedTranscriptViewNeverExceedsTerminalWidth(t *testing.T) {
 		updated, _ := m.Update(testKeyCtrl('o'))
 		next := updated.(model)
 		view := viewString(next.View())
-		assertContains(t, plainRender(t, view), "Transcript")
+		assertContains(t, plainRender(t, view), "Histórico")
 		for index, line := range strings.Split(view, "\n") {
 			if got := lipgloss.Width(line); got > chatWidth(width) {
 				t.Fatalf("width %d: detailed transcript line %d is %d cells wide: %q", width, index, got, line)
@@ -106,7 +106,7 @@ func TestDetailedTranscriptSwallowsNormalChatSubmit(t *testing.T) {
 	if transcriptContains(next.transcript, "this should not launch") {
 		t.Fatalf("detailed transcript should not submit composer text, got %#v", next.transcript)
 	}
-	assertContains(t, plainRender(t, next.View()), "Transcript")
+	assertContains(t, plainRender(t, next.View()), "Histórico")
 }
 
 func transcriptViewTestModel() model {

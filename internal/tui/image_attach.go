@@ -215,7 +215,7 @@ func (m model) handleImageCommand(arg string) (model, tea.Cmd) {
 	trimmed := strings.TrimSpace(arg)
 	switch {
 	case trimmed == "":
-		return m.appendImageNotice("Usage: /image <path>  (image, PDF, DOCX or XLSX; or /image clear)"), nil
+		return m.appendImageNotice(i18n.T("tui.notice.image.usage")), nil
 	case strings.EqualFold(trimmed, "clear"):
 		m.discardPendingImageTemps()
 		m.cancelPendingVideoExtractions()
@@ -225,7 +225,7 @@ func (m model) handleImageCommand(arg string) (model, tea.Cmd) {
 		m.attachmentThumbs = nil
 		m.pendingDocuments = nil
 		m.pendingVideoInfos = nil
-		return m.appendImageNotice("Cleared pending attachments."), nil
+		return m.appendImageNotice(i18n.T("tui.notice.image.cleared")), nil
 	}
 
 	if media.IsVideoPath(trimmed) || media.IsAnimatedGIFFile(trimmed, m.cwd) {

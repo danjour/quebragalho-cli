@@ -126,10 +126,10 @@ func TestPlanModeBlocksRewindMutation(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /rewind to be blocked synchronously in plan mode")
 	}
-	if !transcriptContains(next.transcript, "unavailable in plan mode") {
+	if !transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("expected plan-mode denial, got %#v", next.transcript)
 	}
-	if transcriptContains(next.transcript, "Rewound") {
+	if transcriptContains(next.transcript, "Retrocedido") {
 		t.Fatalf("rewind should not have run in plan mode, got %#v", next.transcript)
 	}
 	got, err := os.ReadFile(path)
@@ -150,7 +150,7 @@ func TestPlanModeBlocksExportMutation(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /export to be blocked synchronously in plan mode")
 	}
-	if !transcriptContains(next.transcript, "unavailable in plan mode") {
+	if !transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("expected plan-mode denial, got %#v", next.transcript)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out.txt")); !os.IsNotExist(err) {
@@ -176,7 +176,7 @@ func TestPlanModeBlocksSandboxSetupProcess(t *testing.T) {
 	if called {
 		t.Fatal("sandbox setup process must not run in plan mode")
 	}
-	if !transcriptContains(next.transcript, "unavailable in plan mode") {
+	if !transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("expected plan-mode denial, got %#v", next.transcript)
 	}
 }
@@ -189,7 +189,7 @@ func TestPlanModeBlocksInitCommand(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /init to be blocked synchronously in plan mode")
 	}
-	if !transcriptContains(next.transcript, "unavailable in plan mode") {
+	if !transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("expected plan-mode denial, got %#v", next.transcript)
 	}
 	if transcriptContains(next.transcript, "Generate an AGENTS.md") {
@@ -205,7 +205,7 @@ func TestPlanModeAllowsBareMCPManagerView(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected bare /mcp to be synchronous")
 	}
-	if transcriptContains(next.transcript, "unavailable in plan mode") {
+	if transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("bare /mcp must not be blocked in plan mode, got %#v", next.transcript)
 	}
 	if next.mcpManager == nil {
@@ -221,7 +221,7 @@ func TestPlanModeBlocksMCPSubcommands(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected /mcp subcommand to be blocked synchronously in plan mode")
 	}
-	if !transcriptContains(next.transcript, "unavailable in plan mode") {
+	if !transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("expected plan-mode denial for /mcp subcommand, got %#v", next.transcript)
 	}
 	if next.mcpManager != nil {
@@ -236,7 +236,7 @@ func TestPlanModeCommandGuardDoesNotBlockOutsideMode(t *testing.T) {
 
 	updated, _ := m.dispatchCommand(parseCommand("/export out.txt"))
 	next := updated.(model)
-	if transcriptContains(next.transcript, "unavailable in plan mode") {
+	if transcriptContains(next.transcript, "não está disponível no modo plano") {
 		t.Fatalf("export should not be gated outside plan mode, got %#v", next.transcript)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out.txt")); err != nil {

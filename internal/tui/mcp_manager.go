@@ -45,7 +45,6 @@ type mcpManagerItem struct {
 type mcpMarketplaceEntry struct {
 	ID             string
 	Name           string
-	Meta           string
 	InstallCommand string
 	Tags           []string
 }
@@ -54,46 +53,44 @@ func mcpMarketplaceDescription(entry mcpMarketplaceEntry) string {
 	return i18n.T(i18n.Key("tui.mcp.market." + entry.ID + ".description"))
 }
 
+func mcpMarketplaceMeta(entry mcpMarketplaceEntry) string {
+	return i18n.T(i18n.Key("tui.mcp.market." + entry.ID + ".meta"))
+}
+
 var mcpMarketplaceCatalog = []mcpMarketplaceEntry{
 	{
 		ID:             "filesystem",
 		Name:           "Filesystem",
-		Meta:           "stdio · official · files",
 		InstallCommand: "/mcp add filesystem -- npx -y @modelcontextprotocol/server-filesystem .",
 		Tags:           []string{"files", "local", "official", "workspace"},
 	},
 	{
 		ID:             "memory",
 		Name:           "Memory",
-		Meta:           "stdio · official · memory",
 		InstallCommand: "/mcp add memory -- npx -y @modelcontextprotocol/server-memory",
 		Tags:           []string{"memory", "knowledge", "official"},
 	},
 	{
 		ID:             "fetch",
 		Name:           "Fetch",
-		Meta:           "stdio · official · web",
 		InstallCommand: "/mcp add fetch -- npx -y @modelcontextprotocol/server-fetch",
 		Tags:           []string{"web", "fetch", "official"},
 	},
 	{
 		ID:             "sequential-thinking",
 		Name:           "Sequential Thinking",
-		Meta:           "stdio · official · reasoning",
 		InstallCommand: "/mcp add sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking",
 		Tags:           []string{"reasoning", "planning", "official"},
 	},
 	{
 		ID:             "context7",
 		Name:           "Context7",
-		Meta:           "http · docs · remote",
 		InstallCommand: "/mcp add context7 --url https://mcp.context7.com/mcp",
 		Tags:           []string{"docs", "libraries", "context7", "remote"},
 	},
 	{
 		ID:             "playwright",
 		Name:           "Playwright",
-		Meta:           "stdio · browser · @playwright/mcp",
 		InstallCommand: "/mcp add playwright -- npx -y @playwright/mcp",
 		Tags:           []string{"browser", "automation", "testing", "playwright"},
 	},
@@ -320,7 +317,7 @@ func mcpMarketplaceItem(entry mcpMarketplaceEntry) mcpManagerItem {
 		Kind:           mcpManagerItemMarketplace,
 		Name:           entry.ID,
 		Label:          entry.Name,
-		Meta:           entry.Meta,
+		Meta:           mcpMarketplaceMeta(entry),
 		Detail:         strings.Join(append([]string{mcpMarketplaceDescription(entry), entry.InstallCommand}, entry.Tags...), " "),
 		InstallCommand: entry.InstallCommand,
 	}

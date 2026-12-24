@@ -253,7 +253,7 @@ func TestHandleThemeCommand(t *testing.T) {
 	defer applyTheme(themeDark, true)
 	m := model{themeMode: themeSystem, hasDarkBg: true}
 
-	m, out := m.handleThemeCommand("dracula")
+	m, out, _ := m.handleThemeCommand("dracula")
 	if m.themeMode != themeMode("dracula") {
 		t.Fatalf("after /theme dracula, mode = %q", m.themeMode)
 	}
@@ -265,16 +265,16 @@ func TestHandleThemeCommand(t *testing.T) {
 	}
 
 	before := m.themeMode
-	m, removed := m.handleThemeCommand("dark")
+	m, removed, _ := m.handleThemeCommand("dark")
 	if m.themeMode != before || !strings.Contains(removed, "Tema desconhecido") {
 		t.Fatalf("retired dark theme should not be selectable: mode=%q output=%q", m.themeMode, removed)
 	}
 
-	_, state := m.handleThemeCommand("")
+	_, state, _ := m.handleThemeCommand("")
 	if !strings.Contains(state, "tema ativo") {
 		t.Errorf("no-arg /theme should show state: %q", state)
 	}
-	if _, bad := m.handleThemeCommand("solarized"); !strings.Contains(bad, "Tema desconhecido") {
+	if _, bad, _ := m.handleThemeCommand("solarized"); !strings.Contains(bad, "Tema desconhecido") {
 		t.Errorf("invalid theme should error: %q", bad)
 	}
 }

@@ -10,7 +10,7 @@ import (
 func (m model) dispatchExitCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.loopActive() && m.loopLeavePrompt != commandExit {
 		m.loopLeavePrompt = commandExit
-		m = m.appendLoopSystem(m.loopFooterSummary() + " active — closing the session stops them. Run /exit again to confirm, or /loop stop all first.")
+		m = m.appendLoopSystem(i18n.T("tui.notice.cmd.exitLoopsActive", m.loopFooterSummary()))
 		return m, nil
 	}
 	m.loopLeavePrompt = commandEmpty
@@ -43,7 +43,7 @@ func (m model) dispatchPermissionsCommand(command parsedCommand) (tea.Model, tea
 
 func (m model) dispatchPSCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if len(m.backgroundTerminalSessions()) == 0 {
-		return m.showTransientNoticeInline("No background terminals running.", transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.noneRunningMsg"), transientNoticeInfo), nil
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.backgroundTerminalsText()})
 	return m, nil
@@ -78,11 +78,11 @@ func (m model) dispatchDoctorCommand(command parsedCommand) (tea.Model, tea.Cmd)
 
 func (m model) dispatchLogoutCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.pending || m.loopActive() {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "/logout: stop the current run first."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.cmd.logoutStopFirst")})
 		return m, nil
 	}
 	if m.logout == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "/logout is not available in this session."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.cmd.logoutUnavailable")})
 		return m, nil
 	}
 	summary, err := m.logout()

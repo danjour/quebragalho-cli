@@ -285,7 +285,7 @@ func (m model) statusEffort() string {
 			}
 		}
 	}
-	return "n/d"
+	return i18n.T("tui.notice.footer.notAvailable")
 }
 
 func (m *model) countStreamEstimate(delta string) {

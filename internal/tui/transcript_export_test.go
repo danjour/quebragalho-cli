@@ -65,7 +65,7 @@ func TestHandleExportCommandWritesFile(t *testing.T) {
 	}
 
 	msg := m.handleExportCommand("out.txt")
-	if !strings.Contains(msg, "wrote transcript to") {
+	if !strings.Contains(msg, "histórico salvo em") {
 		t.Fatalf("export status = %q", msg)
 	}
 	outPath := filepath.Join(dir, "out.txt")
@@ -89,7 +89,7 @@ func TestHandleExportCommandWritesFile(t *testing.T) {
 	}
 
 	empty := model{cwd: dir, now: m.now}
-	if msg := empty.handleExportCommand(""); !strings.Contains(msg, "nothing to export") {
+	if msg := empty.handleExportCommand(""); !strings.Contains(msg, "nada para exportar") {
 		t.Fatalf("empty export status = %q", msg)
 	}
 }

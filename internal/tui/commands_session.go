@@ -11,7 +11,7 @@ import (
 
 func (m model) dispatchClearCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if m.pending || m.compactInFlight {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "A run is in progress. Press Esc to cancel it first, then " + command.name + "."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.cmd.runInProgressThen", command.name)})
 		return m, nil
 	}
 	return m.startNewSession(), nil
@@ -157,9 +157,10 @@ func (m model) dispatchInitCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 
 func (m model) dispatchCompactCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	text := ""
+	cardState := ""
 	var compactCmd tea.Cmd
-	m, text, compactCmd = m.handleCompactCommand(command.text)
-	m = m.setCompactStatusRow(text)
+	m, text, cardState, compactCmd = m.handleCompactCommand(command.text)
+	m = m.setCompactStatusRow(text, cardState)
 	return m, compactCmd
 }
 
@@ -183,18 +184,18 @@ func (m model) dispatchRetryCommand(command parsedCommand) (tea.Model, tea.Cmd) 
 		return m, nil
 	}
 	if m.pending {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Retry\ncannot retry while a run is in progress."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.cmd.retryBusy")})
 		return m, nil
 	}
 	if m.compactInFlight {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Retry\nstatus: warning\nCompaction is running. Retry once it finishes.",
+			text: i18n.T("tui.notice.cmd.retryCompacting"),
 		})
 		return m, nil
 	}
 	if strings.TrimSpace(m.lastPrompt) == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Retry\nno previous prompt to resend."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.cmd.retryNoPrompt")})
 		return m, nil
 	}
 	m.pendingImages = m.lastImages
@@ -209,7 +210,7 @@ func (m model) dispatchRetryCommand(command parsedCommand) (tea.Model, tea.Cmd) 
 
 func (m model) dispatchEditCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	if strings.TrimSpace(m.lastPrompt) == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Edit\nno previous prompt to recall."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.cmd.editNoPrompt")})
 		return m, nil
 	}
 	m.pendingImages = m.lastImages
@@ -226,7 +227,7 @@ func (m model) dispatchEditCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 func (m model) dispatchCopyCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	text := m.lastAssistantAnswer()
 	if strings.TrimSpace(text) == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Copy\nno answer to copy yet."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.cmd.copyNoAnswer")})
 		return m, nil
 	}
 	return m, copyTranscriptSelectionCmd(text)

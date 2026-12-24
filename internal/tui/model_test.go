@@ -371,7 +371,7 @@ func TestEmptyStateCollapsesAfterFirstPrompt(t *testing.T) {
 	if next.pending {
 		t.Fatal("expected missing provider prompt not to start an agent run")
 	}
-	if !transcriptContains(next.transcript, "inspect the repo") || !transcriptContains(next.transcript, "No provider configured.") {
+	if !transcriptContains(next.transcript, "inspect the repo") || !transcriptContains(next.transcript, "Nenhum provedor configurado.") {
 		t.Fatalf("expected prompt and notice rows in transcript, got %#v", next.transcript)
 	}
 	if next.flushed != len(next.transcript) {
@@ -442,7 +442,7 @@ func TestClearDuringPendingRunAsksToCancelFirst(t *testing.T) {
 		if !next.pending {
 			t.Fatalf("%s must not start a session while a run is in flight", cmd)
 		}
-		if !transcriptContains(next.transcript, "Press Esc to cancel it first, then "+cmd) {
+		if !transcriptContains(next.transcript, "Pressione Esc para cancelar primeiro e depois rode "+cmd) {
 			t.Fatalf("%s must ask to cancel first, got %#v", cmd, next.transcript)
 		}
 	}
@@ -759,7 +759,7 @@ func TestDefaultModelSwitchCompactionPolicyRequestsCompactionForLargeTargetWindo
 	if !decision.RequestCompaction {
 		t.Fatalf("expected default policy to request compaction, got %#v", decision)
 	}
-	if !strings.Contains(decision.Reason, "target context") {
+	if !strings.Contains(decision.Reason, "contexto de destino") {
 		t.Fatalf("expected reason to mention target context, got %q", decision.Reason)
 	}
 }
@@ -823,7 +823,7 @@ func TestModelCommandRequestsCompactionBeforeDirtyContextSwitch(t *testing.T) {
 		t.Fatalf("expected dirty session event count in guard request, got %#v", request)
 	}
 	for _, want := range []string{
-		"Context compaction requested before switching models.",
+		"Compactação de contexto solicitada antes de trocar de modelo.",
 		"dirty context uses most of the target window",
 	} {
 		if !transcriptContains(next.transcript, want) {
@@ -2051,7 +2051,7 @@ func TestToolResultRowDefaultsEmptyStatusToOK(t *testing.T) {
 func TestToolResultRowTruncatesLongOutput(t *testing.T) {
 	text := toolResultRowText(agent.ToolResult{Name: "read_file", Output: strings.Repeat("x", tuiToolOutputLimit+20)})
 
-	if !strings.Contains(text, "[truncated]") || len(text) >= tuiToolOutputLimit+80 {
+	if !strings.Contains(text, "[truncado]") || len(text) >= tuiToolOutputLimit+80 {
 		t.Fatalf("expected truncated tool output, got len=%d text=%q", len(text), text)
 	}
 }
@@ -2629,16 +2629,16 @@ func TestComposerIdleHintAndJumpCue(t *testing.T) {
 			idle.width = test.width
 
 			hint := plainRender(t, idle.composerIdleHint())
-			if !strings.Contains(hint, "shortcuts") {
+			if !strings.Contains(hint, "atalhos") {
 				t.Fatalf("expected idle hint, got %q", hint)
 			}
-			if strings.Contains(hint, "sidebar") {
+			if strings.Contains(hint, "painel") {
 				t.Fatalf("empty sidebar should not be advertised, got %q", hint)
 			}
 
 			withDetails := idle
 			withDetails.plan.steps = []planStep{{content: "inspect footer", status: "in_progress"}}
-			if hint := plainRender(t, withDetails.composerIdleHint()); !strings.Contains(hint, "Ctrl+B details") {
+			if hint := plainRender(t, withDetails.composerIdleHint()); !strings.Contains(hint, "Ctrl+B painel") {
 				t.Fatalf("available run details should be advertised, got %q", hint)
 			}
 		})
@@ -2658,7 +2658,7 @@ func TestComposerIdleHintAndJumpCue(t *testing.T) {
 	}
 	scrolled := m
 	scrolled.chatScrollOffset = 5
-	if c := plainRender(t, scrolled.jumpToBottomHint()); !strings.Contains(c, "5 more") {
+	if c := plainRender(t, scrolled.jumpToBottomHint()); !strings.Contains(c, "mais 5") {
 		t.Fatalf("expected jump cue with line count, got %q", c)
 	}
 	w := m.chatColumnWidth()

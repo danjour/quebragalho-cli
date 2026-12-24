@@ -149,8 +149,9 @@ func (m model) dispatchThemeCommand(command parsedCommand) (tea.Model, tea.Cmd) 
 		return m, nil
 	}
 	text := ""
-	m, text = m.handleThemeCommand(command.text)
-	if validThemeMode(command.text) && !strings.Contains(text, "could not save theme preference") {
+	saveFailed := false
+	m, text, saveFailed = m.handleThemeCommand(command.text)
+	if validThemeMode(command.text) && !saveFailed {
 		return m.showTransientNotice(m.themeAppliedNotice(), transientNoticeSuccess)
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})

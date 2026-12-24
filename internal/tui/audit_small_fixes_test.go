@@ -181,7 +181,7 @@ func TestBTWBlocksClearLikeNew(t *testing.T) {
 	if !got.btw.active || got.activeSession.SessionKind != sessions.SessionKindSide {
 		t.Fatalf("/clear replaced the active BTW session: active=%v metadata=%#v", got.btw.active, got.activeSession)
 	}
-	if !transcriptContains(got.transcript, "unavailable in a BTW conversation") {
+	if !transcriptContains(got.transcript, "não está disponível em uma conversa BTW") {
 		t.Fatalf("missing blocked-command guidance: %#v", got.transcript)
 	}
 }

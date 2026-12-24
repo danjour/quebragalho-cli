@@ -22,7 +22,8 @@ func (m model) handleCompactResult(msg compactResultMsg) (tea.Model, tea.Cmd) {
 	m.lastCompactError = ""
 	if msg.err != nil {
 		m.lastCompactError = msg.err.Error()
-		m = m.setCompactStatusRow(m.compactText(true))
+		text, cardState := m.compactText(true)
+		m = m.setCompactStatusRow(text, cardState)
 		return m.launchParkedSendNowAfterCompaction()
 	}
 	if msg.hasSessionSnapshot {
@@ -51,7 +52,8 @@ func (m model) handleCompactResult(msg compactResultMsg) (tea.Model, tea.Cmd) {
 			m = m.rewriteSnapshotFromEvents()
 		}
 	}
-	m = m.setCompactStatusRow(m.compactText(true))
+	text, cardState := m.compactText(true)
+	m = m.setCompactStatusRow(text, cardState)
 	return m.launchParkedSendNowAfterCompaction()
 }
 

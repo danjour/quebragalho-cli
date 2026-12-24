@@ -1871,7 +1871,7 @@ func TestSpecReviewCardShowsBadgePathAndKeys(t *testing.T) {
 		SpecFilePath: "/repo/specs/qg-1.md",
 		RelativePath: "specs/qg-1.md",
 	}, 80))
-	for _, want := range []string{"SPEC REVIEW", "specs/qg-1.md", "[a] approve", "[r] reject", "[e] edit file", "[esc] cancel"} {
+	for _, want := range []string{"REVISÃO DE SPEC", "specs/qg-1.md", "[a] aprovar", "[r] rejeitar", "[e] editar arquivo", "[esc] cancelar"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("spec review card = %q, missing %q", got, want)
 		}

@@ -56,7 +56,7 @@ func TestAltVHasNoKeybindingConflict(t *testing.T) {
 	v := parseBinding("alt+v")
 	for _, r := range reservedBindings {
 		if v == r.binding {
-			t.Fatalf("Alt+V conflita com atalho reservado (%s)", r.description)
+			t.Fatalf("Alt+V conflita com atalho reservado (%s)", r.descriptionKey)
 		}
 	}
 	defaults := []parsedBinding{

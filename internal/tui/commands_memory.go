@@ -7,10 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/memory"
 )
-
-const memoryCommandUsage = "usage: /memory [list|add|rm|clear|path] [--user] ..."
 
 func (m model) memoryStore() memory.Store {
 	return memory.Store{ConfigDir: m.memoryConfigDir}
@@ -44,7 +43,7 @@ func (m model) handleMemoryCommand(rawArgs string) string {
 	case "path":
 		return m.handleMemoryPath(rest)
 	default:
-		return fmt.Sprintf("Memory\nunknown subcommand %q\n%s", subcommand, memoryCommandUsage)
+		return i18n.T("tui.notice.memory.unknownSubcommand", subcommand, i18n.T("tui.notice.memory.usage"))
 	}
 }
 
@@ -58,7 +57,7 @@ func (m model) handleMemoryList(rest string) string {
 		case "--project":
 			showProject = true
 		default:
-			return fmt.Sprintf("Memory\nunknown argument %q\nusage: /memory list [--user|--project]", token)
+			return i18n.T("tui.notice.memory.unknownListArg", token)
 		}
 	}
 	if !showUser && !showProject {
@@ -72,27 +71,27 @@ func (m model) formatMemoryList(showUser, showProject bool) string {
 	store := m.memoryStore()
 	var sections []string
 	if showUser {
-		sections = append(sections, formatMemoryScopeSection(store, memory.ScopeUser, m.cwd, "User memory"))
+		sections = append(sections, formatMemoryScopeSection(store, memory.ScopeUser, m.cwd, i18n.T("tui.notice.memory.userScope")))
 	}
 	if showProject {
-		sections = append(sections, formatMemoryScopeSection(store, memory.ScopeProject, m.cwd, "Project memory"))
+		sections = append(sections, formatMemoryScopeSection(store, memory.ScopeProject, m.cwd, i18n.T("tui.notice.memory.projectScope")))
 	}
-	return "Memory\n" + strings.Join(sections, "\n\n")
+	return i18n.T("tui.notice.memory.title") + "\n" + strings.Join(sections, "\n\n")
 }
 
 func formatMemoryScopeSection(store memory.Store, scope memory.Scope, cwd, title string) string {
 	path, err := store.Path(scope, cwd)
 	if err != nil {
-		return fmt.Sprintf("%s: error: %v", title, err)
+		return i18n.T("tui.notice.memory.scopeError", title, err)
 	}
 	entries, err := store.Entries(scope, cwd)
 	if err != nil {
-		return fmt.Sprintf("%s (%s): error: %v", title, path, err)
+		return i18n.T("tui.notice.memory.scopePathError", title, path, err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s):", title, path)
 	if len(entries) == 0 {
-		b.WriteString("\n  (empty)")
+		b.WriteString(i18n.T("tui.notice.memory.empty"))
 		return b.String()
 	}
 	for i, entry := range entries {
@@ -122,24 +121,27 @@ func (m model) handleMemoryAdd(rest string) string {
 			goto parsed
 		default:
 			if strings.HasPrefix(token, "-") {
-				return fmt.Sprintf("Memory\nunknown flag %q\nusage: /memory add [--user] <note>", token)
+				return i18n.T("tui.notice.memory.unknownAddFlag", token)
 			}
 			goto parsed
 		}
 	}
 parsed:
 	if sawUser && sawProject {
-		return "Memory\ncannot specify both --user and --project"
+		return i18n.T("tui.notice.memory.bothScopes")
 	}
 	note := strings.TrimSpace(remaining)
 	if note == "" {
-		return "Memory\nusage: /memory add [--user] <note>"
+		return i18n.T("tui.notice.memory.addUsage")
 	}
 	saved, err := m.memoryStore().Add(scope, m.cwd, note)
 	if err != nil {
-		return fmt.Sprintf("Memory\nerror: %v", err)
+		return i18n.T("tui.notice.memory.errorLine", err)
 	}
-	return fmt.Sprintf("Memory\nAdded to %s memory: %s", scope, saved)
+	if scope == memory.ScopeUser {
+		return i18n.T("tui.notice.memory.addedUser", saved)
+	}
+	return i18n.T("tui.notice.memory.addedProject", saved)
 }
 
 func (m model) handleMemoryRemove(rest string) string {
@@ -157,26 +159,29 @@ func (m model) handleMemoryRemove(rest string) string {
 			scope = memory.ScopeProject
 		default:
 			if strings.HasPrefix(token, "-") {
-				return fmt.Sprintf("Memory\nunknown flag %q\nusage: /memory rm [--user] <n>", token)
+				return i18n.T("tui.notice.memory.unknownRmFlag", token)
 			}
 			positional = append(positional, token)
 		}
 	}
 	if sawUser && sawProject {
-		return "Memory\ncannot specify both --user and --project"
+		return i18n.T("tui.notice.memory.bothScopes")
 	}
 	if len(positional) != 1 {
-		return "Memory\nusage: /memory rm [--user] <n>"
+		return i18n.T("tui.notice.memory.rmUsage")
 	}
 	index, err := strconv.Atoi(positional[0])
 	if err != nil || index < 1 {
-		return fmt.Sprintf("Memory\ninvalid entry number %q (expected positive integer)", positional[0])
+		return i18n.T("tui.notice.memory.invalidEntryNum", positional[0])
 	}
 	removed, err := m.memoryStore().Remove(scope, m.cwd, index)
 	if err != nil {
-		return fmt.Sprintf("Memory\nerror: %v", err)
+		return i18n.T("tui.notice.memory.errorLine", err)
 	}
-	return fmt.Sprintf("Memory\nRemoved #%d from %s memory: %s", index, scope, removed)
+	if scope == memory.ScopeUser {
+		return i18n.T("tui.notice.memory.removedUser", index, removed)
+	}
+	return i18n.T("tui.notice.memory.removedProject", index, removed)
 }
 
 func (m model) handleMemoryClear(rest string) string {
@@ -192,16 +197,19 @@ func (m model) handleMemoryClear(rest string) string {
 			sawProject = true
 			scope = memory.ScopeProject
 		default:
-			return fmt.Sprintf("Memory\nunknown argument %q\nusage: /memory clear [--user]", token)
+			return i18n.T("tui.notice.memory.unknownClearArg", token)
 		}
 	}
 	if sawUser && sawProject {
-		return "Memory\ncannot specify both --user and --project"
+		return i18n.T("tui.notice.memory.bothScopes")
 	}
 	if err := m.memoryStore().Clear(scope, m.cwd); err != nil {
-		return fmt.Sprintf("Memory\nerror: %v", err)
+		return i18n.T("tui.notice.memory.errorLine", err)
 	}
-	return fmt.Sprintf("Memory\nCleared %s memory.", scope)
+	if scope == memory.ScopeUser {
+		return i18n.T("tui.notice.memory.clearedUser")
+	}
+	return i18n.T("tui.notice.memory.clearedProject")
 }
 
 func (m model) handleMemoryPath(rest string) string {
@@ -214,7 +222,7 @@ func (m model) handleMemoryPath(rest string) string {
 		case "--project":
 			showProject = true
 		default:
-			return fmt.Sprintf("Memory\nunknown argument %q\nusage: /memory path [--user|--project]", token)
+			return i18n.T("tui.notice.memory.unknownPathArg", token)
 		}
 	}
 	if !showUser && !showProject {
@@ -222,21 +230,21 @@ func (m model) handleMemoryPath(rest string) string {
 		showProject = true
 	}
 	store := m.memoryStore()
-	lines := []string{"Memory"}
+	lines := []string{i18n.T("tui.notice.memory.title")}
 	if showUser {
 		path, err := store.Path(memory.ScopeUser, m.cwd)
 		if err != nil {
-			lines = append(lines, fmt.Sprintf("user: error: %v", err))
+			lines = append(lines, i18n.T("tui.notice.memory.pathUserError", err))
 		} else {
-			lines = append(lines, "user: "+path)
+			lines = append(lines, i18n.T("tui.notice.memory.pathUser", path))
 		}
 	}
 	if showProject {
 		path, err := store.Path(memory.ScopeProject, m.cwd)
 		if err != nil {
-			lines = append(lines, fmt.Sprintf("project: error: %v", err))
+			lines = append(lines, i18n.T("tui.notice.memory.pathProjectError", err))
 		} else {
-			lines = append(lines, "project: "+path)
+			lines = append(lines, i18n.T("tui.notice.memory.pathProject", path))
 		}
 	}
 	return strings.Join(lines, "\n")

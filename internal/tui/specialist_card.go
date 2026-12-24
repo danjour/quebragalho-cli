@@ -85,7 +85,7 @@ func (t *specialistTracker) cancelAll(now time.Time) {
 			continue
 		}
 		info.status = specialistError
-		info.errorMsg = "execução cancelada"
+		info.errorMsg = i18n.T("tui.subagents.detail.cancelled")
 		info.completedAt = now
 		t.revision++
 	}
@@ -146,9 +146,9 @@ func (t *specialistTracker) all() []specialistInfo {
 func specialistStatusString(s specialistStatus) string {
 	switch s {
 	case specialistRunning:
-		return "running"
+		return i18n.T("tui.notice.specialist.statusRunning")
 	case specialistCompleted:
-		return "completed"
+		return i18n.T("tui.notice.specialist.statusCompleted")
 	case specialistError:
 		return "error"
 	default:
@@ -233,10 +233,10 @@ func (m model) renderSpecialistCard(info specialistInfo, width int) string {
 		header = qgTheme.accent.Render(fmt.Sprintf("• %s · %s · %s", info.name, description, elapsedStr))
 	}
 
-	toolLabel := "tool calls"
+	toolLabel := i18n.T("tui.notice.specialist.toolCalls")
 	statusLabel := specialistStatusString(info.status)
 	if info.status == specialistError {
-		statusLabel = fmt.Sprintf("error (exit code %d)", info.exitCode)
+		statusLabel = i18n.T("tui.notice.specialist.statusErrorExit", info.exitCode)
 	}
 	bodyText := fmt.Sprintf("  %s · %d %s", statusLabel, info.toolCount, toolLabel)
 	if info.tokenCount > 0 {
@@ -248,7 +248,7 @@ func (m model) renderSpecialistCard(info specialistInfo, width int) string {
 	} else {
 		body = qgTheme.muted.Render(bodyText)
 	}
-	body += qgTheme.faint.Render("   · enter to open")
+	body += qgTheme.faint.Render(i18n.T("tui.notice.specialist.enterToOpen"))
 
 	lines := []string{header, body}
 
@@ -385,15 +385,12 @@ func renderSpecialistSummary(specialists []specialistInfo, spinnerView string) s
 			errors++
 		}
 	}
-	summary := fmt.Sprintf("  %s %d specialists · %d running · %d done",
-		spinnerView, len(specialists), running, completed)
-	if errors > 0 {
-		summary += fmt.Sprintf(" · %d error", errors)
-		if errors > 1 {
-			summary += "s"
-		}
+	tail := i18n.T("tui.notice.specialist.summary", len(specialists), running, completed)
+	if errors == 1 {
+		tail += i18n.T("tui.notice.specialist.summaryErrorOne")
+	} else if errors > 1 {
+		tail += i18n.T("tui.notice.specialist.summaryErrorMany", errors)
 	}
-	summary += " · " + formatTokenCount(totalTokens) + " tokens"
-	tailStart := 2 + len(spinnerView)
-	return qgTheme.accent.Render(spinnerView) + qgTheme.muted.Render(summary[tailStart:])
+	tail += " · " + formatTokenCount(totalTokens) + " tokens"
+	return qgTheme.accent.Render(spinnerView) + qgTheme.muted.Render(tail)
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -251,10 +252,11 @@ type fileHit struct {
 
 func (m model) sidebarFilesHeader(width int) string {
 	n := len(m.touchedFiles())
+	label := i18n.T("tui.notice.sidebar.files")
 	if n == 0 {
-		return sidebarHeader("ARQUIVOS", width)
+		return sidebarHeader(label, width)
 	}
-	return sidebarHeaderWithCount("ARQUIVOS", fmt.Sprintf("%d", n), qgTheme.muted, width)
+	return sidebarHeaderWithCount(label, fmt.Sprintf("%d", n), qgTheme.muted, width)
 }
 
 func (m model) sidebarFileLines(width int) ([]string, []fileHit) {

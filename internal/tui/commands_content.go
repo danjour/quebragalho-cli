@@ -6,10 +6,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) dispatchUsageCommand(command parsedCommand) (tea.Model, tea.Cmd) {
-	m.picker = &commandPicker{kind: pickerUsage, title: "Uso"}
+	m.picker = &commandPicker{kind: pickerUsage, title: i18n.T("tui.final.usage.title")}
 	return m, nil
 }
 
@@ -61,7 +62,7 @@ func (m model) dispatchUnknownCommand(command parsedCommand) (tea.Model, tea.Cmd
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendError,
-		text: "unknown command: " + command.text,
+		text: i18n.T("tui.notice.cmd.unknown", command.text),
 	})
 	return m, nil
 }
@@ -69,13 +70,14 @@ func (m model) dispatchUnknownCommand(command parsedCommand) (tea.Model, tea.Cmd
 func (m model) dispatchBashCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 	cmdText := strings.TrimSpace(command.text)
 	if cmdText == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Usage: !<shell command>"})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.bash.usage")})
 		return m, nil
 	}
 	if m.permissionMode != agent.PermissionModeUnsafe {
+		mode, _ := m.modeLabel()
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Shell escape (!) is disabled in " + string(m.permissionMode) + " mode — it bypasses the sandbox. Relaunch with --dangerously-skip-permissions to run shell commands directly.",
+			text: i18n.T("tui.notice.bash.disabledMode", mode),
 		})
 		return m, nil
 	}

@@ -23,8 +23,8 @@ func TestTranscriptBodyItemsIncludesSummaryBeforeCards(t *testing.T) {
 
 	items := m.transcriptBodyItems(80, "", false)
 	body := bodyItemsString(m, items, 80)
-	if !strings.Contains(body, "specialists") {
-		t.Errorf("transcript body should contain summary line with 'specialists', got:\n%s", body)
+	if !strings.Contains(body, "especialistas") {
+		t.Errorf("transcript body should contain summary line with 'especialistas', got:\n%s", body)
 	}
 	if !strings.Contains(body, "3.000") {
 		t.Errorf("summary should show total tokens 3.000, got:\n%s", body)

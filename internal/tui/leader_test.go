@@ -279,9 +279,9 @@ func TestLeaderQuestionMarkOpensChordMap(t *testing.T) {
 	view := plainRender(t, next.View())
 	for _, want := range []string{
 		"Atalhos Ctrl+X",
-		"Slash commands",
-		"Ctrl+X m", "open /model",
-		"Ctrl+X R", "run /retry",
+		"Comandos /",
+		"Ctrl+X m", "abrir /model",
+		"Ctrl+X R", "rodar /retry",
 		"╭", "╰", "│", // same box border chrome as the ? keyboard-shortcut modal
 	} {
 		if !strings.Contains(view, want) {

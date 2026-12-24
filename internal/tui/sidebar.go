@@ -9,6 +9,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -60,10 +61,11 @@ func (m model) sidebarHasAgents() bool {
 
 func (m model) sidebarAgentHeader(width int) string {
 	n := len(m.sidebarSpecialists()) + len(m.swarmSpawnedAgents())
+	label := i18n.T("tui.notice.sidebar.agents")
 	if n == 0 {
-		return sidebarHeader("AGENTS", width)
+		return sidebarHeader(label, width)
 	}
-	return sidebarHeaderWithCount("AGENTS", fmt.Sprintf("%d", n), qgTheme.muted, width)
+	return sidebarHeaderWithCount(label, fmt.Sprintf("%d", n), qgTheme.muted, width)
 }
 
 var swarmSpawnRe = regexp.MustCompile(`as task (\S+) on team`)
@@ -202,7 +204,7 @@ func (m model) sidebarAgentRows(width int) ([]string, []sidebarAgentHit) {
 		}
 		name := strings.TrimSpace(a.name)
 		if name == "" {
-			name = "agent"
+			name = i18n.T("tui.notice.sidebar.agentFallback")
 		}
 		nameStyle := qgTheme.ink
 		if a.status != specialistRunning && m.agentExitFading(a.completedAt) {
@@ -226,7 +228,7 @@ func (m model) sidebarAgentRows(width int) ([]string, []sidebarAgentHit) {
 			}
 		}
 		if detail == "" && a.toolCount > 0 {
-			detail = fmt.Sprintf("%d tools", a.toolCount)
+			detail = i18n.T("tui.notice.sidebar.toolsCount", a.toolCount)
 		}
 		if detail != "" {
 			lines = append(lines, "   "+qgTheme.faint.Render("↳ "+truncateStep(detail, maxInt(2, room-2))))
@@ -348,8 +350,9 @@ func sidebarHeaderWithCount(label, count string, countStyle lipgloss.Style, widt
 
 func (m model) sidebarPlanHeader(width int) string {
 	state := m.plan
+	label := i18n.T("tui.notice.sidebar.plan")
 	if state.isEmpty() {
-		return sidebarHeader("PLAN", width)
+		return sidebarHeader(label, width)
 	}
 	total := len(state.steps)
 	done := 0
@@ -362,7 +365,7 @@ func (m model) sidebarPlanHeader(width int) string {
 	if done == total {
 		countStyle = qgTheme.green
 	}
-	return sidebarHeaderWithCount("PLAN", fmt.Sprintf("%d/%d", done, total), countStyle, width)
+	return sidebarHeaderWithCount(label, fmt.Sprintf("%d/%d", done, total), countStyle, width)
 }
 
 func (m model) sidebarPlanLines(width int) []string {

@@ -212,7 +212,7 @@ func TestBTWRejectsBeforeMainSessionStarts(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("pre-session /btw should not start work")
 	}
-	if got.btw.active || !transcriptContains(got.transcript, "Start the main session") {
+	if got.btw.active || !transcriptContains(got.transcript, "Envie uma mensagem na sessão principal") {
 		t.Fatalf("unexpected pre-session /btw result: active=%v transcript=%#v", got.btw.active, got.transcript)
 	}
 }
@@ -225,7 +225,7 @@ func TestBTWBlocksCommandsThatWouldReplaceItsSession(t *testing.T) {
 	if !got.btw.active || got.activeSession.SessionKind != sessions.SessionKindSide {
 		t.Fatalf("/new replaced the active BTW session: active=%v metadata=%#v", got.btw.active, got.activeSession)
 	}
-	if !transcriptContains(got.transcript, "unavailable in a BTW conversation") {
+	if !transcriptContains(got.transcript, "não está disponível em uma conversa BTW") {
 		t.Fatalf("missing blocked-command guidance: %#v", got.transcript)
 	}
 }
@@ -252,7 +252,7 @@ func TestBTWBlocksPersistentConfigurationCommands(t *testing.T) {
 			if !got.btw.active || got.activeSession.SessionKind != sessions.SessionKindSide {
 				t.Fatalf("%s escaped the active BTW session: active=%v metadata=%#v", input, got.btw.active, got.activeSession)
 			}
-			if !transcriptContains(got.transcript, "unavailable in a BTW conversation") {
+			if !transcriptContains(got.transcript, "não está disponível em uma conversa BTW") {
 				t.Fatalf("%s missing blocked-command guidance: %#v", input, got.transcript)
 			}
 		})
@@ -272,7 +272,7 @@ func TestBTWAllowsReadOnlyConfigurationCommands(t *testing.T) {
 			side, _ := m.handleBTWCommand("")
 			updated, _ := side.dispatchCommand(parseCommand(input))
 			got := updated.(model)
-			if transcriptContains(got.transcript, "unavailable in a BTW conversation") {
+			if transcriptContains(got.transcript, "não está disponível em uma conversa BTW") {
 				t.Fatalf("%s was blocked even though it is read-only", input)
 			}
 		})
@@ -293,7 +293,7 @@ func TestBTWExitBlockedWhileParentRunActive(t *testing.T) {
 	if got.btw.parent == nil || !got.btw.parent.pending {
 		t.Fatalf("hidden parent run was not preserved: %#v", got.btw.parent)
 	}
-	if !transcriptContains(got.transcript, "main session is still running") {
+	if !transcriptContains(got.transcript, "A sessão principal ainda está em execução") {
 		t.Fatalf("missing active-parent exit guidance: %#v", got.transcript)
 	}
 }
@@ -327,7 +327,7 @@ func TestBTWCancelledRunFlushesBeforeReturnAndRunIDsStayUnique(t *testing.T) {
 	firstRunID := side1.activeRunID
 	side1.cancelRun()
 	blocked, _ := side1.leaveBTW()
-	if !blocked.btw.active || !transcriptContains(blocked.transcript, "still saving its session events") {
+	if !blocked.btw.active || !transcriptContains(blocked.transcript, "ainda está salvando os eventos da sessão") {
 		t.Fatal("BTW returned before the cancelled side run finished flushing")
 	}
 
@@ -369,7 +369,7 @@ func TestBTWCannotStartDuringDeferredExit(t *testing.T) {
 	if cmd != nil || got.btw.active {
 		t.Fatalf("BTW started during deferred exit: active=%v cmd=%v", got.btw.active, cmd)
 	}
-	if !transcriptContains(got.transcript, "cannot start now") {
+	if !transcriptContains(got.transcript, "Não é possível iniciar uma conversa BTW agora") {
 		t.Fatalf("missing deferred-exit guidance: %#v", got.transcript)
 	}
 }
@@ -436,7 +436,7 @@ func TestBTWFailedForkKeepsMainSessionLoops(t *testing.T) {
 	if len(got.loops) != 1 || got.loops[0].id != "loop-1" {
 		t.Fatalf("failed BTW fork cleared main-session loops: %#v", got.loops)
 	}
-	if !transcriptContains(got.transcript, "Could not open BTW conversation") {
+	if !transcriptContains(got.transcript, "Não foi possível abrir a conversa BTW") {
 		t.Fatalf("missing fork failure notice: %#v", got.transcript)
 	}
 }
@@ -476,7 +476,7 @@ func TestBTWCtrlCDuringRunDoesNotClearDraft(t *testing.T) {
 	if got.composerValue() != "keep this draft" {
 		t.Fatalf("Ctrl+C cleared the in-flight BTW draft: %q", got.composerValue())
 	}
-	if !transcriptContains(got.transcript, "BTW response is still running") {
+	if !transcriptContains(got.transcript, "Uma resposta BTW ainda está em andamento") {
 		t.Fatalf("missing in-flight return guidance: %#v", got.transcript)
 	}
 }

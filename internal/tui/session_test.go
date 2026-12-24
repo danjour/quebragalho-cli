@@ -165,7 +165,7 @@ func TestPromptWithoutProviderDoesNotCreateSession(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected missing provider prompt to stay synchronous")
 	}
-	if !transcriptContains(next.transcript, "No provider configured.") {
+	if !transcriptContains(next.transcript, "Nenhum provedor configurado.") {
 		t.Fatalf("expected missing provider message, got %#v", next.transcript)
 	}
 	list, err := store.List()
@@ -785,7 +785,7 @@ func TestRewindRefreshesInMemorySessionState(t *testing.T) {
 	eventsBefore := len(m.sessionEvents)
 
 	m, out := m.handleRewindCommand("latest")
-	if !strings.Contains(out, "Rewound") {
+	if !strings.Contains(out, "Retrocedido") {
 		t.Fatalf("expected a rewind summary, got %q", out)
 	}
 
@@ -1161,7 +1161,7 @@ func TestResumeActiveGoalDoesNotStartAutomaticRun(t *testing.T) {
 	if next.activeSession.Goal == nil || next.activeSession.Goal.Status != sessions.GoalStatusActive {
 		t.Fatalf("active goal was not restored: %#v", next.activeSession.Goal)
 	}
-	if !transcriptContains(next.transcript, "run /goal resume to continue") {
+	if !transcriptContains(next.transcript, "rode /goal resume para continuar") {
 		t.Fatalf("resume did not explain how to continue the goal: %#v", next.transcript)
 	}
 }

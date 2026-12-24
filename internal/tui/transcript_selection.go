@@ -535,7 +535,7 @@ func (m model) renderExploreResultGroup(rows []transcriptRow, width int, rc rowC
 func (m model) transcriptBodyItemsFromRows(rows []transcriptRow, width int) []transcriptBodyItem {
 	items := []transcriptBodyItem{}
 	if len(rows) == 0 {
-		items = append(items, transcriptBlockBodyItem(transcriptBodyItemEmpty, -1, "No events in this subagent session."))
+		items = append(items, transcriptBlockBodyItem(transcriptBodyItemEmpty, -1, i18n.T("tui.notice.subchat.noEvents")))
 		return items
 	}
 	contentWidth := transcriptContentWidth(width)

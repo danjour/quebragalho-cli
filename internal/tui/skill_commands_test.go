@@ -122,10 +122,10 @@ func TestSkillCommandEmptyBody(t *testing.T) {
 
 	next := submitInput(t, m, "/hollow")
 
-	if transcriptContains(next.transcript, "unknown command") {
+	if transcriptContains(next.transcript, "comando desconhecido") {
 		t.Fatalf("an empty skill must not be 'unknown', got %#v", next.transcript)
 	}
-	if !transcriptContains(next.transcript, "empty SKILL.md body") {
+	if !transcriptContains(next.transcript, "corpo de SKILL.md vazio") {
 		t.Fatalf("empty-body error should be surfaced, got %#v", next.transcript)
 	}
 }
@@ -135,7 +135,7 @@ func TestUnknownSlashStillUnknownWithSkillsInstalled(t *testing.T) {
 
 	next := submitInput(t, m, "/definitelynotaskill")
 
-	if !transcriptContains(next.transcript, "unknown command") {
+	if !transcriptContains(next.transcript, "comando desconhecido") {
 		t.Fatalf("non-matching name should still be unknown, got %#v", next.transcript)
 	}
 }
@@ -295,7 +295,7 @@ func TestSkillsCommandEmptyState(t *testing.T) {
 
 	next := submitInput(t, m, "/skills")
 
-	if !transcriptContains(next.transcript, "No skills installed.") {
+	if !transcriptContains(next.transcript, "Nenhuma skill instalada.") {
 		t.Fatalf("empty state should say no skills, got %#v", next.transcript)
 	}
 }
@@ -338,7 +338,7 @@ func TestSkillInvocationWarnsDuringCompaction(t *testing.T) {
 	if !handled {
 		t.Fatal("skill must be handled during compaction")
 	}
-	if !transcriptContains(next.transcript, "Compaction is running") {
+	if !transcriptContains(next.transcript, "Compactação em andamento") {
 		t.Fatalf("compaction warning expected, got %#v", next.transcript)
 	}
 	if got := next.input.Value(); got != "/reviewer" {

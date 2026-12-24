@@ -152,7 +152,7 @@ func TestTerminalAttachEscDetaches(t *testing.T) {
 	if len(tool.writes) != 0 {
 		t.Fatalf("Esc forwarded bytes to the process: %#v", tool.writes)
 	}
-	if !strings.Contains(next.transientNotice.text, "Detached from session 7") {
+	if !strings.Contains(next.transientNotice.text, "Desconectado da sessão 7") {
 		t.Fatalf("notice = %q", next.transientNotice.text)
 	}
 }
@@ -175,7 +175,7 @@ func TestTerminalAttachTickAutoClosesOnExit(t *testing.T) {
 	if next.terminalAttach != nil {
 		t.Fatal("overlay should close itself when the session exits")
 	}
-	if !strings.Contains(next.transientNotice.text, "Terminal session 7 finished (exit 1).") {
+	if !strings.Contains(next.transientNotice.text, "Sessão de terminal 7 finalizada (código 1).") {
 		t.Fatalf("notice = %q", next.transientNotice.text)
 	}
 }
@@ -195,7 +195,7 @@ func TestTerminalAttachTickAutoClosesOnMissing(t *testing.T) {
 	if next.terminalAttach != nil {
 		t.Fatal("overlay should close itself when the session disappears")
 	}
-	if !strings.Contains(next.transientNotice.text, "Terminal session 7 ended.") {
+	if !strings.Contains(next.transientNotice.text, "Sessão de terminal 7 encerrada.") {
 		t.Fatalf("notice = %q", next.transientNotice.text)
 	}
 }
@@ -205,7 +205,7 @@ func TestTerminalAttachOverlay(t *testing.T) {
 	next, _ := m.openTerminalAttach(7)
 
 	overlay := next.terminalAttachOverlay(80)
-	for _, want := range []string{"Terminal", "sudo apt install x", "[running]", "[sudo] password for me:", "Esc detach", "/stop 7"} {
+	for _, want := range []string{"Terminal", "sudo apt install x", "[em execução]", "[sudo] password for me:", "Esc desconectar", "/stop 7"} {
 		if !strings.Contains(overlay, want) {
 			t.Fatalf("overlay missing %q:\n%s", want, overlay)
 		}
@@ -229,7 +229,7 @@ func TestTerminalAttachOverlayFillsViewport(t *testing.T) {
 		}
 	}
 	plain := ansi.Strip(overlay)
-	if !strings.Contains(plain, "Terminal") || !strings.Contains(plain, "[running]") {
+	if !strings.Contains(plain, "Terminal") || !strings.Contains(plain, "[em execução]") {
 		t.Fatalf("overlay missing border title: %q", lines[0])
 	}
 	if !strings.HasPrefix(plain, "╭") || !strings.Contains(lines[len(lines)-1], "╰") {
@@ -538,7 +538,7 @@ func TestAttachCommandRefusesWhileSubchatActive(t *testing.T) {
 	if next.terminalAttach != nil {
 		t.Fatal("/attach must not open the overlay inside the subchat view")
 	}
-	if !strings.Contains(next.transientNotice.text, "Leave the current view first") {
+	if !strings.Contains(next.transientNotice.text, "Saia da visualização atual primeiro") {
 		t.Fatalf("expected the leave-view notice, got %q", next.transientNotice.text)
 	}
 	next.subchat.active = false

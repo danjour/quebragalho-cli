@@ -170,7 +170,7 @@ func (m model) liveQGModelPicker() *commandPicker {
 		if info.PricingBRL.Currency == "BRL" {
 			money := func(value string) string {
 				if strings.TrimSpace(value) == "" {
-					return "n/d"
+					return i18n.T("tui.notice.footer.notAvailable")
 				}
 				return "R$ " + strings.ReplaceAll(value, ".", ",")
 			}

@@ -85,7 +85,7 @@ func (m model) fileViewResultRows() []transcriptRow {
 func (m model) renderFileViewDiff(width int) string {
 	rows := m.fileViewResultRows()
 	if len(rows) == 0 {
-		return qgTheme.faint.Render("No recorded edits for this file in this session.")
+		return qgTheme.faint.Render(i18n.T("tui.notice.fileView.noEdits"))
 	}
 	rc := buildRowContext(m.transcript)
 	opts := cardRenderOptions{bodyCap: 0, cwd: m.cwd}
@@ -95,7 +95,7 @@ func (m model) renderFileViewDiff(width int) string {
 			b.WriteString("\n\n")
 		}
 		if len(rows) > 1 {
-			b.WriteString(qgTheme.faint.Render(fmt.Sprintf("edit %d of %d", i+1, len(rows))))
+			b.WriteString(qgTheme.faint.Render(i18n.T("tui.notice.fileView.editOf", i+1, len(rows))))
 			b.WriteString("\n")
 		}
 		b.WriteString(m.renderRowModeUncached(row, width, rc, opts))
@@ -155,7 +155,7 @@ func (m model) renderFileViewFull(width int) string {
 	}
 	if truncated {
 		b.WriteString("\n")
-		b.WriteString(qgTheme.faint.Render(fmt.Sprintf("… more lines (file truncated at %d for display)", len(lines))))
+		b.WriteString(qgTheme.faint.Render(i18n.T("tui.notice.fileView.truncated", len(lines))))
 	}
 	return b.String()
 }

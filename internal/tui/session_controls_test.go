@@ -248,12 +248,12 @@ func TestCompactStatusShowsManualFlowState(t *testing.T) {
 		t.Fatalf("status should not add compact requests, got %d", next.compactRequests)
 	}
 	for _, want := range []string{
-		"Compact",
+		"Compactar",
 		"status: info",
-		"model: muse-ember-1.1",
-		"context window: 1M tokens",
-		"estimated transcript:",
-		"compactable: yes",
+		"modelo: muse-ember-1.1",
+		"janela de contexto: 1M tokens",
+		"histórico estimado:",
+		"compactável: sim",
 	} {
 		if !transcriptContains(next.transcript, want) {
 			t.Fatalf("expected compact status transcript to contain %q, got %#v", want, next.transcript)
@@ -290,15 +290,15 @@ func TestCompactCommandCallsInjectedCompactorAndReportsResult(t *testing.T) {
 		t.Fatal("expected compaction to be marked in flight")
 	}
 	for _, want := range []string{
-		"Compressing session",
-		"Keep editing your draft; press Enter after compression finishes to send.",
-		"Compressing history",
+		"Compactando sessão",
+		"Continue editando seu rascunho; aperte Enter após a compactação para enviar.",
+		"Compactando histórico",
 	} {
 		if !transcriptContains(next.transcript, want) {
 			t.Fatalf("expected compact start transcript to contain %q, got %#v", want, next.transcript)
 		}
 	}
-	for _, unwanted := range []string{"context window:", "compactable:", "hint:", "dica:", "State"} {
+	for _, unwanted := range []string{"janela de contexto:", "compactável:", "hint:", "dica:", "Estado"} {
 		if transcriptContains(next.transcript, unwanted) {
 			t.Fatalf("compact running transcript should not contain diagnostic %q, got %#v", unwanted, next.transcript)
 		}
@@ -329,15 +329,15 @@ func TestCompactCommandCallsInjectedCompactorAndReportsResult(t *testing.T) {
 		t.Fatalf("expected one compact request, got %d", next.compactRequests)
 	}
 	for _, want := range []string{
-		"Compression complete",
-		"Session summary saved",
-		"Ready for the next prompt",
+		"Compactação concluída",
+		"Resumo da sessão salvo",
+		"Pronto para o próximo prompt",
 	} {
 		if !transcriptContains(next.transcript, want) {
 			t.Fatalf("expected compact transcript to contain %q, got %#v", want, next.transcript)
 		}
 	}
-	for _, unwanted := range []string{"context window:", "compactable:", "hint:", "dica:", "summarized earlier turns"} {
+	for _, unwanted := range []string{"janela de contexto:", "compactável:", "hint:", "dica:", "summarized earlier turns"} {
 		if transcriptContains(next.transcript, unwanted) {
 			t.Fatalf("compact completion transcript should not contain diagnostic %q, got %#v", unwanted, next.transcript)
 		}
@@ -374,10 +374,10 @@ func TestCompactSpinnerTickRefreshesProgressFrame(t *testing.T) {
 	if before == after {
 		t.Fatalf("expected spinner tick to refresh compact status, still %q", after)
 	}
-	if !strings.Contains(after, "Compressing history") {
+	if !strings.Contains(after, "Compactando histórico") {
 		t.Fatalf("expected animated compact copy, got %q", after)
 	}
-	if strings.Contains(after, "context window:") || strings.Contains(after, "compactable:") {
+	if strings.Contains(after, "janela de contexto:") || strings.Contains(after, "compactável:") {
 		t.Fatalf("animated compact copy should stay concise, got %q", after)
 	}
 }
@@ -395,23 +395,24 @@ func TestCompactRunningRowRendersAsAmberCompressionCard(t *testing.T) {
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)
 	rendered := plainRender(t, next.renderRow(transcriptRow{
-		kind: rowSystem,
-		id:   compactStatusRowID,
-		text: compactStatusText(next.transcript),
+		kind:   rowSystem,
+		id:     compactStatusRowID,
+		detail: compactCardStateRunning,
+		text:   compactStatusText(next.transcript),
 	}, 92, buildRowContext(next.transcript)))
 
 	for _, want := range []string{
 		"╭",
 		"╰",
-		"Compressing session",
-		"Keep editing your draft; press Enter after compression finishes to send.",
-		"Compressing history",
+		"Compactando sessão",
+		"Continue editando seu rascunho; aperte Enter após a compactação para enviar.",
+		"Compactando histórico",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("expected compact card render to contain %q, got:\n%s", want, rendered)
 		}
 	}
-	if strings.Contains(rendered, "context window:") || strings.Contains(rendered, "compactable:") {
+	if strings.Contains(rendered, "janela de contexto:") || strings.Contains(rendered, "compactável:") {
 		t.Fatalf("compact card should not include diagnostic status text:\n%s", rendered)
 	}
 }
@@ -419,8 +420,9 @@ func TestCompactRunningRowRendersAsAmberCompressionCard(t *testing.T) {
 func TestCompactCompleteRowRendersAsSuccessCard(t *testing.T) {
 	m := newModel(context.Background(), Options{})
 	rendered := plainRender(t, m.renderRow(transcriptRow{
-		kind: rowSystem,
-		id:   compactStatusRowID,
+		kind:   rowSystem,
+		id:     compactStatusRowID,
+		detail: compactCardStateComplete,
 		text: compactCompleteText(CompactResult{
 			Compacted:    true,
 			BeforeTokens: 320,
@@ -432,15 +434,15 @@ func TestCompactCompleteRowRendersAsSuccessCard(t *testing.T) {
 	for _, want := range []string{
 		"╭",
 		"╰",
-		"Compression complete",
-		"Session summary saved",
-		"Ready for the next prompt",
+		"Compactação concluída",
+		"Resumo da sessão salvo",
+		"Pronto para o próximo prompt",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("expected compact complete card to contain %q, got:\n%s", want, rendered)
 		}
 	}
-	for _, unwanted := range []string{"raw model summary", "context window:", "compactable:"} {
+	for _, unwanted := range []string{"raw model summary", "janela de contexto:", "compactável:"} {
 		if strings.Contains(rendered, unwanted) {
 			t.Fatalf("compact complete card should not contain %q, got:\n%s", unwanted, rendered)
 		}
@@ -671,7 +673,7 @@ func TestCompactCommandRecordsRequestWhenNoCompactorIsAvailable(t *testing.T) {
 	if next.compactRequests != 1 {
 		t.Fatalf("expected one compact request, got %d", next.compactRequests)
 	}
-	for _, want := range []string{"Compact", "requested, awaiting manual compactor", "compactable: no", "manual compactor unavailable"} {
+	for _, want := range []string{"Compactar", "solicitada, aguardando compactador manual", "compactável: não", "compactador manual indisponível"} {
 		if !transcriptContains(next.transcript, want) {
 			t.Fatalf("expected compact transcript to contain %q, got %#v", want, next.transcript)
 		}
@@ -943,7 +945,7 @@ func TestInvalidUsageEventsAppendTranscriptError(t *testing.T) {
 	updated, _ = next.Update(execCmd(cmd))
 	next = updated.(model)
 
-	if !transcriptContains(next.transcript, "usage: expected inputTokens to be non-negative") {
+	if !transcriptContains(next.transcript, "uso: expected inputTokens to be non-negative") {
 		t.Fatalf("expected invalid usage transcript error, got %#v", next.transcript)
 	}
 	if next.unpricedRequests != 0 || strings.Contains(next.usageSummaryText(), "custo indisponível") {

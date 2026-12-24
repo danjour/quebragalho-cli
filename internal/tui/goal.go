@@ -266,7 +266,7 @@ func goalStatusSentence(status sessions.GoalStatus) string {
 	case sessions.GoalStatusComplete:
 		return i18n.T(i18n.KeyTUIGoalSentenceComplete)
 	default:
-		return "Meta " + string(status) + "."
+		return i18n.T("tui.notice.goal.statusFallback", string(status))
 	}
 }
 
@@ -332,7 +332,7 @@ func (m model) launchGoalContinuationIfReady() (model, tea.Cmd) {
 	}
 	updated, event, reserved, err := m.sessionStore.ReserveGoalContinuation(m.activeSession.SessionID)
 	if err != nil {
-		return m.appendGoalError("reserve automatic continuation: " + err.Error()), nil
+		return m.appendGoalError(i18n.T("tui.notice.goal.reserveErr", err.Error())), nil
 	}
 	m.activeSession = updated
 	if event != nil {
@@ -374,7 +374,7 @@ func (m model) reconcileGoalAfterRun(usageEvents []qgruntime.Usage, runErr error
 	loaded, err := m.sessionStore.Get(m.activeSession.SessionID)
 	if err != nil || loaded == nil {
 		if err != nil {
-			return m.appendGoalError("reload after run: " + err.Error())
+			return m.appendGoalError(i18n.T("tui.notice.goal.reloadAfterRun", err.Error()))
 		}
 		return m
 	}
@@ -388,7 +388,7 @@ func (m model) reconcileGoalAfterRun(usageEvents []qgruntime.Usage, runErr error
 	if tokens > 0 {
 		updated, _, addErr := m.sessionStore.AddGoalUsage(loaded.SessionID, tokens)
 		if addErr != nil {
-			return m.appendGoalError("account usage: " + addErr.Error())
+			return m.appendGoalError(i18n.T("tui.notice.goal.accountUsage", addErr.Error()))
 		}
 		loaded = &updated
 	}
@@ -428,13 +428,13 @@ func (m model) accountGoalTokens(tokens int) (model, bool) {
 	loaded, err := m.sessionStore.Get(m.activeSession.SessionID)
 	if err != nil || loaded == nil || loaded.Goal == nil {
 		if err != nil {
-			return m.appendGoalError("reload after usage: " + err.Error()), false
+			return m.appendGoalError(i18n.T("tui.notice.goal.reloadAfterUsage", err.Error())), false
 		}
 		return m, false
 	}
 	updated, goalEvent, addErr := m.sessionStore.AddGoalUsage(loaded.SessionID, tokens)
 	if addErr != nil {
-		return m.appendGoalError("account usage: " + addErr.Error()), false
+		return m.appendGoalError(i18n.T("tui.notice.goal.accountUsage", addErr.Error())), false
 	}
 	m.activeSession = updated
 	if goalEvent != nil {

@@ -28,7 +28,7 @@ func TestSandboxSetupCommandRunsAsync(t *testing.T) {
 	if called {
 		t.Fatal("sandbox setup ran synchronously before the returned command executed")
 	}
-	if !transcriptContains(next.transcript, "Running native sandbox setup") {
+	if !transcriptContains(next.transcript, "Executando a configuração do sandbox nativo") {
 		t.Fatalf("expected running setup status, got %#v", next.transcript)
 	}
 
@@ -37,7 +37,7 @@ func TestSandboxSetupCommandRunsAsync(t *testing.T) {
 	if !called {
 		t.Fatal("sandbox setup did not run when the async command executed")
 	}
-	for _, want := range []string{"Sandbox setup", "status: ok", "Windows sandbox setup complete"} {
+	for _, want := range []string{"Configuração do sandbox", "status: ok", "Windows sandbox setup complete"} {
 		if !transcriptContains(final.transcript, want) {
 			t.Fatalf("expected final setup transcript to contain %q, got %#v", want, final.transcript)
 		}
@@ -53,7 +53,7 @@ func TestSandboxSetupCommandReportsUnavailableRunner(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected unavailable /sandbox-setup to be handled synchronously")
 	}
-	if !transcriptContains(next.transcript, "Sandbox setup is not available") {
+	if !transcriptContains(next.transcript, "A configuração do sandbox não está disponível") {
 		t.Fatalf("expected unavailable setup message, got %#v", next.transcript)
 	}
 }
@@ -72,7 +72,7 @@ func TestSandboxSetupCommandRejectsArgs(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected invalid /sandbox-setup to be handled synchronously")
 	}
-	if !transcriptContains(next.transcript, "Usage: /sandbox-setup") {
+	if !transcriptContains(next.transcript, "Uso: /sandbox-setup") {
 		t.Fatalf("expected setup usage, got %#v", next.transcript)
 	}
 }

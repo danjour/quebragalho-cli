@@ -134,7 +134,7 @@ type transcriptAction struct {
 func initialTranscript() []transcriptRow {
 	return []transcriptRow{{
 		kind: rowWelcome,
-		text: "Welcome to QG. Type /help for commands.",
+		text: i18n.T("tui.notice.transcript.welcome"),
 	}}
 }
 
@@ -364,7 +364,7 @@ func askUserRowText(request agent.AskUserRequest) string {
 	if header := strings.TrimSpace(request.Header); header != "" {
 		parts = append(parts, header)
 	} else {
-		parts = append(parts, fmt.Sprintf("%d question(s)", len(request.Questions)))
+		parts = append(parts, i18n.T("tui.notice.transcript.questions", len(request.Questions)))
 	}
 	return strings.Join(parts, " ")
 }
@@ -549,7 +549,7 @@ func truncateTUIOutput(output string, limit int) string {
 	if limit <= 0 || len(output) <= limit {
 		return output
 	}
-	return cutRunes(output, limit) + " [truncated]"
+	return cutRunes(output, limit) + i18n.T("tui.notice.transcript.truncated")
 }
 
 func cutRunes(text string, limit int) string {

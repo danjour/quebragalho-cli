@@ -1,8 +1,9 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) toggleDetailedTranscript() model {
@@ -35,7 +36,7 @@ func (m model) detailedTranscriptFooter(width int) string {
 	}
 
 	detailKey := labelOr(m.keyBindings.toggleDetailed, "Ctrl+O")
-	hint := qgTheme.faint.Render(fmt.Sprintf("Esc close | %s toggle", detailKey))
+	hint := qgTheme.faint.Render(i18n.T("tui.notice.transcript.detailedFooter", detailKey))
 	if jt := m.jumpToBottomHint(); jt != "" {
 		return fitStyledLine(joinHeaderLine(hint, jt, width), width)
 	}
@@ -43,7 +44,7 @@ func (m model) detailedTranscriptFooter(width int) string {
 }
 
 func detailedTranscriptHeader(width int) string {
-	title := qgTheme.ink.Bold(true).Render("Transcript")
-	hint := qgTheme.faint.Render("detailed")
+	title := qgTheme.ink.Bold(true).Render(i18n.T("tui.notice.transcript.detailedTitle"))
+	hint := qgTheme.faint.Render(i18n.T("tui.notice.transcript.detailedHint"))
 	return fitStyledLine(joinHeaderLine(title, hint, width), width)
 }

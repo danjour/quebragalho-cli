@@ -235,7 +235,7 @@ func commandBullet(value string) string {
 
 func boolText(value bool) string {
 	if value {
-		return "yes"
+		return i18n.T("tui.final.debug.yes")
 	}
-	return "no"
+	return i18n.T("tui.final.debug.no")
 }

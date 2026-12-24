@@ -11,7 +11,7 @@ render alt-screen line=07 value="workspace clean                                
 render alt-screen line=08 value="────────────────────────────────────────────────────────────────────────"
 render alt-screen line=09 value=""
 render alt-screen line=10 value="workspace is clean"
-render alt-screen line=11 value="  ? shortcuts                                                           "
+render alt-screen line=11 value="  ? atalhos                                                             "
 render alt-screen line=12 value="╭────────────────────────────────────────────────────────── char-model ╮"
 render alt-screen line=13 value="│ ❯  descreva uma tarefa para o qg…                                    │"
 render alt-screen line=14 value="╰──────────────────────────────────────────────────────────────────────╯"

@@ -17,7 +17,7 @@ func TestThemeChoicePersistsAcrossRestart(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 
 	m := newModel(context.Background(), Options{UserConfigPath: cfgPath})
-	m, _ = m.handleThemeCommand("dracula")
+	m, _, _ = m.handleThemeCommand("dracula")
 	if m.themeMode != themeMode("dracula") {
 		t.Fatalf("themeMode = %q, want dracula", m.themeMode)
 	}
@@ -141,7 +141,7 @@ func TestThemePickerPreviewIsContained(t *testing.T) {
 		t.Errorf("preview mutated the committed mode to %q", m.themeMode)
 	}
 	view := m.pickerOverlay(100)
-	for _, want := range []string{"Prévia", "no bugs, probably"} {
+	for _, want := range []string{"Prévia", "sem bugs, provavelmente"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("contained preview missing %q:\n%s", want, view)
 		}

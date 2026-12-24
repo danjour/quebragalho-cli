@@ -1065,9 +1065,9 @@ func (m model) themePickerPreviewLines(width int) []string {
 	}
 	codeOpen := tokenStyleForTheme(preview, chroma.Keyword).Render("func") + preview.ink.Render(" ") + tokenStyleForTheme(preview, chroma.NameFunction).Render("shipIt") + preview.ink.Render("() {")
 	codeWork := preview.ink.Render("  ") + tokenStyleForTheme(preview, chroma.Name).Render("tests") + tokenStyleForTheme(preview, chroma.Operator).Render("++")
-	codeComment := tokenStyleForTheme(preview, chroma.Comment).Render("  // no bugs, probably")
+	codeComment := tokenStyleForTheme(preview, chroma.Comment).Render(i18n.T("tui.notice.themePreview.comment"))
 	codeClose := preview.ink.Render("}")
-	status := preview.green.Render("✓") + preview.faint.Render(" tests   ") + preview.accent.Render("0") + preview.faint.Render(" bugs (probably)")
+	status := preview.green.Render("✓") + preview.faint.Render(" tests   ") + preview.accent.Render("0") + preview.faint.Render(i18n.T("tui.notice.themePreview.bugsStatus"))
 	return []string{
 		fill(preview.accent.Bold(true).Render(i18n.T("tui.final.themePicker.preview"))),
 		fill(codeOpen),

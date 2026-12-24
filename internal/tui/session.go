@@ -159,7 +159,7 @@ func (m model) startNewSession() model {
 	m.resetFlushFrontier(i18n.T(i18n.KeyTUISessionMarkerNew))
 	if updated, cleared := m.clearLoopsForSessionSwitch(); cleared > 0 {
 		m = updated
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", cleared)})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.session.stoppedPrevLoops", cleared)})
 	}
 	m.suppressLastModelRecord = true
 	if m.openLastModel {
@@ -674,7 +674,7 @@ func (m model) handleResumeCommand(args string) (model, string) {
 		rows = appendRow(rows, rowSystem, warning)
 	}
 	if loopsCleared > 0 {
-		rows = appendRow(rows, rowSystem, fmt.Sprintf("Stopped %d loop(s) tied to the previous session.", loopsCleared))
+		rows = appendRow(rows, rowSystem, i18n.T("tui.notice.session.stoppedPrevLoops", loopsCleared))
 	}
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
 	rows = withMediaImageRows(rows, m.cwd)
@@ -987,9 +987,10 @@ func (m model) formatResumeSummary(session sessions.Metadata, eventCount int) st
 		i18n.T(i18n.KeyTUISessionResumeEventsLine, eventCount),
 	}
 	if session.Goal != nil {
-		goalLine := "goal: " + string(session.Goal.Status) + " — " + session.Goal.Objective
+		status := goalStatusDisplay(session.Goal.Status)
+		goalLine := i18n.T("tui.notice.session.goalLine", status, session.Goal.Objective)
 		if session.Goal.Status == sessions.GoalStatusActive {
-			goalLine += " (run /goal resume to continue)"
+			goalLine = i18n.T("tui.notice.session.goalLineResume", status, session.Goal.Objective)
 		}
 		lines = append(lines, goalLine)
 	}
