@@ -15,7 +15,7 @@ import (
 
 func TestAsyncDiagnosticsNilCollectorNoOps(t *testing.T) {
 	var diagnostics *asyncDiagnostics
-	if diagnostics != newAsyncDiagnostics(nil, "/ws") {
+	if diagnostics != newAsyncDiagnostics(nil, "/ws", nil) {
 		t.Fatal("nil check must yield a nil collector")
 	}
 	diagnostics.enqueue(context.Background(), []string{"a.go"})
@@ -37,7 +37,7 @@ func TestAsyncDiagnosticsCollectsAndDrainsOnce(t *testing.T) {
 		}
 		return "ERR " + filepath.Base(absPath)
 	}
-	diagnostics := newAsyncDiagnostics(check, root)
+	diagnostics := newAsyncDiagnostics(check, root, nil)
 	diagnostics.enqueue(context.Background(), []string{"broken.go", "clean.go"})
 
 	nudge := diagnostics.drain(context.Background())
@@ -69,7 +69,7 @@ func TestAsyncDiagnosticsSlowCheckDefersToNextDrain(t *testing.T) {
 		<-release
 		return "ERR " + filepath.Base(absPath)
 	}
-	diagnostics := newAsyncDiagnostics(check, "/ws")
+	diagnostics := newAsyncDiagnostics(check, "/ws", nil)
 	diagnostics.enqueue(context.Background(), []string{"slow.go"})
 
 	start := time.Now()
@@ -104,7 +104,7 @@ func TestAsyncDiagnosticsReEditReplacesResult(t *testing.T) {
 		defer mu.Unlock()
 		return response
 	}
-	diagnostics := newAsyncDiagnostics(check, "/ws")
+	diagnostics := newAsyncDiagnostics(check, "/ws", nil)
 
 	diagnostics.enqueue(context.Background(), []string{"a.go"})
 	testutil.WaitFor(t, "worker idle", func() bool {

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/testrunner"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/verify"
 )
@@ -28,43 +27,14 @@ func (f *fakeVerifier) Verify(context.Context) (verify.Report, error) {
 	return report, nil
 }
 
-type fakeChecker struct {
-	byPath map[string][]lsp.Diagnostic
-}
-
-func (f fakeChecker) Check(_ context.Context, path string) ([]lsp.Diagnostic, error) {
-	return f.byPath[path], nil
-}
-
-type erroringChecker struct{ err error }
-
-func (e erroringChecker) Check(context.Context, string) ([]lsp.Diagnostic, error) {
-	return nil, e.err
-}
-
 type erroringVerifier struct{ err error }
 
 func (e erroringVerifier) Verify(context.Context) (verify.Report, error) {
 	return verify.Report{}, e.err
 }
 
-func TestSelfCorrectSurfacesCheckerErrorInsteadOfPassing(t *testing.T) {
-	sc := NewSelfCorrector("/root", erroringChecker{err: errors.New("lsp server crashed")}, nil, SelfCorrectConfig{
-		Enabled:    true,
-		IncludeLSP: true,
-		Autonomy:   "high",
-	})
-	feedback, outcome := sc.AfterEdit(context.Background(), []string{"a.go"})
-	if outcome != OutcomeCorrecting {
-		t.Fatalf("outcome = %q, want %q (a checker error must not pass)", outcome, OutcomeCorrecting)
-	}
-	if !strings.Contains(feedback, "lsp server crashed") {
-		t.Fatalf("feedback should surface the checker error, got: %q", feedback)
-	}
-}
-
 func TestSelfCorrectSurfacesVerifierErrorInsteadOfPassing(t *testing.T) {
-	sc := NewSelfCorrector("/root", nil, erroringVerifier{err: errors.New("plan detection failed")}, SelfCorrectConfig{
+	sc := NewSelfCorrector(erroringVerifier{err: errors.New("plan detection failed")}, SelfCorrectConfig{
 		Enabled:      true,
 		IncludeTests: true,
 		Autonomy:     "high",
@@ -75,13 +45,6 @@ func TestSelfCorrectSurfacesVerifierErrorInsteadOfPassing(t *testing.T) {
 	}
 	if !strings.Contains(feedback, "plan detection failed") {
 		t.Fatalf("feedback should surface the verifier error, got: %q", feedback)
-	}
-}
-
-func TestLSPDiagnosticsCheckerPropagatesReadError(t *testing.T) {
-	c := lspDiagnosticsChecker{}
-	if _, err := c.Check(context.Background(), "/nonexistent/qg-selfcorrect/missing.go"); err == nil {
-		t.Fatal("expected Check to propagate the file-read error, got nil")
 	}
 }
 
@@ -107,10 +70,9 @@ func timeoutResult(name string) verify.Result {
 	}
 }
 
-func newTestCorrector(checker diagnosticsChecker, verifier projectVerifier, autonomy string, maxAttempts int) *SelfCorrector {
-	return NewSelfCorrector("", checker, verifier, SelfCorrectConfig{
+func newTestCorrector(verifier projectVerifier, autonomy string, maxAttempts int) *SelfCorrector {
+	return NewSelfCorrector(verifier, SelfCorrectConfig{
 		Enabled:      true,
-		IncludeLSP:   checker != nil,
 		IncludeTests: verifier != nil,
 		Autonomy:     autonomy,
 		MaxAttempts:  maxAttempts,
@@ -119,7 +81,7 @@ func newTestCorrector(checker diagnosticsChecker, verifier projectVerifier, auto
 
 func TestSelfCorrectPassesWithNoFailures(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{{OK: true}}}
-	sc := newTestCorrector(nil, v, "high", 3)
+	sc := newTestCorrector(v, "high", 3)
 	if fb, oc := sc.AfterEdit(context.Background(), []string{"main.go"}); fb != "" || oc != OutcomePassed {
 		t.Fatalf("expected passed/no-feedback, got %q / %s", fb, oc)
 	}
@@ -127,7 +89,7 @@ func TestSelfCorrectPassesWithNoFailures(t *testing.T) {
 
 func TestSelfCorrectFailsThenPasses(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{failingReport("--- FAIL: TestX"), {OK: true}}}
-	sc := newTestCorrector(nil, v, "high", 3)
+	sc := newTestCorrector(v, "high", 3)
 
 	fb, oc := sc.AfterEdit(context.Background(), []string{"main.go"})
 	if oc != OutcomeCorrecting || !strings.Contains(fb, "Fix these and continue") || !strings.Contains(fb, "go test") {
@@ -141,7 +103,7 @@ func TestSelfCorrectFailsThenPasses(t *testing.T) {
 
 func TestSelfCorrectAbortsAtMaxAttempts(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{failingReport("boom")}} // always fails
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	for i := 1; i <= 2; i++ {
 		if _, oc := sc.AfterEdit(context.Background(), []string{"main.go"}); oc != OutcomeCorrecting {
@@ -165,7 +127,7 @@ func TestSelfCorrectTimeoutAloneIsInconclusive(t *testing.T) {
 		OK:      false,
 		Results: []verify.Result{timeoutResult("Go tests")},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 1)
+	sc := newTestCorrector(v, "high", 1)
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -196,7 +158,7 @@ func TestSelfCorrectTimeoutWithRealFailureStillCorrects(t *testing.T) {
 			},
 		},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -224,7 +186,7 @@ func TestSelfCorrectMultipleTimeoutsAreInconclusive(t *testing.T) {
 		OK:      false,
 		Results: []verify.Result{timeoutResult("Go tests"), completedBeforeTimeout},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -247,7 +209,7 @@ func TestSelfCorrectTimeoutWithPassAndReuseStaysInconclusive(t *testing.T) {
 			timeoutResult("Go tests"),
 		},
 	}}}
-	sc := NewSelfCorrector("", nil, v, SelfCorrectConfig{
+	sc := NewSelfCorrector(v, SelfCorrectConfig{
 		Enabled:           true,
 		IncludeTests:      true,
 		Autonomy:          "high",
@@ -271,42 +233,12 @@ func TestSelfCorrectTimeoutWithPassAndReuseStaysInconclusive(t *testing.T) {
 	}
 }
 
-func TestSelfCorrectTimeoutWithLSPErrorStillCorrects(t *testing.T) {
-	checker := fakeChecker{byPath: map[string][]lsp.Diagnostic{
-		"main.go": {{
-			Severity: lsp.SeverityError,
-			Message:  "undefined: foo",
-			Range:    lsp.Range{Start: lsp.Position{Line: 4, Character: 1}},
-		}},
-	}}
-	v := &fakeVerifier{reports: []verify.Report{{
-		OK:      false,
-		Results: []verify.Result{timeoutResult("Go tests")},
-	}}}
-	sc := newTestCorrector(checker, v, "high", 2)
-
-	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
-
-	if outcome != OutcomeCorrecting {
-		t.Fatalf("timeout plus LSP error outcome = %s, want %s", outcome, OutcomeCorrecting)
-	}
-	if !strings.Contains(feedback, "main.go:5:2: error: undefined: foo") {
-		t.Fatalf("feedback missing the LSP error: %q", feedback)
-	}
-	if !strings.Contains(feedback, "inconclusive, not a failure") {
-		t.Fatalf("feedback missing the neutral timeout note: %q", feedback)
-	}
-	if sc.attempts != 1 {
-		t.Fatalf("LSP failure should consume one correction attempt, got %d", sc.attempts)
-	}
-}
-
 func TestSelfCorrectTimeoutDoesNotAbortWhenBudgetExhausted(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{{
 		OK:      false,
 		Results: []verify.Result{timeoutResult("Go tests")},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 1)
+	sc := newTestCorrector(v, "high", 1)
 	sc.attempts = 1
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
@@ -324,7 +256,7 @@ func TestSelfCorrectTimeoutDoesNotAbortWhenBudgetExhausted(t *testing.T) {
 
 func TestSelfCorrectEmptyFailedReportStillCorrects(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{{OK: false}}}
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	_, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -352,7 +284,7 @@ func TestSelfCorrectTimeoutWithPrintedTestFailuresIsRealFailure(t *testing.T) {
 		OK:      false,
 		Results: []verify.Result{result},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -378,7 +310,7 @@ func TestSelfCorrectTimeoutWithFailureStatusIsRealFailure(t *testing.T) {
 		OK:      false,
 		Results: []verify.Result{result},
 	}}}
-	sc := newTestCorrector(nil, v, "high", 2)
+	sc := newTestCorrector(v, "high", 2)
 
 	feedback, outcome := sc.AfterEdit(context.Background(), []string{"main.go"})
 
@@ -395,7 +327,7 @@ func TestSelfCorrectTimeoutWithFailureStatusIsRealFailure(t *testing.T) {
 
 func TestSelfCorrectSkipsWhenNoChangedFiles(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{failingReport("x")}}
-	sc := newTestCorrector(nil, v, "high", 3)
+	sc := newTestCorrector(v, "high", 3)
 	if fb, oc := sc.AfterEdit(context.Background(), nil); fb != "" || oc != OutcomeDisabled {
 		t.Fatalf("read-only (no changes) should skip, got %q / %s", fb, oc)
 	}
@@ -406,7 +338,7 @@ func TestSelfCorrectSkipsWhenNoChangedFiles(t *testing.T) {
 
 func TestSelfCorrectLowAutonomyReportsButDoesNotAttempt(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{failingReport("FAIL")}}
-	sc := newTestCorrector(nil, v, "low", 3)
+	sc := newTestCorrector(v, "low", 3)
 	fb, oc := sc.AfterEdit(context.Background(), []string{"main.go"})
 	if oc != OutcomeReported {
 		t.Fatalf("low autonomy outcome = %s, want reported", oc)
@@ -419,30 +351,10 @@ func TestSelfCorrectLowAutonomyReportsButDoesNotAttempt(t *testing.T) {
 	}
 }
 
-func TestSelfCorrectLSPOnlyFailureFeedsDiagnostics(t *testing.T) {
-	checker := fakeChecker{byPath: map[string][]lsp.Diagnostic{
-		"main.go": {{
-			Severity: lsp.SeverityError,
-			Message:  "undefined: foo",
-			Range:    lsp.Range{Start: lsp.Position{Line: 4, Character: 1}},
-		}},
-	}}
-	v := &fakeVerifier{reports: []verify.Report{{OK: true}}} // tests pass; only LSP fails
-	sc := newTestCorrector(checker, v, "high", 3)
-
-	fb, oc := sc.AfterEdit(context.Background(), []string{"main.go"})
-	if oc != OutcomeCorrecting {
-		t.Fatalf("LSP error should drive a correction, got %s", oc)
-	}
-	if !strings.Contains(fb, "main.go:5:2: error: undefined: foo") {
-		t.Fatalf("feedback missing formatted diagnostic: %q", fb)
-	}
-}
-
 func TestSelfCorrectRedactsSecretsInFeedback(t *testing.T) {
 	secret := "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 	v := &fakeVerifier{reports: []verify.Report{failingReport("auth failed with " + secret)}}
-	sc := newTestCorrector(nil, v, "high", 3)
+	sc := newTestCorrector(v, "high", 3)
 	fb, _ := sc.AfterEdit(context.Background(), []string{"main.go"})
 	if strings.Contains(fb, secret) {
 		t.Fatalf("secret leaked into self-correct feedback: %q", fb)
@@ -451,7 +363,7 @@ func TestSelfCorrectRedactsSecretsInFeedback(t *testing.T) {
 
 func TestSelfCorrectDisabledIsNoop(t *testing.T) {
 	v := &fakeVerifier{reports: []verify.Report{failingReport("x")}}
-	sc := NewSelfCorrector("", nil, v, SelfCorrectConfig{Enabled: false, IncludeTests: true, Autonomy: "high"})
+	sc := NewSelfCorrector(v, SelfCorrectConfig{Enabled: false, IncludeTests: true, Autonomy: "high"})
 	if fb, oc := sc.AfterEdit(context.Background(), []string{"main.go"}); fb != "" || oc != OutcomeDisabled {
 		t.Fatalf("disabled corrector should no-op, got %q / %s", fb, oc)
 	}

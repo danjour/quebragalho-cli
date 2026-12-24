@@ -332,14 +332,17 @@ func (c *runController) setupLSP() func() {
 		lspManager = lsp.NewManager(c.options.Cwd)
 		owned = true
 	}
-	c.options.SelfCorrect = agent.NewSelfCorrector(c.options.Cwd, agent.NewLSPDiagnosticsChecker(lspManager), agent.NewProjectVerifier(c.options.Cwd), agent.SelfCorrectConfig{
-		Enabled:           true,
-		IncludeTests:      c.model.selfCorrectTests || c.model.megaBrain,
-		IncludeLSP:        true,
-		ReusePassedChecks: c.model.megaBrain,
-		Autonomy:          selfCorrectAutonomyForMode(c.options.PermissionMode),
-	})
+	c.options.SelfCorrect = nil
+	if c.model.selfCorrectTests || c.model.megaBrain {
+		c.options.SelfCorrect = agent.NewSelfCorrector(agent.NewProjectVerifier(c.options.Cwd), agent.SelfCorrectConfig{
+			Enabled:           true,
+			IncludeTests:      true,
+			ReusePassedChecks: c.model.megaBrain,
+			Autonomy:          selfCorrectAutonomyForMode(c.options.PermissionMode),
+		})
+	}
 	c.options.FileDiagnostics = agent.NewFileDiagnostics(lspManager, c.options.Cwd)
+	c.options.FileKnownClean = lspManager.KnownClean
 	if !owned {
 		return nil
 	}

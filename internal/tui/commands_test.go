@@ -160,7 +160,10 @@ func TestMegaBrainCommandWiresPassedWorkspaceChecksAsEvidence(t *testing.T) {
 			}
 			_ = execCmd(cmd)
 			if captured.SelfCorrect == nil {
-				t.Fatal("agent run did not receive a self-corrector")
+				if tc.wantEvidence {
+					t.Fatal("agent run did not receive a self-corrector")
+				}
+				return
 			}
 
 			feedback, outcome := captured.SelfCorrect.AfterEdit(context.Background(), []string{"notes.txt"})

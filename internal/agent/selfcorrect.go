@@ -3,21 +3,14 @@ package agent
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/redaction"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/trace"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/verify"
 )
 
 const defaultSelfCorrectMaxAttempts = 3
-
-type diagnosticsChecker interface {
-	Check(ctx context.Context, path string) ([]lsp.Diagnostic, error)
-}
 
 type projectVerifier interface {
 	Verify(ctx context.Context) (verify.Report, error)
@@ -27,7 +20,6 @@ type SelfCorrectConfig struct {
 	Enabled           bool
 	MaxAttempts       int
 	IncludeTests      bool
-	IncludeLSP        bool
 	ReusePassedChecks bool
 	Autonomy          string // low | medium | high
 }
@@ -44,25 +36,22 @@ const (
 )
 
 type CorrectionReport struct {
-	LSPDiagnostics map[string][]lsp.Diagnostic // path -> error diagnostics
-	VerifyReport   verify.Report
-	InspectErrors  []string
-	Failed         bool
+	VerifyReport  verify.Report
+	InspectErrors []string
+	Failed        bool
 }
 
 type SelfCorrector struct {
-	workspaceRoot string
-	checker       diagnosticsChecker
-	verifier      projectVerifier
-	cfg           SelfCorrectConfig
-	attempts      int
+	verifier projectVerifier
+	cfg      SelfCorrectConfig
+	attempts int
 }
 
-func NewSelfCorrector(workspaceRoot string, checker diagnosticsChecker, verifier projectVerifier, cfg SelfCorrectConfig) *SelfCorrector {
+func NewSelfCorrector(verifier projectVerifier, cfg SelfCorrectConfig) *SelfCorrector {
 	if cfg.MaxAttempts <= 0 {
 		cfg.MaxAttempts = defaultSelfCorrectMaxAttempts
 	}
-	return &SelfCorrector{workspaceRoot: workspaceRoot, checker: checker, verifier: verifier, cfg: cfg}
+	return &SelfCorrector{verifier: verifier, cfg: cfg}
 }
 
 func (sc *SelfCorrector) AfterEdit(ctx context.Context, changedFiles []string) (string, Outcome) {
@@ -70,7 +59,7 @@ func (sc *SelfCorrector) AfterEdit(ctx context.Context, changedFiles []string) (
 		return "", OutcomeDisabled
 	}
 
-	report := sc.inspect(ctx, changedFiles)
+	report := sc.inspect(ctx)
 	if !report.Failed {
 		if hasVerifyTimeout(report.VerifyReport) {
 			return verifyTimeoutNotice, OutcomeInconclusive
@@ -97,24 +86,8 @@ func (sc *SelfCorrector) AfterEdit(ctx context.Context, changedFiles []string) (
 	return sc.feedback(report, true), OutcomeCorrecting
 }
 
-func (sc *SelfCorrector) inspect(ctx context.Context, changedFiles []string) CorrectionReport {
-	report := CorrectionReport{LSPDiagnostics: map[string][]lsp.Diagnostic{}}
-
-	if sc.cfg.IncludeLSP && sc.checker != nil {
-		for _, file := range changedFiles {
-			abs := sc.absPath(file)
-			diags, err := sc.checker.Check(ctx, abs)
-			if err != nil {
-				report.InspectErrors = append(report.InspectErrors, fmt.Sprintf("%s: %v", file, err))
-				report.Failed = true
-				continue
-			}
-			if errs := lsp.FilterBySeverity(diags, lsp.SeverityError); len(errs) > 0 {
-				report.LSPDiagnostics[file] = errs
-				report.Failed = true
-			}
-		}
-	}
+func (sc *SelfCorrector) inspect(ctx context.Context) CorrectionReport {
+	var report CorrectionReport
 
 	if sc.cfg.IncludeTests && sc.verifier != nil {
 		verifySpan := trace.FromContext(ctx).Span(trace.SpanVerification)
@@ -143,10 +116,6 @@ func (sc *SelfCorrector) feedback(report CorrectionReport, corrective bool) stri
 
 	for _, msg := range report.InspectErrors {
 		fmt.Fprintf(&b, "could not verify after edit: %s\n", msg)
-	}
-	for file, diags := range report.LSPDiagnostics {
-		b.WriteString(lsp.FormatDiagnostics(file, diags))
-		b.WriteString("\n")
 	}
 	for _, result := range report.VerifyReport.Results {
 		if result.Status == verify.StatusPass || isInconclusiveTimeout(result) {
@@ -206,13 +175,6 @@ func verifyResultLines(result verify.Result) []string {
 	return nil
 }
 
-func (sc *SelfCorrector) absPath(path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(sc.workspaceRoot, path)
-}
-
 func autonomyAllowsAutoCorrect(autonomy string) bool {
 	switch strings.ToLower(strings.TrimSpace(autonomy)) {
 	case "medium", "high":
@@ -224,25 +186,6 @@ func autonomyAllowsAutoCorrect(autonomy string) bool {
 
 func abortedSelfCorrectNotice(maxAttempts int) string {
 	return fmt.Sprintf("Verification is still failing after %d self-correction attempts; stopping auto-correction. Review the remaining failures and decide how to proceed.", maxAttempts)
-}
-
-type lspDiagnosticsChecker struct {
-	manager *lsp.Manager
-}
-
-func NewLSPDiagnosticsChecker(manager *lsp.Manager) diagnosticsChecker {
-	if manager == nil {
-		return nil
-	}
-	return lspDiagnosticsChecker{manager: manager}
-}
-
-func (c lspDiagnosticsChecker) Check(ctx context.Context, path string) ([]lsp.Diagnostic, error) {
-	text, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err // unreadable (e.g. deleted) -> let the caller decide
-	}
-	return c.manager.Check(ctx, path, string(text))
 }
 
 type detectPlanVerifier struct {

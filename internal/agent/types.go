@@ -326,6 +326,7 @@ type Options struct {
 	Trace                  *trace.Recorder
 	SelfCorrect            *SelfCorrector
 	FileDiagnostics        func(ctx context.Context, absPath string) string
+	FileKnownClean         func(absPath string) bool
 
 	RequireCompletionSignal bool
 	OutputSchema            string

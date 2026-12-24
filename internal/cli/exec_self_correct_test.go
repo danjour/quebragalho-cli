@@ -103,7 +103,7 @@ func TestExecMegaBrainPresetSurfacesPassedWorkspaceChecks(t *testing.T) {
 			if err := applyExecMode(&options); err != nil {
 				t.Fatal(err)
 			}
-			corrector, _, cleanup := newExecSelfCorrector(options, root)
+			corrector, _, _, cleanup := newExecSelfCorrector(options, root)
 			t.Cleanup(cleanup)
 			if corrector == nil {
 				t.Fatal("newExecSelfCorrector returned nil")

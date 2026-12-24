@@ -599,7 +599,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		budgetPricing := startExecBudgetPricing(timeoutCtx, resolved.Provider, modelDiscovery)
 		budgetTracker = newExecBudgetTracker(options.maxBudgetUSD, options.maxBudgetBRL, budgetPricing)
 	}
-	selfCorrector, fileDiagnostics, lspShutdown := newExecSelfCorrector(options, workspaceRoot)
+	selfCorrector, fileDiagnostics, fileKnownClean, lspShutdown := newExecSelfCorrector(options, workspaceRoot)
 	defer lspShutdown()
 	fileTracker := tools.NewFileTracker()
 	scratchBaseline := scratchFileSnapshot(workspaceRoot)
@@ -650,6 +650,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		Autonomy:                options.autonomy,
 		SelfCorrect:             selfCorrector,
 		FileDiagnostics:         fileDiagnostics,
+		FileKnownClean:          fileKnownClean,
 		RequireCompletionSignal: !options.noCompletionGate,
 		OutputSchema:            outputSchema,
 		Sandbox:                 sandboxEngine,
@@ -1138,7 +1139,7 @@ func writeExecIncompleteError(stdout io.Writer, stderr io.Writer, writer *execEv
 	return exitIncomplete
 }
 
-func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.SelfCorrector, func(context.Context, string) string, func()) {
+func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.SelfCorrector, func(context.Context, string) string, func(string) bool, func()) {
 	manager := lsp.NewManager(workspaceRoot)
 	cleanup := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1147,16 +1148,15 @@ func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.Sel
 	}
 	fileDiagnostics := agent.NewFileDiagnostics(manager, workspaceRoot)
 	if !options.selfCorrect {
-		return nil, fileDiagnostics, cleanup
+		return nil, fileDiagnostics, manager.KnownClean, cleanup
 	}
-	corrector := agent.NewSelfCorrector(workspaceRoot, agent.NewLSPDiagnosticsChecker(manager), agent.NewProjectVerifier(workspaceRoot), agent.SelfCorrectConfig{
+	corrector := agent.NewSelfCorrector(agent.NewProjectVerifier(workspaceRoot), agent.SelfCorrectConfig{
 		Enabled:           true,
 		IncludeTests:      true,
-		IncludeLSP:        true,
 		ReusePassedChecks: options.megaBrain,
 		Autonomy:          options.autonomy,
 	})
-	return corrector, fileDiagnostics, cleanup
+	return corrector, fileDiagnostics, manager.KnownClean, cleanup
 }
 
 func deferredEligibleCount(registry *tools.Registry, permissionMode agent.PermissionMode, enabledTools []string, disabledTools []string) int {
