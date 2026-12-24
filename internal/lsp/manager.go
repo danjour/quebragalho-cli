@@ -166,3 +166,28 @@ func (m *Manager) absPath(path string) string {
 	}
 	return filepath.Join(m.workspaceRoot, path)
 }
+
+// KnownClean reports whether the server already published an empty
+// diagnostics list for a file it has open, so a re-check may stay silent.
+func (m *Manager) KnownClean(path string) bool {
+	command, ok := ServerFor(path)
+	if !ok {
+		return false
+	}
+	m.mu.Lock()
+	sess := m.sessions[command[0]]
+	m.mu.Unlock()
+	if sess == nil || sess.client.IsClosed() {
+		return false
+	}
+	uri := PathToURI(m.absPath(path))
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if !sess.open[uri] {
+		return false
+	}
+	if _, published := sess.lastPublish[uri]; !published {
+		return false
+	}
+	return len(sess.diagnostics[uri]) == 0
+}

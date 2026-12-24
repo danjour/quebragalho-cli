@@ -164,7 +164,7 @@ func Run(ctx context.Context, prompt string, provider Provider, options Options)
 		task.observePlanParity(result.Messages)
 		task.emit()
 	}()
-	postEditDiagnostics := newAsyncDiagnostics(options.FileDiagnostics, options.Cwd)
+	postEditDiagnostics := newAsyncDiagnostics(options.FileDiagnostics, options.Cwd, options.FileKnownClean)
 
 	defer func() {
 		if names := runTurn.deferredTools(); len(names) > 0 {

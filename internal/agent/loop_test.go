@@ -1530,10 +1530,10 @@ func TestRunDefersSelfCorrectFeedbackUntilAfterToolBatch(t *testing.T) {
 		},
 	}
 
-	corrector := NewSelfCorrector(root, erroringChecker{err: errors.New("lsp boom")}, nil, SelfCorrectConfig{
-		Enabled:    true,
-		IncludeLSP: true,
-		Autonomy:   "high",
+	corrector := NewSelfCorrector(erroringVerifier{err: errors.New("verification boom")}, SelfCorrectConfig{
+		Enabled:      true,
+		IncludeTests: true,
+		Autonomy:     "high",
 	})
 
 	if _, err := Run(context.Background(), "go", provider, Options{
@@ -1601,10 +1601,10 @@ func TestRunBatchesSelfCorrectOncePerTurn(t *testing.T) {
 		},
 	}
 
-	corrector := NewSelfCorrector(root, erroringChecker{err: errors.New("boom")}, nil, SelfCorrectConfig{
-		Enabled:    true,
-		IncludeLSP: true,
-		Autonomy:   "high",
+	corrector := NewSelfCorrector(erroringVerifier{err: errors.New("boom")}, SelfCorrectConfig{
+		Enabled:      true,
+		IncludeTests: true,
+		Autonomy:     "high",
 	})
 
 	if _, err := Run(context.Background(), "go", provider, Options{

@@ -1,4 +1,4 @@
-options session=qg_20260605100100_1780653660000000000_1 provider=char-provider model=char-model effort="" style="concise" permission=auto continuation=0 loaded=[] extra=0 human="" images=0 tools=[char_read,create_goal,get_goal,update_goal] context=200000 auto_compact=0 callbacks{text=true,reasoning=true,tool=true,permission=true,ask=true,usage=true,step=true,retry=true} interleave=true yield=true turn_session=false self_correct=true
+options session=qg_20260605100100_1780653660000000000_1 provider=char-provider model=char-model effort="" style="concise" permission=auto continuation=0 loaded=[] extra=0 human="" images=0 tools=[char_read,create_goal,get_goal,update_goal] context=200000 auto_compact=0 callbacks{text=true,reasoning=true,tool=true,permission=true,ask=true,usage=true,step=true,retry=true} interleave=true yield=true turn_session=false self_correct=false
 msg usage-progress run=1 input=0 output=0 cached=0
 msg tool-stream-start run=1 id=call_read name=char_read
 msg tool-stream-delta run=1 id=call_read fragment="{}"

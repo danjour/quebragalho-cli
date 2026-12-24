@@ -12,7 +12,7 @@ import (
 
 func enabledSelfCorrector(t *testing.T) *SelfCorrector {
 	t.Helper()
-	return NewSelfCorrector(t.TempDir(), nil, nil, SelfCorrectConfig{Enabled: true})
+	return NewSelfCorrector(nil, SelfCorrectConfig{Enabled: true})
 }
 
 func TestAcceptanceSelfReportAdmissionIsIncomplete(t *testing.T) {
@@ -171,7 +171,7 @@ func TestAcceptanceGroundedCompletionStillRunsAfterPassedWorkspaceChecks(t *test
 		textTurn("PASS. The implementation satisfies the requested behavior."),
 	}}
 	verifier := &fakeVerifier{reports: []verify.Report{{OK: true, Results: []verify.Result{{Name: "Go tests", Status: verify.StatusPass}}}}}
-	corrector := NewSelfCorrector(root, nil, verifier, SelfCorrectConfig{
+	corrector := NewSelfCorrector(verifier, SelfCorrectConfig{
 		Enabled: true, IncludeTests: true, ReusePassedChecks: true,
 	})
 	result, err := Run(t.Context(), "implement the change", provider, Options{
