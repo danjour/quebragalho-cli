@@ -275,7 +275,7 @@ func (m model) swarmNameStyle() lipgloss.Style {
 	if period <= 0 {
 		return styles[0]
 	}
-	p := (m.spinnerPhase / 5) % period
+	p := (m.spinnerPhase / 2) % period
 	idx := p
 	if idx >= n {
 		idx = period - p

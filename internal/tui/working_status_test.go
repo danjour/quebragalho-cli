@@ -99,7 +99,7 @@ func TestWorkingStatusAnimationAdvancesAcrossActiveRun(t *testing.T) {
 	if got := workingDriveLevels(0)[3]; got != workingDriveBright {
 		t.Fatalf("chevron lead cell level = %v, want bright", got)
 	}
-	if got := workingDriveLevelAt(12, 4*workingDriveStep); got != workingDriveBright {
+	if got := workingDriveLevelAt(5, 4*workingDriveStep); got != workingDriveBright {
 		t.Fatalf("first Trabalhando letter level = %v, want bright after the grid", got)
 	}
 

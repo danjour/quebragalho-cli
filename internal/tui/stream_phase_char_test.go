@@ -50,6 +50,7 @@ func snapStreamChar(m model, cmdClear bool) streamCharSnapshot {
 
 func charModel(t *testing.T, now time.Time) model {
 	t.Helper()
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	m := newModel(context.Background(), Options{ModelName: "gpt-4.1"})
 	m = m.beginRun(nil)
 	withFrozenClock(&m, now)

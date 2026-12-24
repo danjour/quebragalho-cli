@@ -52,7 +52,7 @@ const tuiToolOutputLimit = 240
 const defaultResponseStyle = "concise"
 const chatWheelScrollLines = 5
 
-const activeAnimationFrameInterval = time.Second / 30
+const activeAnimationFrameInterval = 80 * time.Millisecond
 const ctrlCExitConfirmDuration = 3 * time.Second
 const ctrlCExitConfirmText = "Pressione Ctrl+C de novo para sair"
 
@@ -314,6 +314,7 @@ type model struct {
 	fileView                        fileViewState
 	gitFileBaseline                 map[string]bool
 	gitTouched                      []gitSweepFile
+	touchedFilesCache               *touchedFilesCache
 	gitSweepInFlight                bool
 	gitSweepUnavailable             bool
 	swarmDoneAt                     map[string]time.Time
@@ -912,7 +913,11 @@ func (m model) validContinuation() (turnContinuation, bool) {
 }
 
 func noStreamClearEnabled() bool {
-	return envbool.Loose(os.Getenv("QG_NO_STREAM_CLEAR"))
+	if raw := strings.TrimSpace(os.Getenv("QG_NO_STREAM_CLEAR")); raw != "" {
+		return envbool.Loose(raw)
+	}
+	// Avoid full-screen clears on local macOS; the ghost-caret bug only hits remote/other terminals.
+	return runtime.GOOS == "darwin" && strings.TrimSpace(os.Getenv("SSH_CONNECTION")) == ""
 }
 
 func newModel(ctx context.Context, options Options) model {
@@ -1085,6 +1090,7 @@ func newModel(ctx context.Context, options Options) model {
 		transcriptBodyHeights:       newTranscriptBodyHeightCache(defaultTranscriptBodyHeightCacheMaxEntries),
 		layoutState:                 newTranscriptLayoutState(),
 		transcriptInteraction:       &transcriptRenderInteraction{},
+		touchedFilesCache:           &touchedFilesCache{},
 		prService:                   prService,
 		prState:                     prService.GetState(),
 		input:                       input,
@@ -3422,7 +3428,7 @@ func previewTail(s string, width int) string {
 
 func (m model) streamingCursor() string {
 	cursor := qgTheme.accent.Render("▌")
-	if !m.reducedMotion && (m.spinnerPhase/6)%2 == 1 {
+	if !m.reducedMotion && (m.spinnerPhase/3)%2 == 1 {
 		cursor = qgTheme.faint.Render("▌")
 	}
 	return cursor

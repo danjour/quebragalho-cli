@@ -16,7 +16,7 @@ const (
 	windowTitleWaitGlyph     = "◈"
 	windowTitleReducedBusy   = "●"
 	windowTitleMaxRunes      = 72
-	windowTitleSpinnerStride = 12
+	windowTitleSpinnerStride = 5
 )
 
 var windowTitleBusyGlyphs = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
