@@ -1164,7 +1164,7 @@ func newModel(ctx context.Context, options Options) model {
 		m.streamClearDisabled = true
 	}
 	if cwd != "" {
-		m.lspManager = lsp.NewManager(cwd)
+		m.lspManager = lsp.Shared(cwd)
 	}
 	if m.videoJobs != nil {
 		sink := m.runtimeMessageSink

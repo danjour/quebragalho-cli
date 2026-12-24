@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const maxOpenFiles = 8
+
 type lspServer interface {
 	Client() *Client
 	Shutdown(ctx context.Context) error
@@ -17,14 +19,19 @@ type session struct {
 	client       *Client
 	catchUpGrace time.Duration
 
+	usedAt time.Time // guarded by Manager.mu
+
+	syncMu sync.Mutex
+
 	mu          sync.Mutex
 	open        map[string]bool
 	versions    map[string]int
 	diagnostics map[string][]Diagnostic
 	lastPublish map[string]time.Time
 	publishSeq  map[string]int64
+	lastUsed    map[string]time.Time
+	holds       map[string]int
 	waiters     map[string][]chan struct{}
-	fileLocks   map[string]*sync.Mutex
 }
 
 func newSession(server lspServer) *session {
@@ -38,8 +45,9 @@ func newSession(server lspServer) *session {
 		diagnostics: map[string][]Diagnostic{},
 		lastPublish: map[string]time.Time{},
 		publishSeq:  map[string]int64{},
+		lastUsed:    map[string]time.Time{},
+		holds:       map[string]int{},
 		waiters:     map[string][]chan struct{}{},
-		fileLocks:   map[string]*sync.Mutex{},
 	}
 	s.client.SetNotificationHandler(s.handleNotification)
 	return s
@@ -69,22 +77,45 @@ func (s *session) handleNotification(method string, params json.RawMessage, seq 
 	}
 }
 
+// hold pins uri against LRU eviction until the caller finishes using it.
+func (s *session) hold(uri string) func() {
+	s.mu.Lock()
+	s.holds[uri]++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		if s.holds[uri] <= 1 {
+			delete(s.holds, uri)
+		} else {
+			s.holds[uri]--
+		}
+		s.mu.Unlock()
+	}
+}
+
 func (s *session) sync(ctx context.Context, absPath, languageID, text string) error {
 	uri := PathToURI(absPath)
-	lock := s.fileLock(uri)
-	lock.Lock()
-	defer lock.Unlock()
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 
 	s.mu.Lock()
 	first := !s.open[uri]
 	nextVersion := 1
 	if !first {
 		nextVersion = s.versions[uri] + 1
+	} else {
+		// Drop any stale publish emitted after a prior didClose before reopening.
+		delete(s.diagnostics, uri)
+		delete(s.lastPublish, uri)
+		delete(s.publishSeq, uri)
 	}
 	s.mu.Unlock()
 
 	var err error
 	if first {
+		// Evict before opening: gopls prioritizes the latest change, so a
+		// trailing didClose delays diagnostics for the new file by ~1s.
+		s.closeLeastRecent(ctx)
 		err = s.client.Notify(ctx, "textDocument/didOpen", map[string]any{
 			"textDocument": TextDocumentItem{URI: uri, LanguageID: languageID, Version: nextVersion, Text: text},
 		})
@@ -101,19 +132,46 @@ func (s *session) sync(ctx context.Context, absPath, languageID, text string) er
 	s.mu.Lock()
 	s.open[uri] = true
 	s.versions[uri] = nextVersion
+	s.lastUsed[uri] = time.Now()
 	s.mu.Unlock()
 	return nil
 }
 
-func (s *session) fileLock(uri string) *sync.Mutex {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	lock, ok := s.fileLocks[uri]
-	if !ok {
-		lock = &sync.Mutex{}
-		s.fileLocks[uri] = lock
+func (s *session) closeLeastRecent(ctx context.Context) {
+	for {
+		s.mu.Lock()
+		if len(s.open) < maxOpenFiles {
+			s.mu.Unlock()
+			return
+		}
+		var victim string
+		var oldest time.Time
+		for uri := range s.open {
+			if s.holds[uri] > 0 {
+				continue
+			}
+			used := s.lastUsed[uri]
+			if victim == "" || used.Before(oldest) || (used.Equal(oldest) && uri < victim) {
+				victim = uri
+				oldest = used
+			}
+		}
+		if victim == "" {
+			s.mu.Unlock()
+			return
+		}
+		delete(s.open, victim)
+		delete(s.versions, victim)
+		delete(s.diagnostics, victim)
+		delete(s.lastPublish, victim)
+		delete(s.publishSeq, victim)
+		delete(s.lastUsed, victim)
+		s.mu.Unlock()
+
+		_ = s.client.Notify(ctx, "textDocument/didClose", map[string]any{
+			"textDocument": map[string]any{"uri": victim},
+		})
 	}
-	return lock
 }
 
 func (s *session) diagnosticsFor(uri string) []Diagnostic {

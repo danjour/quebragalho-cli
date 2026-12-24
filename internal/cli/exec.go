@@ -1140,7 +1140,7 @@ func writeExecIncompleteError(stdout io.Writer, stderr io.Writer, writer *execEv
 }
 
 func newExecSelfCorrector(options execOptions, workspaceRoot string) (*agent.SelfCorrector, func(context.Context, string) string, func(string) bool, func()) {
-	manager := lsp.NewManager(workspaceRoot)
+	manager := lsp.Shared(workspaceRoot)
 	cleanup := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
