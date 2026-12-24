@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -327,6 +328,7 @@ type cachedOnlineRecognizer struct {
 	handle  uintptr
 	refs    int
 	evicted bool
+	idleGen int
 }
 
 func (c *cachedOnlineRecognizer) NewStream() onlineStream {
@@ -338,10 +340,28 @@ func (c *cachedOnlineRecognizer) Release() {
 	recCacheMu.Lock()
 	c.refs--
 	destroy := c.evicted && c.refs == 0
+	if !destroy && !c.evicted && c.refs == 0 && cachedRec == c {
+		c.idleGen++
+		gen := c.idleGen
+		time.AfterFunc(recIdleTTL, func() { c.expireIdle(gen) })
+	}
 	recCacheMu.Unlock()
 	if destroy {
 		c.api.destroyOnlineRecognizer(c.handle)
 	}
+}
+
+func (c *cachedOnlineRecognizer) expireIdle(gen int) {
+	recCacheMu.Lock()
+	if c.evicted || c.refs != 0 || c.idleGen != gen || cachedRec != c {
+		recCacheMu.Unlock()
+		return
+	}
+	c.evicted = true
+	cachedRec = nil
+	api, handle := c.api, c.handle
+	recCacheMu.Unlock()
+	api.destroyOnlineRecognizer(handle)
 }
 
 type cOnlineStream struct {
@@ -415,6 +435,7 @@ var (
 	cachedRec      *cachedOnlineRecognizer
 	inflightInit   *inflightRec
 	failedCAPIKeys = map[string]bool{}
+	recIdleTTL     = 5 * time.Minute
 )
 
 func failedCAPIKey(libPath, modelPath string) string {
@@ -451,6 +472,7 @@ func acquireCachedRecognizer(key onlineRecCacheKey) (onlineRecognizer, error) {
 		recCacheMu.Lock()
 		if cachedRec != nil && cachedRec.key == key && !cachedRec.evicted {
 			cachedRec.refs++
+			cachedRec.idleGen++
 			rec := cachedRec
 			recCacheMu.Unlock()
 			return rec, nil

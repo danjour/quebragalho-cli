@@ -5128,6 +5128,7 @@ func (m *model) cancelRun(keepQueuedMessages ...bool) {
 	}
 	m.clearStreamingToolCall()
 	m.subagents.cancelAll(m.now())
+	m.specialists.cancelAll(m.now())
 	if m.activeLoopID != "" {
 		if l := m.findLoop(m.activeLoopID); l != nil {
 			if l.mode == loopModeSelfPaced {
