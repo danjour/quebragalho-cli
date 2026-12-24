@@ -425,7 +425,7 @@ func TestOrchestratorCommonTerminalProgramIsNotASignal(t *testing.T) {
 		skills = append(skills, orqSkill{name: strings.ToLower(program), description: "Helpers for " + program + "."})
 	}
 	skills = append(skills,
-		orqSkill{name: "maestri", description: "Coordinates agents and terminals."},
+		orqSkill{name: "vortexterm", description: "Coordinates agents and terminals."},
 		orqSkill{name: "orqdesk", description: "Declares a marker that is absent.", environment: []string{"ORQDESK_ABSENT_MARK"}},
 	)
 	h := newOrqHarness(t, skills)
@@ -438,8 +438,8 @@ func TestOrchestratorCommonTerminalProgramIsNotASignal(t *testing.T) {
 		}
 	}
 
-	t.Setenv("TERM_PROGRAM", "maestri")
-	assertOrqDetected(t, h.exec(), "maestri", "TERM_PROGRAM")
+	t.Setenv("TERM_PROGRAM", "vortexterm")
+	assertOrqDetected(t, h.exec(), "vortexterm", "TERM_PROGRAM")
 	t.Setenv("TERM_PROGRAM", "orqdesk")
 	assertOrqDetected(t, h.exec(), "orqdesk", "TERM_PROGRAM")
 }
