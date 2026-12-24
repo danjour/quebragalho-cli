@@ -166,7 +166,7 @@ func decideCacheDropReason(in cacheDropInputs) string {
 	}
 }
 
-func (m model) trackCacheUsage(normalized usage.Normalized, receipt transcriptRow, callsBefore int, boundary bool) model {
+func (m model) trackCacheUsage(normalized usage.Normalized, receipt transcriptRow, callsBefore int) model {
 	modelID := strings.TrimSpace(receipt.meta["model"])
 	m.cacheCalls = append(m.cacheCalls, cacheCall{
 		modelID: modelID,
@@ -183,7 +183,7 @@ func (m model) trackCacheUsage(normalized usage.Normalized, receipt transcriptRo
 		hit = float64(normalized.CachedInputTokens) / float64(normalized.InputTokens)
 	}
 	now := m.now()
-	if !boundary && callsBefore > 0 && normalized.InputTokens > 0 && hit < cacheMissThreshold {
+	if callsBefore > 0 && normalized.InputTokens > 0 && hit < cacheMissThreshold {
 		reason := decideCacheDropReason(cacheDropInputs{
 			prevModel:  m.lastCacheModel,
 			curModel:   modelID,
@@ -225,7 +225,6 @@ func (m model) seedUsageFromSessionEvents(events []sessions.Event) model {
 	m.lastCacheSystem = ""
 	m.lastCacheModel = ""
 	m.lastCacheAt = time.Time{}
-	m.cacheClearBoundary = false
 	for _, event := range events {
 		if event.Type != sessions.EventUsage {
 			continue

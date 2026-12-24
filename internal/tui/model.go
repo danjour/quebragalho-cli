@@ -174,7 +174,6 @@ type model struct {
 	lastCacheAt                     time.Time
 	lastCacheModel                  string
 	cacheCompactedPending           bool
-	cacheClearBoundary              bool
 	sessionCompactor                SessionCompactor
 	prService                       *PrService
 	prState                         PrState

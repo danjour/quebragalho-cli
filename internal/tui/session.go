@@ -107,11 +107,11 @@ func (m model) startNewSession() model {
 		m.usageTracker.Reset()
 	}
 	m.cacheDrops = nil
+	m.cacheCalls = nil
 	m.lastCacheTools = ""
 	m.lastCacheSystem = ""
 	m.lastCacheAt = time.Time{}
 	m.lastCacheModel = ""
-	m.cacheClearBoundary = true
 	m.lastUsage = usage.Normalized{}
 	m.lastUsageSeen = false
 	m.postCompactTokens = 0

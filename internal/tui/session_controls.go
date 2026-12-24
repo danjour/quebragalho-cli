@@ -1185,10 +1185,8 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 		m.hasPostCompactTokens = false
 	}
 	callsBefore := len(m.cacheCalls)
-	boundary := m.cacheClearBoundary
-	m.cacheClearBoundary = false
 	if !event.Summarizer {
-		m = m.trackCacheUsage(normalized, receipt, callsBefore, boundary)
+		m = m.trackCacheUsage(normalized, receipt, callsBefore)
 	}
 	if record, err := m.usageTracker.Record(usage.RecordInput{
 		ModelID: modelID,
