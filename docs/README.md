@@ -5,7 +5,7 @@ QG.
 
 ## User Docs
 
-- [Install](INSTALL.md)
+- [Install](INSTALL.en.md) ([Português](INSTALL.md))
 - [Update flow](UPDATE.md)
 - [Environment variables](ENVIRONMENT.md)
 - [TUI themes](THEMES.md)

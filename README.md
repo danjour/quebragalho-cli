@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Português</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a>
+  <strong>Português</strong> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 # Quebra-Galho
@@ -309,7 +309,7 @@ pasta, porque nada isola o processo.
 
 ## Veja funcionando
 
-Capturas do qg 0.0.32 no macOS. Preços, tokens e custos variam conforme o modelo e o pedido.
+Capturas do qg 0.0.33 no macOS. Preços, tokens e custos variam conforme o modelo e o pedido.
 
 **Tela inicial**
 
