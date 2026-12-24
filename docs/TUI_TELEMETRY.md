@@ -4,14 +4,14 @@ A statusline mostra velocidade de geração, contexto, nível de effort, branch 
 
 ## Contexto
 
-Um `context_length` positivo recebido pelo discovery do provedor ativo tem prioridade. Quando o catálogo QG não fornece esse valor, a TUI aplica a política de fallback documentada abaixo, autorizada para o QG.
+Um `context_length` positivo recebido pelo discovery do provedor ativo tem prioridade. Quando o catálogo QG não fornece esse valor, o painel `/usage` aplica a política de fallback documentada abaixo, autorizada para o QG.
 
 | ID do modelo QG | Fallback em tokens |
 | --- | ---: |
 | `grok-4.7` | 500.000 |
 | Demais modelos QG | 1.000.000 |
 
-A statusline e o painel `/usage` mostram o valor da janela sem indicar quando ele vem dessa política. Esses limites são referências locais de exibição, não valores live nem garantia da API. Não alteram o planejamento ou a compactação de contexto. Outros provedores sem informação continuam com contexto desconhecido.
+O `/usage` mostra o valor sem indicar que ele vem dessa política. A statusline não a usa: mostra só a janela informada pelo provedor e, sem ela, apenas os tokens usados, quando há medição. Esses limites são referências locais de exibição, não valores live nem garantia da API. Não alteram o planejamento ou a compactação de contexto. Outros provedores sem informação continuam com contexto desconhecido.
 
 O uso da janela considera os tokens de entrada medidos na chamada mais recente do mesmo modelo, incluindo cache uma única vez. Sem essa medição ou sem janela conhecida, a linha fica oculta. O relatório da conta não separa tokens por modelo nem informa custo; por isso o painel não calcula um gasto agregado usando o preço do modelo atual.
 
