@@ -44,6 +44,7 @@ func TestStreamPhaseTableAllCombinations(t *testing.T) {
 }
 
 func TestStreamInvariantsAcrossEventSequence(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	t0 := time.Unix(1_700_000_000, 0)
 	m := newModel(context.Background(), Options{ModelName: "gpt-4.1"})
 	withFrozenClock(&m, t0)
@@ -262,6 +263,7 @@ func execStreamCmd(t *testing.T, cmd tea.Cmd) tea.Msg {
 }
 
 func TestStreamClearThrottleCoalescesScheduledFlush(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	t0 := time.Unix(1_700_000_000, 0)
 	m := newModel(context.Background(), Options{ModelName: "gpt-4.1"})
 	m = m.beginRun(nil)
@@ -294,6 +296,7 @@ func TestStreamClearThrottleCoalescesScheduledFlush(t *testing.T) {
 }
 
 func TestStreamIllegalToolDeltaRefused(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	t0 := time.Unix(1_700_000_000, 0)
 	for _, setup := range []struct {
 		name  string

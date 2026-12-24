@@ -49,6 +49,7 @@ func withFrozenClock(m *model, t0 time.Time) {
 }
 
 func TestStreamClearThrottledNewlineIsDeferredNotDropped(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	m := newModel(t.Context(), Options{ModelName: "gpt-4.1"})
 	m = m.beginRun(nil)
 	rid := m.activeRunID
@@ -87,6 +88,7 @@ func TestStreamClearThrottledNewlineIsDeferredNotDropped(t *testing.T) {
 }
 
 func TestStreamClearTwoNewlinesWithinThrottleWindow(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	m := newModel(t.Context(), Options{ModelName: "gpt-4.1"})
 	m = m.beginRun(nil)
 	rid := m.activeRunID
@@ -129,6 +131,7 @@ func TestStreamClearTwoNewlinesWithinThrottleWindow(t *testing.T) {
 }
 
 func TestStreamClearScheduledFlushRepairsGhostCaretMidStream(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "0")
 	m := newModel(t.Context(), Options{ModelName: "gpt-4.1"})
 	m = m.beginRun(nil)
 	rid := m.activeRunID

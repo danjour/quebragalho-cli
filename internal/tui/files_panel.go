@@ -2,9 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -44,12 +47,88 @@ func (m model) hasTouchedFiles() bool {
 	return false
 }
 
+type touchedRowStamp struct {
+	index           int
+	status          tools.Status
+	text            string
+	detail          string
+	changedFiles    []string
+	changeSummaries []execution.Change
+}
+
+type touchedFilesCache struct {
+	mu         sync.Mutex
+	valid      bool
+	rows       []touchedRowStamp
+	gitTouched []gitSweepFile
+	files      []touchedFile
+}
+
+// matchesLocked validates against every field computeTouchedFiles reads so
+// in-place row edits, session switches, and gitTouched upserts never read stale data.
+func (c *touchedFilesCache) matchesLocked(transcript []transcriptRow, gitTouched []gitSweepFile) bool {
+	if !c.valid || !slices.Equal(c.gitTouched, gitTouched) {
+		return false
+	}
+	matched := 0
+	for i := range transcript {
+		row := &transcript[i]
+		if row.kind != rowToolResult || (len(row.changedFiles) == 0 && len(row.changeSummaries) == 0) {
+			continue
+		}
+		if matched >= len(c.rows) {
+			return false
+		}
+		stamp := &c.rows[matched]
+		if stamp.index != i ||
+			stamp.status != row.status ||
+			stamp.text != row.text ||
+			stamp.detail != row.detail ||
+			!slices.Equal(stamp.changedFiles, row.changedFiles) ||
+			!slices.Equal(stamp.changeSummaries, row.changeSummaries) {
+			return false
+		}
+		matched++
+	}
+	return matched == len(c.rows)
+}
+
 func (m model) touchedFiles() []touchedFile {
+	c := m.touchedFilesCache
+	if c == nil {
+		files, _ := m.computeTouchedFiles(false)
+		return files
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.matchesLocked(m.transcript, m.gitTouched) {
+		return c.files[:len(c.files):len(c.files)]
+	}
+	files, stamps := m.computeTouchedFiles(true)
+	c.rows = stamps
+	c.gitTouched = slices.Clone(m.gitTouched)
+	c.files = files
+	c.valid = true
+	return c.files[:len(c.files):len(c.files)]
+}
+
+func (m model) computeTouchedFiles(collectStamps bool) ([]touchedFile, []touchedRowStamp) {
 	var files []touchedFile
+	var stamps []touchedRowStamp
 	index := map[string]int{}
 	for i, row := range m.transcript {
 		if row.kind != rowToolResult || (len(row.changedFiles) == 0 && len(row.changeSummaries) == 0) {
 			continue
+		}
+		if collectStamps {
+			stamps = append(stamps, touchedRowStamp{
+				index:           i,
+				status:          row.status,
+				text:            row.text,
+				detail:          row.detail,
+				changedFiles:    slices.Clone(row.changedFiles),
+				changeSummaries: slices.Clone(row.changeSummaries),
+			})
 		}
 		adds, dels := planDiffStat(row.detail)
 		var perFile map[string][2]int
@@ -107,7 +186,7 @@ func (m model) touchedFiles() []touchedFile {
 		}
 		files = append(files, f)
 	}
-	return files
+	return files, stamps
 }
 
 func perFileDiffStats(detail string) map[string][2]int {

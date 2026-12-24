@@ -1047,16 +1047,17 @@ func parseMarkdownTableRow(line string) []string {
 	return cells
 }
 
+var markdownTableCellReplacer = strings.NewReplacer(
+	"<br />", "\n",
+	"<br/>", "\n",
+	"<br>", "\n",
+	"<BR />", "\n",
+	"<BR/>", "\n",
+	"<BR>", "\n",
+)
+
 func normalizeMarkdownTableCell(cell string) string {
-	replacer := strings.NewReplacer(
-		"<br />", "\n",
-		"<br/>", "\n",
-		"<br>", "\n",
-		"<BR />", "\n",
-		"<BR/>", "\n",
-		"<BR>", "\n",
-	)
-	return strings.TrimSpace(replacer.Replace(cell))
+	return strings.TrimSpace(markdownTableCellReplacer.Replace(cell))
 }
 
 func isMarkdownTableSeparatorCell(cell string) bool {

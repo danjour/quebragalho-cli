@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/charmbracelet/colorprofile"
@@ -33,11 +34,20 @@ func TestReducedMotionEnabledUnifiesBooleanParsing(t *testing.T) {
 }
 
 func TestNoStreamClearEnabledUnifiesBooleanParsing(t *testing.T) {
+	t.Setenv("QG_NO_STREAM_CLEAR", "")
+	t.Setenv("SSH_CONNECTION", "")
+	if got, want := noStreamClearEnabled(), runtime.GOOS == "darwin"; got != want {
+		t.Errorf("QG_NO_STREAM_CLEAR=\"\" (local %s): noStreamClearEnabled() = %v, want %v", runtime.GOOS, got, want)
+	}
+	t.Setenv("SSH_CONNECTION", "10.0.0.1 12345 10.0.0.2 22")
+	if got := noStreamClearEnabled(); got != false {
+		t.Errorf("QG_NO_STREAM_CLEAR=\"\" (SSH): noStreamClearEnabled() = %v, want false", got)
+	}
+
 	cases := []struct {
 		value string
 		want  bool
 	}{
-		{"", false},      // legacy: fast path on by default
 		{"1", true},      // legacy disable word
 		{"0", false},     // legacy: explicitly off
 		{"false", false}, // legacy: explicitly off
@@ -49,6 +59,7 @@ func TestNoStreamClearEnabledUnifiesBooleanParsing(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Setenv("QG_NO_STREAM_CLEAR", tc.value)
+		t.Setenv("SSH_CONNECTION", "")
 		if got := noStreamClearEnabled(); got != tc.want {
 			t.Errorf("QG_NO_STREAM_CLEAR=%q: noStreamClearEnabled() = %v, want %v", tc.value, got, tc.want)
 		}
