@@ -81,13 +81,17 @@ qg upgrade
 2. 首次打开时，通过浏览器登录或粘贴你的 Quebra Galho 密钥，然后选择一个模型。
 3. 输入你的请求并按 Enter。
 
+qg 会跟随电脑的系统语言：葡萄牙语、英语、日语、韩语或简体中文。
+如需选择其他语言，请在 `/config` 中使用“语言”，或设置 `QG_LANG`
+（例如 `QG_LANG=zh-CN`）。
+
 之后如需更换或登记密钥，使用 `qg login`（或使用 `qg login --device`
 在浏览器中授权访问，而不是粘贴密钥）。如果遇到问题，
 `qg doctor` 可以帮助检查配置和连接。
 
 ### 登录与密钥
 
-如果没有已保存的登录信息，`qg`（或 `quebragalho`）会打开一个使用浏览器的登录界面：
+如果没有已保存的密钥或环境变量中的密钥，且未连接其他提供商，`qg`（或 `quebragalho`）会打开一个使用浏览器的登录界面：
 CLI 打开授权页面，显示链接和一个短代码，授权通过后直接进入模型选择和聊天界面。
 如需粘贴 API 密钥，可在该界面按 Tab。之后的启动中，`qg` 会直接进入聊天。
 
@@ -107,7 +111,8 @@ CLI 打开授权页面，显示链接和一个短代码，授权通过后直接�
   例如通过 `--api-key-stdin`）> `QG_API_KEY` /
   `QUEBRAGALHO_API_KEY` > 已保存的密钥。
 - 其他兼容 OpenAI 的端点（代理、OpenRouter、LiteLLM、Ollama）：
-  `qg login --base-url <url> --name <个人资料> [--model <模型>]`。密钥会在
+  `qg login --base-url <url> --name <个人资料> [--model <模型>]`。请指定 `--model`，
+  因为 Quebra Galho 的默认模型在其他地址上并不存在。密钥会在
   该地址验证，并以个人资料名称保存在凭据库中（而不是 `config.json`）。
   URL 必须是 https（http 仅允许 localhost 和私有网络），且不能包含用户名:密码。
   该个人资料的密钥绝不会发送到 Quebra Galho 网关，
@@ -139,24 +144,31 @@ CLI 打开授权页面，显示链接和一个短代码，授权通过后直接�
   `QG_CRED_STORAGE=file`），则不会保存任何内容。对于其他兼容
   OpenAI 的端点：`qg providers connect custom --base-url <url> --name <个人资料> [--model <模型>]`
   （https，或 http 仅限 localhost 和私有网络）。
-- 使用账号登录（订阅）：qg 不会代替你登录，也不会冒充其他公司的
-  应用。它与你安装的**官方客户端**通信，由客户端自行完成
-  登录和调用，通过 ACP 协议（Agent Client Protocol）：
-  `qg providers connect claude-agent`、`codex-agent`、`grok-agent`、
-  `antigravity-agent` 或 `devin-agent`。在此之前，请安装
-  客户端并在其中登录你的账号：`claude-agent-acp`（`npm i -g
-  @agentclientprotocol/claude-agent-acp`，通过 Claude Code 登录）、`codex-acp`（`npm i -g
-  @agentclientprotocol/codex-acp`，`codex login`）、Gemini CLI（`npm i -g
-  @google/gemini-cli`，qg 以 `gemini --acp` 启动它）、Grok CLI（`grok login`）、
-  Antigravity（`agy login`）或 Devin CLI（`devin auth login`）。命令固定写在目录中
-  并来自你的 `PATH`；项目的 `.qg/config.json` 不能定义此类
-  提供商。qg 不保存该登录的任何凭据，只检查客户端能正常
-  启动且已有会话（如果客户端提供多种登录方式，可用
-  `--auth-method <id>` 选择）。客户端在项目目录中运行自己的工具，
-  不受 qg 的隔离约束（读文件、搜索以及它无需批准即可执行的任何操作）。
-  它请求批准的操作 qg 会拒绝，qg 的工具也不会提供给它。
-  它声明的工具会在界面上显示为推理过程。模型以客户端内部的配置为准。
-  每家公司对订阅的使用规则由各自定义；请查阅你的套餐条款。
+- 使用账号登录（订阅）：qg 不会代替你登录，也不会冒充其他公司的应用。
+  它与你安装的**官方客户端**通信，由客户端通过 ACP 协议（Agent Client Protocol）
+  自行完成登录和调用。最简单的方式是使用 `/connect`：它会列出 Codex、Claude、
+  Grok、Antigravity 和 Devin 及其各自状态。如果缺少客户端，qg 会显示官方安装命令，
+  且仅在获得你的确认后才会运行；之后再打开客户端自身的登录流程。在终端中，
+  请先安装客户端、登录你的账号，然后运行 `qg providers connect <id>`：
+
+  | 客户端 | 安装 | 登录账号 | Id |
+  | --- | --- | --- | --- |
+  | Claude | `npm i -g @agentclientprotocol/claude-agent-acp` | `claude-agent-acp --cli auth login` | `claude-agent` |
+  | Codex | `npm i -g @agentclientprotocol/codex-acp` | 通过 `/connect`（会打开浏览器） | `codex-agent` |
+  | Grok | Grok CLI | `grok login` | `grok-agent` |
+  | Antigravity | Antigravity CLI | `agy login` | `antigravity-agent` |
+  | Devin | Devin CLI | `devin auth login` | `devin-agent` |
+
+  客户端命令固定写在目录中并来自你的 `PATH`；项目的 `.qg/config.json`
+  不能定义此类提供商。qg 不保存该登录的任何凭据，只检查客户端能正常启动且
+  已有会话。客户端连接后，`/model` 会列出它提供的模型，`/effort` 会列出它的
+  推理级别。
+
+  客户端在项目目录中运行自己的工具，不受 qg 的隔离约束。它无需请求批准就能
+  执行的操作（如读取和搜索文件），qg 无法控制。它请求批准的操作遵循你的权限
+  模式：在批准模式下，请求会显示给你确认；在规划模式下，请求会被拒绝；在
+  不安全模式下，请求会不经询问直接放行。qg 也会向它提供子代理工具。每家公司
+  对订阅的使用规则由各自定义；请查阅你的套餐条款。
 - 每个官方客户端支持多账号（`claude-agent`、`codex-agent` 和 `antigravity-agent`）：
   `qg providers accounts add claude-agent Trabalho` 创建一个命名账号，并用
   官方客户端指向其专属目录进行登录（`--no-login` 只创建目录）；
@@ -184,19 +196,32 @@ CLI 打开授权页面，显示链接和一个短代码，授权通过后直接�
 | 命令 | 用途 |
 | --- | --- |
 | `/model` | 选择其他模型。 |
+| `/connect` | 使用你的账号或 API 密钥连接其他提供商。 |
 | `/conta` | 在不退出会话的情况下切换官方客户端账号（Claude、Codex、Antigravity）。 |
 | `/mega-brain` | 启用实验模式：每次编辑后运行项目测试套件；结果作为额外证据，最终检查照常进行。使用 `/mega-brain off` 关闭。 |
-| `/effort` | 调整模型的努力程度偏好。 |
-| `/usage` | 查看 token、上下文、成本和账号数据。 |
+| `/effort` | 调整模型的推理级别。 |
+| `/roles` | 为不同角色选择模型，例如子代理、规划和摘要。 |
+| `/usage` | 查看会话的 token、缓存、上下文和成本，以及账号数据和已连接提供商的限额。 |
+| `/memory` | 保存笔记，每次新对话时都会提供给代理。 |
 | `/plan` | 在执行前先规划变更。 |
 | `/resume` | 继续已保存的对话。 |
 | `/new` | 开始新对话，保留之前的对话。 |
+| `/fork` | 在对话的副本中继续，不影响原对话。 |
+| `/voice` | 语音听写，语音识别在你的电脑本地完成。 |
+| `/imagem` 和 `/video` | 生成图片和视频。在扣费前，qg 会先显示价格并请求你的批准。 |
 | `/permissions` | 查看会话权限。 |
+| `/config` | 调整语言、权限、语音和其他偏好设置。 |
 | `/help` | 查看其他命令。 |
 
-还可以通过 `/image <文件>` 附加图片和文档，或将文件拖入
-终端：PDF、DOCX 和 XLSX 会被提取文本，并以
-`[Doc #N]` 的形式加入下一条消息。
+还可以通过 `/image <文件>` 附加图片、视频和文档，或将文件拖入终端，也可以用
+`Ctrl+V` 粘贴。PDF、DOCX 和 XLSX 会被提取文本，并以 `[Doc #N]` 的形式加入
+下一条消息。视频和动态 GIF 会以帧的形式传入，且需要 ffmpeg：`qg ffmpeg`
+可检查其是否已安装，若缺少，`qg ffmpeg download` 会下载一个版本。
+
+在代理工作期间，你就可以发送下一条消息：它会进入队列，并在当前操作结束后
+立即被读取。`Ctrl+Enter` 或 `/agora` 会立即发送。`Ctrl+R` 可搜索你在此目录中
+发送过的历史请求。代理完成后，qg 会以浅色文字建议下一条消息，按 `Tab` 或
+`→` 即可接受建议。
 
 要在关闭终端后回到之前的对话，记下输出中显示的 id
 （`继续方式：qg --continue <id>`）：
@@ -214,17 +239,23 @@ qg --resume <id>         # 指定会话
 要在其他模型中恢复，加上 `-m`（`qg -m <模型> --continue <id>`）：
 指定的模型优先于会话中记录的模型，qg 打开时会提示切换。
 
-在模型和努力程度面板中，Enter 将选择保存为默认值，`s` 仅应用于
-当前会话，Esc 取消。使用 Shift+Tab 切换权限模式，
+在模型和级别面板中，Enter 仅对当前会话应用选择，`Ctrl+D` 保存为默认值，
+Esc 关闭。使用 Shift+Tab 切换权限模式，使用 Shift+↑/Shift+↓ 在会话中逐级
+上调或下调推理级别，不会丢失你正在输入的内容。
 
-使用 Shift+↑/Shift+↓ 在会话中逐级上调或下调推理级别，
-不会丢失你正在输入的内容。
+在批准模式下，qg 还可以打开浏览器页面（`/browser-use`）以及操作其他程序的
+窗口（`/computer-use`），每一步都必须经过你的同意。两项功能默认开启；
+如需关闭，请使用 `/config`。如需在不改动当前目录的情况下工作，可用
+`qg --worktree [名称]`（或 `-w`）在独立的 git worktree 中打开 qg。
 
 也可以不打开界面直接提出请求：
 
 ```bash
 qg exec "解释这个项目的测试"
 ```
+
+用于脚本时，`qg exec` 支持设置时间和费用上限（`--timeout`、`--max-budget-brl`），
+并可按你定义的格式返回 JSON 响应（`--json-schema`）。详见 `qg exec --help`。
 
 `qg models` 列出可用模型。`qg --help` 显示终端命令，
 包括在脚本中使用 QG 的选项。
@@ -259,14 +290,8 @@ Codex 账号的子代理审查这个”或“用 qg 的子代理在
 
 ## 实际效果
 
-以下为 qg 0.0.14 在普通终端中的截图。token 数和成本因
-模型和请求而异。
-
-**终端帮助**
-
-不离开 shell 即可使用 qg 命令。
-
-![终端中的 QG 命令](docs/assets/demo-help.png)
+以下为 macOS 上 qg 0.0.32 的截图（界面显示为葡萄牙语）。价格、token 数和
+成本因模型和请求而异。
 
 **初始界面**
 
@@ -274,39 +299,44 @@ Codex 账号的子代理审查这个”或“用 qg 的子代理在
 
 ![Quebra-Galho 初始界面](docs/assets/demo-inicio.png)
 
-**模型选择**
+**从头到尾完成一次修复**
 
-葡萄牙语的模型面板。
+qg 找出错误、修改文件、运行测试并解释改了什么。
 
-![QG 模型面板](docs/assets/demo-model.png)
-
-**努力程度偏好**
-
-葡萄牙语的努力程度面板。
-
-![QG 努力程度面板](docs/assets/demo-effort.png)
-
-**会话用量**
-
-会话的 token、上下文和成本。
-
-![用量面板中的 token 和成本](docs/assets/demo-usage.png)
-
-**简短对话**
-
-qg 的一次回答及其调用回执。
-
-![QG 的回答及每次调用的 token 和成本](docs/assets/demo-sessao.png)
+![一次测试修复，包含修改片段、测试通过和说明](docs/assets/demo-sessao.png)
 
 **权限请求**
 
-qg 在修改文件或运行命令前会先征求同意。
+在批准模式下，qg 访问网络前会先征求同意。
 
-![葡萄牙语的权限请求](docs/assets/demo-permissao.png)
+![访问网络的权限请求](docs/assets/demo-permissao.png)
 
-有实际测量时，速度以 `tk/s` 显示。token 总数显示在回执中，
-与成本并列。在状态栏中，当上下文使用本地参考时，
-会显示 `fallback/docs` 标识。详情请参阅
+**模型选择**
+
+各提供商的模型，附每百万输入 token 的价格。
+
+![带价格的 QG 模型面板](docs/assets/demo-model.png)
+
+**推理级别**
+
+控制模型在回答前思考的程度。
+
+![QG 推理级别面板](docs/assets/demo-effort.png)
+
+**会话用量**
+
+会话的缓存、token、上下文和成本。
+
+![显示缓存、token 和成本的用量面板](docs/assets/demo-usage.png)
+
+**连接提供商**
+
+官方客户端和通过 API 密钥连接的提供商，以及各自的状态。
+
+![连接提供商面板](docs/assets/demo-conectar.png)
+
+每次调用的回执都会显示模型、有实际测量时以 `tok/s` 计的速度以及成本。
+官方客户端不显示单次调用的成本。token 总数在 `/usage` 中查看。详情请参阅
 [界面遥测指南](docs/TUI_TELEMETRY.md)。
 
 ## 安全
@@ -314,6 +344,11 @@ qg 在修改文件或运行命令前会先征求同意。
 QG 可以修改文件并执行命令。请审查权限请求，
 并在将更改纳入项目之前检查它们。
 
+- 在默认的批准模式下，除了 `.git`、`.qg` 和 `.agents` 之外，qg 无需询问即可
+  编辑项目目录中的文件。当系统隔离处于启用状态时，由于系统只允许命令写入该
+  目录和临时目录并阻断网络，它也会无需询问直接运行命令。在访问网络、操作目录
+  外的文件以及运行破坏性命令之前，它会先征求同意。未启用隔离时，每次运行
+  命令前都会询问。
 - 每个系统都会隔离代理的命令：macOS 上使用 Seatbelt，Linux 上使用 bwrap，
   Windows 上使用隔离环境。`qg doctor` 会检查隔离是否生效。
 - 使用 `/permissions` 了解会话可以做什么。

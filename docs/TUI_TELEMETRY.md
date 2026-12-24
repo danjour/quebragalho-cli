@@ -1,6 +1,6 @@
 # Telemetria da TUI
 
-A statusline mostra velocidade de geração, contexto, nível de effort, branch e diretório. O recibo de cada chamada mostra o modelo, o total de tokens e o custo. Os totais usam o separador de milhar do idioma ativo: pt-BR usa ponto (`12.635 tok`) e os demais idiomas (en, ja, ko, zh-CN) usam vírgula (`12,635 tok`). `/usage` mantém o detalhamento por chamada e conta.
+A statusline mostra velocidade de geração, contexto, nível de effort, branch e diretório. O recibo de cada chamada mostra o modelo, a velocidade e o custo; clientes oficiais não mostram custo. `/usage` mostra os totais de tokens e o detalhamento por chamada e conta. Os totais usam o separador de milhar do idioma ativo: pt-BR usa ponto (`12.635`) e os demais idiomas (en, ja, ko, zh-CN) usam vírgula (`12,635`).
 
 ## Contexto
 
@@ -11,13 +11,13 @@ Um `context_length` positivo recebido pelo discovery do provedor ativo tem prior
 | `grok-4.7` | 500.000 |
 | Demais modelos QG | 1.000.000 |
 
-A statusline mostra `(fallback/docs)` quando usa essa política. O painel `/usage` apresenta o valor da janela sem esse sufixo. Esses limites são referências locais de exibição, não valores live nem garantia da API. Não alteram o planejamento ou a compactação de contexto. Outros provedores sem informação continuam com contexto desconhecido.
+A statusline e o painel `/usage` mostram o valor da janela sem indicar quando ele vem dessa política. Esses limites são referências locais de exibição, não valores live nem garantia da API. Não alteram o planejamento ou a compactação de contexto. Outros provedores sem informação continuam com contexto desconhecido.
 
 O uso da janela considera os tokens de entrada medidos na chamada mais recente do mesmo modelo, incluindo cache uma única vez. Sem essa medição ou sem janela conhecida, a linha fica oculta. O relatório da conta não separa tokens por modelo nem informa custo; por isso o painel não calcula um gasto agregado usando o preço do modelo atual.
 
 ## Velocidade
 
-`tk/s` usa tokens de saída reais reportados pelo provedor, divididos pelo tempo de streaming observado desde o primeiro conteúdo, reasoning ou argumento de ferramenta. O denominador tem piso de um segundo. Tokens de entrada e cache não entram na velocidade. Snapshots cumulativos substituem a medição anterior, sem somar chamadas nem gerar cobranças adicionais.
+`tok/s` usa tokens de saída reais reportados pelo provedor, divididos pelo tempo de streaming observado desde o primeiro conteúdo, reasoning ou argumento de ferramenta. O denominador tem piso de um segundo. Tokens de entrada e cache não entram na velocidade. Snapshots cumulativos substituem a medição anterior, sem somar chamadas nem gerar cobranças adicionais.
 
 A velocidade só atualiza quando o provedor envia um snapshot de uso. Se ele envia uso apenas no fim, a taxa aparece apenas no fim. Sem tokens de saída ou duração mensurável, a taxa fica oculta. A TUI não deduz velocidade de caracteres ou chunks. Uma nova chamada limpa a medição anterior; retomar uma sessão não recria velocidade histórica.
 

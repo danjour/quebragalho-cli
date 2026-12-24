@@ -82,16 +82,21 @@ automático, use `QG_NO_UPDATE_CHECK=1`. Detalhes no
 2. Na primeira abertura, entre com o navegador ou cole sua chave do Quebra Galho e escolha um modelo.
 3. Escreva seu pedido e pressione Enter.
 
+O qg segue o idioma do computador: português, inglês, japonês, coreano ou chinês
+simplificado. Para escolher outro, use "Idioma" no `/config` ou defina `QG_LANG`
+(por exemplo, `QG_LANG=pt`).
+
 Para trocar ou cadastrar a chave depois, use `qg login` (ou `qg login --device`
 para aprovar o acesso no navegador em vez de colar a chave). Se algo não funcionar,
 `qg doctor` ajuda a conferir a configuração e a conexão.
 
 ### Login e chave
 
-Se não houver login salvo, `qg` (ou `quebragalho`) abre uma tela de entrada que usa o
-navegador: o CLI abre a página de aprovação, mostra o link e um código curto, e
-depois de aprovar vai direto para a escolha do modelo e para o chat. Para colar uma
-chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
+Se não houver chave salva nem no ambiente, e nenhum outro provedor conectado, `qg`
+(ou `quebragalho`) abre uma tela de entrada que usa o navegador: o CLI abre a página
+de aprovação, mostra o link e um código curto, e depois de aprovar vai direto para a
+escolha do modelo e para o chat. Para colar uma chave de API, use Tab nessa tela.
+Nas próximas vezes, `qg` abre direto no chat.
 
 - `/logout` (dentro do TUI) ou `qg logout` remove a chave salva, qualquer chave inline
   e tokens OAuth antigos. O perfil é mantido. Se `QG_API_KEY` ou `QUEBRAGALHO_API_KEY`
@@ -111,11 +116,12 @@ chave de API, use Tab nessa tela. Nas próximas vezes, `qg` abre direto no chat.
   execução de `qg exec`, por exemplo com `--api-key-stdin`) > `QG_API_KEY` /
   `QUEBRAGALHO_API_KEY` > chave salva.
 - Outro endpoint compatível com OpenAI (proxy, OpenRouter, LiteLLM, Ollama):
-  `qg login --base-url <url> --name <perfil> [--model <modelo>]`. A chave é conferida
-  nesse endereço e guardada no cofre de credenciais (não no `config.json`) com o nome
-  do perfil. A URL precisa ser https (http só para localhost e redes privadas) e não
-  pode ter usuário:senha. A chave desse perfil nunca é enviada ao gateway do Quebra
-  Galho, e `qg logout` não a remove.
+  `qg login --base-url <url> --name <perfil> [--model <modelo>]`. Informe o `--model`,
+  porque o modelo padrão do Quebra Galho não existe em outro endereço. A chave é
+  conferida nesse endereço e guardada no cofre de credenciais (não no `config.json`)
+  com o nome do perfil. A URL precisa ser https (http só para localhost e redes
+  privadas) e não pode ter usuário:senha. A chave desse perfil nunca é enviada ao
+  gateway do Quebra Galho, e `qg logout` não a remove.
 - Login OAuth em endpoint próprio:
   `qg login --oauth <perfil> --base-url <url> [--model <modelo>] [--no-browser]` (PKCE,
   callback em 127.0.0.1). O cliente vem de `QG_OAUTH_<PERFIL>_CLIENT_ID`,
@@ -146,23 +152,33 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
   (https, ou http só para localhost e redes privadas).
 - Entrar com a conta (assinatura): o qg não faz o login por você nem se apresenta como o
   app de outra empresa. Ele conversa com o **cliente oficial que você instalou**, que
-  faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client Protocol):
-  `qg providers connect claude-agent`, `codex-agent`, `grok-agent`,
-  `antigravity-agent` ou `devin-agent`. Antes, instale o
-  cliente e entre na sua conta nele: `claude-agent-acp` (`npm i -g
-  @agentclientprotocol/claude-agent-acp`, login pelo Claude Code), `codex-acp` (`npm i -g
-  @agentclientprotocol/codex-acp`, `codex login`), o Gemini CLI (`npm i -g
-  @google/gemini-cli`, que o qg inicia com `gemini --acp`), o Grok CLI (`grok login`),
-  o Antigravity (`agy login`) ou o Devin CLI (`devin auth login`). O comando é fixo no catálogo
-  e vem do seu `PATH`; um `.qg/config.json` de projeto não pode definir esse tipo de
-  provedor. O qg não guarda nenhuma credencial desse login, só confere que o cliente
-  abre e está com sessão aberta (se o cliente oferecer mais de um método de login, escolha
-  com `--auth-method <id>`). O cliente roda as próprias ferramentas na pasta do projeto,
-  fora do isolamento do qg (ler arquivos, buscar e o que mais ele fizer sem pedir
-  aprovação). O que ele pede para aprovar o qg recusa, e as ferramentas do qg não são
-  oferecidas a ele. As ferramentas que ele anuncia aparecem como raciocínio na tela. O modelo é o que
-  estiver configurado dentro do cliente. Cada empresa define as regras de uso da própria
-  assinatura; confira as do seu plano.
+  faz o login e as chamadas por conta própria, pelo protocolo ACP (Agent Client
+  Protocol). O caminho mais simples é o `/connect`: ele mostra Codex, Claude, Grok,
+  Antigravity e Devin com o estado de cada um. Se faltar o cliente, o qg mostra o
+  comando oficial de instalação e só o roda com a sua confirmação; depois, abre o login
+  do próprio cliente. Pelo terminal, instale o cliente, entre na sua conta e rode
+  `qg providers connect <id>`:
+
+  | Cliente | Instalar | Entrar na conta | Id |
+  | --- | --- | --- | --- |
+  | Claude | `npm i -g @agentclientprotocol/claude-agent-acp` | `claude-agent-acp --cli auth login` | `claude-agent` |
+  | Codex | `npm i -g @agentclientprotocol/codex-acp` | pelo `/connect`, que abre o navegador | `codex-agent` |
+  | Grok | Grok CLI | `grok login` | `grok-agent` |
+  | Antigravity | Antigravity CLI | `agy login` | `antigravity-agent` |
+  | Devin | Devin CLI | `devin auth login` | `devin-agent` |
+
+  O comando do cliente é fixo no catálogo e vem do seu `PATH`; um `.qg/config.json` de
+  projeto não pode definir esse tipo de provedor. O qg não guarda nenhuma credencial
+  desse login, só confere que o cliente abre e está com sessão aberta. Com o cliente
+  conectado, o `/model` lista os modelos que ele oferece e o `/effort`, os níveis de
+  raciocínio dele.
+
+  O cliente roda as próprias ferramentas na pasta do projeto, fora do isolamento do qg.
+  O que ele faz sem pedir, como ler e buscar arquivos, o qg não controla. O que ele pede
+  para aprovar segue o seu modo de permissão: no modo aprovação, o pedido aparece para
+  você; no modo plano, é recusado; no modo inseguro, é aceito sem perguntar. O qg também
+  oferece a ele a ferramenta de subagentes. Cada empresa define as regras de uso da
+  própria assinatura; confira as do seu plano.
 - Várias contas por cliente oficial (`claude-agent`, `codex-agent` e `antigravity-agent`):
   `qg providers accounts add claude-agent Trabalho` cria uma conta nomeada e entra nela com
   o cliente oficial apontado para a pasta dela (`--no-login` só cria a pasta);
@@ -192,19 +208,33 @@ No TUI, use `/connect`; no terminal, `qg providers connect <catálogo>` (os ids 
 | Comando | Para quê |
 | --- | --- |
 | `/model` | Escolher outro modelo. |
+| `/connect` | Conectar outro provedor, com a sua conta ou com chave de API. |
 | `/conta` | Trocar a conta do cliente oficial (Claude, Codex, Antigravity) sem sair da sessão. |
 | `/mega-brain` | Ativar o modo experimental que roda a suíte do projeto após cada edição; o resultado é evidência extra e a conferência final continua. Use `/mega-brain off` para desativar. |
-| `/effort` | Ajustar a preferência de esforço do modelo. |
-| `/usage` | Ver tokens, contexto, custo e dados da conta. |
+| `/effort` | Ajustar o nível de raciocínio do modelo. |
+| `/roles` | Escolher um modelo para cada papel, como subagentes, planejamento e resumo. |
+| `/usage` | Ver tokens, cache, contexto e custo da sessão, os dados da conta e os limites dos provedores conectados. |
+| `/memory` | Guardar anotações que o agente recebe em toda conversa nova. |
 | `/plan` | Planejar uma mudança antes de executá-la. |
 | `/resume` | Continuar uma conversa salva. |
 | `/new` | Começar outra conversa, mantendo a anterior salva. |
+| `/fork` | Continuar em uma cópia da conversa, sem mexer na original. |
+| `/voice` | Ditar por voz, com o reconhecimento feito no seu computador. |
+| `/imagem` e `/video` | Gerar imagens e vídeos. Antes de gastar, o qg mostra o preço e pede sua aprovação. |
 | `/permissions` | Conferir as permissões da sessão. |
+| `/config` | Ajustar idioma, permissões, voz e outras preferências. |
 | `/help` | Ver os outros comandos. |
 
-Também dá para anexar imagens e documentos com `/image <arquivo>` ou arrastando
-o arquivo para o terminal: PDF, DOCX e XLSX têm o texto extraído e entram como
-`[Doc #N]` na próxima mensagem.
+Também dá para anexar imagens, vídeos e documentos com `/image <arquivo>`, arrastando
+o arquivo para o terminal ou colando com `Ctrl+V`. PDF, DOCX e XLSX têm o texto
+extraído e entram como `[Doc #N]` na próxima mensagem. Vídeos e GIFs animados entram
+como quadros e precisam do ffmpeg: `qg ffmpeg` mostra se ele está instalado, e
+`qg ffmpeg baixar` baixa uma versão se faltar.
+
+Enquanto o agente trabalha, você já pode enviar a próxima mensagem: ela entra na fila
+e é lida logo depois da ação atual. `Ctrl+Enter` ou `/agora` manda na hora. `Ctrl+R`
+busca pedidos que você já fez nesta pasta. Quando o agente termina, o qg sugere a
+próxima mensagem em texto apagado, e `Tab` ou `→` aceita a sugestão.
 
 Para voltar a uma conversa depois de fechar o terminal, anote o id mostrado
 na saída (`Para continuar: qg --continue <id>`):
@@ -222,17 +252,25 @@ são restaurados e o turno seguinte continua do histórico real, sem resumo.
 Para retomar em outro modelo, junte `-m` (`qg -m <modelo> --continue <id>`):
 o modelo pedido vence o gravado na sessão, e o qg avisa da troca ao abrir.
 
-Nos painéis de modelo e esforço, Enter salva a escolha como padrão, `s` aplica
-só na sessão e Esc cancela. Use Shift+Tab para alternar o modo de permissão
+Nos painéis de modelo e de nível, Enter aplica a escolha só nesta sessão, `Ctrl+D`
+salva como padrão e Esc fecha. Use Shift+Tab para alternar o modo de permissão e
+Shift+↑/Shift+↓ para subir e descer um nível de raciocínio na sessão, sem perder o
+que você está digitando.
 
-e Shift+↑/Shift+↓ para subir e descer um nível de raciocínio na sessão,
-sem perder o que você está digitando.
+No modo aprovação, o qg também abre páginas no navegador (`/browser-use`) e opera
+janelas de outros programas (`/computer-use`), sempre com o seu aval. Os dois vêm
+ligados; para desligar, use o `/config`. Para trabalhar sem mexer na pasta atual,
+`qg --worktree [nome]` (ou `-w`) abre o qg em uma worktree git separada.
 
 Também dá para fazer um pedido sem abrir a interface:
 
 ```bash
 qg exec "Explique os testes deste projeto"
 ```
+
+Para scripts, `qg exec` aceita limites de tempo e de gasto (`--timeout`,
+`--max-budget-brl`) e entrega a resposta em JSON no formato que você definir
+(`--json-schema`). Veja `qg exec --help`.
 
 `qg models` lista os modelos disponíveis. `qg --help` mostra os comandos do
 terminal, incluindo as opções para usar o QG em scripts.
@@ -269,14 +307,7 @@ pasta, porque nada isola o processo.
 
 ## Veja funcionando
 
-Capturas do qg 0.0.14 num terminal comum. Tokens e custos variam conforme
-o modelo e o pedido.
-
-**Ajuda no terminal**
-
-Os comandos do qg sem sair do shell.
-
-![Comandos do QG no terminal](docs/assets/demo-help.png)
+Capturas do qg 0.0.32 no macOS. Preços, tokens e custos variam conforme o modelo e o pedido.
 
 **Tela inicial**
 
@@ -284,39 +315,45 @@ A entrada do qg na pasta do projeto.
 
 ![Tela inicial do Quebra-Galho](docs/assets/demo-inicio.png)
 
-**Escolha de modelo**
+**Uma correção do começo ao fim**
 
-O painel de modelos em português.
+O qg acha o erro, corrige o arquivo, roda os testes e explica o que mudou.
 
-![Painel de modelos do QG](docs/assets/demo-model.png)
-
-**Preferência de esforço**
-
-O painel de esforço em português.
-
-![Painel de esforço do QG](docs/assets/demo-effort.png)
-
-**Uso da sessão**
-
-Tokens, contexto e custo da sessão.
-
-![Tokens e custo no painel de uso](docs/assets/demo-usage.png)
-
-**Uma conversa curta**
-
-Uma resposta do qg com o recibo da chamada.
-
-![Resposta do QG com tokens e custo por chamada](docs/assets/demo-sessao.png)
+![Correção de um teste, com o trecho alterado, os testes passando e a explicação](docs/assets/demo-sessao.png)
 
 **Pedido de permissão**
 
-O qg pede antes de alterar arquivos ou rodar comandos.
+No modo aprovação, o qg pergunta antes de acessar a rede.
 
-![Pedido de permissão em português](docs/assets/demo-permissao.png)
+![Pedido de permissão para acessar a rede](docs/assets/demo-permissao.png)
 
-A velocidade aparece em `tk/s` quando há medição real. O total de tokens fica
-no recibo, ao lado do custo. Na statusline, quando o contexto usa uma referência local,
-aparece a indicação `fallback/docs`. Os detalhes estão no
+**Escolha de modelo**
+
+Os modelos de cada provedor, com o preço de entrada por milhão de tokens.
+
+![Painel de modelos do QG com os preços](docs/assets/demo-model.png)
+
+**Nível de raciocínio**
+
+Quanto o modelo pensa antes de responder.
+
+![Painel de nível de raciocínio do QG](docs/assets/demo-effort.png)
+
+**Uso da sessão**
+
+Cache, tokens, contexto e custo da sessão.
+
+![Painel de uso com cache, tokens e custo](docs/assets/demo-usage.png)
+
+**Conectar provedores**
+
+Os clientes oficiais e os provedores por chave de API, com o estado de cada um.
+
+![Painel para conectar provedores](docs/assets/demo-conectar.png)
+
+O recibo de cada chamada mostra o modelo, a velocidade em `tok/s`, quando há medição
+real, e o custo. Clientes oficiais não mostram custo por chamada. Os totais de tokens
+ficam no `/usage`. Os detalhes estão no
 [guia de telemetria da interface](docs/TUI_TELEMETRY.md).
 
 ## Segurança
@@ -324,6 +361,12 @@ aparece a indicação `fallback/docs`. Os detalhes estão no
 O QG pode alterar arquivos e executar comandos. Revise os pedidos de permissão
 e confira as mudanças antes de incorporá-las ao seu projeto.
 
+- No modo aprovação, que é o padrão, o qg edita arquivos da pasta do projeto sem
+  perguntar, menos em `.git`, `.qg` e `.agents`. Com o isolamento do sistema ativo,
+  ele também roda comandos sem perguntar, porque o sistema só deixa que eles gravem
+  nessa pasta e em pastas temporárias e bloqueia a rede. Ele pergunta antes de acessar
+  a rede, de mexer fora da pasta e de rodar comandos destrutivos. Sem o isolamento,
+  pergunta antes de cada comando.
 - Cada sistema isola os comandos do agente: Seatbelt no macOS, bwrap no Linux
   e o ambiente isolado do Windows. `qg doctor` confere se o isolamento está ativo.
 - Use `/permissions` para entender o que a sessão pode fazer.

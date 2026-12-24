@@ -81,16 +81,20 @@ qg upgrade
 2. 처음 실행하면 브라우저로 로그인하거나 Quebra Galho 키를 붙여넣고 모델을 선택하세요.
 3. 요청을 입력하고 Enter를 누르세요.
 
+qg는 컴퓨터의 언어를 따릅니다(포르투갈어, 영어, 일본어, 한국어, 중국어 간체).
+다른 언어를 선택하려면 `/config`에서 "언어"를 사용하거나 `QG_LANG`을
+설정하세요(예: `QG_LANG=ko`).
+
 나중에 키를 변경하거나 등록하려면 `qg login`을 사용하세요(또는 키를 붙여넣는 대신
 브라우저에서 접근을 승인하려면 `qg login --device`). 문제가 발생하면
 `qg doctor`가 설정과 연결을 확인하는 데 도움이 됩니다.
 
 ### 로그인과 키
 
-저장된 로그인이 없으면 `qg`(또는 `quebragalho`)가 브라우저를 사용하는 입력 화면을
-엽니다: CLI가 승인 페이지를 열고, 링크와 짧은 코드를 보여주며, 승인 후 바로 모델
-선택과 채팅으로 이동합니다. API 키를 붙여넣으려면 그 화면에서 Tab을 사용하세요.
-다음부터는 `qg`가 바로 채팅으로 열립니다.
+저장된 키나 환경 변수의 키가 없고 다른 연결된 제공자도 없으면 `qg`(또는
+`quebragalho`)가 브라우저를 사용하는 입력 화면을 엽니다: CLI가 승인 페이지를 열고,
+링크와 짧은 코드를 보여주며, 승인 후 바로 모델 선택과 채팅으로 이동합니다. API 키를
+붙여넣으려면 그 화면에서 Tab을 사용하세요. 다음부터는 `qg`가 바로 채팅으로 열립니다.
 
 - `/logout`(TUI 내부) 또는 `qg logout`은 저장된 키, 인라인 키 및 오래된 OAuth
   토큰을 제거합니다. 프로필은 유지됩니다. `QG_API_KEY` 또는 `QUEBRAGALHO_API_KEY`가
@@ -107,7 +111,8 @@ qg upgrade
 - 키 우선순위: 프로필의 인라인 키(및 해당 `qg exec` 실행에만 전달된 키, 예:
   `--api-key-stdin` 사용) > `QG_API_KEY` / `QUEBRAGALHO_API_KEY` > 저장된 키.
 - OpenAI 호환 다른 엔드포인트(프록시, OpenRouter, LiteLLM, Ollama):
-  `qg login --base-url <url> --name <프로필> [--model <모델>]`. 키는 해당 주소에서
+  `qg login --base-url <url> --name <프로필> [--model <모델>]`. Quebra Galho의 기본
+  모델은 다른 주소에 존재하지 않으므로 `--model`을 지정하세요. 키는 해당 주소에서
   확인되며 프로필 이름과 함께 자격 증명 저장소에 저장됩니다(`config.json`이 아님).
   URL은 https여야 하며(http는 localhost와 사설 네트워크만 허용) 사용자:비밀번호를
   포함할 수 없습니다. 이 프로필의 키는 Quebra Galho 게이트웨이로 절대 전송되지 않으며,
@@ -142,22 +147,33 @@ TUI에서는 `/connect`를, 터미널에서는 `qg providers connect <카탈로�
   [--model <모델>]`(https, 또는 http는 localhost와 사설 네트워크만).
 - 계정으로 로그인(구독): qg는 대신 로그인해 주지 않으며 다른 회사의 앱인 척하지도
   않습니다. 대신 **여러분이 설치한 공식 클라이언트**와 통신하며, 이 클라이언트가 ACP
-  (Agent Client Protocol) 프로토콜로 스스로 로그인과 호출을 수행합니다:
-  `qg providers connect claude-agent`, `codex-agent`, `grok-agent`,
-  `antigravity-agent` 또는 `devin-agent`. 먼저 클라이언트를 설치하고 거기서 계정에
-  로그인하세요: `claude-agent-acp`(`npm i -g @agentclientprotocol/claude-agent-acp`,
-  Claude Code로 로그인), `codex-acp`(`npm i -g @agentclientprotocol/codex-acp`,
-  `codex login`), Gemini CLI(`npm i -g @google/gemini-cli`, qg가 `gemini --acp`로
-  시작), Grok CLI(`grok login`), Antigravity(`agy login`) 또는 Devin CLI
-  (`devin auth login`). 명령은 카탈로그에 고정되어 있으며 여러분의 `PATH`에서 옵니다;
+  (Agent Client Protocol) 프로토콜로 스스로 로그인과 호출을 수행합니다. 가장 간단한
+  방법은 `/connect`입니다. Codex, Claude, Grok, Antigravity, Devin과 각각의 상태를
+  보여줍니다. 클라이언트가 없으면 qg가 공식 설치 명령을 표시하고 여러분의 확인을
+  받은 뒤에만 실행하며, 그다음 클라이언트 자체의 로그인을 엽니다. 터미널에서는
+  클라이언트를 설치하고 계정에 로그인한 뒤 `qg providers connect <id>`를 실행하세요:
+
+  | 클라이언트 | 설치 | 계정 로그인 | Id |
+  | --- | --- | --- | --- |
+  | Claude | `npm i -g @agentclientprotocol/claude-agent-acp` | `claude-agent-acp --cli auth login` | `claude-agent` |
+  | Codex | `npm i -g @agentclientprotocol/codex-acp` | `/connect`에서(브라우저가 열립니다) | `codex-agent` |
+  | Grok | Grok CLI | `grok login` | `grok-agent` |
+  | Antigravity | Antigravity CLI | `agy login` | `antigravity-agent` |
+  | Devin | Devin CLI | `devin auth login` | `devin-agent` |
+
+  클라이언트 명령은 카탈로그에 고정되어 있으며 여러분의 `PATH`에서 옵니다.
   프로젝트의 `.qg/config.json`은 이런 유형의 제공자를 정의할 수 없습니다. qg는 이
   로그인의 어떤 자격 증명도 저장하지 않고, 클라이언트가 열리고 세션이 열려 있는지만
-  확인합니다(클라이언트가 두 가지 이상의 로그인 방법을 제공하면 `--auth-method <id>`로
-  선택). 클라이언트는 프로젝트 폴더에서 qg의 격리 밖에서 자체 도구를 실행합니다
-  (파일 읽기, 검색 및 승인 없이 수행하는 모든 작업). 클라이언트가 승인을 요청하는
-  것은 qg가 거부하며, qg의 도구는 클라이언트에 제공되지 않습니다. 클라이언트가
-  알리는 도구는 화면에 추론으로 표시됩니다. 모델은 클라이언트 내부에 구성된 것입니다.
-  각 회사는 자체 구독의 사용 규칙을 정합니다; 여러분의 플랜 규칙을 확인하세요.
+  확인합니다. 클라이언트가 연결되면 `/model`은 클라이언트가 제공하는 모델을,
+  `/effort`는 해당 추론 수준을 나열합니다.
+
+  클라이언트는 프로젝트 폴더에서 qg의 격리 밖에서 자체 도구를 실행합니다. 파일
+  읽기나 검색처럼 승인 요청 없이 클라이언트가 수행하는 작업은 qg가 제어하지
+  않습니다. 클라이언트가 승인을 요청하는 작업은 여러분의 권한 모드를 따릅니다.
+  승인 모드에서는 요청이 여러분에게 표시되고, 계획 모드에서는 거부되며, 안전하지
+  않은 모드에서는 묻지 않고 허용됩니다. qg는 클라이언트에게 서브에이전트 도구도
+  제공합니다. 각 회사는 자체 구독의 사용 규칙을 정합니다. 여러분의 플랜 규칙을
+  확인하세요.
 - 공식 클라이언트당 여러 계정(`claude-agent`, `codex-agent`, `antigravity-agent`):
   `qg providers accounts add claude-agent Trabalho`는 이름이 지정된 계정을 만들고
   해당 폴더를 가리키는 공식 클라이언트로 로그인합니다(`--no-login`은 폴더만 생성);
@@ -185,19 +201,33 @@ TUI에서는 `/connect`를, 터미널에서는 `qg providers connect <카탈로�
 | 명령 | 용도 |
 | --- | --- |
 | `/model` | 다른 모델 선택. |
+| `/connect` | 본인 계정 또는 API 키로 다른 제공자 연결. |
 | `/conta` | 세션을 떠나지 않고 공식 클라이언트 계정(Claude, Codex, Antigravity) 전환. |
 | `/mega-brain` | 각 편집 후 프로젝트 스위트를 실행하는 실험 모드 활성화; 결과는 추가 증거이며 최종 검증은 계속됩니다. `/mega-brain off`로 비활성화. |
-| `/effort` | 모델 노력 수준 기본 설정 조정. |
-| `/usage` | 토큰, 컨텍스트, 비용 및 계정 데이터 보기. |
+| `/effort` | 모델의 추론 수준 조정. |
+| `/roles` | 서브에이전트, 계획, 요약 등 역할별로 모델 선택. |
+| `/usage` | 세션의 토큰, 캐시, 컨텍스트, 비용, 계정 데이터 및 연결된 제공자의 한도 보기. |
+| `/memory` | 새 대화마다 에이전트가 전달받는 메모 저장. |
 | `/plan` | 실행 전에 변경 사항 계획. |
 | `/resume` | 저장된 대화 계속하기. |
 | `/new` | 이전 대화를 저장한 채 새 대화 시작. |
+| `/fork` | 원본 대화를 건드리지 않고 복사본에서 계속하기. |
+| `/voice` | 내 컴퓨터에서 음성 인식을 처리하여 음성으로 입력. |
+| `/imagem` 및 `/video` | 이미지와 동영상 생성. 비용이 발생하기 전에 qg가 가격을 보여주고 승인을 요청합니다. |
 | `/permissions` | 세션의 권한 확인. |
+| `/config` | 언어, 권한, 음성 등 기본 설정 조정. |
 | `/help` | 다른 명령 보기. |
 
-`/image <파일>`로 이미지와 문서를 첨부하거나 파일을 터미널로 드래그할 수도
-있습니다: PDF, DOCX, XLSX는 텍스트가 추출되어 다음 메시지에 `[Doc #N]`으로
-들어갑니다.
+`/image <파일>`로 이미지, 동영상 및 문서를 첨부하거나, 파일을 터미널로 드래그하거나,
+`Ctrl+V`로 붙여넣을 수도 있습니다. PDF, DOCX, XLSX는 텍스트가 추출되어 다음 메시지에
+`[Doc #N]`으로 들어갑니다. 동영상과 애니메이션 GIF는 프레임으로 들어가며 ffmpeg가
+필요합니다. `qg ffmpeg`로 설치 여부를 확인하고, 없으면 `qg ffmpeg download`로
+다운로드할 수 있습니다.
+
+에이전트가 작업하는 동안에도 다음 메시지를 보낼 수 있습니다. 메시지는 대기열에
+들어가 현재 작업이 끝난 직후 읽힙니다. `Ctrl+Enter` 또는 `/agora`는 즉시 보냅니다.
+`Ctrl+R`은 이 폴더에서 이전에 했던 요청을 검색합니다. 에이전트가 작업을 마치면
+qg가 다음 메시지를 흐린 글씨로 제안하며, `Tab` 또는 `→`로 수락할 수 있습니다.
 
 터미널을 닫은 후 대화로 돌아가려면 출력에 표시된 id를 기록해 두세요
 (`계속하려면: qg --continue <id>`):
@@ -215,17 +245,25 @@ qg --resume <id>         # 해당 세션
 다른 모델로 재개하려면 `-m`을 함께 사용하세요(`qg -m <모델> --continue <id>`):
 요청한 모델이 세션에 기록된 것보다 우선하며, qg가 열 때 전환을 알립니다.
 
-모델과 노력 수준 패널에서 Enter는 선택을 기본값으로 저장하고, `s`는 세션에만
-적용하고, Esc는 취소합니다. Shift+Tab으로 권한 모드를 전환하고
+모델과 수준 패널에서 Enter는 이번 세션에만 선택을 적용하고, `Ctrl+D`는 기본값으로
+저장하며, Esc는 닫습니다. Shift+Tab으로 권한 모드를 전환하고, Shift+↑/Shift+↓로
+입력 중인 내용을 잃지 않고 세션의 추론 수준을 한 단계 올리거나 내릴 수 있습니다.
 
-Shift+↑/Shift+↓로 입력 중인 내용을 잃지 않고 세션에서 추론 수준을
-한 단계 올리거나 내릴 수 있습니다.
+승인 모드에서는 qg가 브라우저에서 페이지를 열거나(`/browser-use`) 다른 프로그램의
+창을 조작할 수도 있으며(`/computer-use`), 항상 여러분의 승인을 받아 실행합니다.
+두 기능 모두 기본적으로 켜져 있으며 `/config`에서 끌 수 있습니다. 현재 폴더를
+건드리지 않고 작업하려면 `qg --worktree [이름]`(또는 `-w`)으로 별도의 git
+worktree에서 qg를 여세요.
 
 인터페이스를 열지 않고 요청할 수도 있습니다:
 
 ```bash
 qg exec "이 프로젝트의 테스트를 설명해 줘"
 ```
+
+스크립트용으로 `qg exec`는 시간 및 비용 제한(`--timeout`, `--max-budget-brl`)을
+지원하며, 사용자가 지정한 형식의 JSON으로 응답을 반환할 수 있습니다(`--json-schema`).
+자세한 내용은 `qg exec --help`를 확인하세요.
 
 `qg models`는 사용 가능한 모델을 나열합니다. `qg --help`는 스크립트에서
 QG를 사용하는 옵션을 포함한 터미널 명령을 보여줍니다.
@@ -259,13 +297,8 @@ MCP 서버 `qg serve --mcp --subagents`를 통해 공식 클라이언트가 사�
 
 ## 동작 보기
 
-일반 터미널에서의 qg 0.0.14 캡처. 토큰과 비용은 모델과 요청에 따라 다릅니다.
-
-**터미널에서의 도움말**
-
-셸을 떠나지 않고 사용하는 qg 명령.
-
-![터미널에서의 QG 명령](docs/assets/demo-help.png)
+macOS에서의 qg 0.0.32 캡처입니다(화면은 포르투갈어로 표시되어 있습니다). 가격,
+토큰 및 비용은 모델과 요청에 따라 다릅니다.
 
 **시작 화면**
 
@@ -273,45 +306,56 @@ MCP 서버 `qg serve --mcp --subagents`를 통해 공식 클라이언트가 사�
 
 ![Quebra-Galho 시작 화면](docs/assets/demo-inicio.png)
 
-**모델 선택**
+**처음부터 끝까지 수정하기**
 
-모델 패널.
+qg가 오류를 찾고, 파일을 수정하고, 테스트를 실행한 뒤 변경 사항을 설명합니다.
 
-![QG 모델 패널](docs/assets/demo-model.png)
-
-**노력 수준 기본 설정**
-
-노력 수준 패널.
-
-![QG 노력 수준 패널](docs/assets/demo-effort.png)
-
-**세션 사용량**
-
-세션의 토큰, 컨텍스트, 비용.
-
-![사용량 패널의 토큰과 비용](docs/assets/demo-usage.png)
-
-**짧은 대화**
-
-호출 영수증이 포함된 qg의 응답.
-
-![호출당 토큰과 비용이 포함된 QG 응답](docs/assets/demo-sessao.png)
+![변경된 부분, 통과한 테스트 및 설명이 포함된 테스트 수정](docs/assets/demo-sessao.png)
 
 **권한 요청**
 
-qg는 파일을 변경하거나 명령을 실행하기 전에 묻습니다.
+승인 모드에서는 qg가 네트워크에 접근하기 전에 묻습니다.
 
-![권한 요청](docs/assets/demo-permissao.png)
+![네트워크 접근 권한 요청](docs/assets/demo-permissao.png)
 
-속도는 실제 측정이 있을 때 `tk/s`로 표시됩니다. 총 토큰은 비용 옆의 영수증에
-있습니다. 상태 표시줄에서 컨텍스트가 로컬 참조를 사용할 때 `fallback/docs`
-표시가 나타납니다. 자세한 내용은 [인터페이스 텔레메트리 가이드](docs/TUI_TELEMETRY.md)를 참조하세요.
+**모델 선택**
+
+각 제공자의 모델과 백만 입력 토큰당 가격.
+
+![가격이 표시된 QG 모델 패널](docs/assets/demo-model.png)
+
+**추론 수준**
+
+응답하기 전에 모델이 얼마나 생각할지 설정합니다.
+
+![QG 추론 수준 패널](docs/assets/demo-effort.png)
+
+**세션 사용량**
+
+세션의 캐시, 토큰, 컨텍스트 및 비용.
+
+![캐시, 토큰 및 비용이 표시된 사용량 패널](docs/assets/demo-usage.png)
+
+**제공자 연결**
+
+공식 클라이언트와 API 키 기반 제공자, 그리고 각각의 상태.
+
+![제공자 연결 패널](docs/assets/demo-conectar.png)
+
+각 호출 영수증에는 모델, 실제 측정이 있을 때의 `tok/s` 속도 및 비용이 표시됩니다.
+공식 클라이언트는 호출당 비용을 표시하지 않습니다. 총 토큰은 `/usage`에서 볼 수
+있습니다. 자세한 내용은 [인터페이스 텔레메트리 가이드](docs/TUI_TELEMETRY.md)를 참조하세요.
 
 ## 보안
 
 QG는 파일을 변경하고 명령을 실행할 수 있습니다. 권한 요청을 검토하고
 변경 사항을 프로젝트에 통합하기 전에 확인하세요.
 
+- 기본값인 승인 모드에서는 qg가 `.git`, `.qg`, `.agents`를 제외하고 묻지 않고
+  프로젝트 폴더의 파일을 편집합니다. 시스템 격리가 활성화되어 있으면 시스템이
+  명령의 쓰기를 해당 폴더와 임시 폴더로만 제한하고 네트워크를 차단하므로 명령도
+  묻지 않고 실행합니다. 네트워크에 접근하거나, 폴더 밖을 건드리거나, 파괴적인
+  명령을 실행하기 전에는 묻습니다. 격리가 없으면 매 명령 전에 묻습니다.
 - 각 시스템은 에이전트의 명령을 격리합니다: macOS의 Seatbelt, Linux의 bwrap,
   Windows의 격리된 환경. `qg doctor`가 격리가 활성 상태인지 확인합니다.
 - `/permissions`로 세션이 무엇을 할 수 있는지 파악하세요.
