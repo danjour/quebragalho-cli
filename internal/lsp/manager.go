@@ -11,7 +11,34 @@ import (
 	"github.com/quebragalho-dev/quebragalho-cli/internal/workspacetrust"
 )
 
-const diagnosticsDebounce = 300 * time.Millisecond
+const (
+	diagnosticsDebounce = 300 * time.Millisecond
+	sessionIdleTimeout  = 10 * time.Minute
+)
+
+var (
+	sharedMu sync.Mutex
+	shared   = map[string]*Manager{}
+)
+
+func Shared(root string) *Manager {
+	key := normalizeRoot(root)
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if m, ok := shared[key]; ok {
+		return m
+	}
+	m := NewManager(key)
+	shared[key] = m
+	return m
+}
+
+func normalizeRoot(root string) string {
+	if norm, err := workspacetrust.NormalizedPath(root); err == nil {
+		return norm
+	}
+	return filepath.Clean(root)
+}
 
 type serverStarter func(ctx context.Context, command []string, root string) (lspServer, error)
 
@@ -40,6 +67,7 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	starting map[string]chan struct{}
 }
 
 func NewManager(workspaceRoot string) *Manager {
@@ -52,6 +80,7 @@ func newManagerWithStarter(workspaceRoot string, starter serverStarter) *Manager
 		debounce:      diagnosticsDebounce,
 		starter:       starter,
 		sessions:      map[string]*session{},
+		starting:      map[string]chan struct{}{},
 	}
 }
 
@@ -71,6 +100,7 @@ func (m *Manager) Check(ctx context.Context, path, text string) ([]Diagnostic, e
 		}
 		return nil, err
 	}
+	defer sess.hold(uri)()
 	baseline := sess.publishBaseline()
 	if err := sess.sync(ctx, abs, languageID, text); err != nil {
 		return nil, err
@@ -126,45 +156,94 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 
 func (m *Manager) sessionFor(ctx context.Context, command []string) (*session, error) {
 	key := command[0]
-	m.mu.Lock()
-	if sess, ok := m.sessions[key]; ok {
-		if !sess.client.IsClosed() {
+	var dead *session
+	var wait chan struct{}
+	for {
+		m.mu.Lock()
+		if sess, ok := m.sessions[key]; ok && !sess.client.IsClosed() {
+			sess.usedAt = time.Now()
 			m.mu.Unlock()
 			return sess, nil
 		}
-		delete(m.sessions, key)
+		if ch, ok := m.starting[key]; ok {
+			m.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if sess, ok := m.sessions[key]; ok {
+			dead = sess
+			delete(m.sessions, key)
+		}
+		wait = make(chan struct{})
+		m.starting[key] = wait
 		m.mu.Unlock()
-		_ = sess.server.Shutdown(context.Background())
-	} else {
-		m.mu.Unlock()
+		break
+	}
+
+	if dead != nil {
+		_ = dead.server.Shutdown(context.Background())
 	}
 
 	server, err := m.starter(ctx, command, m.workspaceRoot)
-	if err != nil {
-		return nil, err
+	var sess *session
+	if err == nil {
+		sess = newSession(server)
+		sess.usedAt = time.Now()
 	}
-	sess := newSession(server)
 
 	m.mu.Lock()
-	if existing, ok := m.sessions[key]; ok && !existing.client.IsClosed() {
+	delete(m.starting, key)
+	close(wait)
+	if err != nil {
 		m.mu.Unlock()
-		_ = server.Shutdown(context.Background())
-		return existing, nil
+		return nil, err
 	}
 	m.sessions[key] = sess
+	time.AfterFunc(sessionIdleTimeout, func() { m.expireIdle(key, sess) })
 	m.mu.Unlock()
 	return sess, nil
+}
+
+func (m *Manager) expireIdle(key string, sess *session) {
+	m.mu.Lock()
+	if m.sessions[key] != sess {
+		m.mu.Unlock()
+		return
+	}
+	if remaining := sessionIdleTimeout - time.Since(sess.usedAt); remaining > 0 {
+		time.AfterFunc(remaining, func() { m.expireIdle(key, sess) })
+		m.mu.Unlock()
+		return
+	}
+	delete(m.sessions, key)
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = sess.server.Shutdown(ctx)
 }
 
 func isServerUnavailable(err error) bool {
 	return errors.Is(err, exec.ErrNotFound)
 }
 
+// Resolve symlinks so lsp_navigate (which resolves them) and edit checks
+// (which may not) address the same file with a single URI.
 func (m *Manager) absPath(path string) string {
+	var abs string
 	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
+		abs = filepath.Clean(path)
+	} else {
+		abs = filepath.Join(m.workspaceRoot, path)
 	}
-	return filepath.Join(m.workspaceRoot, path)
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
 }
 
 // KnownClean reports whether the server already published an empty

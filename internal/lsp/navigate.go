@@ -58,6 +58,7 @@ func (m *Manager) positionNav(ctx context.Context, req NavRequest) ([]Location, 
 		}
 		return nil, nil, false, err
 	}
+	defer sess.hold(uri)()
 	if err := sess.sync(ctx, abs, languageID, req.Text); err != nil {
 		return nil, nil, false, err
 	}
@@ -90,7 +91,9 @@ func (m *Manager) workspaceSymbol(ctx context.Context, req NavRequest) ([]Locati
 	}
 	if req.Text != "" {
 		languageID, _ := LanguageID(req.Path)
-		_ = sess.sync(ctx, m.absPath(req.Path), languageID, req.Text)
+		abs := m.absPath(req.Path)
+		defer sess.hold(PathToURI(abs))()
+		_ = sess.sync(ctx, abs, languageID, req.Text)
 	}
 	raw, err := sess.client.Call(ctx, "workspace/symbol", map[string]any{"query": req.Query})
 	if err != nil {

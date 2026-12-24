@@ -49,7 +49,7 @@ func NewScopedLSPNavigateTool(workspaceRoot string, scope PathScope) Tool {
 		},
 		workspaceRoot: root,
 		scope:         scope,
-		manager:       lsp.NewManager(root),
+		manager:       lsp.Shared(root),
 	}
 }
 
