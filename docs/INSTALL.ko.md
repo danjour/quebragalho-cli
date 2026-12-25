@@ -98,25 +98,21 @@ sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
 ## 제거하기
 
-설치 디렉터리에서 바이너리와 별칭을 제거하세요:
-
-```bash
-sudo rm -f /usr/local/bin/qg /usr/local/bin/quebragalho
-# 사용자 디렉터리에 설치한 경우:
-rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
-```
-
-설치 시 샌드박스 헬퍼가 복사되었다면(Linux) 그것들도 제거하세요:
-
-```bash
-sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
-```
-
-키를 저장했다면 먼저 삭제하세요: macOS에서는 키가 기본적으로 OS 키링에
-저장되며, 설정 디렉터리를 지워도 삭제되지 않습니다. `qg logout`은
-Quebra-Galho 키(기본 로그인)를, `qg providers remove <이름>`은 저장된
-각 프로바이더의 키를 삭제합니다 — 둘 다 키링 또는 자격 증명 파일에서
+키를 저장했다면 `qg`를 삭제하기 전에 먼저 제거하세요: macOS에서는 키가
+기본적으로 OS 키링에 저장되며, 설정 디렉터리를 지워도 삭제되지 않습니다.
+`qg logout`은 Quebra-Galho 키(기본 로그인)를, `qg providers remove <이름>`은
+저장된 각 프로바이더의 키를 삭제합니다 — 둘 다 키링 또는 자격 증명 파일에서
 키를 삭제합니다.
+
+Linux와 macOS에서는 설치 스크립트가 복사한 파일들(바이너리, 별칭, `helpers`
+폴더, 그리고 Linux 전용 샌드박스 헬퍼)을 제거하세요. 다른 폴더를 선택했다면
+경로를 바꾸세요:
+
+```bash
+sudo rm -rf /usr/local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+# 사용자 디렉터리에 설치한 경우:
+rm -rf "$HOME"/.local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+```
 
 `qg`를 실행한 적이 있다면 로컬 파일만 남습니다:
 
@@ -127,6 +123,19 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # 로컬 worktree
 rm -rf ~/Library/Caches/qg                       # 캐시 (macOS)
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # 캐시 (Linux)
 ```
+
+Windows에서는 `qg`를 닫고 다음 폴더들을 삭제하세요:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\qg"             # 프로그램, 캐시 및 로컬 worktree
+Remove-Item -Recurse -Force "$env:APPDATA\qg"                  # 설정, 테마, 플러그인
+Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\qg" # 세션, 스킬, cron 및 작업
+```
+
+그다음 "계정의 환경 변수 편집"에서 사용자 `PATH`의 `%LOCALAPPDATA%\qg\bin`을
+제거하세요. `QG_INSTALL_DIR`로 다른 폴더에 설치했다면 그 안의 `qg.exe`,
+`qg-windows-command-runner.exe`, `qg-windows-sandbox-setup.exe`, `helpers`를
+삭제하세요.
 
 펫을 사용한 경우 남긴 것을 수동으로 지울 수 있습니다: qg 설정 폴더 안의 `pets/`와 같은 설정 폴더의 `images/frame-cache`.
 
@@ -168,6 +177,7 @@ go install github.com/quebragalho-dev/quebragalho-cli/cmd/qg@latest
 Go 바이너리 디렉터리(`$GOBIN` 또는 `~/go/bin`)에 `qg`로 설치됩니다. 이 방법에서는 `quebragalho` 별칭이 생성되지 않습니다 — 원하면 직접 만드세요:
 
 ```bash
+mkdir -p ~/.local/bin
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 

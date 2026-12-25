@@ -134,26 +134,21 @@ sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
 ## アンインストール
 
-インストールディレクトリからバイナリとエイリアスを削除:
-
-```bash
-sudo rm -f /usr/local/bin/qg /usr/local/bin/quebragalho
-# ユーザーディレクトリへのインストールの場合:
-rm -f "$HOME/.local/bin/qg" "$HOME/.local/bin/quebragalho"
-```
-
-インストール時にサンドボックスヘルパー(Linux)がコピーされた場合、
-それらも削除してください:
-
-```bash
-sudo rm -f /usr/local/bin/qg-linux-sandbox /usr/local/bin/qg-seccomp
-```
-
-キーを保存した場合は、先に削除してください: macOSではキーはデフォルトで
-OSのキーリングに保存され、設定フォルダを消しても削除されません。
+キーを保存した場合は、`qg`を削除する前に消去してください: macOSではキーは
+デフォルトでOSのキーリングに保存され、設定フォルダを消しても削除されません。
 `qg logout` はQuebra-Galhoのキー(既定のログイン)を、
 `qg providers remove <名前>` は保存した各プロバイダーのキーを削除します
 — どちらもキーリングまたは資格情報ファイルからキーを削除します。
+
+LinuxとmacOSでは、インストールスクリプトがコピーしたもの(バイナリ、
+エイリアス、`helpers`フォルダ、Linuxのみのサンドボックスヘルパー)を削除
+します。別のフォルダを選んだ場合はパスを置き換えてください:
+
+```bash
+sudo rm -rf /usr/local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+# ユーザーディレクトリへのインストールの場合:
+rm -rf "$HOME"/.local/bin/{qg,quebragalho,helpers,qg-linux-sandbox,qg-seccomp}
+```
 
 残るのはローカルファイルだけです(`qg`を実行したことがある場合):
 
@@ -164,6 +159,19 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/qg" # ローカルworktree
 rm -rf ~/Library/Caches/qg                       # キャッシュ(macOS)
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/qg"      # キャッシュ(Linux)
 ```
+
+Windowsでは、`qg`を閉じて次のフォルダを削除してください:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\qg"             # プログラム、キャッシュ、ローカルworktree
+Remove-Item -Recurse -Force "$env:APPDATA\qg"                  # 設定、テーマ、プラグイン
+Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\qg" # セッション、スキル、cron、タスク
+```
+
+その後、「アカウントの環境変数を編集」からユーザーの`PATH`にある
+`%LOCALAPPDATA%\qg\bin`を削除してください。`QG_INSTALL_DIR`で別のフォルダに
+インストールした場合は、その中の`qg.exe`、`qg-windows-command-runner.exe`、
+`qg-windows-sandbox-setup.exe`、`helpers`を削除してください。
 
 petを使った人は、残ったものを手動で削除できます:qgの設定フォルダ内の
 `pets/`と同じ設定フォルダ内の`images/frame-cache`。
@@ -219,6 +227,7 @@ Goのバイナリディレクトリ(`$GOBIN`または`~/go/bin`)に`qg`として
 必要であれば作成してください:
 
 ```bash
+mkdir -p ~/.local/bin
 ln -s "$(command -v qg)" ~/.local/bin/quebragalho
 ```
 
