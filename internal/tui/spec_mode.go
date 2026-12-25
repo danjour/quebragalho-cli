@@ -16,15 +16,15 @@ import (
 func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 	task = strings.TrimSpace(task)
 	if task == "" {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Usage: /spec <task>"})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.spec.usage")})
 		return m, nil
 	}
 	if m.pending || m.exiting {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "Cannot start spec mode while a run is active."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.busy")})
 		return m, nil
 	}
 	if m.pendingSpecReview != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Review the pending spec before drafting another one."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.spec.reviewPending")})
 		return m, nil
 	}
 	if m.compactInFlight {
@@ -32,7 +32,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.provider == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: "No provider configured."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: i18n.T("tui.notice.spec.noProvider")})
 		return m, nil
 	}
 
@@ -40,7 +40,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 	var err error
 	m, err = m.createSpecDraftSession(task)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "session create error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.sessionCreateErr", err.Error())})
 		return m, nil
 	}
 	m, err = m.appendSessionEvent(sessions.EventMessage, map[string]any{
@@ -55,7 +55,7 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 	if len(turnImages) > 0 && !m.modelSupportsVisionTUI() {
 		name := m.modelName
 		if name == "" {
-			name = "the active model"
+			name = i18n.T("tui.notice.spec.activeModel")
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
@@ -124,7 +124,7 @@ func (m model) activateSpecReview(review pendingSpecReviewPrompt) model {
 		SpecDraftReasoning: string(m.currentEffort()),
 	})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec record error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.recordErr", err.Error())})
 		return m
 	}
 	if m.activeSession.SessionID == updated.SessionID {
@@ -150,7 +150,7 @@ func (m model) handleSpecReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Edit the saved spec file, then press a to approve or r to reject.\npath: " + reviewDisplayPath(*review),
+			text: i18n.T("tui.notice.spec.editPrompt", reviewDisplayPath(*review)),
 		})
 		return m, nil
 	case "c":
@@ -166,12 +166,12 @@ func (m model) approveSpecReview() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.provider == nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: "No provider configured."})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendAssistant, text: i18n.T("tui.notice.spec.noProvider")})
 		return m, nil
 	}
 	body, path, err := specmode.LoadSpecFile(m.cwd, review.SpecFilePath)
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec read error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.readErr", err.Error())})
 		return m, nil
 	}
 	prompt := specmode.ImplementationPrompt(body, path, review.DraftSessionID, "")
@@ -189,7 +189,7 @@ func (m model) approveSpecReview() (tea.Model, tea.Cmd) {
 		Prompt:              prompt,
 	})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "session create error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.sessionCreateErr", err.Error())})
 		return m, nil
 	}
 	if _, _, err := m.sessionStore.RecordSpec(review.DraftSessionID, sessions.RecordSpecInput{
@@ -200,14 +200,14 @@ func (m model) approveSpecReview() (tea.Model, tea.Cmd) {
 		SpecDraftReasoning: string(m.currentEffort()),
 		SpecImplSessionID:  impl.SessionID,
 	}); err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec approve error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.approveErr", err.Error())})
 		return m, nil
 	}
 	_ = m.promptTransition(PromptEvResolveSpecReview, promptArgs{})
 	m.activeSession = impl
 	m.sessionEvents = append([]sessions.Event{}, events...)
 	m = m.syncPeerIdentity()
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Spec approved. Starting implementation session " + impl.SessionID + "."})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.spec.approved", impl.SessionID)})
 	runCtx, cancel := context.WithCancel(m.ctx)
 	m = m.beginRun(cancel)
 	m.resetStreamingFade()
@@ -229,7 +229,7 @@ func (m model) rejectSpecReview(reason string) (tea.Model, tea.Cmd) {
 		SpecRejectReason:   reason,
 	})
 	if err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "spec reject error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.spec.rejectErr", err.Error())})
 		return m, nil
 	}
 	if m.activeSession.SessionID == updated.SessionID {
@@ -237,13 +237,13 @@ func (m model) rejectSpecReview(reason string) (tea.Model, tea.Cmd) {
 		m.sessionEvents = append(m.sessionEvents, event)
 	}
 	_ = m.promptTransition(PromptEvResolveSpecReview, promptArgs{})
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Spec rejected. Use /spec <task> to draft again."})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.spec.rejected")})
 	return m.launchQueuedMessageIfReady()
 }
 
 func (m model) cancelSpecReview() (tea.Model, tea.Cmd) {
 	_ = m.promptTransition(PromptEvResolveSpecReview, promptArgs{})
-	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: "Spec review canceled. The draft remains saved."})
+	m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: i18n.T("tui.notice.spec.canceled")})
 	return m.launchQueuedMessageIfReady()
 }
 
@@ -253,14 +253,14 @@ func cloneToolRegistry(registry *tools.Registry) *tools.Registry {
 
 func renderFocusedSpecReviewPrompt(review pendingSpecReviewPrompt, width int) string {
 	fill := qgTheme.onPanel
-	actions := qgTheme.badge.Render(" [a] approve ") +
+	actions := qgTheme.badge.Render(i18n.T("tui.notice.spec.promptApprove")) +
 		fill(qgTheme.ink).Render(" ") +
-		fill(qgTheme.red).Render("[r]") + fill(qgTheme.ink).Render(" reject ") +
-		fill(qgTheme.accent).Render("[e]") + fill(qgTheme.ink).Render(" edit file ") +
-		fill(qgTheme.faint).Render("[esc] cancel")
+		fill(qgTheme.red).Render("[r]") + fill(qgTheme.ink).Render(i18n.T("tui.notice.spec.promptReject")) +
+		fill(qgTheme.accent).Render("[e]") + fill(qgTheme.ink).Render(i18n.T("tui.notice.spec.promptEdit")) +
+		fill(qgTheme.faint).Render(i18n.T("tui.notice.spec.promptCancel"))
 	lines := []string{
-		qgTheme.badge.Render(" SPEC REVIEW "),
-		fill(qgTheme.faint).Render("path: ") + fill(qgTheme.ink).Render(reviewDisplayPath(review)),
+		qgTheme.badge.Render(i18n.T("tui.notice.spec.promptBadge")),
+		fill(qgTheme.faint).Render(i18n.T("tui.notice.spec.promptPathLabel")) + fill(qgTheme.ink).Render(reviewDisplayPath(review)),
 		actions,
 	}
 	return styledBlockFill(width, lines, qgTheme.line, qgTheme.panel)
@@ -268,14 +268,14 @@ func renderFocusedSpecReviewPrompt(review pendingSpecReviewPrompt, width int) st
 
 func specReviewSummary(review pendingSpecReviewPrompt) string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Spec draft ready",
+		Title:  i18n.T("tui.notice.spec.draftReadyTitle"),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "Review",
+			Title: i18n.T("tui.notice.spec.draftReviewSection"),
 			Lines: []string{
 				"spec: " + review.SpecID,
-				"path: " + reviewDisplayPath(review),
-				"keys: a approve, r reject, e edit file, esc cancel",
+				i18n.T("tui.notice.spec.promptPathLabel") + reviewDisplayPath(review),
+				i18n.T("tui.notice.spec.draftKeys"),
 			},
 		}},
 	})

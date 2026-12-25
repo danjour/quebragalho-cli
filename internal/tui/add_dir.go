@@ -2,23 +2,25 @@ package tui
 
 import (
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) handleAddDirCommand(arg string) model {
 	engine := m.agentOptions.Sandbox
 	if engine == nil || engine.Scope() == nil {
-		return m.appendSystemNotice("add-dir: sandbox scope is unavailable in this session.")
+		return m.appendSystemNotice(i18n.T("tui.notice.addDir.unavailable"))
 	}
 	scope := engine.Scope()
 	trimmed := strings.TrimSpace(arg)
 	if trimmed == "" {
-		return m.appendSystemNotice("Write roots:\n  " + strings.Join(scope.Roots(), "\n  ") + "\nUsage: /add-dir <path>  (grants are session-only; use sandbox.additionalWriteRoots in the global config to persist)")
+		return m.appendSystemNotice(i18n.T("tui.notice.addDir.usage", strings.Join(scope.Roots(), "\n  ")))
 	}
 	root, err := scope.Add(trimmed)
 	if err != nil {
 		return m.appendSystemNotice("add-dir: " + err.Error())
 	}
-	return m.showTransientNoticeInline("Write access added: "+root+" (this session only).", transientNoticeSuccess)
+	return m.showTransientNoticeInline(i18n.T("tui.notice.addDir.added", root), transientNoticeSuccess)
 }
 
 func (m model) appendSystemNotice(text string) model {

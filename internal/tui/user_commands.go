@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/usercommands"
 )
 
@@ -32,7 +33,7 @@ func (m model) handleUserCommand(raw string, humanLine string) (model, tea.Cmd, 
 		m.input.CursorEnd()
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Compact\nstatus: warning\nCompaction is running. Re-run the command when it finishes.",
+			text: i18n.T("tui.notice.skill.compactBusyRerun"),
 		})
 		return m, nil, true
 	}

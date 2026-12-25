@@ -23,7 +23,8 @@ import (
 
 func Run(ctx context.Context, options Options) int {
 	if !term.IsTerminal(os.Stdin.Fd()) {
-		fmt.Fprintln(os.Stderr, "qg: the interactive shell needs a terminal (stdin is not a TTY). For non-interactive use, run: qg exec \"<prompt>\"")
+		lang := i18n.Resolve(options.Language, os.Getenv)
+		fmt.Fprintln(os.Stderr, i18n.TextForLang(lang, "tui.notice.run.notTTY"))
 		return 2
 	}
 
@@ -110,15 +111,15 @@ func Run(ctx context.Context, options Options) int {
 		closeErr = options.PeerService.Close()
 	}
 	if runErr != nil {
-		fmt.Fprintln(os.Stderr, "qg: tui error:", runErr)
+		fmt.Fprintln(os.Stderr, i18n.T("tui.notice.run.tuiError", runErr))
 		return 1
 	}
 	if closeErr != nil {
-		fmt.Fprintln(os.Stderr, "qg: peer messaging cleanup error:", closeErr)
+		fmt.Fprintln(os.Stderr, i18n.T("tui.notice.run.peerCleanupError", closeErr))
 		return 1
 	}
 	if clearErr != nil {
-		fmt.Fprintln(os.Stderr, "qg: terminal image cleanup error:", clearErr)
+		fmt.Fprintln(os.Stderr, i18n.T("tui.notice.run.imageCleanupError", clearErr))
 		return 1
 	}
 	return 0
@@ -195,7 +196,7 @@ func writeFarewell(w io.Writer, final tea.Model) {
 		fmt.Fprintln(w, m.videoQuitNotice)
 	}
 	if strings.TrimSpace(m.activeSession.SessionID) != "" && len(m.sessionEvents) > 0 {
-		fmt.Fprintln(w, "Para continuar: qg --continue "+strings.TrimSpace(m.activeSession.SessionID))
+		fmt.Fprintln(w, i18n.T("tui.notice.run.continueSession", strings.TrimSpace(m.activeSession.SessionID)))
 	}
 }
 

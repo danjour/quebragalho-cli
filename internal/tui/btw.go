@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,21 +34,21 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	question = strings.TrimSpace(question)
 	if m.btw.active {
 		if question != "" {
-			return m.appendSystemNotice("A BTW conversation is already active. Run /btw with no question to return to the main session."), nil
+			return m.appendSystemNotice(i18n.T("tui.notice.btw.alreadyActive")), nil
 		}
 		return m.leaveBTW()
 	}
 	if m.compactInFlight {
-		return m.appendSystemNotice("Compaction is running. Wait for it to finish before opening a BTW conversation."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.compacting")), nil
 	}
 	if m.exiting {
-		return m.appendSystemNotice("QG is waiting for the current run to finish saving before exit. A BTW conversation cannot start now."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.exiting")), nil
 	}
 	if m.activeSession.SessionID == "" {
-		return m.appendSystemNotice("Start the main session with a prompt before opening a BTW conversation."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.needMainPrompt")), nil
 	}
 	if m.sessionStore == nil {
-		return m.appendSystemNotice("BTW conversation unavailable: no session store configured."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.noSessionStore")), nil
 	}
 
 	sideModelID := m.modelName
@@ -83,12 +82,12 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	})
 	if err != nil {
 		closeModelProvider(sideProvider)
-		return m.appendSystemNotice("Could not open BTW conversation: " + err.Error()), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.openFailed", err.Error())), nil
 	}
 	events, err := m.resumeEvents(fork.SessionID)
 	if err != nil {
 		closeModelProvider(sideProvider)
-		return m.appendSystemNotice("Could not load BTW conversation: " + err.Error()), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.loadFailed", err.Error())), nil
 	}
 
 	parent := m
@@ -98,7 +97,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 		clearedLoops = cleared
 		parent.transcript = reduceTranscript(parent.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: fmt.Sprintf("Stopped %d loop(s) before opening the BTW conversation.", cleared),
+			text: i18n.T("tui.notice.btw.stoppedLoopsBefore", cleared),
 		})
 	}
 	parent.btw = btwState{}
@@ -110,7 +109,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.activeSession = fork
 	side.sessionEvents = events
 	side.transcript = initialTranscript()
-	side.transcript = appendRow(side.transcript, rowSystem, "BTW conversation · isolated from the main session · /btw or Ctrl+C to return")
+	side.transcript = appendRow(side.transcript, rowSystem, i18n.T("tui.notice.btw.banner"))
 	if btwNotice != "" {
 		side.transcript = appendRow(side.transcript, rowSystem, btwNotice)
 	}
@@ -121,12 +120,12 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 		side.modelName = sideModelID
 	}
 	if clearedLoops > 0 {
-		side.transcript = appendRow(side.transcript, rowSystem, fmt.Sprintf("Stopped %d main-session loop(s) before opening this conversation.", clearedLoops))
+		side.transcript = appendRow(side.transcript, rowSystem, i18n.T("tui.notice.btw.stoppedMainLoops", clearedLoops))
 	}
 	side.transcript = appendTranscriptRowsDedup(side.transcript, transcriptRowsFromSessionEvents(events))
 	side.printInFlight = false
 	side.flushQueue = nil
-	side.resetFlushFrontier("· btw conversation ·")
+	side.resetFlushFrontier(i18n.T("tui.notice.btw.frontierStart"))
 	side.pending = false
 	side.exiting = false
 	side.runCancel = nil
@@ -215,13 +214,13 @@ func (m model) leaveBTW() (model, tea.Cmd) {
 		return m, nil
 	}
 	if m.pending {
-		return m.appendSystemNotice("A BTW response is still running. Press Esc twice to cancel it, or wait for it to finish before returning."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.stillRunning")), nil
 	}
 	if len(m.flushRunIDs) > 0 {
-		return m.appendSystemNotice("The cancelled BTW response is still saving its session events. Wait for it to finish before returning."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.savingCancelled")), nil
 	}
 	if m.compactInFlight {
-		return m.appendSystemNotice("BTW compaction is still running. Wait for it to finish before returning."), nil
+		return m.appendSystemNotice(i18n.T("tui.notice.btw.compactingLeave")), nil
 	}
 	m, _ = m.clearLoopsForSessionSwitch()
 	if m.btw.ownsProvider {
@@ -247,9 +246,9 @@ func (m model) leaveBTW() (model, tea.Cmd) {
 	}
 	parent.transcript = reduceTranscript(parent.transcript, transcriptAction{
 		kind: actionAppendSystem,
-		text: "Returned from the isolated BTW conversation. Its messages were not added to this session.",
+		text: i18n.T("tui.notice.btw.returned"),
 	})
-	parent.resetFlushFrontier("· returned from btw ·")
+	parent.resetFlushFrontier(i18n.T("tui.notice.btw.frontierReturned"))
 	var goalCmd tea.Cmd
 	parent, goalCmd = parent.launchGoalContinuationIfReady()
 	return parent, batchCommands(sweepCmd, spinnerCmd, goalCmd)
@@ -338,7 +337,7 @@ func (m model) routeBTWMessageToParent(msg tea.Msg) (model, tea.Cmd, bool) {
 	case permissionRequestMsg, askUserRequestMsg:
 		if !m.btw.parentNeedsInput {
 			m.btw.parentNeedsInput = true
-			m = m.appendSystemNotice("The main session needs your input. Return with /btw or Ctrl+C to respond.")
+			m = m.appendSystemNotice(i18n.T("tui.notice.btw.mainNeedsInput"))
 		}
 	case agentResponseMsg:
 		m.btw.parentNeedsInput = parent.pendingPermission != nil || parent.pendingAskUser != nil

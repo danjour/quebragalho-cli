@@ -174,7 +174,6 @@ type model struct {
 	lastCacheAt                     time.Time
 	lastCacheModel                  string
 	cacheCompactedPending           bool
-	cacheClearBoundary              bool
 	sessionCompactor                SessionCompactor
 	prService                       *PrService
 	prState                         PrState
@@ -2657,7 +2656,7 @@ func (m model) footerView(width int) string {
 
 func (m model) composerIdleHint() string {
 	if m.leaderPending {
-		return qgTheme.faint.Render("Ctrl+X — await shortcut (m model · p provider · ? list · Esc cancel)")
+		return qgTheme.faint.Render(i18n.T("tui.notice.footer.leaderPrompt"))
 	}
 	if !m.altScreen || m.pending || m.composerValue() != "" || !m.noBlockingModal() ||
 		m.subchat.active || m.suggestionsActive() || m.transcriptDetailed {
@@ -2672,19 +2671,23 @@ func (m model) composerIdleHint() string {
 	case tierTiny:
 		return ""
 	case tierNarrow:
-		hint = "? shortcuts"
+		hint = i18n.T("tui.notice.footer.shortcuts")
 	case tierMedium:
-		parts := []string{"? shortcuts", "Ctrl+X cmds"}
+		parts := []string{i18n.T("tui.notice.footer.shortcuts"), i18n.T("tui.notice.footer.cmds")}
 		if m.runDetailsAvailable() {
-			parts = append(parts, sidebarKey+" details")
+			parts = append(parts, i18n.T("tui.notice.footer.sidebar", sidebarKey))
 		}
 		hint = strings.Join(parts, " · ")
 	default:
-		parts := []string{"? shortcuts", "Ctrl+X cmds"}
+		parts := []string{i18n.T("tui.notice.footer.shortcuts"), i18n.T("tui.notice.footer.cmds")}
 		if m.runDetailsAvailable() {
-			parts = append(parts, sidebarKey+" details")
+			parts = append(parts, i18n.T("tui.notice.footer.sidebar", sidebarKey))
 		}
-		parts = append(parts, detailKey+" detail", mouseKey+" copy", "Shift+Tab mode")
+		parts = append(parts,
+			i18n.T("tui.notice.footer.detail", detailKey),
+			i18n.T("tui.notice.footer.copy", mouseKey),
+			i18n.T("tui.notice.footer.mode"),
+		)
 		hint = strings.Join(parts, " · ")
 	}
 	if _, ok := m.visibleComposerPrediction(); ok {
@@ -2697,7 +2700,7 @@ func (m model) jumpToBottomHint() string {
 	if m.chatScrollOffset <= 0 {
 		return ""
 	}
-	return qgTheme.faint.Render(fmt.Sprintf("↓ %d more · PgDn", m.chatScrollOffset))
+	return qgTheme.faint.Render(i18n.T("tui.notice.footer.moreBelow", m.chatScrollOffset))
 }
 
 type tuiRect struct {
@@ -4128,8 +4131,9 @@ func (m model) choosePicker() (tea.Model, tea.Cmd) {
 		return m.switchOrLoginAccount(catalogID, account)
 	case pickerTheme:
 		text := ""
-		m, text = m.handleThemeCommand(item.Value)
-		if validThemeMode(item.Value) && !strings.Contains(text, "could not save theme preference") {
+		saveFailed := false
+		m, text, saveFailed = m.handleThemeCommand(item.Value)
+		if validThemeMode(item.Value) && !saveFailed {
 			return m.showTransientNotice(m.themeAppliedNotice(), transientNoticeSuccess)
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: text})
@@ -4460,21 +4464,21 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		(m.btw.parent.pending || m.btw.parent.compactInFlight || len(m.btw.parent.flushRunIDs) > 0) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "The main session is still running. Return to it first with /btw or Ctrl+C before exiting.",
+			text: i18n.T("tui.notice.btw.mainStillRunningExit"),
 		})
 		return m, nil
 	}
 	if m.btw.active && btwCommandUnavailable(command) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: command.name + " is unavailable in a BTW conversation. Return to the main session first with /btw or Ctrl+C.",
+			text: i18n.T("tui.notice.btw.commandUnavailable", command.name),
 		})
 		return m, nil
 	}
 	if m.permissionMode == agent.PermissionModePlan && planModeCommandUnavailable(command) {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: command.name + " is unavailable in plan mode — it mutates the workspace or spawns a process outside the read-only gate. Exit with /plan off first.",
+			text: i18n.T("tui.notice.cmd.planModeUnavailable", command.name),
 		})
 		return m, nil
 	}
@@ -4739,7 +4743,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 		}
 	}
 	if m.provider == nil {
-		text := "No provider configured. Set " + providercatalog.KeyEnvHint + " in your environment or run `qg login`, then run `qg setup qg` (see `qg setup --help`), then relaunch."
+		text := i18n.T("tui.notice.cmd.noProvider", providercatalog.KeyEnvHint)
 		if m.connector != nil {
 			text += i18n.T("tui.final.model.connectProviderNow")
 		}
@@ -4849,7 +4853,7 @@ func (m model) launchPromptsInternal(prompts []string, peer *peermsg.InboundMess
 	if len(turnImages) > 0 && !m.modelSupportsVisionTUI() {
 		name := m.modelName
 		if name == "" {
-			name = "the active model"
+			name = i18n.T("tui.notice.spec.activeModel")
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
@@ -5158,7 +5162,7 @@ func (m *model) cancelRun(keepQueuedMessages ...bool) {
 		if text := strings.TrimRight(m.streamingTextString(), "\n"); strings.TrimSpace(text) != "" {
 			m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowAssistant, text: text})
 		}
-		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, text: "Run cancelled."})
+		m.transcript = appendTranscriptRow(m.transcript, transcriptRow{kind: rowSystem, tool: cancelNoticeToolTag, text: i18n.T("tui.notice.run.cancelled")})
 	}
 	if m.pending && m.activeRunID != 0 && m.activeSession.SessionID != "" {
 		if next, err := (*m).appendSessionEvent(sessions.EventError, map[string]any{

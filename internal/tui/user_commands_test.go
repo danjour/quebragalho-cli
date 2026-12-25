@@ -48,7 +48,7 @@ func TestUnknownSlashStillReportsUnknown(t *testing.T) {
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)
 
-	if !transcriptContains(next.transcript, "unknown command") {
+	if !transcriptContains(next.transcript, "comando desconhecido") {
 		t.Fatalf("a /command with no builtin or user match should report unknown, got %#v", next.transcript)
 	}
 }

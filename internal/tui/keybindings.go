@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -9,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type parsedBinding struct {
@@ -276,24 +276,24 @@ func (m model) keyMatch(b parsedBinding, msg tea.KeyMsg, defaultFn func(tea.KeyM
 }
 
 var reservedBindings = []struct {
-	binding     parsedBinding
-	description string
+	binding        parsedBinding
+	descriptionKey i18n.Key
 }{
-	{parseBinding("ctrl+c"), "cancel / exit"},
-	{parseBinding("esc"), "cancel / close"},
-	{parseBinding("enter"), "submit"},
-	{parseBinding("shift+tab"), "cycle permission mode"},
-	{parseBinding("tab"), "navigation / completion"},
-	{parseBinding("backspace"), "composer edit / attachment removal"},
-	{parseBinding("up"), "history/navigation"},
-	{parseBinding("shift+up"), "increase reasoning effort"},
-	{parseBinding("shift+down"), "decrease reasoning effort"},
-	{parseBinding("down"), "history/navigation"},
-	{parseBinding("pgup"), "transcript scroll"},
-	{parseBinding("pgdown"), "transcript scroll"},
-	{parseBinding("ctrl+f"), "favorite model (in the /model picker)"},
-	{parseBinding("ctrl+r"), "search prompt history"},
-	{parseBinding("?"), "help overlay"},
+	{parseBinding("ctrl+c"), "tui.notice.kb.reserved.ctrlC"},
+	{parseBinding("esc"), "tui.notice.kb.reserved.esc"},
+	{parseBinding("enter"), "tui.notice.kb.reserved.enter"},
+	{parseBinding("shift+tab"), "tui.notice.kb.reserved.shiftTab"},
+	{parseBinding("tab"), "tui.notice.kb.reserved.tab"},
+	{parseBinding("backspace"), "tui.notice.kb.reserved.backspace"},
+	{parseBinding("up"), "tui.notice.kb.reserved.history"},
+	{parseBinding("shift+up"), "tui.notice.kb.reserved.incEffort"},
+	{parseBinding("shift+down"), "tui.notice.kb.reserved.decEffort"},
+	{parseBinding("down"), "tui.notice.kb.reserved.history"},
+	{parseBinding("pgup"), "tui.notice.kb.reserved.scroll"},
+	{parseBinding("pgdown"), "tui.notice.kb.reserved.scroll"},
+	{parseBinding("ctrl+f"), "tui.notice.kb.reserved.favorite"},
+	{parseBinding("ctrl+r"), "tui.notice.kb.reserved.searchHistory"},
+	{parseBinding("?"), "tui.notice.kb.reserved.help"},
 }
 
 func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
@@ -321,8 +321,7 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 				continue
 			}
 			if *e.binding == other.defaultBinding {
-				warnings = append(warnings, fmt.Sprintf(
-					"keybindings.%s (%s) conflicts with keybindings.%s default (%s); using the default instead.",
+				warnings = append(warnings, i18n.T("tui.notice.kb.conflictDefault",
 					e.name, e.binding.Label(), other.name, other.defaultBinding.Label()))
 				*e.binding = parsedBinding{}
 				break
@@ -342,9 +341,8 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 				continue
 			}
 			if *e.binding == reserved.binding {
-				warnings = append(warnings, fmt.Sprintf(
-					"keybindings.%s (%s) conflicts with the built-in %s shortcut; using the default instead.",
-					e.name, e.binding.Label(), reserved.description))
+				warnings = append(warnings, i18n.T("tui.notice.kb.conflictBuiltIn",
+					e.name, e.binding.Label(), i18n.T(reserved.descriptionKey)))
 				*e.binding = parsedBinding{}
 				break
 			}
@@ -357,8 +355,7 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 			continue
 		}
 		if other, ok := claimedBy[*e.binding]; ok {
-			warnings = append(warnings, fmt.Sprintf(
-				"keybindings.%s (%s) conflicts with keybindings.%s; using the default instead.",
+			warnings = append(warnings, i18n.T("tui.notice.kb.conflictOther",
 				e.name, e.binding.Label(), other))
 			*e.binding = parsedBinding{}
 			continue
@@ -371,15 +368,13 @@ func sanitizeKeyBindings(b keyBindings) (keyBindings, []string) {
 			continue
 		}
 		if e.name != "increaseReasoningEffort" && *e.binding == parseBinding("shift+up") && (b.increaseReasoningEffort.isZero() || b.increaseReasoningEffort == parseBinding("shift+up")) {
-			warnings = append(warnings, fmt.Sprintf(
-				"keybindings.%s (%s) conflicts with keybindings.increaseReasoningEffort default (%s); using the default instead.",
+			warnings = append(warnings, i18n.T("tui.notice.kb.conflictIncEffort",
 				e.name, e.binding.Label(), parseBinding("shift+up").Label()))
 			*e.binding = parsedBinding{}
 			continue
 		}
 		if e.name != "decreaseReasoningEffort" && *e.binding == parseBinding("shift+down") && (b.decreaseReasoningEffort.isZero() || b.decreaseReasoningEffort == parseBinding("shift+down")) {
-			warnings = append(warnings, fmt.Sprintf(
-				"keybindings.%s (%s) conflicts with keybindings.decreaseReasoningEffort default (%s); using the default instead.",
+			warnings = append(warnings, i18n.T("tui.notice.kb.conflictDecEffort",
 				e.name, e.binding.Label(), parseBinding("shift+down").Label()))
 			*e.binding = parsedBinding{}
 		}

@@ -62,7 +62,7 @@ func TestRetryWithoutPriorPromptIsNoOp(t *testing.T) {
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	next := updated.(model)
 
-	if !transcriptContains(next.transcript, "no previous prompt") {
+	if !transcriptContains(next.transcript, "nenhum prompt anterior") {
 		t.Fatalf("/retry with no history should note there's nothing to resend, got %#v", next.transcript)
 	}
 }
@@ -82,7 +82,7 @@ func TestRetryBlockedDuringCompaction(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("/retry during compaction must not return a run command")
 	}
-	if !transcriptContains(next.transcript, "Compaction is running") {
+	if !transcriptContains(next.transcript, "Compactação em andamento") {
 		t.Fatalf("/retry during compaction should warn, got %#v", next.transcript)
 	}
 }

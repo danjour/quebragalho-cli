@@ -18,7 +18,7 @@ func TestParseDoctorCommandArgsRejectsFixWithConnectivity(t *testing.T) {
 	if err == nil {
 		t.Fatal("parseDoctorCommandArgs accepted both fix and --connectivity")
 	}
-	if !strings.Contains(err.Error(), "choose either") {
+	if !strings.Contains(err.Error(), "não ambos") {
 		t.Fatalf("error = %q, want mutually exclusive flag guidance", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestDoctorConnectivityCommandRunsProbeAsynchronously(t *testing.T) {
 	if called {
 		t.Fatal("provider probe ran synchronously before the returned command executed")
 	}
-	if !transcriptContains(next.transcript, "checking provider connectivity") {
+	if !transcriptContains(next.transcript, "verificando conectividade do provedor") {
 		t.Fatalf("expected running doctor status, got %#v", next.transcript)
 	}
 
@@ -231,7 +231,7 @@ func TestDoctorConnectivityCommandAnimatesAndReplacesStatusRow(t *testing.T) {
 	if got := countDoctorDiagnosticRows(final.transcript); got != 1 {
 		t.Fatalf("expected one doctor diagnostic row after completion, got %d: %#v", got, final.transcript)
 	}
-	if transcriptContains(final.transcript, "checking provider connectivity") {
+	if transcriptContains(final.transcript, "verificando conectividade do provedor") {
 		t.Fatalf("expected stale running copy to be replaced, got %#v", final.transcript)
 	}
 	if !transcriptContains(final.transcript, "[pass] provider.connectivity") {
@@ -261,10 +261,10 @@ func TestDoctorFixLinesShowNoAutomaticFixForUnmappedFailure(t *testing.T) {
 	}}})
 
 	text := strings.Join(lines, "\n")
-	if strings.Contains(text, "already clean") {
+	if strings.Contains(text, "já está limpo") {
 		t.Fatalf("doctorFixLines reported clean diagnostics for an unmapped failure:\n%s", text)
 	}
-	if !strings.Contains(text, "No automatic fixes are available") {
+	if !strings.Contains(text, "Não há correções automáticas disponíveis") {
 		t.Fatalf("doctorFixLines = %q, want no automatic fix guidance", text)
 	}
 }
@@ -348,7 +348,7 @@ func TestDoctorFixRunsConnectivityWhenProviderConfigured(t *testing.T) {
 	if called {
 		t.Fatal("provider probe ran synchronously before the returned command executed")
 	}
-	if !transcriptContains(next.transcript, "checking provider connectivity") {
+	if !transcriptContains(next.transcript, "verificando conectividade do provedor") {
 		t.Fatalf("expected running doctor status, got %#v", next.transcript)
 	}
 

@@ -68,7 +68,7 @@ func TestFileViewDiffBody(t *testing.T) {
 	m := filesPanelTestModel()
 	m = activateFileViewForTest(m, "internal/tui/sidebar.go", fileViewDiff)
 	body := plainRender(t, m.renderFileViewDiff(78))
-	if !strings.Contains(body, "edit 1 of 2") || !strings.Contains(body, "edit 2 of 2") {
+	if !strings.Contains(body, "edição 1 de 2") || !strings.Contains(body, "edição 2 de 2") {
 		t.Fatalf("expected chronological edit labels:\n%s", body)
 	}
 	if !strings.Contains(body, "added one") || !strings.Contains(body, "three") {
@@ -76,7 +76,7 @@ func TestFileViewDiffBody(t *testing.T) {
 	}
 
 	m.fileView.path = "never/touched.go"
-	if got := plainRender(t, m.renderFileViewDiff(78)); !strings.Contains(got, "No recorded edits") {
+	if got := plainRender(t, m.renderFileViewDiff(78)); !strings.Contains(got, "Nenhuma edição registrada") {
 		t.Errorf("untouched file should show the placeholder, got:\n%s", got)
 	}
 }
@@ -238,7 +238,7 @@ func TestFileViewFullBodyTruncatesLongFile(t *testing.T) {
 	if len(lines) != fileViewMaxLines+1 { // capped content + the trailer line
 		t.Fatalf("rendered %d lines, want %d content lines + 1 trailer", len(lines), fileViewMaxLines)
 	}
-	if !strings.Contains(lines[len(lines)-1], "truncated") {
+	if !strings.Contains(lines[len(lines)-1], "truncado") {
 		t.Fatalf("expected the truncation trailer, got %q", lines[len(lines)-1])
 	}
 }

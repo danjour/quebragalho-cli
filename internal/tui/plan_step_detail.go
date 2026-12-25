@@ -274,8 +274,10 @@ func planDetailExcerpt(detail string, max int) []string {
 		more = len(kept) - max
 		kept = kept[:max]
 	}
-	if more > 0 {
-		kept = append(kept, fmt.Sprintf("… (%d more line%s)", more, map[bool]string{true: "s", false: ""}[more != 1]))
+	if more == 1 {
+		kept = append(kept, i18n.T("tui.notice.plan.moreLinesOne"))
+	} else if more > 1 {
+		kept = append(kept, i18n.T("tui.notice.plan.moreLinesMany", more))
 	}
 	return kept
 }

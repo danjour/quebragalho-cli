@@ -56,25 +56,25 @@ func TestMemoryCommandLifecycle(t *testing.T) {
 
 	var out string
 	m, out = dispatchMemoryTest(t, m, "/memory list")
-	if !strings.Contains(out, "User memory") || !strings.Contains(out, "Project memory") || !strings.Contains(out, "(empty)") {
+	if !strings.Contains(out, "Memória do usuário") || !strings.Contains(out, "Memória do projeto") || !strings.Contains(out, "(vazia)") {
 		t.Fatalf("empty list output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory add Run go test -race")
-	if !strings.Contains(out, "Added to project memory: Run go test -race") {
+	if !strings.Contains(out, "Adicionado à memória do projeto: Run go test -race") {
 		t.Fatalf("add project output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/mem add --user Prefer concise responses")
-	if !strings.Contains(out, "Added to user memory: Prefer concise responses") {
+	if !strings.Contains(out, "Adicionado à memória do usuário: Prefer concise responses") {
 		t.Fatalf("add user output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory")
 	for _, want := range []string{
-		"User memory",
+		"Memória do usuário",
 		"1. Prefer concise responses",
-		"Project memory",
+		"Memória do projeto",
 		"1. Run go test -race",
 	} {
 		if !strings.Contains(out, want) {
@@ -83,23 +83,23 @@ func TestMemoryCommandLifecycle(t *testing.T) {
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory list --user")
-	if !strings.Contains(out, "User memory") || strings.Contains(out, "Project memory") {
+	if !strings.Contains(out, "Memória do usuário") || strings.Contains(out, "Memória do projeto") {
 		t.Fatalf("list --user output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory path")
 	wantUserPath := filepath.Join(cfgDir, "qg", "memory", "user.md")
-	if !strings.Contains(out, "user: "+wantUserPath) || !strings.Contains(out, "project: ") {
+	if !strings.Contains(out, "usuário: "+wantUserPath) || !strings.Contains(out, "projeto: ") {
 		t.Fatalf("path output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory rm 1")
-	if !strings.Contains(out, "Removed #1 from project memory: Run go test -race") {
+	if !strings.Contains(out, "Removido #1 da memória do projeto: Run go test -race") {
 		t.Fatalf("rm project output = %q", out)
 	}
 
 	m, out = dispatchMemoryTest(t, m, "/memory clear --user")
-	if !strings.Contains(out, "Cleared user memory.") {
+	if !strings.Contains(out, "Memória do usuário limpa.") {
 		t.Fatalf("clear user output = %q", out)
 	}
 
@@ -121,14 +121,14 @@ func TestMemoryCommandErrorsAndValidation(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"/memory add", "usage: /memory add"},
-		{"/memory add --user --project note", "cannot specify both"},
-		{"/memory rm", "usage: /memory rm"},
-		{"/memory rm abc", "invalid entry number"},
-		{"/memory rm 0", "invalid entry number"},
+		{"/memory add", "uso: /memory add"},
+		{"/memory add --user --project note", "ao mesmo tempo"},
+		{"/memory rm", "uso: /memory rm"},
+		{"/memory rm abc", "número de item inválido"},
+		{"/memory rm 0", "número de item inválido"},
 		{"/memory rm 99", "out of range"},
-		{"/memory bogus", "unknown subcommand"},
-		{"/memory clear --bogus", "unknown argument"},
+		{"/memory bogus", "subcomando desconhecido"},
+		{"/memory clear --bogus", "argumento desconhecido"},
 	}
 	for _, tc := range cases {
 		var out string

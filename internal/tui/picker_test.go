@@ -914,7 +914,7 @@ func TestPickersRefuseToOpenWhileRunPending(t *testing.T) {
 			if next.picker != nil {
 				t.Fatalf("%s should not open a picker while a run is in progress, got %#v", tc.command, next.picker)
 			}
-			if !transcriptContains(next.transcript, "while a run is in progress") {
+			if !transcriptContains(next.transcript, "com uma execução em andamento") {
 				t.Fatalf("%s should explain it can't change settings while a run is in progress, got %q", tc.command, transcriptText(next.transcript))
 			}
 			if !next.pending {

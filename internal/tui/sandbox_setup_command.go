@@ -6,25 +6,27 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 const sandboxSetupStatusRowID = "sandbox/setup"
 
 func (m model) startSandboxSetupCommand(args string) (model, tea.Cmd) {
 	if strings.TrimSpace(args) != "" {
-		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusBlocked, "Usage: /sandbox-setup"))
+		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusBlocked, i18n.T("tui.notice.sandbox.usage")))
 		return m, nil
 	}
 	if m.pending {
-		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, "Cannot run sandbox setup while a run is active."))
+		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, i18n.T("tui.notice.sandbox.busy")))
 		return m, nil
 	}
 	if m.sandboxSetupInFlight {
-		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, "Sandbox setup is already running."))
+		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, i18n.T("tui.notice.sandbox.alreadyRunning")))
 		return m, nil
 	}
 	if m.sandboxSetupCommand == nil {
-		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, "Sandbox setup is not available in this TUI session."))
+		m = m.setSandboxSetupStatusRow(sandboxSetupUsageText(commandStatusWarning, i18n.T("tui.notice.sandbox.unavailable")))
 		return m, nil
 	}
 
@@ -44,23 +46,23 @@ func (m model) startSandboxSetupCommand(args string) (model, tea.Cmd) {
 
 func sandboxSetupUsageText(status commandStatus, message string) string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Sandbox setup",
+		Title:  i18n.T("tui.notice.sandbox.title"),
 		Status: status,
 		Sections: []commandSection{{
-			Title: "Command",
+			Title: i18n.T("tui.notice.sandbox.sectionCommand"),
 			Lines: []string{message},
 		}},
-		Hints: []string{"run qg sandbox setup from the shell for the same setup path"},
+		Hints: []string{i18n.T("tui.notice.sandbox.shellHint")},
 	})
 }
 
 func sandboxSetupRunningText() string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Sandbox setup",
+		Title:  i18n.T("tui.notice.sandbox.title"),
 		Status: commandStatusInfo,
 		Sections: []commandSection{{
-			Title: "Status",
-			Lines: []string{"Running native sandbox setup for this platform."},
+			Title: i18n.T("tui.notice.sandbox.sectionStatus"),
+			Lines: []string{i18n.T("tui.notice.sandbox.running")},
 		}},
 	})
 }
@@ -73,23 +75,23 @@ func sandboxSetupResultText(result SandboxSetupCommandResult) string {
 	lines := sandboxSetupResultLines(result)
 	if len(lines) == 0 {
 		if result.ExitCode == 0 {
-			lines = []string{"Sandbox setup completed."}
+			lines = []string{i18n.T("tui.notice.sandbox.completed")}
 		} else {
-			lines = []string{"Sandbox setup failed."}
+			lines = []string{i18n.T("tui.notice.sandbox.failed")}
 		}
 	}
 	return renderCommandOutput(commandOutput{
-		Title:  "Sandbox setup",
+		Title:  i18n.T("tui.notice.sandbox.title"),
 		Status: status,
 		Sections: []commandSection{{
-			Title: "Result",
+			Title: i18n.T("tui.notice.sandbox.sectionResult"),
 			Fields: []commandField{{
-				Key:   "exit",
+				Key:   i18n.T("tui.notice.sandbox.exitKey"),
 				Value: fmt.Sprintf("%d", result.ExitCode),
 			}},
 			Lines: lines,
 		}},
-		Hints: []string{"run /doctor to verify sandbox status"},
+		Hints: []string{i18n.T("tui.notice.sandbox.doctorHint")},
 	})
 }
 

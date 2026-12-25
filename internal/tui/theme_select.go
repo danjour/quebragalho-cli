@@ -101,13 +101,13 @@ func themeForMode(mode themeMode, terminalDark bool) (themeMode, tuiTheme) {
 	return themeSystem, buildSystemThemeForTerminal(terminalDark)
 }
 
-func (m model) handleThemeCommand(args string) (model, string) {
+func (m model) handleThemeCommand(args string) (model, string, bool) {
 	arg := strings.ToLower(strings.TrimSpace(args))
 	if arg == "" || arg == "list" {
-		return m, m.themeStateText()
+		return m, m.themeStateText(), false
 	}
 	if !validThemeMode(arg) {
-		return m, i18n.T("tui.theme.unknown", arg)
+		return m, i18n.T("tui.theme.unknown", arg), false
 	}
 	m.themeMode = resolveThemeMode(arg)
 	active := string(applyTheme(m.themeMode, m.hasDarkBg))
@@ -116,10 +116,12 @@ func (m model) handleThemeCommand(args string) (model, string) {
 		i18n.T("tui.theme.active", active),
 		i18n.T("tui.theme.scrolledNote"),
 	}
+	saveFailed := false
 	if note := m.persistThemePreference(); note != "" {
 		lines = append(lines, note)
+		saveFailed = true
 	}
-	return m, strings.Join(lines, "\n")
+	return m, strings.Join(lines, "\n"), saveFailed
 }
 
 func (m model) themeAppliedNotice() string {

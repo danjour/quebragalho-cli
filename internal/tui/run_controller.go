@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/agent"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/config"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/lsp"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/modelregistry"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/notify"
@@ -811,11 +813,12 @@ func (c *runController) finishRun() tea.Msg {
 	}
 	if c.runOptions.specDraft {
 		if result.StopReason != agent.StopReasonSpecReviewRequired || c.specReview == nil || c.specReview.SpecID == "" || c.specReview.SpecFilePath == "" {
-			err := fmt.Errorf("spec draft ended without submit_spec")
+			eventErr := "spec draft ended without submit_spec"
+			err := errors.New(i18n.T("tui.notice.spec.endedWithoutSubmit"))
 			c.flushReasoning(c.model.now())
 			c.queueLiveEvents([]pendingSessionEvent{{
 				Type:    sessions.EventError,
-				Payload: map[string]any{"message": err.Error()},
+				Payload: map[string]any{"message": eventErr},
 			}})
 			return agentResponseMsg{runID: c.runID, rows: c.rows, usageEvents: c.usageEvents, usageModelID: c.usageModelID, usageModelIDs: c.usageModelIDs, sessionEvents: c.sessionEvents, err: err, goalAware: c.goalAwareRun, turnTools: c.toolCalls, turnElapsed: c.model.activeTurnElapsed(c.started), persistErr: c.liveAppendErr, flushedEvents: c.flushedLive}
 		}

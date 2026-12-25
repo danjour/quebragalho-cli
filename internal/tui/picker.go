@@ -291,7 +291,7 @@ func (m model) newSkillPicker() *commandPicker {
 	if len(items) == 0 {
 		return nil
 	}
-	return &commandPicker{kind: pickerSkill, title: "pick a skill · ⏎ fills /name — add your request", items: items, allItems: append([]pickerItem{}, items...), selected: 0}
+	return &commandPicker{kind: pickerSkill, title: i18n.T("tui.notice.picker.skillTitle"), items: items, allItems: append([]pickerItem{}, items...), selected: 0}
 }
 
 type modelPickerSource struct {
@@ -1424,6 +1424,9 @@ func (m model) modelPickerDiscoveryErrorReason(key string, err error) string {
 	if errors.Is(err, providermodeldiscovery.ErrDiscoveryNoCredential) {
 		return i18n.T("tui.final.picker.modelListNoKey")
 	}
+	if errors.Is(err, errNoAgentModels) {
+		return i18n.T("tui.notice.picker.noAgentModels")
+	}
 	text := strings.ToLower(err.Error())
 	if strings.Contains(text, "401") || strings.Contains(text, "invalid api key") || strings.Contains(text, "invalid_api_key") || strings.Contains(text, "unauthorized") {
 		reason := i18n.T("tui.final.picker.modelListInvalidKey")
@@ -1556,7 +1559,7 @@ func (m model) toggleModelFavorite() model {
 		m.favoriteModels[item.Value] = true
 	}
 	if err := m.persistFavoriteModels(); err != nil {
-		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "favorite save error: " + err.Error()})
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.picker.favoriteSaveErr", err.Error())})
 	}
 	query := m.picker.query
 	m.picker = m.rebuiltModelPicker()
@@ -1714,7 +1717,7 @@ func (m model) recordRecentModels(pairs ...config.RecentModelEntry) model {
 	}
 	if path := strings.TrimSpace(m.userConfigPath); path != "" {
 		if _, err := config.SetRecentModels(path, m.recentModels); err != nil {
-			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: "recent model save error: " + err.Error()})
+			m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendError, text: i18n.T("tui.notice.picker.recentSaveErr", err.Error())})
 		}
 	}
 	return m

@@ -162,7 +162,7 @@ func TestAutoCompactCommandWhilePending(t *testing.T) {
 func TestCompactStatusShowsAutoCompactSetting(t *testing.T) {
 	m, _ := autoCompactCommandModel(t, true)
 	m.autoCompactLimit = 400000
-	_, text, _ := m.handleCompactCommand("status")
+	_, text, _, _ := m.handleCompactCommand("status")
 	if strings.Contains(text, "80%") {
 		t.Fatalf("/compact status still mentions 80%%:\n%s", text)
 	}

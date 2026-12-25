@@ -31,9 +31,12 @@ type execEventWriter struct {
 	runID        string
 	sessionID    string
 	streamedText *strings.Builder
-	err          error
-	model        string
-	pricing      *execPricing
+	// separateNextText marks that the next text block follows a tool or
+	// official-client activity and must start after a blank line.
+	separateNextText bool
+	err              error
+	model            string
+	pricing          *execPricing
 }
 
 func (writer *execEventWriter) runStart(cwd string, metadata execRunMetadata, permissionMode agent.PermissionMode) {
@@ -298,7 +301,30 @@ func humanExecScratchWarning(message string) (string, bool) {
 	return helpText(i18n.CLIExecScratchOther, rest[:countEnd], files), true
 }
 
+func (writer *execEventWriter) writeTextSeparation(delta string) {
+	written := writer.streamedText.String()
+	if strings.TrimRight(written, "\n") == "" {
+		if strings.Trim(delta, "\n") != "" {
+			writer.separateNextText = false
+		}
+		return
+	}
+	trailing := len(written) - len(strings.TrimRight(written, "\n"))
+	leading := len(delta) - len(strings.TrimLeft(delta, "\n"))
+	if missing := 2 - trailing - leading; missing > 0 {
+		separator := strings.Repeat("\n", missing)
+		writer.writeStdout(separator)
+		writer.streamedText.WriteString(separator)
+	}
+	if strings.Trim(delta, "\n") != "" {
+		writer.separateNextText = false
+	}
+}
+
 func (writer *execEventWriter) text(delta string) {
+	if writer.format == execOutputText && writer.separateNextText && delta != "" {
+		writer.writeTextSeparation(delta)
+	}
 	writer.streamedText.WriteString(delta)
 	if writer.format == execOutputJSON {
 		writer.writeJSON(map[string]any{"type": "text", "delta": delta})
@@ -318,6 +344,10 @@ func (writer *execEventWriter) reasoning(delta string) {
 	}
 	if writer.format == execOutputStreamJSON {
 		writer.writeStreamJSON(streamjson.Event{Type: streamjson.EventReasoning, RunID: writer.runID, Delta: delta})
+		return
+	}
+	if strings.HasPrefix(delta, "→") {
+		writer.separateNextText = true
 	}
 }
 
@@ -342,6 +372,11 @@ func (writer *execEventWriter) toolCall(call agent.ToolCall, registry *tools.Reg
 		})
 		return
 	}
+	if writer.streamedText.Len() > 0 && !strings.HasSuffix(writer.streamedText.String(), "\n") {
+		writer.writeStdout("\n")
+		writer.streamedText.WriteString("\n")
+	}
+	writer.separateNextText = true
 	writer.writeStderr("[tool] " + call.Name + "\n")
 }
 

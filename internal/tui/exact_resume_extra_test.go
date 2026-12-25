@@ -63,7 +63,7 @@ func TestRewindRewritesSnapshot(t *testing.T) {
 		t.Fatalf("snapshot missing: %v", err)
 	}
 	m, notice := m.handleRewindCommand("1")
-	if !strings.Contains(notice, "Rewound") {
+	if !strings.Contains(notice, "Retrocedido") {
 		t.Fatalf("rewind notice = %q", notice)
 	}
 	if len(m.continuation.messages) == 0 {

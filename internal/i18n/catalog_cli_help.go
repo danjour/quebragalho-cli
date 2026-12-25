@@ -611,8 +611,10 @@ antigravity-agent e devin-agent
 rodam o cliente em modo ACP, que faz o login e as chamadas por conta própria.
 O qg não guarda credencial desse login; ele só confere que o cliente está
 instalado e com sessão aberta. O cliente roda as próprias ferramentas na pasta
-do projeto, fora do isolamento do qg; o que ele pede para aprovar é recusado e
-as ferramentas do qg não são oferecidas a ele.
+do projeto, fora do isolamento do qg. O que ele pede para aprovar segue o seu
+modo de permissão: no modo aprovação, o pedido aparece para você; no modo
+plano, é recusado; no modo inseguro, é aceito sem perguntar. O qg também
+oferece a ele a ferramenta de subagentes.
 Disconnect apaga o login e a chave guardados do perfil; o perfil continua
 salvo e pode ser conectado de novo. Num cliente oficial ele remove o perfil
 e não mexe no login do cliente.
@@ -1706,8 +1708,10 @@ antigravity-agent, and devin-agent
 run the client in ACP mode, which handles the login and the calls itself.
 qg does not store any credential from that login; it only checks that the
 client is installed and signed in. The client runs its own tools in the
-project folder, outside qg's sandbox; anything it asks to approve is refused
-and qg's tools are not offered to it.
+project folder, outside qg's sandbox. What it asks to approve follows your
+permission mode: in ask mode, the request is shown to you; in plan mode, it
+is refused; in unsafe mode, it is accepted without asking. qg also offers it
+the subagent tool.
 Disconnect deletes the profile's saved login and key; the profile stays
 saved and can be connected again. On an official client it removes the profile
 and does not touch the client's login.

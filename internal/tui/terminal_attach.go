@@ -3,8 +3,6 @@ package tui
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -14,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/quebragalho-dev/quebragalho-cli/internal/execution"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 type terminalAttachState struct {
@@ -74,13 +73,13 @@ func (m model) openTerminalAttach(id int) (model, tea.Cmd) {
 		snapshot, found := controller.ExecSession(id)
 		switch {
 		case !found:
-			return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d ended.", id), transientNoticeInfo), nil
+			return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.ended", id), transientNoticeInfo), nil
 		case snapshot.Status != "running":
 			exitCode := 0
 			if snapshot.ExitCode != nil {
 				exitCode = *snapshot.ExitCode
 			}
-			return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d finished (exit %d).", id, exitCode), transientNoticeInfo), nil
+			return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.finishedExit", id, exitCode), transientNoticeInfo), nil
 		default:
 			state.command = snapshot.Command
 			state.output = snapshot.RecentOutput
@@ -130,7 +129,7 @@ func (m model) refreshTerminalAttach() (model, tea.Cmd) {
 	snapshot, found := controller.ExecSession(state.sessionID)
 	if !found {
 		m.terminalAttach = nil
-		return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d ended.", state.sessionID), transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.ended", state.sessionID), transientNoticeInfo), nil
 	}
 	state.output = snapshot.RecentOutput
 	state.bracketedPaste = bracketedPasteMode(snapshot.RecentOutput, state.bracketedPaste)
@@ -140,7 +139,7 @@ func (m model) refreshTerminalAttach() (model, tea.Cmd) {
 		if snapshot.ExitCode != nil {
 			exitCode = *snapshot.ExitCode
 		}
-		return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d finished (exit %d).", state.sessionID, exitCode), transientNoticeInfo), nil
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.finishedExit", state.sessionID, exitCode), transientNoticeInfo), nil
 	}
 	return m, terminalAttachTickCmd()
 }
@@ -194,12 +193,12 @@ func (m model) writeTerminalAttachInput(state *terminalAttachState, data []byte)
 	switch {
 	case errors.Is(err, execution.ErrProcessNotFound):
 		m.terminalAttach = nil
-		return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d ended.", state.sessionID), transientNoticeInfo)
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.ended", state.sessionID), transientNoticeInfo)
 	case errors.Is(err, execution.ErrProcessStdinDisabled):
 		m.terminalAttach = nil
-		return m.showTransientNoticeInline(fmt.Sprintf("Terminal session %d no longer accepts input.", state.sessionID), transientNoticeWarning)
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.noLongerAcceptsInput", state.sessionID), transientNoticeWarning)
 	case err != nil:
-		return m.showTransientNoticeInline("Could not send input to session "+strconv.Itoa(state.sessionID)+".", transientNoticeWarning)
+		return m.showTransientNoticeInline(i18n.T("tui.notice.bgTerm.sendInputFailed", state.sessionID), transientNoticeWarning)
 	}
 	return m
 }
@@ -209,7 +208,7 @@ func (m model) handleTerminalAttachKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if keyIs(msg, tea.KeyEsc) {
 		m.terminalAttach = nil
 		return m.showTransientNoticeInline(
-			fmt.Sprintf("Detached from session %d — it keeps running; /attach %d to return.", state.sessionID, state.sessionID),
+			i18n.T("tui.notice.bgTerm.detached", state.sessionID, state.sessionID),
 			transientNoticeInfo), nil
 	}
 	data, ok := ptyInputBytes(msg)
@@ -350,10 +349,10 @@ func (m model) terminalAttachOverlay(width int) string {
 	}
 	command := compactCommandOutputText(state.command)
 	if command == "" {
-		command = "command"
+		command = i18n.T("tui.notice.bgTerm.commandFallback")
 	}
-	titlePrefix := qgTheme.accent.Render("●") + " Terminal  "
-	titleSuffix := "  [running]"
+	titlePrefix := qgTheme.accent.Render("●") + " " + i18n.T("tui.notice.bgTerm.overlayTitle") + "  "
+	titleSuffix := "  " + i18n.T("tui.notice.bgTerm.overlayRunning")
 	titleBudget := width - 5 - lipgloss.Width(titleSuffix)
 	title := titlePrefix + truncateRunes(command, maxInt(0, titleBudget-lipgloss.Width(titlePrefix))) + titleSuffix
 	innerWidth := maxInt(1, width-4)
@@ -371,7 +370,7 @@ func (m model) terminalAttachOverlay(width int) string {
 	if cursor >= 0 {
 		tail[cursor] += qgTheme.accent.Render("▌")
 	}
-	footer := fmt.Sprintf("Esc detach · Ctrl+C goes to the process · /stop %d to kill", state.sessionID)
+	footer := i18n.T("tui.notice.bgTerm.overlayFooter", state.sessionID)
 	lines := make([]string, 0, len(tail)+1)
 	lines = append(lines, tail...)
 	lines = append(lines, qgTheme.faint.Render(footer))

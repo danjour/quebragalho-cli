@@ -226,7 +226,7 @@ func TestAcceptSkill_UnknownLeadingSlashStillWarns(t *testing.T) {
 	next, cmd := acceptTypeEnterCommand(t, m, "/definitelynotaskill do things MARKUNK")
 	next = finishOptionalSkillRun(t, next, cmd)
 
-	if !transcriptContains(next.transcript, "unknown command") {
+	if !transcriptContains(next.transcript, "comando desconhecido") {
 		t.Fatalf("unknown leading token must warn, got %#v", next.transcript)
 	}
 	if len(provider.requests) != 0 {

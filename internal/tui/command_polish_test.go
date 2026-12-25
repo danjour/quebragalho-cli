@@ -129,7 +129,7 @@ func TestToolsCommandRendersCommandCard(t *testing.T) {
 		"0 registradas | nenhuma ferramenta disponível",
 		"Registro",
 		"registradas  0",
-		"ações: /mcp manage servers | /permissions manage access",
+		"ações: /mcp gerenciar servidores | /permissions gerenciar acessos",
 	} {
 		assertContains(t, emptyText, want)
 	}
@@ -157,7 +157,7 @@ func TestToolsCommandRendersCommandCard(t *testing.T) {
 		"registradas  1",
 		"Disponíveis",
 		"- read_file",
-		"ações: /mcp manage servers | /permissions manage access",
+		"ações: /mcp gerenciar servidores | /permissions gerenciar acessos",
 	} {
 		assertContains(t, toolsText, want)
 	}
@@ -288,7 +288,7 @@ func TestContextAndPermissionsCommandsRenderProductState(t *testing.T) {
 		"compactação  ociosa",
 		"Ferramentas",
 		"registradas  1",
-		"ações: /permissions manage access | /tools inspect catalog",
+		"ações: /permissions gerenciar acessos | /tools inspecionar catálogo",
 	} {
 		assertContains(t, contextText, want)
 	}
@@ -394,7 +394,7 @@ func TestCompactCommandAvoidsShellOnlyPlaceholder(t *testing.T) {
 		t.Fatal("expected /compact to be handled without starting an agent run")
 	}
 	text := transcriptText(next.transcript)
-	for _, want := range []string{"Compact", "status: warning", "requested: yes", "visible transcript rows:"} {
+	for _, want := range []string{"Compactar", "status: warning", "solicitada: sim", "linhas visíveis no histórico:"} {
 		assertContains(t, text, want)
 	}
 	if strings.Contains(text, "not wired") || strings.Contains(text, "future compaction backend") {

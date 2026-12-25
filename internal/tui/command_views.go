@@ -28,7 +28,7 @@ func (m model) toolsText() string {
 					{Key: i18n.T("tui.final.tools.registeredKey"), Value: "0"},
 				},
 			}},
-			Actions: []string{"/mcp manage servers", "/permissions manage access"},
+			Actions: []string{i18n.T("tui.notice.views.actionMcpManage"), i18n.T("tui.notice.views.actionPermManage")},
 		})
 	}
 
@@ -62,7 +62,7 @@ func (m model) toolsText() string {
 				Lines: available,
 			},
 		},
-		Actions: []string{"/mcp manage servers", "/permissions manage access"},
+		Actions: []string{i18n.T("tui.notice.views.actionMcpManage"), i18n.T("tui.notice.views.actionPermManage")},
 	})
 }
 
@@ -273,7 +273,7 @@ func splitMCPCommandArgs(args string) ([]string, error) {
 		}
 	}
 	if quote != 0 {
-		return nil, fmt.Errorf("unterminated quote in MCP command")
+		return nil, fmt.Errorf("%s", i18n.T("tui.notice.views.mcpUnterminatedQuote"))
 	}
 	if hasToken {
 		out = append(out, current.String())
@@ -432,7 +432,7 @@ func (m model) modelText(args string) string {
 		Sections: []commandSection{{
 			Title: i18n.T("tui.final.modelView.active"),
 			Lines: []string{
-				"modelo: " + displayValue(m.activeModelLabel(), i18n.T("tui.final.modelView.none")),
+				i18n.T("tui.notice.modelView.modelLine", displayValue(m.activeModelLabel(), i18n.T("tui.final.modelView.none"))),
 				i18n.T("tui.final.modelView.providerLine", displayValue(m.providerName, i18n.T("tui.final.modelView.none"))),
 				i18n.T("tui.final.modelView.levelLine", effortDisplayLabel(m.effortDisplay())),
 			},
@@ -505,7 +505,7 @@ func (m model) contextText() string {
 				},
 			},
 		},
-		Actions: []string{"/permissions manage access", "/tools inspect catalog"},
+		Actions: []string{i18n.T("tui.notice.views.actionPermManage"), i18n.T("tui.notice.views.actionToolsInspect")},
 	})
 }
 
@@ -574,13 +574,13 @@ func (m model) debugText() string {
 
 func (m model) skillsText() string {
 	return renderCommandOutput(commandOutput{
-		Title:  "Skills",
+		Title:  i18n.T("tui.notice.views.skillsTitle"),
 		Status: commandStatusInfo,
 		Sections: []commandSection{{
-			Lines: []string{"No skills installed."},
+			Lines: []string{i18n.T("tui.notice.views.noSkillsInstalled")},
 		}},
 		Hints: []string{
-			"install one: create <skills-dir>/<name>/SKILL.md (see `qg skills`)",
+			i18n.T("tui.notice.views.skillsInstallHint"),
 		},
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 	"github.com/quebragalho-dev/quebragalho-cli/internal/tools"
 )
 
@@ -30,12 +31,12 @@ func runBashEscape(cwd, command string) tea.Cmd {
 
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
-			text = appendNote(text, "[timed out after "+bashEscapeTimeout.String()+"]")
+			text = appendNote(text, i18n.T("tui.notice.bash.timedOut", bashEscapeTimeout.String()))
 		case err != nil:
-			text = appendNote(text, "[exit error: "+err.Error()+"]")
+			text = appendNote(text, i18n.T("tui.notice.bash.exitError", err.Error()))
 		}
 		if strings.TrimSpace(text) == "" {
-			text = "(no output)"
+			text = i18n.T("tui.notice.bash.noOutput")
 		}
 		return bashResultMsg{command: command, output: text}
 	}

@@ -67,7 +67,7 @@ func TestBackgroundTerminalsEmptyUsesTransientNotice(t *testing.T) {
 	m := modelWithFakeExecSessions(&fakeExecSessionTool{}, time.Unix(100, 0))
 	next, _ := m.dispatchCommand(parseCommand("/ps"))
 	got := next.(model)
-	if got.transientNotice.text != "No background terminals running." {
+	if got.transientNotice.text != "Nenhum terminal em segundo plano em execução." {
 		t.Fatalf("notice = %q", got.transientNotice.text)
 	}
 	if len(got.transcript) != 0 {

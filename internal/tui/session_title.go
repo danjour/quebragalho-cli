@@ -26,7 +26,7 @@ const (
 const titleTrimCutset = " \t\r\n\"'`*#.,:;!"
 
 const sessionTitleSystemPrompt = "You write a short, specific title for a coding-assistant conversation so a user can tell it apart from others in a list. " +
-	"Reply with ONLY the title and nothing else: 3 to 6 words, Title Case, naming the concrete task or topic. " +
+	"Reply with ONLY the title and nothing else: 3 to 6 words, in the same language as the user's messages (Title Case only when that language is English), naming the concrete task or topic. " +
 	"No surrounding quotes, no trailing punctuation, no preamble, no explanation."
 
 var errSessionTitleNoContent = errors.New("session has no content to title")

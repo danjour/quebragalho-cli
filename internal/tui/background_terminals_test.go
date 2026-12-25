@@ -111,7 +111,7 @@ func TestBackgroundTerminalsTextEmpty(t *testing.T) {
 	m := modelWithFakeExecSessions(&fakeExecSessionTool{}, time.Unix(100, 0))
 
 	text := m.backgroundTerminalsText()
-	for _, want := range []string{"Background Terminals", "0 running", "No background terminals running."} {
+	for _, want := range []string{"Terminais em segundo plano", "0 em execução", "Nenhum terminal em segundo plano em execução."} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("backgroundTerminalsText missing %q:\n%s", want, text)
 		}
@@ -132,12 +132,12 @@ func TestBackgroundTerminalsTextListsSessions(t *testing.T) {
 	}, now)
 
 	text := m.backgroundTerminalsText()
-	for _, want := range []string{"Background Terminals", "1000", "running", "2m", "python3 -m http.server 8000", "/stop <session_id>"} {
+	for _, want := range []string{"Terminais em segundo plano", "1000", "em execução", "2m", "python3 -m http.server 8000", "/stop <session_id>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("backgroundTerminalsText missing %q:\n%s", want, text)
 		}
 	}
-	if summary := m.backgroundTerminalSummary(); summary != "1 background terminal running · /ps to view · /stop to close" {
+	if summary := m.backgroundTerminalSummary(); summary != "1 terminal em segundo plano em execução · /ps para ver · /stop para encerrar" {
 		t.Fatalf("summary = %q", summary)
 	}
 }
@@ -152,12 +152,12 @@ func TestStopBackgroundTerminalsTextStopsAllAndOne(t *testing.T) {
 	m := modelWithFakeExecSessions(tool, time.Unix(200, 0))
 
 	all := m.stopBackgroundTerminalsText("")
-	if !tool.stopAll || !strings.Contains(all, "stopping 1000, 1001") {
+	if !tool.stopAll || !strings.Contains(all, "encerrando 1000, 1001") {
 		t.Fatalf("stop all did not render expected result: stopAll=%v text=%s", tool.stopAll, all)
 	}
 
 	one := m.stopBackgroundTerminalsText("1001")
-	if len(tool.stopped) != 1 || tool.stopped[0] != 1001 || !strings.Contains(one, "stopping 1001") {
+	if len(tool.stopped) != 1 || tool.stopped[0] != 1001 || !strings.Contains(one, "encerrando 1001") {
 		t.Fatalf("stop one did not render expected result: stopped=%#v text=%s", tool.stopped, one)
 	}
 }
@@ -166,7 +166,7 @@ func TestStopBackgroundTerminalsTextRejectsInvalidSessionID(t *testing.T) {
 	m := modelWithFakeExecSessions(&fakeExecSessionTool{}, time.Unix(100, 0))
 
 	text := m.stopBackgroundTerminalsText("abc")
-	if !strings.Contains(text, "Usage: /stop [session_id]") {
+	if !strings.Contains(text, "Uso: /stop [session_id]") {
 		t.Fatalf("expected usage, got:\n%s", text)
 	}
 }
@@ -183,7 +183,7 @@ func TestBackgroundTerminalsTextAdvertisesAttachForTTY(t *testing.T) {
 	if !strings.Contains(text, "/attach <session_id>") {
 		t.Fatalf("/ps card should offer /attach for a tty session:\n%s", text)
 	}
-	if summary := m.backgroundTerminalSummary(); !strings.HasSuffix(summary, " · /attach to type into it") {
+	if summary := m.backgroundTerminalSummary(); !strings.HasSuffix(summary, " · /attach para digitar nele") {
 		t.Fatalf("summary = %q, want /attach hint", summary)
 	}
 }
@@ -191,7 +191,7 @@ func TestBackgroundTerminalsTextAdvertisesAttachForTTY(t *testing.T) {
 func TestAttachCommandNeedsController(t *testing.T) {
 	m := model{now: func() time.Time { return time.Unix(100, 0) }}
 	next, _ := m.attachTerminalCommand("7")
-	if !transcriptContains(next.transcript, "exec_command is not registered.") {
+	if !transcriptContains(next.transcript, "exec_command não está registrado.") {
 		t.Fatalf("transcript = %#v", next.transcript)
 	}
 }
@@ -212,15 +212,15 @@ func TestAttachCommandExplicitID(t *testing.T) {
 	}
 
 	next, _ = m.attachTerminalCommand("8")
-	if !transcriptContains(next.transcript, "Session 8 has no terminal") {
+	if !transcriptContains(next.transcript, "A sessão 8 não tem terminal") {
 		t.Fatalf("non-tty session should be refused: %#v", next.transcript)
 	}
 	next, _ = m.attachTerminalCommand("9")
-	if !transcriptContains(next.transcript, "No running terminal session 9.") {
+	if !transcriptContains(next.transcript, "Nenhuma sessão de terminal 9 em execução.") {
 		t.Fatalf("missing session should be reported: %#v", next.transcript)
 	}
 	next, _ = m.attachTerminalCommand("abc")
-	if !transcriptContains(next.transcript, "Usage: /attach [session_id]") {
+	if !transcriptContains(next.transcript, "Uso: /attach [session_id]") {
 		t.Fatalf("invalid id should show usage: %#v", next.transcript)
 	}
 }
@@ -249,7 +249,7 @@ func TestAttachCommandBareNoneOrSeveral(t *testing.T) {
 		},
 	}, now)
 	next, _ := m.attachTerminalCommand("")
-	if next.terminalAttach != nil || !strings.Contains(next.transientNotice.text, "No interactive terminal sessions running.") {
+	if next.terminalAttach != nil || !strings.Contains(next.transientNotice.text, "Nenhuma sessão de terminal interativo em execução.") {
 		t.Fatalf("bare /attach with no tty sessions: notice=%q state=%#v", next.transientNotice.text, next.terminalAttach)
 	}
 

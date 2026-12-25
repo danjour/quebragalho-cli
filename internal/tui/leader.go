@@ -79,28 +79,26 @@ func (m model) handleLeaderKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func leaderHelpBindings() []keybinding {
 	return []keybinding{
-		{"Ctrl+X m", "open /model"},
-		{"Ctrl+X P", "run /plan"},
-		{"Ctrl+X M", "open /stt-model"},
-		{"Ctrl+X v", "toggle /voice"},
-		{"Ctrl+X c", "run /clear"},
-		{"Ctrl+X C", "run /context"},
-		{"Ctrl+X s", "run /stop"},
-		{"Ctrl+X Ctrl+S", "send the queue and the draft now"},
-		{"Ctrl+X i", "run /image"},
-		{"Ctrl+X r", "open /resume"},
-		{"Ctrl+X u", "run /rewind"},
-		{"Ctrl+X t", "run /tools"},
-		{"Ctrl+X R", "run /retry"},
-		{"Ctrl+X ?", "show this list"},
+		{"Ctrl+X m", i18n.T("tui.notice.leader.model")},
+		{"Ctrl+X P", i18n.T("tui.notice.leader.plan")},
+		{"Ctrl+X M", i18n.T("tui.notice.leader.sttModel")},
+		{"Ctrl+X v", i18n.T("tui.notice.leader.voice")},
+		{"Ctrl+X c", i18n.T("tui.notice.leader.clear")},
+		{"Ctrl+X C", i18n.T("tui.notice.leader.context")},
+		{"Ctrl+X s", i18n.T("tui.notice.leader.stop")},
+		{"Ctrl+X Ctrl+S", i18n.T("tui.notice.leader.sendNow")},
+		{"Ctrl+X i", i18n.T("tui.notice.leader.image")},
+		{"Ctrl+X r", i18n.T("tui.notice.leader.resume")},
+		{"Ctrl+X u", i18n.T("tui.notice.leader.rewind")},
+		{"Ctrl+X t", i18n.T("tui.notice.leader.tools")},
+		{"Ctrl+X R", i18n.T("tui.notice.leader.retry")},
+		{"Ctrl+X ?", i18n.T("tui.notice.leader.list")},
 	}
 }
 
-const leaderHelpFooter = "? or Esc to close \u00b7 letter after Ctrl+X runs the command"
-
 func renderLeaderHelpLines(innerWidth int) []string {
 	groups := []keybindingGroup{{
-		title:    "Slash commands",
+		title:    i18n.T("tui.notice.leader.groupTitle"),
 		bindings: leaderHelpBindings(),
 	}}
 	keyColumn := keybindingKeyColumnWidth(groups)
@@ -115,7 +113,7 @@ func renderLeaderHelpLines(innerWidth int) []string {
 		}
 	}
 	lines = append(lines, "")
-	lines = append(lines, qgTheme.faint.Render(leaderHelpFooter))
+	lines = append(lines, qgTheme.faint.Render(i18n.T("tui.notice.leader.footer")))
 	return lines
 }
 

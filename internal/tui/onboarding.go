@@ -97,7 +97,7 @@ func newSetupState(options SetupOptions) setupState {
 	}
 	apiKey := textinput.New()
 	apiKey.Prompt = ""
-	apiKey.Placeholder = "cole sua chave de API do Quebra Galho"
+	apiKey.Placeholder = i18n.T("tui.onboarding.apiKey.placeholder")
 	apiKey.EchoMode = textinput.EchoPassword
 	apiKey.EchoCharacter = '*'
 	apiKey.KeyMap.Paste.SetEnabled(false)

@@ -177,8 +177,8 @@ func TestSidebarShowsSpawnedAgents(t *testing.T) {
 		t.Fatalf("running subagent working detail missing:\n%s", plain)
 	}
 	hdr := stripSidebar([]string{m.sidebarAgentHeader(width)})
-	if !strings.Contains(hdr, "AGENTS") || !strings.Contains(hdr, "2") {
-		t.Fatalf("agent header should show AGENTS 2, got: %s", hdr)
+	if !strings.Contains(hdr, "AGENTES") || !strings.Contains(hdr, "2") {
+		t.Fatalf("agent header should show AGENTES 2, got: %s", hdr)
 	}
 }
 
@@ -208,8 +208,8 @@ func TestSidebarShowsSwarmSpawnedAgents(t *testing.T) {
 		t.Fatalf("swarm member short task names missing from sidebar:\n%s", plain)
 	}
 	hdr := stripSidebar([]string{m.sidebarAgentHeader(width)})
-	if !strings.Contains(hdr, "AGENTS") || !strings.Contains(hdr, "2") {
-		t.Fatalf("header should show AGENTS 2, got: %s", hdr)
+	if !strings.Contains(hdr, "AGENTES") || !strings.Contains(hdr, "2") {
+		t.Fatalf("header should show AGENTES 2, got: %s", hdr)
 	}
 }
 

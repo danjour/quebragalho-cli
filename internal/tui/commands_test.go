@@ -199,10 +199,10 @@ func TestSelfCorrectStatusHintStaysTruthfulWithMegaBrain(t *testing.T) {
 	m.megaBrain = true
 
 	text := m.selfCorrectText()
-	if strings.Contains(text, "returns to LSP-only") {
+	if strings.Contains(text, "volta para somente LSP") {
 		t.Fatalf("Mega Brain hint still claims off returns to LSP-only: %q", text)
 	}
-	if !strings.Contains(text, "Mega Brain keeps project tests running while active") {
+	if !strings.Contains(text, "Mega Brain mantém os testes do projeto rodando enquanto ativo") {
 		t.Fatalf("Mega Brain hint does not explain that tests keep running: %q", text)
 	}
 }

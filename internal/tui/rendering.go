@@ -32,10 +32,10 @@ func pickerBusyText(name string) string {
 		Title:  label,
 		Status: commandStatusWarning,
 		Sections: []commandSection{{
-			Title: "Busy",
-			Lines: []string{"Can't change " + label + " while a run is in progress."},
+			Title: i18n.T("tui.notice.picker.busySection"),
+			Lines: []string{i18n.T("tui.notice.picker.busyChange", label)},
 		}},
-		Hints: []string{"press Esc twice to cancel the run, then try again"},
+		Hints: []string{i18n.T("tui.notice.picker.busyHint")},
 	})
 }
 
@@ -208,17 +208,20 @@ func (m model) renderRowModeUncached(row transcriptRow, width int, rc rowContext
 		if row.tool == "mcp" {
 			return renderMCPManagerCard(row.text, width)
 		}
-		if row.id == compactStatusRowID && strings.HasPrefix(strings.TrimSpace(row.text), "Compressing session") {
+		if row.id == compactStatusRowID && row.detail == compactCardStateRunning {
 			return renderCompactRunningCard(row.text, width)
 		}
-		if row.id == compactStatusRowID && strings.HasPrefix(strings.TrimSpace(row.text), "Compression complete") {
+		if row.id == compactStatusRowID && row.detail == compactCardStateComplete {
 			return renderCompactCompleteCard(row.text, width)
 		}
-		if row.id == doctorStatusRowID && strings.HasPrefix(strings.TrimSpace(row.text), "Checking provider") {
+		if row.id == doctorStatusRowID && row.detail == doctorCardStateRunning {
 			return renderDoctorRunningCard(row.text, width)
 		}
 		if row.id == doctorStatusRowID {
 			return renderDoctorResultCard(row.text, width)
+		}
+		if row.tool == cancelNoticeToolTag {
+			return renderSystemNoteStyled(row.text, width, true)
 		}
 		return renderSystemNote(row.text, width)
 	case rowError:
@@ -583,9 +586,13 @@ func doneLine(row transcriptRow) string {
 }
 
 func renderSystemNote(text string, width int) string {
+	return renderSystemNoteStyled(text, width, false)
+}
+
+func renderSystemNoteStyled(text string, width int, cancelled bool) string {
 	trimmed := strings.TrimSpace(text)
 	marker, style := qgTheme.faint.Render("·"), qgTheme.muted
-	if isCancellationNotice(trimmed) {
+	if cancelled {
 		marker, style = qgTheme.amber.Render("⊘"), qgTheme.amber
 	}
 	srcLines := strings.Split(trimmed, "\n")
@@ -610,11 +617,6 @@ func renderPeerMessageRow(text string, width int) string {
 		lines = append(lines, fitStyledLine("  "+qgTheme.ink.Render(line), width))
 	}
 	return strings.Join(lines, "\n")
-}
-
-func isCancellationNotice(text string) bool {
-	t := strings.ToLower(strings.TrimSpace(text))
-	return !strings.Contains(t, "\n") && strings.HasPrefix(t, "run cancelled")
 }
 
 func renderCommandCardRow(text string, width int) string {

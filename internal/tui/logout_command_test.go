@@ -74,7 +74,7 @@ func TestLogoutCommandUnavailableKeepsAppOpen(t *testing.T) {
 	if isQuit(cmd) {
 		t.Fatal("/logout without a handler must not close the app")
 	}
-	if !transcriptContains(next.(model).transcript, "/logout is not available in this session.") {
+	if !transcriptContains(next.(model).transcript, "/logout não está disponível nesta sessão.") {
 		t.Fatalf("unavailable notice not shown: %#v", next.(model).transcript)
 	}
 }
@@ -93,7 +93,7 @@ func TestLogoutRefusedWhileRunPending(t *testing.T) {
 	if isQuit(cmd) {
 		t.Fatal("app must stay open")
 	}
-	if !transcriptContains(next.(model).transcript, "/logout: stop the current run first.") {
+	if !transcriptContains(next.(model).transcript, "/logout: encerre a execução atual primeiro.") {
 		t.Fatalf("refusal notice not shown: %#v", next.(model).transcript)
 	}
 }

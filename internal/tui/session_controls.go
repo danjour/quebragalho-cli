@@ -596,28 +596,28 @@ func (m model) handleSelfCorrectCommand(args string) (model, string) {
 	case "off", "lsp":
 		m.selfCorrectTests = false
 	default:
-		return m, "Self-correct\nUsage: /selfcorrect [status|on|off|tests|full|lsp]"
+		return m, i18n.T("tui.notice.selfCorrect.usage")
 	}
 	return m, m.selfCorrectText()
 }
 
 func (m model) selfCorrectText() string {
-	depth := "LSP diagnostics only — fast, scoped to changed files"
-	hint := "/selfcorrect on adds the full test suite; /selfcorrect off returns to LSP-only (default)"
+	depth := i18n.T("tui.notice.selfCorrect.depthLSP")
+	hint := i18n.T("tui.notice.selfCorrect.hintDefault")
 	if m.megaBrain {
-		depth = "LSP diagnostics + project test plan via Mega Brain"
-		hint = "/selfcorrect off disables the standalone test preference, but Mega Brain keeps project tests running while active"
+		depth = i18n.T("tui.notice.selfCorrect.depthMegaBrain")
+		hint = i18n.T("tui.notice.selfCorrect.hintMegaBrain")
 	} else if m.selfCorrectTests {
-		depth = "LSP diagnostics + project test plan (e.g. go test ./...) — slower, whole-repo"
+		depth = i18n.T("tui.notice.selfCorrect.depthTests")
 	}
 	return renderCommandOutput(commandOutput{
-		Title:  "Self-correct",
+		Title:  i18n.T("tui.notice.selfCorrect.title"),
 		Status: commandStatusOK,
 		Sections: []commandSection{{
-			Title: "State",
+			Title: i18n.T("tui.notice.selfCorrect.sectionState"),
 			Lines: []string{
-				"post-edit verification: " + depth,
-				"auto-fix vs report-only: follows the active permission mode",
+				i18n.T("tui.notice.selfCorrect.verificationLine", depth),
+				i18n.T("tui.notice.selfCorrect.autoFixLine"),
 			},
 		}},
 		Hints: []string{hint},
@@ -649,26 +649,30 @@ func responseStyleAllowed(value string) bool {
 	return false
 }
 
-func (m model) handleCompactCommand(args string) (model, string, tea.Cmd) {
+func (m model) handleCompactCommand(args string) (model, string, string, tea.Cmd) {
 	args = strings.TrimSpace(strings.ToLower(args))
 	if args == "status" {
-		return m, m.compactText(false), nil
+		text, cardState := m.compactText(false)
+		return m, text, cardState, nil
 	}
 	if args != "" && args != "now" {
-		return m, "Compact\nusage: /compact [status|now]", nil
+		return m, i18n.T("tui.notice.compact.usage"), "", nil
 	}
 	if m.compactInFlight {
-		return m, m.compactText(true), nil
+		text, cardState := m.compactText(true)
+		return m, text, cardState, nil
 	}
 	m.compactRequests++
 	m.lastCompactError = ""
 	m.lastCompactResult = nil
 	if m.sessionCompactor == nil && !m.hasSessionBackedCompactor() {
-		return m, m.compactText(true), nil
+		text, cardState := m.compactText(true)
+		return m, text, cardState, nil
 	}
 	m.compactInFlight = true
 	m.compactFrame = 0
-	return m, m.compactText(true), tea.Batch(m.runCompact(), m.spinner.Tick)
+	text, cardState := m.compactText(true)
+	return m, text, cardState, tea.Batch(m.runCompact(), m.spinner.Tick)
 }
 
 func (m model) runCompact() tea.Cmd {
@@ -704,25 +708,25 @@ func (m model) runCompact() tea.Cmd {
 
 func (m model) handleRewindCommand(args string) (model, string) {
 	if m.sessionStore == nil || m.activeSession.SessionID == "" {
-		return m, "Rewind\nno active session to rewind."
+		return m, i18n.T("tui.notice.rewind.noSession")
 	}
 	if m.pending {
-		return m, "Rewind\ncannot rewind while a run is in progress."
+		return m, i18n.T("tui.notice.rewind.busy")
 	}
 	if m.compactInFlight {
 		return m, i18n.T(i18n.KeyTUISessionRewindCompacting)
 	}
 	if len(m.flushRunIDs) > 0 {
-		return m, "Rewind\ncannot rewind while a cancelled run is still flushing — retry in a moment."
+		return m, i18n.T("tui.notice.rewind.flushing")
 	}
 	arg := strings.TrimSpace(strings.ToLower(args))
 	target, err := m.resolveRewindTarget(arg)
 	if err != nil {
-		return m, "Rewind\n" + err.Error()
+		return m, i18n.T("tui.notice.rewind.errorPrefix", err.Error())
 	}
 	report, err := m.sessionStore.ApplyRewind(m.activeSession.SessionID, m.cwd, target)
 	if err != nil {
-		return m, "Rewind\n" + err.Error()
+		return m, i18n.T("tui.notice.rewind.errorPrefix", err.Error())
 	}
 	m.continuation = turnContinuation{}
 	if m.sessionStore != nil && m.activeSession.SessionID != "" {
@@ -735,7 +739,7 @@ func (m model) handleRewindCommand(args string) (model, string) {
 	events, readErr := m.sessionStore.ReadEvents(m.activeSession.SessionID)
 	if readErr != nil {
 		m.sessionEvents = nil
-		return m, fmt.Sprintf("Rewind\nrewound to sequence %d, but reloading the session failed (in-memory context cleared): %s", target, readErr.Error())
+		return m, i18n.T("tui.notice.rewind.reloadFailed", target, readErr.Error())
 	}
 	m.sessionEvents = append([]sessions.Event{}, events...)
 	m = m.rewriteSnapshotFromEvents()
@@ -743,12 +747,11 @@ func (m model) handleRewindCommand(args string) (model, string) {
 	rows = appendTranscriptRowsDedup(rows, transcriptRowsFromSessionEvents(events))
 	rows = withMediaImageRows(rows, m.cwd)
 	m.transcript = rows
-	m.resetFlushFrontier("· rewound ·")
+	m.resetFlushFrontier(i18n.T("tui.notice.rewind.frontier"))
 
-	summary := fmt.Sprintf("Rewound to sequence %d\n%d file(s) restored, %d deleted, %d skipped.",
-		target, report.FilesRestored, report.FilesDeleted, len(report.Skipped))
+	summary := i18n.T("tui.notice.rewind.summary", target, report.FilesRestored, report.FilesDeleted, len(report.Skipped))
 	if len(report.Skipped) > 0 {
-		summary += "\nskipped (not recoverable): " + strings.Join(report.Skipped, ", ")
+		summary += i18n.T("tui.notice.rewind.skippedSuffix", strings.Join(report.Skipped, ", "))
 	}
 	return m, summary
 }
@@ -766,23 +769,23 @@ func (m model) resolveRewindTarget(arg string) (int, error) {
 			}
 		}
 		if lastCheckpoint == 0 {
-			return 0, fmt.Errorf("no checkpoints to rewind")
+			return 0, fmt.Errorf("%s", i18n.T("tui.notice.rewind.noCheckpoints"))
 		}
 		return lastCheckpoint - 1, nil
 	}
 	seq, err := strconv.Atoi(arg)
 	if err != nil || seq < 0 {
-		return 0, fmt.Errorf("usage: /rewind [latest|<sequence>]")
+		return 0, fmt.Errorf("%s", i18n.T("tui.notice.rewind.usage"))
 	}
 	return seq, nil
 }
 
-func (m model) compactText(requested bool) string {
+func (m model) compactText(requested bool) (string, string) {
 	if m.compactInFlight {
-		return m.compactRunningText()
+		return m.compactRunningText(), compactCardStateRunning
 	}
 	if requested && m.lastCompactResult != nil {
-		return compactCompleteText(*m.lastCompactResult)
+		return compactCompleteText(*m.lastCompactResult), compactCardStateComplete
 	}
 	status := commandStatusInfo
 	if requested {
@@ -797,65 +800,65 @@ func (m model) compactText(requested bool) string {
 	request := m.compactRequest()
 	sections := []commandSection{
 		{
-			Title: "State",
+			Title: i18n.T("tui.notice.compact.sectionState"),
 			Lines: []string{
-				"summary: " + m.compactionStatus(),
-				"requested: " + boolText(m.compactRequests > 0),
-				"model: " + displayValue(request.ModelName, "none"),
-				"context window: " + compactContextWindowText(request.ContextWindow),
-				"auto compaction: " + m.autoCompactSummary() + " (/autocompact)",
-				fmt.Sprintf("estimated transcript: %d tokens", request.EstimatedTokens),
-				fmt.Sprintf("visible transcript rows: %d", request.VisibleTranscriptRows),
+				i18n.T("tui.notice.modelSwitch.compactionLine", contextCompactionStatus(m.compactionStatus())),
+				i18n.T("tui.notice.compact.requestedLine", boolText(m.compactRequests > 0)),
+				i18n.T("tui.notice.compact.modelLine", displayValue(request.ModelName, i18n.T("tui.final.modelView.none"))),
+				i18n.T("tui.notice.compact.contextWindowLine", compactContextWindowText(request.ContextWindow)),
+				i18n.T("tui.notice.compact.autoCompactionLine", m.autoCompactSummary()),
+				i18n.T("tui.notice.compact.estimatedTranscript", request.EstimatedTokens),
+				i18n.T("tui.notice.compact.visibleRows", request.VisibleTranscriptRows),
 				m.compactabilityText(request),
 			},
 		},
 	}
 	if m.lastCompactResult != nil {
 		sections = append(sections, commandSection{
-			Title: "Result",
+			Title: i18n.T("tui.notice.compact.sectionResult"),
 			Lines: compactResultLines(*m.lastCompactResult),
 		})
 	} else if m.lastCompactError != "" {
 		sections = append(sections, commandSection{
-			Title: "Result",
+			Title: i18n.T("tui.notice.compact.sectionResult"),
 			Lines: []string{
-				"compacted: no",
-				"error: " + m.lastCompactError,
+				i18n.T("tui.notice.compact.compactedLine", boolText(false)),
+				i18n.T("tui.notice.compact.errorLine", m.lastCompactError),
 			},
 		})
 	} else if requested && m.sessionCompactor == nil {
 		sections = append(sections, commandSection{
-			Title: "Result",
+			Title: i18n.T("tui.notice.compact.sectionResult"),
 			Lines: []string{
-				"compacted: no",
-				"reason: manual compactor unavailable",
+				i18n.T("tui.notice.compact.compactedLine", boolText(false)),
+				i18n.T("tui.notice.compact.reasonUnavailable"),
 			},
 		})
 	}
 	return renderCommandOutput(commandOutput{
-		Title:    "Compact",
+		Title:    i18n.T("tui.notice.compact.title"),
 		Status:   status,
 		Sections: sections,
-		Hints:    []string{"manual compaction affects this TUI session when a compactor is available"},
-	})
+		Hints:    []string{i18n.T("tui.notice.compact.hint")},
+	}), ""
 }
 
 func (m model) compactRunningText() string {
 	return strings.Join([]string{
-		"Compressing session",
-		"Keep editing your draft; press Enter after compression finishes to send.",
+		i18n.T("tui.notice.compact.runningTitle"),
+		i18n.T("tui.notice.compact.runningBody"),
 		m.compactAnimationLine(),
 	}, "\n")
 }
 
 func compactCompleteText(result CompactResult) string {
 	lines := []string{
-		"Compression complete",
-		"Session summary saved.",
-		"Ready for the next prompt.",
+		i18n.T("tui.notice.compact.completeTitle"),
+		i18n.T("tui.notice.compact.completeSaved"),
+		i18n.T("tui.notice.compact.completeReady"),
 	}
 	if result.Compacted && result.BeforeTokens > 0 && result.AfterTokens > 0 && result.AfterTokens < result.BeforeTokens {
-		lines = append(lines, fmt.Sprintf("Estimated context reduced by %s tokens.", formatContextWindow(result.BeforeTokens-result.AfterTokens)))
+		lines = append(lines, i18n.T("tui.notice.compact.completeReduced", formatContextWindow(result.BeforeTokens-result.AfterTokens)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -893,18 +896,18 @@ func (m model) compactRequest() CompactRequest {
 
 func (m model) compactabilityText(request CompactRequest) string {
 	if m.sessionCompactor == nil && !m.hasSessionBackedCompactor() {
-		return "compactable: no (manual compactor unavailable)"
+		return i18n.T("tui.notice.compact.ableUnavailable")
 	}
 	if m.sessionCompactor == nil && request.SessionEventCount <= tuiCompactionPreserveLast {
-		return "compactable: no (not enough session history yet)"
+		return i18n.T("tui.notice.compact.ableNotEnough")
 	}
 	if request.ContextWindow <= 0 {
-		return "compactable: no (unknown model context window)"
+		return i18n.T("tui.notice.compact.ableUnknownWindow")
 	}
 	if request.EstimatedTokens <= 0 {
-		return "compactable: no (empty transcript)"
+		return i18n.T("tui.notice.compact.ableEmpty")
 	}
-	return "compactable: yes"
+	return i18n.T("tui.notice.compact.ableYes")
 }
 
 func (m model) hasSessionBackedCompactor() bool {
@@ -913,7 +916,7 @@ func (m model) hasSessionBackedCompactor() bool {
 
 func (m model) compactActiveSession() (model, CompactResult, qgruntime.Usage, error) {
 	if m.sessionStore == nil || strings.TrimSpace(m.activeSession.SessionID) == "" {
-		return m, CompactResult{}, qgruntime.Usage{}, fmt.Errorf("no active session to compact")
+		return m, CompactResult{}, qgruntime.Usage{}, fmt.Errorf("%s", i18n.T("tui.notice.compact.noActiveSession"))
 	}
 	beforeEvents := append([]sessions.Event{}, m.sessionEvents...)
 	beforeTokens := estimateTranscriptTokens(m.transcript)
@@ -929,7 +932,7 @@ func (m model) compactActiveSession() (model, CompactResult, qgruntime.Usage, er
 			Compacted:    false,
 			BeforeTokens: beforeTokens,
 			AfterTokens:  beforeTokens,
-			Summary:      "not enough session history to compact yet",
+			Summary:      i18n.T("tui.notice.compact.notEnoughHistory"),
 		}, qgruntime.Usage{}, nil
 	}
 
@@ -985,7 +988,7 @@ func sessionEventsForRefs(events []sessions.Event, refs []sessions.EventRef) ([]
 	for _, ref := range refs {
 		event, ok := byID[ref.ID]
 		if !ok || event.Sequence != ref.Sequence || event.Type != ref.Type {
-			return nil, fmt.Errorf("session changed while compaction was being planned; retry /compact")
+			return nil, fmt.Errorf("%s", i18n.T("tui.notice.compact.sessionChanged"))
 		}
 		selected = append(selected, event)
 	}
@@ -1058,7 +1061,7 @@ func deterministicCompactionSummary(plan sessions.CompactionPlan) string {
 
 func compactContextWindowText(window int) string {
 	if window <= 0 {
-		return "unknown"
+		return i18n.T("tui.notice.doctor.unknown")
 	}
 	return formatContextWindow(window) + " tokens"
 }
@@ -1078,27 +1081,27 @@ func estimateTranscriptTokens(rows []transcriptRow) int {
 
 func compactResultLines(result CompactResult) []string {
 	lines := []string{
-		"compacted: " + boolText(result.Compacted),
+		i18n.T("tui.notice.compact.compactedLine", boolText(result.Compacted)),
 	}
 	if result.BeforeTokens > 0 {
-		lines = append(lines, fmt.Sprintf("before: %d tokens", result.BeforeTokens))
+		lines = append(lines, i18n.T("tui.notice.compact.beforeTokens", result.BeforeTokens))
 	}
 	if result.AfterTokens > 0 {
-		lines = append(lines, fmt.Sprintf("after: %d tokens", result.AfterTokens))
+		lines = append(lines, i18n.T("tui.notice.compact.afterTokens", result.AfterTokens))
 	}
 	if summary := strings.TrimSpace(result.Summary); summary != "" {
-		lines = append(lines, "summary: "+summary)
+		lines = append(lines, i18n.T("tui.notice.compact.summaryLine", summary))
 	}
 	return lines
 }
 
 func (m model) compactAnimationLine() string {
 	frame := compactFrames[m.compactFrame%len(compactFrames)]
-	return frame + " Compressing history..."
+	return i18n.T("tui.notice.compact.runningAnim", frame)
 }
 
-func (m model) setCompactStatusRow(text string) model {
-	row := transcriptRow{kind: rowSystem, id: compactStatusRowID, text: text}
+func (m model) setCompactStatusRow(text string, cardState string) model {
+	row := transcriptRow{kind: rowSystem, id: compactStatusRowID, detail: cardState, text: text}
 	for i := len(m.transcript) - 1; i >= 0; i-- {
 		if m.transcript[i].id == compactStatusRowID {
 			m.transcript[i] = row
@@ -1161,7 +1164,7 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 	}
 	normalized, runtimeUsage, err := usage.Normalize(event)
 	if err != nil {
-		return m, []transcriptRow{{kind: rowError, text: "usage: " + err.Error()}}
+		return m, []transcriptRow{{kind: rowError, text: i18n.T("tui.notice.compact.usageError", err.Error())}}
 	}
 	if receipt.meta != nil && receipt.meta["agent"] == "1" {
 		normalized.IsAgent = true
@@ -1185,10 +1188,8 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 		m.hasPostCompactTokens = false
 	}
 	callsBefore := len(m.cacheCalls)
-	boundary := m.cacheClearBoundary
-	m.cacheClearBoundary = false
 	if !event.Summarizer {
-		m = m.trackCacheUsage(normalized, receipt, callsBefore, boundary)
+		m = m.trackCacheUsage(normalized, receipt, callsBefore)
 	}
 	if record, err := m.usageTracker.Record(usage.RecordInput{
 		ModelID: modelID,
@@ -1200,7 +1201,7 @@ func (m model) recordUsageEvent(modelID string, event qgruntime.Usage, receipt t
 			m.unpricedTokens += normalized.TotalTokens
 			return m, nil
 		}
-		return m, []transcriptRow{{kind: rowError, text: "usage: " + err.Error()}}
+		return m, []transcriptRow{{kind: rowError, text: i18n.T("tui.notice.compact.usageError", err.Error())}}
 	} else if record.Cost.Currency == "" {
 		m.unpricedRequests++
 		m.unpricedTokens += normalized.TotalTokens

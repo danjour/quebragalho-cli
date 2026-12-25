@@ -10,6 +10,6 @@ msg agent-text run=1 delta="recovered"
 msg agent-text-flush run=1
 response run=1 err="<nil>" rows=2 usage=0 events=1 flushed=1 final_seen=true final="recovered" continuation=true spec=false
 msg tui.agentResponseMsg
-state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Welcome to QG. Type /help for commands." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=reasoning id=reasoning_1 tool= status= text="\n[503 service unavailable · saída parcial descartada — tentando novamente em <wait>… 2/10]" detail="" final=false tools=0;kind=assistant id= tool= status= text="recovered" detail="" final=true tools=0]
+state pending=false active_run=0 stream_text="" stream_reasoning="" retry_wait=false queued=[] interleave=0 transcript=[kind=welcome id= tool= status= text="Bem-vindo ao QG. Digite /help para ver os comandos." detail="" final=false tools=0;kind=user id= tool= status= text="characterize" detail="" final=false tools=0;kind=reasoning id=reasoning_1 tool= status= text="\n[503 service unavailable · saída parcial descartada — tentando novamente em <wait>… 2/10]" detail="" final=false tools=0;kind=assistant id= tool= status= text="recovered" detail="" final=true tools=0]
 session-event 0 type=message payload={"content":"characterize","role":"user"}
 session-event 1 type=message payload={"content":"recovered","role":"assistant"}

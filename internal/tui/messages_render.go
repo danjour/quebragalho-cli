@@ -68,13 +68,14 @@ func (m model) handleSpinnerTick(msg spinner.TickMsg) (tea.Model, tea.Cmd) {
 		if !m.reducedMotion {
 			m.compactFrame++
 		}
-		m = m.setCompactStatusRow(m.compactText(true))
+		text, cardState := m.compactText(true)
+		m = m.setCompactStatusRow(text, cardState)
 	}
 	if m.doctorInFlight {
 		if !m.reducedMotion {
 			m.doctorFrame++
 		}
-		m = m.setDoctorStatusRow(m.doctorConnectivityRunningText())
+		m = m.setDoctorStatusRow(m.doctorConnectivityRunningText(), doctorCardStateRunning)
 	}
 	return m, cmd
 }

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func (m model) lastAssistantAnswer() string {
@@ -54,7 +56,7 @@ func (m model) plainTranscriptText() string {
 func (m model) handleExportCommand(args string) string {
 	body := m.plainTranscriptText()
 	if strings.TrimSpace(body) == "" {
-		return "Export\nnothing to export yet."
+		return i18n.T("tui.notice.export.empty")
 	}
 
 	path := strings.TrimSpace(args)
@@ -66,7 +68,7 @@ func (m model) handleExportCommand(args string) string {
 		path = filepath.Join(m.cwd, path)
 	}
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		return "Export\nfailed to write " + path + ": " + err.Error()
+		return i18n.T("tui.notice.export.writeFailed", path, err.Error())
 	}
-	return "Export\nwrote transcript to " + path
+	return i18n.T("tui.notice.export.wrote", path)
 }

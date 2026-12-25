@@ -300,17 +300,20 @@ func TestAcceptCacheDropReasons(t *testing.T) {
 	}
 }
 
-func TestAcceptCacheClearKeepsSessionHitWithoutReason(t *testing.T) {
+func TestAcceptCacheClearResetsSessionHitWithoutReason(t *testing.T) {
 	m := acceptCacheTUIModel(t, "0.16995")
 	m = acceptCacheCall(m, acceptT0, acceptCacheModelID, 10_000, 0, 10)
 	m = acceptCacheCall(m, acceptT0.Add(30*time.Second), acceptCacheModelID, 100_000, 99_000, 10)
 	m.input.SetValue("/clear")
 	updated, _ := m.Update(testKey(tea.KeyEnter))
 	m = updated.(model)
+	if status := plainRender(t, m.statusLine(200)); !strings.Contains(status, "cache —") {
+		t.Fatalf("depois do /clear a taxa volta a `cache —` até a 1ª chamada; statusline = %q", status)
+	}
 	m = acceptCacheCall(m, acceptT0.Add(time.Minute), acceptCacheModelID, 100_000, 40_000, 10)
 	status := plainRender(t, m.statusLine(200))
-	if !strings.Contains(status, "cache 66%") {
-		t.Fatalf("depois do /clear o hit da sessão segue acumulando (66%%); statusline = %q", status)
+	if !strings.Contains(status, "cache 40%") {
+		t.Fatalf("depois do /clear o hit conta só a sessão nova (40%%); statusline = %q", status)
 	}
 	if reason := acceptAnyReason(status); reason != "" {
 		t.Fatalf("a 1ª chamada depois do /clear não ganha motivo; veio %q", reason)

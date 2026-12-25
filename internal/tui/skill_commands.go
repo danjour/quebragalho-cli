@@ -29,7 +29,7 @@ func (m model) handleSkillCommand(raw string) (model, tea.Cmd, bool) {
 	if strings.TrimSpace(skill.Content) == "" {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendError,
-			text: "skill /" + name + " has an empty SKILL.md body (" + skill.Path + ")",
+			text: i18n.T("tui.notice.skill.emptySlashBody", name, skill.Path),
 		})
 		return m, nil, true
 	}
@@ -46,7 +46,7 @@ func (m model) launchPinnedOrDefer(name, wire string) (model, tea.Cmd, bool) {
 	if m.compactInFlight {
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Compact\nstatus: warning\nCompaction is running. Re-pick the skill when it finishes.",
+			text: i18n.T("tui.notice.skill.compactBusyRepick"),
 		})
 		return m, nil, true
 	}
@@ -79,7 +79,7 @@ func (m model) launchOrDeferExpandedPrompt(raw string) (model, tea.Cmd, bool) {
 		}
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{
 			kind: actionAppendSystem,
-			text: "Compact\nstatus: warning\nCompaction is running. Re-run the command when it finishes.",
+			text: i18n.T("tui.notice.skill.compactBusyRerun"),
 		})
 		return m, nil, true
 	}
@@ -128,7 +128,7 @@ func (m model) invokeSkillByName(name string) (model, tea.Cmd) {
 		if body == "" {
 			m.transcript = reduceTranscript(m.transcript, transcriptAction{
 				kind: actionAppendError,
-				text: "skill " + name + " has an empty SKILL.md body (" + skill.Path + ")",
+				text: i18n.T("tui.notice.skill.emptyBody", name, skill.Path),
 			})
 			return m, nil
 		}
@@ -142,7 +142,7 @@ func (m model) invokeSkillByName(name string) (model, tea.Cmd) {
 	}
 	m.transcript = reduceTranscript(m.transcript, transcriptAction{
 		kind: actionAppendError,
-		text: "skill " + name + " is no longer installed",
+		text: i18n.T("tui.notice.skill.noLongerInstalled", name),
 	})
 	return m, nil
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/quebragalho-dev/quebragalho-cli/internal/i18n"
 )
 
 func formatContextTokens(n int) string {
@@ -138,7 +140,7 @@ func (m model) contextStatusTextFull(short bool) string {
 		return qgTheme.faint.Render(formatContextTokens(used))
 	}
 	if window > 0 {
-		return qgTheme.faint.Render("janela " + formatContextTokens(window))
+		return qgTheme.faint.Render(i18n.T("tui.notice.footer.window", formatContextTokens(window)))
 	}
 	return ""
 }

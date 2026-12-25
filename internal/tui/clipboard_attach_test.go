@@ -141,7 +141,7 @@ func TestCtrlVHasNoKeybindingConflict(t *testing.T) {
 	v := parseBinding("ctrl+v")
 	for _, r := range reservedBindings {
 		if v == r.binding {
-			t.Fatalf("Ctrl+V conflita com atalho reservado (%s)", r.description)
+			t.Fatalf("Ctrl+V conflita com atalho reservado (%s)", r.descriptionKey)
 		}
 	}
 	defaults := []parsedBinding{

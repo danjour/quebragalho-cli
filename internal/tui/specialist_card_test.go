@@ -100,8 +100,8 @@ func TestSpecialistStatusString(t *testing.T) {
 		status specialistStatus
 		want   string
 	}{
-		{specialistRunning, "running"},
-		{specialistCompleted, "completed"},
+		{specialistRunning, "em andamento"},
+		{specialistCompleted, "concluído"},
 		{specialistError, "error"},
 	}
 	for _, tt := range tests {
@@ -222,7 +222,7 @@ func TestRenderSpecialistCardOmitsZeroTokens(t *testing.T) {
 		tokenCount:     0,
 	}
 	plain := ansiPattern.ReplaceAllString(m.renderSpecialistCard(info, 80), "")
-	if !strings.Contains(plain, "2 tool calls") {
+	if !strings.Contains(plain, "2 chamadas de ferramenta") {
 		t.Errorf("card should show the wired tool-call count, got:\n%s", plain)
 	}
 	if strings.Contains(plain, "tokens") {
@@ -294,37 +294,37 @@ func TestRenderSpecialistSummary(t *testing.T) {
 	if got == "" {
 		t.Fatal("expected non-empty summary for 2 specialists")
 	}
-	if !strings.Contains(got, "2 specialists") {
+	if !strings.Contains(got, "2 especialistas") {
 		t.Errorf("summary should contain total count, got %q", got)
 	}
-	if !strings.Contains(got, "1 running") {
+	if !strings.Contains(got, "1 em execução") {
 		t.Errorf("summary should contain running count, got %q", got)
 	}
-	if !strings.Contains(got, "1 done") {
+	if !strings.Contains(got, "1 concluído(s)") {
 		t.Errorf("summary should contain completed count, got %q", got)
 	}
 	if !strings.Contains(got, "7.050") {
 		t.Errorf("summary should contain total tokens, got %q", got)
 	}
-	if strings.Contains(got, "error") {
+	if strings.Contains(got, "erro") {
 		t.Errorf("summary should omit errors when qg, got %q", got)
 	}
 
 	specialists = append(specialists, specialistInfo{status: specialistError, tokenCount: 100})
 	got = renderSpecialistSummary(specialists, "⠙")
-	if !strings.Contains(got, "1 error") {
+	if !strings.Contains(got, "1 erro") {
 		t.Errorf("summary should contain error count, got %q", got)
 	}
 
 	specialists = append(specialists, specialistInfo{status: specialistError, tokenCount: 50})
 	got = renderSpecialistSummary(specialists, "⠙")
-	if !strings.Contains(got, "2 errors") {
+	if !strings.Contains(got, "2 erros") {
 		t.Errorf("summary should pluralize errors, got %q", got)
 	}
-	if strings.Contains(got, "2 error\n") || strings.Contains(got, "2 error\t") ||
-		strings.HasSuffix(got, "2 error") || strings.Contains(got, "2 error·") ||
-		strings.Contains(got, "2 error ") {
-		t.Errorf("summary should not contain singular '2 error', got %q", got)
+	if strings.Contains(got, "2 erro\n") || strings.Contains(got, "2 erro\t") ||
+		strings.HasSuffix(got, "2 erro") || strings.Contains(got, "2 erro·") ||
+		strings.Contains(got, "2 erro ") {
+		t.Errorf("summary should not contain singular '2 erro', got %q", got)
 	}
 }
 
