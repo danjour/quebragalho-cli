@@ -3,6 +3,31 @@
 O que mudou em cada versão do qg, contado em português simples para quem usa
 o CLI. A versão mais nova está no topo.
 
+## 0.0.33 — 2026-12-24
+
+### Correções
+
+- Editar o mesmo arquivo duas vezes não trava mais o agente quando o servidor de linguagem (LSP) fica em silêncio, o que era comum em TypeScript. O qg espera alguns segundos no máximo, e um erro que chegar depois disso entra no passo seguinte.
+- Cancelar uma execução com subagente não deixa mais o qg trabalhando à toa.
+- A interface não mistura mais idiomas: o rodapé, a lista do `Ctrl+X` e os avisos aparecem na língua escolhida.
+- O título automático da sessão sai na língua em que você escreve.
+- O cache mostrado no rodapé recomeça em `/new`, em vez de continuar com o número da sessão anterior.
+- `qg exec` separa com uma linha em branco o texto escrito antes e depois de uma ferramenta. A saída em JSON não mudou.
+- A navegação no código encontra todos os resultados em projetos abertos por um atalho de pasta (link simbólico). Antes podia faltar parte deles.
+- `qg providers --help` e o aviso ao conectar um cliente oficial explicam que ele pede permissão dentro do qg.
+- O autocompletar do terminal sugere `--auth-method`.
+
+### Desempenho
+
+- Sessões longas em projetos grandes usam menos memória: há um servidor de linguagem por projeto, em vez de dois, com até 8 arquivos abertos, e ele é desligado depois de 10 minutos sem uso. Em um projeto TypeScript de teste, caiu de cerca de 850 MB para 425 MB.
+- A tela usa cerca de metade do processador enquanto o modelo pensa, e um terço a menos enquanto ele responde.
+- O modelo do ditado por voz sai da memória depois de 5 minutos sem uso.
+
+### Mudanças
+
+- Quando um comando altera mais de 20 arquivos de uma vez, o qg confere só os 20 primeiros no servidor de linguagem.
+- O README tem imagens novas e ganhou uma versão em inglês, com o guia de instalação. Os guias de todas as línguas agora têm o passo a passo completo para desinstalar.
+
 ## 0.0.32 — 2026-12-21
 
 ### Novidades
